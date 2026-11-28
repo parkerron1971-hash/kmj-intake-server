@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin, after a voice call with Chief at Love City: "our previous conversation, about roles and things, got stuck at the end"; KAI: build PR A'
 status: shipped
-prs: [kmj-intake-server#PR_A]
+prs: [kmj-intake-server#2133]
 migrations: []
 left_undone:
   - "PR B (frontend): progress lines keep going after the call's lead; 'Still on it.' once after ~5 s of silence"
