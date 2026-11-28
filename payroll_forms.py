@@ -282,7 +282,14 @@ def _sent_in(marked: Dict[str, Dict[str, Any]], first: date, last: date) -> List
         p = pcal.parse_key(key)
         if not p or p["kind"] != "federal":
             continue
-        on = p["pay_date"] if p["schedule"] == pcal.SEMIWEEKLY else date(p["year"], p["month"], 1)
+        if p["schedule"] == pcal.SEMIWEEKLY:
+            on = p["pay_date"]
+        elif p["schedule"] == pcal.QUARTERLY:
+            on = date(p["year"], 3 * p["q"] - 2, 1)
+        elif p["schedule"] == pcal.ANNUAL:
+            on = date(p["year"], 12, 31)            # the year's one payment, with the 944: counted in Q4
+        else:
+            on = date(p["year"], p["month"], 1)
         if first <= on <= last:
             out.append({"key": key, "period": p["period"], "amount": _r(row.get("amount")),
                         "sent_on": row.get("sent_on")})
@@ -344,7 +351,20 @@ def quarter(biz_row: Dict[str, Any], year: int, q: int, today: Optional[date] = 
         notes.append(f"{pcal.money(unchecked)} of housing paid this quarter is left out of line 2 without being "
                      f"checked: {' and '.join(reasons)}. If the board didn’t designate it in advance, it is wages "
                      f"({HOUSING_RULE}).")
-    due = pcal.form_941_due(year, q)
+    schedule = ctx["settings"]["deposit_schedule"]
+    if schedule == pcal.ANNUAL:
+        notes.append(f"You file Form 944 for the whole year, not a 941 each quarter. These are {pcal.QUARTER_WORDS[q]}’s "
+                     f"share: the year’s quarters add up to the 944’s wages, income tax, Social Security and Medicare, "
+                     f"due {pcal.long_day(pcal.form_944_due(year))}.")
+    elif schedule == pcal.QUARTERLY and total < pcal.SMALL_LINE:
+        notes.append("This quarter’s taxes are under $2,500, so they can be paid with this 941 by its due date: tick "
+                     "the line 16 box that says line 12 is less than $2,500 (Publication 15).")
+    elif schedule == pcal.QUARTERLY:
+        # Line 12 at $2,500 or more: never "under $2,500" (account-2 review S1).
+        notes.append(f"This quarter’s taxes are {pcal.money(total)}, $2,500 or more, so they may need to have been "
+                     f"deposited monthly rather than paid with the 941. Ask your accountant before you file; line 16 "
+                     f"then shows each month’s tax.")
+    due = pcal.form_944_due(year) if schedule == pcal.ANNUAL else pcal.form_941_due(year, q)
     return {
         "ok": True, "year": year, "q": q, "due": due.isoformat(),
         "runs_in": len(paid_runs), "runs_expected": expected,
@@ -353,7 +373,7 @@ def quarter(biz_row: Dict[str, Any], year: int, q: int, today: Optional[date] = 
         "months": months,
         "deposited": _r(sum(s["amount"] for s in sent)),
         "deposits": sent,
-        "schedule": ctx["settings"]["deposit_schedule"],
+        "schedule": schedule,
         "quarter_words": pcal.QUARTER_WORDS[q],
         "notes": notes,
         "deposits_ready": ctx["deposits_ready"],
@@ -391,6 +411,44 @@ def _contractors(biz: str, year: int) -> List[Dict[str, Any]]:
         w9 = {str(c["id"]): bool(c.get("tin_last4")) for c in got}
     return [{"name": r.get("name") or "—", "amount": _r(r.get("total_paid")),
              "w9": bool(r.get("contractor_id") and w9.get(str(r["contractor_id"])))} for r in rows]
+
+
+def _unpaid_staff(ctx: Dict[str, Any], paid: set, yr: int, today: date) -> List[Dict[str, Any]]:
+    """Active employees with no counted line in `yr`, for this year or a
+    later one, hired by the year's end (no start date counts), by name."""
+    if yr < today.year:
+        return []
+    out = []
+    for eid, e in ctx["emps"].items():
+        if eid in paid or e.get("status") != "active":
+            continue
+        hired = _day(e.get("hire_date"))
+        if hired and hired > date(yr, 12, 31):
+            continue
+        out.append(e)
+    return sorted(out, key=lambda e: _name(e).lower())
+
+
+def _housing_without_pay(ctx: Dict[str, Any], yr: int) -> List[str]:
+    """The ministers named on the year's housing allowance records, when the
+    records are switched on. Asked only when no line in the year was paid as
+    a minister's. A read that FAILS raises HousingUnreadable (never "none")."""
+    import housing_allowance as ha
+    biz = str(ctx["biz"]["id"])
+    try:
+        if not ha.switched_on(biz):
+            return []
+        rows = ha.list_allowances(biz, yr) or []
+    except Exception as e:  # noqa: BLE001 — never a confident "nothing to do"
+        logger.warning("[payroll] housing records unread biz=%s: %s", biz[:8], type(e).__name__)
+        raise HousingUnreadable("minister_housing_allowances")
+    names = []
+    for a in rows:
+        emp = ctx["emps"].get(str(a.get("employee_id") or "")) if a.get("employee_id") else None
+        who = (_name(emp) if emp else "") or str(a.get("minister_name") or "").strip()
+        if who and who not in names:
+            names.append(who)
+    return names
 
 
 def _names(people: List[str]) -> str:
@@ -490,11 +548,30 @@ def year(biz_row: Dict[str, Any], yr: int, today: Optional[date] = None) -> Dict
                                 "title": (str(emp.get("title")).strip() or None) if emp.get("title") else None,
                                 "minister": minister},
                    "boxes": boxes, "missing": missing, "notes": notes})
+    # Active staff not paid in the year yet count too (M-6, 2026-11-27). The
+    # check used to read only people with paid lines, so a church that had
+    # added its pastor but not run payroll saw "6 of 6, everything the W-2s
+    # need is here" with no W-4, address or Social Security number on file.
+    # This year or a later one only: someone on staff today has nothing to
+    # do with an earlier year's W-2s. Someone hired after the year is left out.
+    unpaid_staff = _unpaid_staff(ctx, set(per), yr, today)
+    for emp in unpaid_staff:
+        prof = ctx["profiles"].get(str(emp["id"])) or {}
+        who = _name(emp)
+        if not prof.get("w4_signed_at"):
+            need["w4s"].append(who)
+        if not _address_ok(prof):
+            need["addresses"].append(who)
+        if not prof.get("ssn_last4"):
+            need["ssns"].append(who)
     contractors = _contractors(str(biz_row["id"]), yr)
     line = nec_threshold(yr)
     past_unpaid = [r for r in ctx["runs"] if r.get("status") in ("draft", "approved")
                    and (_day(r.get("pay_date")) or today) <= today]
-    n = len(w2)
+    n = len(w2) + len(unpaid_staff)
+    # A housing allowance recorded on Bookkeeping, Housing for someone this
+    # page never paid as a minister: their W-2 here won't carry it.
+    housing_elsewhere = _housing_without_pay(ctx, yr) if not ministers else []
 
     def ready_line(key: str, ok: bool, yes: str, no: str, fix: Optional[str]) -> Dict[str, Any]:
         return {"key": key, "ok": ok, "line": yes if ok else no, "fix": None if ok else fix}
@@ -507,8 +584,8 @@ def year(biz_row: Dict[str, Any], yr: int, today: Optional[date] = None) -> Dict
                    f"today {'aren’t' if len(past_unpaid) != 1 else 'isn’t'} marked paid yet",
                    "Mark each one paid on Pay staff once the money has gone out."),
         ready_line("w4s", not need["w4s"],
-                   "W-4 on file" if n == 1 else "W-4s on file for both people" if n == 2
-                   else f"W-4s on file for all {n} people",
+                   "No one on staff yet" if n == 0 else "W-4 on file" if n == 1
+                   else "W-4s on file for both people" if n == 2 else f"W-4s on file for all {n} people",
                    f"{_names(need['w4s'])} {'has' if len(need['w4s']) == 1 else 'have'} no W-4 on file",
                    "Add the W-4 on their page in Pay staff."),
         ready_line("addresses", not need["addresses"], "Every W-2 has a mailing address",
@@ -525,7 +602,17 @@ def year(biz_row: Dict[str, Any], yr: int, today: Optional[date] = None) -> Dict
                    f"{_names(no_w9)} {'has' if len(no_w9) == 1 else 'have'} no W-9 on file",
                    "Add their W-9 on Contractors before the 1099-NEC."),
     ]
-    if not ministers:
+    if not ministers and housing_elsewhere:
+        names = _names(housing_elsewhere)
+        readiness.append({
+            "key": "housing_designation", "ok": False,
+            "line": (f"Bookkeeping, Housing has a {yr} housing allowance for {names}, but no pay run here pays "
+                     f"{'them' if len(housing_elsewhere) > 1 else names} as a minister, so no W-2 from here will "
+                     f"show it"),
+            "fix": ("Mark them as a minister on Pay staff and pay them through pay runs, or have your accountant "
+                    "prepare their W-2 with the housing allowance in Box 14."),
+        })
+    elif not ministers:
         readiness.append(ready_line("housing_designation", True,
                                     "No minister’s pay this year, so no housing designation is needed", "", None))
     elif not housing_on:
@@ -675,13 +762,15 @@ def quarter_pdf(biz_row: Dict[str, Any], data: Dict[str, Any]) -> bytes:
     title = f"941 worksheet, {words} {data['year']}"
     buf, doc = _doc(title)
     due = _day(data["due"])
-    sched = "monthly" if data["schedule"] == pcal.MONTHLY else "semiweekly"
+    sched = {pcal.MONTHLY: "You deposit monthly", pcal.SEMIWEEKLY: "You deposit semiweekly",
+             pcal.QUARTERLY: "You pay with the 941", pcal.ANNUAL: "You file Form 944 for the year, paid with it"
+             }.get(data["schedule"], "You deposit monthly")
     L = data["lines"]
     story = [
         Paragraph(_esc(f"Form 941 worksheet: {words} {data['year']}"), s["h1"]),
         Paragraph(_esc(str(biz_row.get("name") or "")), s["muted"]),
         Paragraph(_esc(f"{NOT_A_FORM} {FILE_IT}"), s["notice"]),
-        Paragraph(_esc(f"You deposit {sched}. The return is due {pcal.long_day(due)}. "
+        Paragraph(_esc(f"{sched}. {'The 944 is' if data['schedule'] == pcal.ANNUAL else 'The return is'} due {pcal.long_day(due)}. "
                        f"{data['runs_in']} paid run{'s' if data['runs_in'] != 1 else ''} counted"
                        + (f" of {data['runs_expected']} expected." if data["runs_expected"] else ".")), s["p"]),
         Paragraph("The numbers, by the return’s line", s["h2"]),

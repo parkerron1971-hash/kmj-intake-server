@@ -5,3 +5,14 @@ builder = "nixpacks"
 startCommand = "python kmj_intake_automation.py"
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3
+# Healthcheck (2026-11-28). Railway sends traffic to a new deploy only after
+# this answers 200, and keeps the old one serving if it never does. Before,
+# there was none, so requests could reach a container ~9 s before the app
+# was up. /health is the liveness route: no database call, 200 whenever the
+# process is up (the app is ready ~9 s after the container starts). Not
+# /health/ready: that one asks Supabase, and a database blip during a
+# deploy would fail the deploy for a reason that isn't the code. Both
+# services (kmj-intake-server and kmj-intake-worker) read this file, and
+# both serve /health on $PORT.
+healthcheckPath = "/health"
+healthcheckTimeout = 120
