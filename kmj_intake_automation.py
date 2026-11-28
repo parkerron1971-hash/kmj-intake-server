@@ -367,6 +367,9 @@ from worship_router import router as worship_router
 app.include_router(worship_router)
 from worship_show_router import router as worship_show_router
 app.include_router(worship_show_router)
+# A Sunday the pastor opens for live changes, and whose each plan item is (M-7).
+from sunday_live import router as sunday_live_router
+app.include_router(sunday_live_router)
 from worship_media_router import router as worship_media_router
 app.include_router(worship_media_router)
 # The announcements board: made once, shown where they belong, gone when over.
@@ -381,6 +384,12 @@ app.include_router(worship_announce_import_router)
 # Who does what in a church's ChurchSavvy: planner, worship leader, booth, admin.
 from worship_team import router as worship_team_router
 app.include_router(worship_team_router)
+# The one Sunday hub (M-7): who holds which Sunday role, "This Sunday" or
+# "Next service". SUNDAY_HUB=off|owner|on (default off) until the one launch.
+from sunday_hub import router as sunday_hub_router
+app.include_router(sunday_hub_router)
+from sunday_summary import router as sunday_summary_router
+app.include_router(sunday_summary_router)
 # The map: every part of a church's system in one area, and who reaches it.
 from church_areas import router as church_areas_router
 app.include_router(church_areas_router)
@@ -687,6 +696,12 @@ app.include_router(member_photos_router)
 # BEFORE public_site_router.
 from member_warning import router as member_warning_router
 app.include_router(member_warning_router)
+
+# What's New from the database (platform_updates.py, 2026-11-27): the weekly
+# card and the Updates list for each login, seen-state per login, and the
+# platform owner's queue. Tables: supabase/APPLY-2026-11-27-whats-new.sql.
+from platform_updates import router as platform_updates_router
+app.include_router(platform_updates_router)
 # A member's Look in the new look (member_lumen_look.py): POST /my/look,
 # Light, Dark or Same as my phone. BEFORE public_site_router.
 from member_lumen_look import router as member_lumen_look_router
@@ -2879,6 +2894,16 @@ async def startup():
                           misfire_grace_time=240, coalesce=True, id="plan_reminders")
     except Exception as e:
         print(f"   [warn] plan reminders not scheduled: {e}")
+
+    # What's New: the old whatsNew.ts keeps flowing into platform_updates
+    # (whats_new_ledger.py) until PRs put their updates in their descriptions.
+    # Adds what's missing, never overwrites. WHATS_NEW_LEDGER_SYNC=off stops it.
+    try:
+        import whats_new_ledger as _wn_ledger
+        scheduler.add_job(g("whats_new_ledger", _wn_ledger.sync_tick), "cron", minute="7,22,37,52",
+                          misfire_grace_time=600, coalesce=True, id="whats_new_ledger")
+    except Exception as e:
+        print(f"   [warn] What's New ledger sync not scheduled: {e}")
 
     # The sample church's daily cleanup (sample_church.py, BE-3): deletes the
     # samples whose home now pays or is gone, the ones a deploy left

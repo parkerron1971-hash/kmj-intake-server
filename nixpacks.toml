@@ -20,6 +20,23 @@ PLAYWRIGHT_BROWSERS_PATH = "/app/.ms-playwright"
 [phases.setup]
 aptPkgs = ["...", "ffmpeg"]
 
+# The install phase sees only requirements.txt and the Chromium phase no
+# repo files (2026-11-28). By default nixpacks copied the whole repo three
+# times (before install, before Chromium, at the end), so the image carried
+# it three times; now once, at the end. Measured: image export + push
+# 24-28 s -> 18 s per deploy.
+#
+# It does NOT make Railway reuse the pip (~33 s) and Chromium (~18 s)
+# layers, as #2128 expected. nixpacks writes an ARG/ENV line for every
+# service variable right after the apt step, before the phases, and Railway
+# passes variables that change on every deploy (RAILWAY_GIT_COMMIT_SHA), so
+# every RUN after that line re-runs. Measured on the first warm deploy
+# (6354a957): steps 1-5 cached, pip and Chromium ran. Only a Dockerfile that
+# declares no per-deploy ARG before them can cache them.
+[phases.install]
+onlyIncludeFiles = ["requirements.txt"]
+
 [phases.playwright]
 dependsOn = ["install"]
+onlyIncludeFiles = []
 cmds = ["python -m playwright install --with-deps chromium"]
