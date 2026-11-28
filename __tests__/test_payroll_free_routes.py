@@ -491,10 +491,11 @@ def test_the_migration_makes_two_server_only_tables_safely():
     assert "forms:941:[0-9]{4}Q[1-4]" in body
 
 
-def test_the_ledger_names_it_not_applied():
+def test_the_ledger_names_it_applied():
+    # Kevin ran it in the SQL editor on 2026-11-28; the checks after it are in the row.
     ledger = (ROOT / "docs" / "MIGRATIONS.md").read_text(encoding="utf-8")
-    row = next(ln for ln in ledger.splitlines() if "APPLY-2026-11-19-payroll-deposits.sql" in ln)
-    assert row.rstrip().endswith("| **NOT APPLIED** |")
+    row = next(ln for ln in ledger.splitlines() if ln.startswith("| `supabase/APPLY-2026-11-19-payroll-deposits.sql`"))
+    assert "| **APPLIED 2026-11-28**" in row and "NOT APPLIED" not in row
 
 
 def test_the_two_switches_are_documented():
