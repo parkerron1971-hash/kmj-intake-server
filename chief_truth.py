@@ -286,6 +286,65 @@ _ABILITY_OR_OFFER = re.compile(
     r"\b(?:can|could|able to|support|supports|i['\u2019]ll|i will|i would|i['\u2019]d|want me to|shall i|should i|"
     r"would you like|do you want|let me know|tell me|give me|send me|once you|if you|when you|whenever you|"
     r"as soon as you|happy to|glad to)\b", re.I)
+# Chief's own ability or offer in the sentence a claim was quoted from, or in the line that introduces a
+# list of them ("I can:", "Here's what I can do:"). First person only, never "can't", and never a
+# perception verb: "I can see Minnie leads prayer" states how things stand.
+_OWN_ABILITY = re.compile(
+    r"\b(?:i\s+(?:can|could)(?!['’]t|not)(?!\s+(?:see|tell|confirm|verify|find|show)\b)"
+    r"|i(?:\s+am|['’]m)\s+able\s+to|i\s+will|i['’]ll|i\s+would|i['’]d|want\s+me\s+to"
+    r"|shall\s+i|should\s+i|would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|happy\s+to|glad\s+to)\b",
+    re.I)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•–]|\d+[.)])\s+")
+_PAST_FORMS = frozenset("sent made wrote ran built did got took gave told paid kept left met spoke brought "
+                        "bought sold".split())
+
+
+def _reads_as_ability(text_, reply):
+    """Does a claim citing the list of actions read as an ability or an offer?
+
+    The reviewer quotes fragments: "ask someone into a leader role" out of "For a leader role, I can ask
+    someone into a leader role". Read on its own the fragment had no "can", so every answer to "what can
+    you do" was withheld (Kevin, 2026-11-28: "I'm just trying to get an understanding of your limits",
+    then "I couldn't verify my proposed answer" after 16 s on a call). The fragment counts when it falls
+    after Chief's own "I can" in its sentence, with no break between, or is an item of a list whose
+    introducing line says what Chief can do. The sentence must still state nothing done."""
+    if _ABILITY_OR_OFFER.search(text_ or ''):
+        return True
+
+    def norm(s):
+        return ' '.join((s or '').split()).lower()
+
+    want = norm(text_).rstrip('.!?')
+    if not want:
+        return False
+    first = re.match(r"[-*•–\d.)\s]*([a-z']+)", want)
+    first = first.group(1) if first else ''
+    if (first in _PAST_FORMS or (first.endswith('ed') and len(first) > 4 and not first.endswith('eed'))):
+        return False        # "asked Minnie" is work done, whatever introduces it
+    for line in (reply or '').split('\n'):
+        for sentence in re.split(r'(?<=[.!?])\s+', line):
+            flat = norm(sentence)
+            at = flat.find(want)
+            if at < 0:
+                continue
+            if _DONE_CLAIM.search(_asserted_text(sentence)) or has_completion_claim(sentence):
+                return False
+            for m in _OWN_ABILITY.finditer(flat):
+                if m.end() <= at and not re.search(r'[;—–]| - ', flat[m.end():at]):
+                    return True
+    lines = (reply or '').split('\n')
+    for i, line in enumerate(lines):
+        if want not in norm(line) or not _LIST_ITEM.match(line):
+            continue
+        j = i - 1
+        while j >= 0 and (_LIST_ITEM.match(lines[j]) or not lines[j].strip()):
+            j -= 1
+        lead = lines[j].strip() if j >= 0 else ''
+        if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_asserted_text(lead)):
+            return True
+    return False
+
+
 # Descriptions written for engineers, never for the person in the chat or a repaired reply.
 _INTERNAL_WORDS = re.compile(
     r"\b(?:stripe|telnyx|twilio|github|claude|docstring|model spend|frontend|backend|class [abc]|builder bridge|"
@@ -952,7 +1011,7 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
             if source['kind'] == 'capability':
                 if _DONE_CLAIM.search(text_) or has_completion_claim(text_):
                     return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
-                if sid == 'system:chief_actions' and not _ABILITY_OR_OFFER.search(text_):
+                if sid == 'system:chief_actions' and not _reads_as_ability(text_, reply):
                     return 'unsupported', [], _claim_fail('a capability supports only what Chief can do', text_)
             # A reviewer cannot bless a fabricated number with an unrelated
             # real quote.
@@ -1750,14 +1809,23 @@ _OFFER_MARK = re.compile(
     re.I)
 _OFFER_PHRASES = ("i'll add", "i’ll add", "i'll create", "i’ll create",
                   "creating the", "sending the", "adding them now")
+# "I know how it's set up", "the way the office is set up": a description of how things are arranged,
+# not work done. On a call it held a whole answer for 12.6 s (Kevin, 2026-11-28, "how all works at the
+# office"). Only after "how" or "the way" and a linking verb; "I set up", "it's set up now" still count.
+_DESCRIBED_SETUP = re.compile(
+    r"\b((?:how|the way)\s+(?:[\w'’-]+\s+){0,4}?[\w-]+(?:\s+(?:is|are|was|were)|['’](?:s|re))\s+)"
+    r"set up\b"
+    r"(?!\s+(?:now|for you|already)\b)", re.I)
 
 
 def _asserted_text(reply):
     """The reply with offers neutralised: a sentence that hinges on a
     condition or asks a question keeps its words except the future-tense
-    completion phrases, so only what is stated as done is tested."""
+    completion phrases, so only what is stated as done is tested. A
+    description of how something is set up is not a claim either."""
     out = []
     for sentence in re.split(r'(?<=[.!?])\s+', reply or ''):
+        sentence = _DESCRIBED_SETUP.sub(r'\1arranged', sentence)
         if _OFFER_MARK.search(sentence):
             for phrase in _OFFER_PHRASES:
                 sentence = re.sub(re.escape(phrase), 'could', sentence, flags=re.I)

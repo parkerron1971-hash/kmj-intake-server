@@ -155,3 +155,77 @@ def test_descriptions_written_for_engineers_are_never_listed():
     assert "github" not in text.lower() and "queue_build_request" not in text
     assert "an existing invoice" not in truth.REVIEW_SYSTEM or True
     assert "is a fact that needs its own source" in truth.REVIEW_SYSTEM
+
+
+# ─── 2026-11-28: the claim is read in its own sentence ───────────────────────
+# Kevin on a call, Love City: "I'm just trying to get an understanding of your limits and what you can
+# and cannot do." The draft was withheld ("a capability supports only what Chief can do :: ask someone
+# into a leader role"), and so was its repair. The reviewer quoted a fragment whose "I can" sat outside
+# it, so no answer to "what can you do" could pass.
+
+ROLES = {"system:chief_actions": {"kind": "capability", "complete": True, "text": (
+    "- ask_into_role: asks one of a church's people into one of its roles\n"
+    "- change_map: makes one change to a church's leaders map")}}
+
+
+def _roles(claim, draft):
+    verdict, _, reason = truth.assess_review(
+        _cite(claim, "asks one of a church's people into one of its roles"), draft, ROLES)
+    return verdict, reason
+
+
+@pytest.mark.parametrize("claim,draft", [
+    ("ask someone into a leader role",
+     "Got it. For leader roles, I can ask someone into a leader role, and they say yes on their member page."),
+    ("ask someone into a leader role",
+     "That makes sense. Here's the short version. I can:\n- ask someone into a leader role\n"
+     "- make changes on the leaders map (with Undo)"),
+    ("make changes on the leaders map (with Undo)",
+     "Here's what I can do:\n\n- ask someone into a leader role\n- make changes on the leaders map (with Undo)"),
+    ("make changes on the leaders map",
+     "Here's what I can do: ask someone into a leader role, or make changes on the leaders map."),
+    ("ask the person", "For a leader role, I'd ask the person, and they say yes on their member page."),
+])
+def test_an_ability_quoted_out_of_its_sentence_or_list_still_reads_as_one(claim, draft):
+    assert _roles(claim, draft)[0] == "supported", draft
+
+
+@pytest.mark.parametrize("claim,draft", [
+    ("asked Minnie into the prayer leader role", "I can help. I asked Minnie into the prayer leader role."),
+    ("Jane is on the Hospitality Team", "Jane is on the Hospitality Team, and I can text her."),
+    ("Minnie leads the prayer team", "I can see Minnie leads the prayer team."),
+    ("Minnie leads prayer", "Here's who leads:\n- Minnie leads prayer"),
+    ("Minnie is the prayer leader", "I can ask people into roles; Minnie is the prayer leader."),
+    ("asked Minnie", "I can:\n- asked Minnie"),
+    ("ask someone into a leader role", "I can't ask someone into a leader role."),
+])
+def test_the_sentence_never_lends_an_ability_to_how_things_stand_or_work_done(claim, draft):
+    verdict, reason = _roles(claim, draft)
+    assert verdict == "unsupported", (draft, reason)
+
+
+def test_the_answer_that_was_withheld_on_the_call_now_comes_through():
+    draft = ("That makes sense, and it's a good thing to know. Here's the short version: I can ask someone into "
+             "a leader role, and they say yes on their member page. I can also make changes on the leaders map "
+             "right away, with an Undo. What I can't do is change what someone can open.")
+    raw = json.dumps({"verdict": "supported", "claims": [
+        {"text": "ask someone into a leader role", "kind": "fact", "source_id": "system:chief_actions",
+         "quote": "asks one of a church's people into one of its roles"},
+        {"text": "make changes on the leaders map right away, with an Undo", "kind": "fact",
+         "source_id": "system:chief_actions", "quote": "makes one change to a church's leaders map"}]})
+    verdict, _, reason = truth.assess_review(raw, draft, ROLES)
+    assert verdict == "supported", reason
+
+
+@pytest.mark.parametrize("sentence,claim", [
+    ("Yes, I know how it's set up.", False),
+    ("That's the way the office is set up.", False),
+    ("I know how everything is set up at the office.", False),
+    ("I set up your booking page.", True),
+    ("Here's how I set up the page.", True),
+    ("I know how it's set up now.", True),
+    ("Your page is set up now.", True),
+])
+def test_how_something_is_set_up_is_a_description_not_work_done(sentence, claim):
+    """'Yes, I know how it's set up.' held a whole answer on a call for 12.6 s (early check: action_guard)."""
+    assert bool(truth._DONE_CLAIM.search(truth._asserted_text(sentence))) is claim, sentence
