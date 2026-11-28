@@ -20,16 +20,19 @@ PLAYWRIGHT_BROWSERS_PATH = "/app/.ms-playwright"
 [phases.setup]
 aptPkgs = ["...", "ffmpeg"]
 
-# Layer caching (2026-11-28, Kevin: "speed up the whole path from built to
-# live"). By default nixpacks copies the WHOLE repo into the image before
-# the install phase, so any code change re-ran pip (~33 s) and Playwright's
-# Chromium + apt packages (~20 s) on every deploy of both services. The
-# install phase needs only requirements.txt, and the Chromium phase needs no
-# repo files at all, so Railway's build cache reuses both layers until
-# requirements.txt changes (which is also when the Playwright version can
-# change). The code still arrives in the final COPY . /app, after both.
-# A full reinstall happens only when requirements.txt changes or Railway's
-# cache is cold; that build is exactly as long as every build was before.
+# The install phase sees only requirements.txt and the Chromium phase no
+# repo files (2026-11-28). By default nixpacks copied the whole repo three
+# times (before install, before Chromium, at the end), so the image carried
+# it three times; now once, at the end. Measured: image export + push
+# 24-28 s -> 18 s per deploy.
+#
+# It does NOT make Railway reuse the pip (~33 s) and Chromium (~18 s)
+# layers, as #2128 expected. nixpacks writes an ARG/ENV line for every
+# service variable right after the apt step, before the phases, and Railway
+# passes variables that change on every deploy (RAILWAY_GIT_COMMIT_SHA), so
+# every RUN after that line re-runs. Measured on the first warm deploy
+# (6354a957): steps 1-5 cached, pip and Chromium ran. Only a Dockerfile that
+# declares no per-deploy ARG before them can cache them.
 [phases.install]
 onlyIncludeFiles = ["requirements.txt"]
 

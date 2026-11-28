@@ -1,9 +1,11 @@
 """The Railway build and deploy settings kept in the repo (2026-11-28).
 
-nixpacks.toml lets Railway's build cache keep the pip and Chromium layers
-between deploys: the install phase sees only requirements.txt, and the
-Chromium phase sees no repo files. That is only right while requirements.txt
-needs nothing else from the repo, so that is pinned too.
+nixpacks.toml: the install phase sees only requirements.txt and the
+Chromium phase no repo files, so the image carries the repo once instead of
+three times (a faster push). It does not let Railway reuse those layers:
+nixpacks declares every service variable as a build ARG before them, and some
+change on every deploy (see nixpacks.toml). Copying requirements.txt alone is
+only right while it needs nothing else from the repo, so that is pinned too.
 
 railway.toml gives both services (kmj-intake-server, kmj-intake-worker) a
 healthcheck on /health. Railway waits for a 200 there before it sends
