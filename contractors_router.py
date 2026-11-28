@@ -33,7 +33,8 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -494,6 +495,106 @@ def link_bills(contractor_id: str, body: LinkBillsBody,
             {"contractor_id": str(contractor_id), "updated_at": _now_iso()})
     logger.info(f"[f1] linked {len(ids)} bill(s) to contractor={str(contractor_id)[:8]} biz={biz[:8]}")
     return {"ok": True, "linked": len(ids)}
+
+
+# ─── No longer working with them: archive, restore, delete (Kevin, 2026-11-28) ─
+# Archive is the normal way: archived_on holds the day (their last job, or
+# today), they leave the list and the Bills picker, and every bill, transfer
+# and 1099 of theirs stays: the 1099 summary reads bills, never this flag.
+# Delete is only for someone added by mistake and never paid: no paid bill,
+# no transfer, no Stripe account. A bill names its contractor
+# (ON DELETE SET NULL), so a delete with a bill still naming them would
+# quietly drop it from their 1099: delete asks first, every time.
+# The owner's or an Admin's, through the money wall (_access at "admin").
+# archived_on comes with supabase/APPLY-2026-11-28-contractors-archive.sql;
+# until then archive and restore answer 503 ARCHIVE_NOT_READY.
+
+ARCHIVE_NOT_READY = "Archiving contractors is being switched on. Try again shortly."
+CONTRACTOR_PAID_KEEP = "They’ve been paid, so archive them instead: their 1099 records must be kept."
+CONTRACTOR_BILL_NAMES = ("A bill in Bills names them. Take them off that bill or delete it first, "
+                         "or archive them instead.")
+CONTRACTOR_STRIPE_KEEP = "They have a payout account through Solutionist, so archive them instead."
+CONTRACTOR_CHECK_503 = "Their payments couldn't be checked just now, so nothing was deleted. Try again."
+_UUID_FULL = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def _contractor_id(v: Any) -> str:
+    if not isinstance(v, str) or not _UUID_FULL.fullmatch(v):
+        raise HTTPException(400, "That contractor id isn't valid.")
+    return v.lower()
+
+
+class ContractorArchiveBody(BaseModel):
+    last_day: Optional[str] = None
+
+
+def _patch_archive(cid: str, biz: str, patch: Dict[str, Any]) -> None:
+    if sb_clients.sb_patch_as_service(f"/contractors?id=eq.{cid}&business_id=eq.{biz}", patch) is not None:
+        return
+    err = sb_clients.last_error() or {}
+    if err.get("code") in ("PGRST204", "42703"):          # the column isn't there yet
+        raise HTTPException(503, ARCHIVE_NOT_READY)
+    raise HTTPException(503, "That didn't save. Nothing changed. Try again.")
+
+
+def contractor_delete_refusal(c: Dict[str, Any]) -> Optional[str]:
+    """Why this contractor can't be deleted, or None when nothing of theirs is kept."""
+    cid, biz = str(c["id"]), str(c["business_id"])
+    if c.get("stripe_account_id"):
+        return CONTRACTOR_STRIPE_KEEP
+    transfers = sb_clients.sb_get_as_service(
+        f"/outbound_transfers?business_id=eq.{biz}&contractor_id=eq.{cid}&select=id&limit=1")
+    bills = sb_clients.sb_get_as_service(
+        f"/bills?business_id=eq.{biz}&contractor_id=eq.{cid}&select=id,status&limit=1000")
+    if not isinstance(transfers, list) or not isinstance(bills, list):
+        raise HTTPException(503, CONTRACTOR_CHECK_503)    # never "never paid" from a failed read
+    if transfers or any(b.get("status") == "paid" for b in bills):
+        return CONTRACTOR_PAID_KEEP
+    if any(b.get("status") != "cancelled" for b in bills):
+        return CONTRACTOR_BILL_NAMES
+    return None
+
+
+@router.post("/{contractor_id}/archive")
+def archive_contractor(contractor_id: str, body: ContractorArchiveBody,
+                       user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    biz = str(c["business_id"])
+    day = (body.last_day or "").strip() or date.today().isoformat()
+    try:
+        on = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(400, "last_day must be YYYY-MM-DD")
+    if on > date.fromordinal(date.today().toordinal() + 1):
+        raise HTTPException(400, "Their last job can't be in the future. Archive them after it.")
+    patch = {"archived_on": on.isoformat(), "updated_at": _now_iso()}
+    _patch_archive(cid, biz, patch)
+    logger.info(f"[f1] contractor archived biz={biz[:8]}")
+    return {"ok": True, "contractor": {**c, **patch}}
+
+
+@router.post("/{contractor_id}/restore")
+def restore_contractor(contractor_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    patch = {"archived_on": None, "updated_at": _now_iso()}
+    _patch_archive(cid, str(c["business_id"]), patch)
+    return {"ok": True, "contractor": {**c, **patch}}
+
+
+@router.delete("/{contractor_id}")
+def delete_contractor(contractor_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    why = contractor_delete_refusal(c)
+    if why:
+        raise HTTPException(409, why)
+    biz = str(c["business_id"])
+    if not sb_clients.sb_delete_as_service(f"/contractors?id=eq.{cid}&business_id=eq.{biz}"):
+        raise HTTPException(503, "They weren't deleted: the change didn't go through. Try again.")
+    logger.info(f"[f1] contractor deleted biz={biz[:8]}")
+    return {"ok": True, "deleted": cid}
 
 
 @router.get("/transfers")
