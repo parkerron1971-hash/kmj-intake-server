@@ -75,14 +75,19 @@ def test_the_swap_runs_only_behind_chief_flow():
 
 
 def test_the_switch(monkeypatch):
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: b == "kevins")
+    # Unset, it is owner: only the platform owner's own businesses (KAI, 2026-11-29).
     monkeypatch.delenv("CHIEF_FLOW", raising=False)
-    assert chief_flow.mode() == "off" and not chief_flow.on_for("b")
-    assert asyncio.run(chief_flow.on_for_turn("b")) is False
+    assert chief_flow.mode() == "owner"
+    assert chief_flow.on_for("kevins") and not chief_flow.on_for("someone-else")
+    assert asyncio.run(chief_flow.on_for_turn("someone-else")) is False
+    monkeypatch.setenv("CHIEF_FLOW", "off")
+    assert chief_flow.mode() == "off" and not chief_flow.on_for("kevins")
+    assert asyncio.run(chief_flow.on_for_turn("kevins")) is False
     monkeypatch.setenv("CHIEF_FLOW", "on")
     assert chief_flow.on_for("b") and asyncio.run(chief_flow.on_for_turn("b"))
     monkeypatch.setenv("CHIEF_FLOW", "owner")
-    import member_asks
-    monkeypatch.setattr(member_asks, "platform_church", lambda b: b == "kevins")
     assert chief_flow.on_for("kevins") and not chief_flow.on_for("someone-else")
     monkeypatch.setenv("CHIEF_FLOW", "sideways")
     assert chief_flow.mode() == "off"

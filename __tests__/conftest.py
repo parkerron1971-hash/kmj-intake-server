@@ -102,6 +102,16 @@ os.environ.setdefault("BILLING_ENFORCE", "off")
 import pytest
 
 
+# CHIEF_FLOW's code default is owner (chief_flow.py): under it every Chief turn asks who owns the
+# business, a read that read-counting tests would see. Tests run with it off unless they set it.
+@pytest.fixture(autouse=True)
+def _chief_flow_off_unless_set(monkeypatch):
+    import os as _os
+    if "CHIEF_FLOW" not in _os.environ:
+        monkeypatch.setenv("CHIEF_FLOW", "off")
+    yield
+
+
 @pytest.fixture(autouse=True)
 def _fresh_chief_turn():
     try:
