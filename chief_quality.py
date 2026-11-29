@@ -54,7 +54,8 @@ MIN_TURNS_BASE = 50
 # phrases are chief_truth's own (UNVERIFIED_REPLY, NO_ACTION_REPLY); a test
 # keeps them in step. Counted, never stored or quoted.
 WALL_PREFIXES = ("Your request came through. I couldn't verify the answer",
-                 "No action ran in this request. I couldn't verify my proposed answer")
+                 "No action ran in this request. I couldn't verify my proposed answer",
+                 "Sorry, I couldn't confirm that answer")
 MAX_REPLY_ROWS = 5000
 MIN_REPLIES_DAY = 10
 WALL_FLAG_RATE = 0.10
