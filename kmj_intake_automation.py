@@ -2864,6 +2864,12 @@ async def startup():
         # nobody in; never reads a sample row.
         scheduler.add_job(g("sample_follow_up", _lifecycle.sample_follow_up_tick),
                           "cron", minute=50, id="sample_follow_up")
+        # A failed card (card_failed.py): the first email if a webhook was
+        # missed, and the one reminder before the plan pauses. Hourly;
+        # once per invoice each. CARD_FAILED_NOTICE=off stops it.
+        import card_failed as _card_failed
+        scheduler.add_job(g("card_failed_reminders", _card_failed.reminder_tick),
+                          "cron", minute=20, id="card_failed_reminders")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 
