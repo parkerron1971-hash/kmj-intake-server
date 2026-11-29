@@ -252,3 +252,17 @@ def test_every_verb_is_chiefs_alone_the_writes_are_a_and_paired():
     assert {t["name"] for t in csh.TOOLS} == set(csh.READS)
     import chief_of_staff
     assert set(csh.VERBS) <= set(chief_of_staff.ACTION_HANDLERS)
+
+
+def test_the_leaders_prompt_names_the_sunday_roles_and_points_at_the_block():
+    """Kevin's second call (2026-11-29): "What can you do with roles and leaders?" could only speak of roles and
+    the leaders map. The leaders text names the Sunday roles as the hub's own, and reads or changes them only
+    through the block, which reaches a turn only where CHIEF_SUNDAY_HUB lets Chief use it."""
+    import inspect
+    import chief_prompt
+    src = inspect.getsource(chief_prompt._build_system_prompt)
+    line = next(ln for ln in src.splitlines() if "Sunday roles are the Sunday hub's own" in ln)
+    for words in ("Pastor", "Planner", "Team leader", "Media & tech", "Ministry operations", "Sunday setup",
+                  "SUNDAY HUB block when it is in this turn", "name the Sunday roles too"):
+        assert words in line, words
+    assert csh.BLOCK.startswith("SUNDAY HUB"), "the block the line points at"
