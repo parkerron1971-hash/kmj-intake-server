@@ -31,3 +31,12 @@ blocker keeps its own clock on a Sunday morning (never "Monday morning").
 Replying to the team's alert email reaches the church (Reply-To is the
 person who wrote in; info@ only when we can't tell). Money/account matching
 is phrases on word boundaries (the review's should-fix). No new switches.
+
+**Kevin, 11/29: only a blocker pages at night and on Sundays.** A blocker
+pages Kevin (level urgent, through quiet hours) and the support team's
+phones, any time. A high ticket (billing included) pages both phones during
+normal hours only (the business hours in support_promise, Mon-Fri 9-5
+Eastern, `pages_now`), at level warn so Kevin's quiet hours still hold. A
+money or account question below high reaches Kevin only, also in normal
+hours. Outside them the alert is filed in Kevin's alert inbox without a push
+(`raise_alert(away=False)`); the team email goes either way.

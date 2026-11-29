@@ -107,10 +107,14 @@ def wants_phone(severity: str, topic: Optional[str]) -> bool:
 
 
 def urgent(severity: str) -> bool:
-    """Kevin (2026-11-28): "URGENT problems reach Kevin OR his wife any
-    time, Sundays included" -- a phone alert to both for urgent (high) or
-    blocker severity, through quiet hours. A money or account question
-    that isn't urgent still reaches Kevin's phone, inside his quiet hours."""
+    """Pages at night and on Sundays, through Kevin's quiet hours, and
+    reaches both phones. Kevin (2026-11-29): blocker only."""
+    return severity == "blocker"
+
+
+def pages_team(severity: str) -> bool:
+    """Reaches the support team's phones as well as Kevin's: a blocker any
+    time, a high one during normal hours (Kevin, 2026-11-28/29)."""
     return severity in ("blocker", "high")
 
 
@@ -238,7 +242,15 @@ async def _email_team(c: httpx.AsyncClient, ticket_id: str,
 
 async def _push_owner(c: httpx.AsyncClient, ticket: Dict[str, Any],
                       facts: Dict[str, Any], severity: str,
-                      topic: Optional[str]) -> str:
+                      topic: Optional[str], *,
+                      now: Optional[datetime] = None) -> str:
+    """Kevin (2026-11-29): only a blocker pages at night and on Sundays,
+    both phones, through quiet hours. A high one (billing included) pages
+    both phones during normal hours only, and Kevin's quiet hours stand.
+    A money or account question that isn't high reaches Kevin only, also
+    during normal hours. Outside them the alert waits in Kevin's alert
+    inbox; the team email has already gone either way."""
+    now = now or datetime.now(timezone.utc)
     try:
         import dev_alerts
         name = ticket.get("business_name") or "A business"
@@ -246,11 +258,15 @@ async def _push_owner(c: httpx.AsyncClient, ticket: Dict[str, Any],
         title = f"Ticket: {name} ({facts.get('plan_label') or 'no plan'})"
         body = (f"{severity.title()}" + (f", about {about}" if about else "") +
                 f": {(ticket.get('subject') or '')[:150]}")
+        ring = urgent(severity) or sp.pages_now(now)
         outcome = await dev_alerts.raise_alert(
             c, source="support", kind=severity, key=f"ticket:{ticket['id']}",
             level="urgent" if urgent(severity) else "warn",
-            title=title, body=body, nav="studio:platform-support")
-        if urgent(severity):
+            title=title, body=body, nav="studio:platform-support",
+            away=ring)   # away=False files it in the inbox without a push
+        if not ring:
+            return f"{outcome}; waits for normal hours"
+        if pages_team(severity):
             reached = await _push_staff(c, title, body, tag=f"support-ticket-{ticket['id']}")
             outcome = f"{outcome}; staff phones: {reached}"
         return outcome
@@ -329,7 +345,7 @@ async def hear(c: httpx.AsyncClient, ticket: Dict[str, Any],
         logger.warning(f"team alert failed for {ticket['id']}: {e}")
         out["team_emails"] = 0
     if wants_phone(severity, topic):
-        out["phone"] = await _push_owner(c, ticket, facts, severity, topic)
+        out["phone"] = await _push_owner(c, ticket, facts, severity, topic, now=now)
     return out
 
 

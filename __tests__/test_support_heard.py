@@ -171,7 +171,7 @@ async def test_a_new_ticket_is_heard_once(monkeypatch):
         mails.append({**mail, "reply_to": reply_to})
         return 2
 
-    async def fake_push(c, ticket, facts, severity, topic):
+    async def fake_push(c, ticket, facts, severity, topic, *, now=None):
         pushes.append((severity, topic))
         return "pushed"
 
@@ -292,16 +292,30 @@ async def test_a_sample_church_is_never_greeted(monkeypatch):
     assert heard == ["t-real"]
 
 
+TUE_NOON = datetime(2026, 12, 1, 12, 0, tzinfo=ET)     # normal hours
+TUE_NIGHT = datetime(2026, 12, 1, 23, 30, tzinfo=ET)   # night
+SUN_MORNING = datetime(2026, 11, 29, 9, 0, tzinfo=ET)  # Sunday
+
+
 @pytest.mark.anyio
-@pytest.mark.parametrize("severity,topic,staff_paged,level", [
-    ("blocker", None, True, "urgent"),
-    ("high", None, True, "urgent"),
-    ("normal", "money", False, "warn"),
+@pytest.mark.parametrize("severity,topic,at,level,rings,staff_paged", [
+    # Only a blocker pages at night and on Sundays: both phones, through quiet hours.
+    ("blocker", None, TUE_NIGHT, "urgent", True, True),
+    ("blocker", None, SUN_MORNING, "urgent", True, True),
+    ("blocker", None, TUE_NOON, "urgent", True, True),
+    # High (billing included) pages both phones in normal hours; Kevin's quiet hours stand.
+    ("high", "money", TUE_NOON, "warn", True, True),
+    ("high", None, TUE_NIGHT, "warn", False, False),
+    ("high", "money", SUN_MORNING, "warn", False, False),
+    # A money question that isn't high: Kevin only, normal hours only.
+    ("normal", "money", TUE_NOON, "warn", True, False),
+    ("normal", "account", TUE_NIGHT, "warn", False, False),
 ])
-async def test_urgent_reaches_kevin_and_the_team_any_time(monkeypatch, severity, topic, staff_paged, level):
-    """Kevin (2026-11-28): a phone alert to both him and his wife for urgent
-    or blocker tickets, through quiet hours. A money question that isn't
-    urgent reaches Kevin only, inside his quiet hours."""
+async def test_only_a_blocker_pages_at_night_and_on_sundays(monkeypatch, severity, topic, at,
+                                                             level, rings, staff_paged):
+    """Kevin (2026-11-29): page both phones at night and on Sundays only for
+    a blocker. High, billing included, pages during normal hours only and
+    respects quiet hours (level warn: dev_alerts holds it in quiet hours)."""
     import dev_alerts
     seen, staff = {}, []
 
@@ -315,11 +329,23 @@ async def test_urgent_reaches_kevin_and_the_team_any_time(monkeypatch, severity,
 
     monkeypatch.setattr(dev_alerts, "raise_alert", fake_raise)
     monkeypatch.setattr(sh, "_push_staff", fake_staff)
-    out = await sh._push_owner(None, _ticket(), {"plan_label": "Large Church"}, severity, topic)
+    out = await sh._push_owner(None, _ticket(), {"plan_label": "Large Church"}, severity, topic,
+                               now=at.astimezone(timezone.utc))
     assert seen["level"] == level
+    assert seen["away"] is rings          # away=False: inbox only, no push
     assert bool(staff) is staff_paged
     if staff_paged:
         assert "staff phones: 1" in out
+    if not rings:
+        assert "waits for normal hours" in out
+
+
+def test_pages_now_is_normal_hours_only():
+    assert sp.pages_now(TUE_NOON)
+    assert not sp.pages_now(TUE_NIGHT)
+    assert not sp.pages_now(SUN_MORNING)
+    assert not sp.pages_now(datetime(2026, 12, 5, 12, 0, tzinfo=ET))   # Saturday
+    assert sh.urgent("blocker") and not sh.urgent("high")
 
 
 @pytest.mark.anyio

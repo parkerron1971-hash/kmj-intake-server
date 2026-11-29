@@ -91,6 +91,14 @@ def _is_business(t: datetime) -> bool:
     return t.weekday() in BUSINESS_DAYS and BUSINESS_START <= t.hour < BUSINESS_END
 
 
+def pages_now(at: datetime) -> bool:
+    """Whether a ticket below blocker may ring a phone now (Kevin,
+    2026-11-29): only a blocker pages at night or on Sundays; a high one,
+    billing included, pages during normal hours only. Normal hours are the
+    business hours above, the same hours its reply clock runs on."""
+    return _is_business(_local(at))
+
+
 def _next_open(t: datetime) -> datetime:
     """The first business moment at or after t (local)."""
     while True:
