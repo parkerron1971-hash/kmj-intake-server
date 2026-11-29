@@ -40,3 +40,13 @@ Eastern, `pages_now`), at level warn so Kevin's quiet hours still hold. A
 money or account question below high reaches Kevin only, also in normal
 hours. Outside them the alert is filed in Kevin's alert inbox without a push
 (`raise_alert(away=False)`); the team email goes either way.
+
+**M-11 re-check (W22), 11/29.** Must-fix 1: the staff phone list skips any
+auth user without `email_confirmed_at`, so a login that merely typed a team
+address never gets a ticket on its phone (rehearsed red). D5: every team
+alert opens with "Reply from Mission Control so it comes from info@ and stays
+on the ticket" plus the link, and its Reply-To is info@, no longer the church
+(a reply typed into the alert would leave from a personal mailbox). No inbound
+address writes an emailed reply onto a ticket yet. Left: the Talk to us lead
+alert keeps Reply-To = the prospect (no ticket, no Mission Control reply for
+leads; W21's #2145 edits that function); #2157's forwarded copy is W21's.

@@ -53,6 +53,10 @@ LOOKBACK_HOURS = 6
 MAX_PER_TICK = 20
 HTTP_TIMEOUT = httpx.Timeout(20.0)
 MC_LINK = "https://system.mysolutionist.app/?view=platform-support"
+# The first line of every team alert (M-11 re-check D5): an answer typed
+# into the email would go from the person's own mailbox (Kevin's Gmail, his
+# wife's address), which the church should never see.
+REPLY_FROM_MC = "Reply from Mission Control so it comes from info@ and stays on the ticket"
 
 # Phrases, on word boundaries (M-11 review): single words over-pushed in a
 # church's own language. "card" is also a guest card, a connect card and the
@@ -123,7 +127,10 @@ def pages_team(severity: str) -> bool:
 async def _staff_user_ids(c: httpx.AsyncClient) -> List[str]:
     """The login ids of the active support team, the platform owner left
     out (he hears through dev_alerts). Matched by email against the auth
-    users; a person who hasn't signed up yet simply has no phone to reach."""
+    users; a person who hasn't signed up yet simply has no phone to reach.
+    Only a CONFIRMED address counts (M-11 re-check must-fix 1, the same
+    rule as the staff door): an unconfirmed login that merely typed a team
+    address never gets a ticket on its phone."""
     try:
         rows = await sr._sb_get(c, "support_team", {"active": "eq.true", "select": "email"})
     except Exception as e:
@@ -148,7 +155,8 @@ async def _staff_user_ids(c: httpx.AsyncClient) -> List[str]:
         users = body.get("users", body) if isinstance(body, dict) else body
         for u in users or []:
             e = (u.get("email") or "").strip().lower()
-            if e in want and u.get("id"):
+            confirmed = u.get("email_confirmed_at") or u.get("confirmed_at")
+            if e in want and u.get("id") and confirmed:
                 found[e] = u["id"]
         if len(found) == len(want) or len(users or []) < 1000:
             break
@@ -188,6 +196,8 @@ def team_email(ticket: Dict[str, Any], facts: Dict[str, Any], *, severity: str,
     subject = f"{flag}New ticket from {name} ({plan}): {(ticket.get('subject') or '')[:80]}"
     about = {"money": "Money", "account": "Their account"}.get(topic or "", "")
     lines = [
+        f"{REPLY_FROM_MC}: {MC_LINK}",
+        "",
         f"{name} wrote in.",
         "",
         f"Who: {name} · {kind} · {plan}",
@@ -199,8 +209,7 @@ def team_email(ticket: Dict[str, Any], facts: Dict[str, Any], *, severity: str,
         "",
         _plain(ticket.get("message") or "", 2000),
         "",
-        f"Answer it in Mission Control, Support Tickets, so the answer stays on their ticket: {MC_LINK}",
-        "Replying to this email writes to them directly.",
+        f"{REPLY_FROM_MC}. Replying to this email goes to info@, not to them.",
     ]
     return {"subject": subject[:150], "body": "\n".join(lines)}
 
@@ -222,9 +231,11 @@ async def _team_emails(c: httpx.AsyncClient) -> List[str]:
 
 
 async def _email_team(c: httpx.AsyncClient, ticket_id: str,
-                      mail: Dict[str, str], reply_to: Optional[str] = None) -> int:
-    """reply_to: the person who wrote in (Kevin, 2026-11-28: replies go to
-    the church, not info@). info@ only when we can't tell who wrote."""
+                      mail: Dict[str, str]) -> int:
+    """Reply-To is info@, never the church (M-11 re-check D5): a reply typed
+    into this email would leave from the person's own mailbox. The answer
+    that reaches the church goes from Mission Control, as info@, on the
+    ticket. No inbound address writes an emailed reply onto a ticket yet."""
     from email_sender import send_via_resend
     from platform_addresses import public_contact_email
     sent = 0
@@ -234,7 +245,7 @@ async def _email_team(c: httpx.AsyncClient, ticket_id: str,
                 to_email=to, to_name=None,
                 from_email=os.environ.get("RESEND_FROM_EMAIL") or "noreply@mysolutionist.app",
                 from_name="Solutionist Support", subject=mail["subject"],
-                body=mail["body"], reply_to=reply_to or public_contact_email(),
+                body=mail["body"], reply_to=public_contact_email(),
                 idempotency_key=f"support-heard-{ticket_id}-{to}")
             sent += 1
         except Exception as e:
@@ -336,13 +347,9 @@ async def hear(c: httpx.AsyncClient, ticket: Dict[str, Any],
         logger.warning(f"we-got-it failed for {ticket['id']}: {e}")
         out["told_them"] = False
     try:
-        try:
-            filer = await sr._recipient_email(c, ticket)
-        except Exception:
-            filer = None
         out["team_emails"] = await _email_team(
             c, ticket["id"], team_email(ticket, facts, severity=severity,
-                                        topic=topic, words=words), reply_to=filer)
+                                        topic=topic, words=words))
     except Exception as e:
         logger.warning(f"team alert failed for {ticket['id']}: {e}")
         out["team_emails"] = 0

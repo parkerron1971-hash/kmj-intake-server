@@ -147,6 +147,32 @@ def test_the_team_email_names_the_church_its_plan_and_the_promise():
     assert "Church · Large Church" in mail["body"]
     assert "you'll hear from us by 2 PM today" in mail["body"]
     assert "<p" not in mail["body"]          # stays plain text
+    # M-11 re-check D5: the first line sends them to Mission Control.
+    assert mail["body"].splitlines()[0].startswith(
+        "Reply from Mission Control so it comes from info@ and stays on the ticket")
+    assert "writes to them directly" not in mail["body"]
+
+
+@pytest.mark.anyio
+async def test_the_team_alert_replies_to_info_not_the_church(monkeypatch):
+    """A reply typed into the alert must not leave from a personal mailbox
+    for the church: Reply-To is info@, whoever wrote in."""
+    import email_sender
+    from platform_addresses import public_contact_email
+    sent = []
+
+    async def fake_send(**kw):
+        sent.append(kw)
+        return {"id": "x"}
+
+    async def fake_emails(c):
+        return ["kevin@example.com", "dana@example.com"]
+
+    monkeypatch.setattr(email_sender, "send_via_resend", fake_send)
+    monkeypatch.setattr(sh, "_team_emails", fake_emails)
+    n = await sh._email_team(None, TICKET, {"subject": "s", "body": "b"})
+    assert n == 2
+    assert {m["reply_to"] for m in sent} == {public_contact_email()}
 
 
 def _ticket(**kw):
@@ -167,8 +193,8 @@ async def test_a_new_ticket_is_heard_once(monkeypatch):
         said.append((author, body, kind, email))
         return {}
 
-    async def fake_team(c, ticket_id, mail, reply_to=None):
-        mails.append({**mail, "reply_to": reply_to})
+    async def fake_team(c, ticket_id, mail):
+        mails.append(mail)
         return 2
 
     async def fake_push(c, ticket, facts, severity, topic, *, now=None):
@@ -190,7 +216,7 @@ async def test_a_new_ticket_is_heard_once(monkeypatch):
                      "received", True)]
     assert out["team_emails"] == 2 and len(mails) == 1
     # Replying to the alert reaches the church, not info@ (Kevin, 2026-11-28).
-    assert mails[0]["reply_to"] == "pastor@church.org"
+    assert mails[0]["body"].startswith("Reply from Mission Control")
     assert pushes == [("blocker", "money")]      # "double charged" is a blocker phrase
 
     async def lost(c, ticket, patch):
@@ -353,15 +379,19 @@ async def test_staff_phones_leave_the_owner_out(monkeypatch):
     from lead_admin import PLATFORM_OWNER_EMAIL
 
     async def fake_get(c, path, params):
-        return [{"email": PLATFORM_OWNER_EMAIL}, {"email": "Dana@Example.com"}]
+        return [{"email": PLATFORM_OWNER_EMAIL}, {"email": "Dana@Example.com"},
+                {"email": "lee@example.com"}]
 
     class R:
         status_code = 200
 
         def json(self):
-            return {"users": [{"id": "u-owner", "email": PLATFORM_OWNER_EMAIL},
-                              {"id": "u-dana", "email": "dana@example.com"},
-                              {"id": "u-x", "email": "someone@church.org"}]}
+            ok = "2026-11-01T00:00:00Z"
+            return {"users": [{"id": "u-owner", "email": PLATFORM_OWNER_EMAIL, "email_confirmed_at": ok},
+                              {"id": "u-dana", "email": "dana@example.com", "email_confirmed_at": ok},
+                              # on the team, but the address was never confirmed
+                              {"id": "u-lee", "email": "lee@example.com", "email_confirmed_at": None},
+                              {"id": "u-x", "email": "someone@church.org", "email_confirmed_at": ok}]}
 
     class C:
         async def get(self, url, headers=None, params=None):
