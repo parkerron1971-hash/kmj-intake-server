@@ -31,3 +31,14 @@ pinned in the test) and `check(..., seeded=)` reports any gap outside it as
 `unseeded`; the test pins the exact `skip_prefixes`. Closing a gap is now
 only moving its route to `verbs`: no number in the test changes.
 `__tests__/test_chief_impact.py`: 30 pass.
+
+2026-11-29, after #2140 and #2141 merged:
+- Brought main in, and moved the three routes Chief now does from `gaps`
+  to `verbs`:
+  - `PUT /church/groups/{group_id}/leads` → set_group_lead,
+    add_group_co_leader, set_group_answers_to;
+  - `PUT /worship/team/{member_id}` → give_sunday_role,
+    take_back_sunday_role;
+  - `PUT /worship/services/{service_id}/live-ok` → open_sunday_live_changes.
+- The step-4 NEXT notes now say what is Chief's and what stays the page's.
+- The frozen seeded list is unchanged: the gaps only shrink.

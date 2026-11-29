@@ -163,13 +163,23 @@
   "PUT /business-track/{business_id}/client-sources": "save_business_phase",
   "PUT /church/duties/{duty}": "move_duty",
   "PUT /church/duty-days": "set_my_day",
+  "PUT /church/groups/{group_id}/leads": [
+   "set_group_lead",
+   "add_group_co_leader",
+   "set_group_answers_to"
+  ],
   "PUT /church/jobs/person": "set_job_description",
   "PUT /church/jobs/{key}": "save_church_job",
   "PUT /church/map/answers-to": "apply_map_change",
   "PUT /church/map/departments": "apply_map_change",
   "PUT /church/map/settings": "apply_map_change",
   "PUT /church/sheet": "move_duty",
-  "PUT /offers/{business_id}/referral": "set_refer_a_friend"
+  "PUT /offers/{business_id}/referral": "set_refer_a_friend",
+  "PUT /worship/services/{service_id}/live-ok": "open_sunday_live_changes",
+  "PUT /worship/team/{member_id}": [
+   "give_sunday_role",
+   "take_back_sunday_role"
+  ]
  },
  "not_for_chief": {
   "_why": "Chief should never do these. A reason a reviewer can read: 'later' or 'todo' fails the check.",
@@ -190,8 +200,8 @@
  },
  "gaps": {
   "_next": [
-   "Step 4, M-8 (every group has a leader): PUT /church/groups/{group_id}/leads (a group's lead and co-leaders), POST /church/leaders + DELETE /church/leaders/{role_id} (ask a member to take a role, take it back), POST /church/leaders/team-moves/apply, POST /worship/ministries/leader-matches/apply. Also check PUT /church/map/answers-to: the scan maps it to apply_map_change; confirm that verb can set who a group answers to.",
-   "Step 4, M-7 (one Sunday hub): PUT /worship/team/{member_id} (a person's Sunday roles), POST /worship/team/invite, PUT /worship/team-areas (whose each kind of plan item is), PUT /worship/services/{service_id}/live-ok (the pastor opens a Sunday for live changes), PUT /worship/service-word ('This Sunday' or 'Next service')."
+   "Step 4, M-8 (every group has a leader): PUT /church/groups/{group_id}/leads is Chief's (set_group_lead, add_group_co_leader, set_group_answers_to; #2140). Still the page's: POST /church/leaders + DELETE /church/leaders/{role_id} (ask a member to take a role, take it back), POST /church/leaders/team-moves/apply, POST /worship/ministries/leader-matches/apply. Also check PUT /church/map/answers-to: the scan maps it to apply_map_change; confirm that verb can set who a group answers to.",
+   "Step 4, M-7 (one Sunday hub): PUT /worship/team/{member_id} and PUT /worship/services/{service_id}/live-ok are Chief's (give_sunday_role, take_back_sunday_role, open_sunday_live_changes; #2141). Still the hub's: POST /worship/team/invite, PUT /worship/team-areas (whose each kind of plan item is), PUT /worship/service-word ('This Sunday' or 'Next service')."
   ],
   "_why": "Routes Chief can't do yet, seeded 2026-11-28. Only shrinks: a new route gets a verb or a not_for_chief reason, never a place here.",
   "/academy-slides": [
@@ -412,8 +422,7 @@
   ],
   "/church/groups": [
    "POST /church/groups/remind",
-   "POST /church/groups/word",
-   "PUT /church/groups/{group_id}/leads"
+   "POST /church/groups/word"
   ],
   "/church/guest-calls": [
    "PUT /church/guest-calls/{business_id}"
@@ -1130,10 +1139,8 @@
    "PUT /worship/screens/{screen_id}",
    "PUT /worship/service-word",
    "PUT /worship/services/{service_id}",
-   "PUT /worship/services/{service_id}/live-ok",
    "PUT /worship/songs/{song_id}",
-   "PUT /worship/team-areas",
-   "PUT /worship/team/{member_id}"
+   "PUT /worship/team-areas"
   ],
   "/year-funds": [
    "DELETE /year-funds/{fund_id}"
