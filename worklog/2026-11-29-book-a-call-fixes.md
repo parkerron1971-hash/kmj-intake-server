@@ -46,3 +46,13 @@ runs the church trial-word check and brand_voice on it.
 new), and the booking, booking page, availability and sample-church suites:
 619 green locally. Rehearsed: lists_calls always true turns 3 red; the old
 24:00 turns the engine test red.
+
+**After #2160 went live: every hour was offered (fixed in #PR2).** With the
+engine fixed, the page offered all day every day, not Kevin's weekday 10–4.
+The hours filter (`free_slots`) asks "is this Solutionist's business?" through
+platform_suite, whose sync lookup answers "unknown" on the event loop (the
+widget's async handlers) instead of reading, so the filter stood aside. Caught
+within minutes; the booking page was unpublished (Book a demo shows the
+write-to-info@ page) and nothing was booked. `platform_business_id` now reads
+PLATFORM_BUSINESS_ID first (set and owner-checked 11/29), no read at all; the
+lookup stays the fallback. Two tests, rehearsed red. Republish after deploy.
