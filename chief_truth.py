@@ -2777,6 +2777,8 @@ are not evidence: do not assume they are empty or infer absence from this subset
 A source with rows_omitted holds only the rows that match this sentence: it supports
 what those rows say, never a total, ranking or absence. Completed actions
 are never supported in this lane. If multiple sources are needed, return false.
+A capability source (system:chief_actions) supports only a sentence about what Chief can
+do or offers to do, never that anything ran, how a record stands, or a name or number.
 Pure suggestions or conversational remarks may use empty source_id and quote,
 but a factual premise inside a suggestion still needs evidence. No explanation."""
 
@@ -2928,6 +2930,32 @@ def _stream_review_sources(sources, sentence, preceding, message):
     return selected, [sid for sid in valid if sid not in selected]
 
 
+def _offer_only(sentence):
+    """A sentence the list of actions alone may back in the early check: Chief's own "I can" or offer, and
+    nothing about the records in it. The early check reviews a whole sentence as ONE claim, so "Minnie leads
+    prayer, and I can ask her" or "Your count is open, so I can record the gifts" must never pass on the
+    "I can" (said early, it cannot be taken back)."""
+    s = sentence or ''
+    return bool(_OWN_ABILITY.search(s)) and not (
+        _DONE_CLAIM.search(_asserted_text(s)) or has_completion_claim(s) or _STATE_CLAIM.search(s)
+        or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _fast_lane_names(s)
+        or _weather_assertions(s))
+
+
+def _early_capability(sentence):
+    """The list of actions for the early check, for a sentence that only says what Chief can do (Kevin's call,
+    2026-11-28: "For a leader role, I can ask the person." was not_supported early, because the list was only
+    ever given to the full review, so the rest of the answer waited 4-5 s for it). None otherwise."""
+    if not _offer_only(sentence):
+        return None
+    try:
+        import chief_areas
+        text = actions_capability(sentence, chief_areas.TURN.get())
+    except Exception:  # noqa: BLE001 — no list is today's early check
+        return None
+    return {'kind': 'capability', 'complete': True, 'text': text} if text else None
+
+
 def _prefix_review_diagnostic(reason, **counts):
     """Why early speech waited, without logging sentence or record contents."""
     import chief_request_timing
@@ -2955,9 +2983,12 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         return False
     sentence = sentences[-1]
     preceding = ' '.join(sentences[:-1])
+    capability = _early_capability(sentence)
     sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
-    if sources is None:
+    if sources is None and capability is None:
         return False
+    if capability is not None:
+        sources = {**(sources or {}), 'system:chief_actions': capability}
     turn = _turn.get()
     payload = {'owner_message': (message or '')[:1200], 'preceding_text': preceding,
                'sentence': sentence, 'sources': sources, 'omitted_sources': omitted,
@@ -2991,6 +3022,9 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         return safe
     if sid not in sources or not quote:
         _prefix_review_diagnostic('missing_citation')
+        return False
+    if sid == 'system:chief_actions' and not _offer_only(sentence):
+        _prefix_review_diagnostic('capability_not_an_offer')
         return False
     if _UNPROVABLE_STATE.search(sentence) and not sources[sid].get('complete'):
         _prefix_review_diagnostic('incomplete_source')
