@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -51,17 +52,36 @@ MAX_PER_TICK = 20
 HTTP_TIMEOUT = httpx.Timeout(20.0)
 MC_LINK = "https://system.mysolutionist.app/?view=platform-support"
 
-_MONEY_WORDS = (
-    "charge", "charged", "refund", "card", "invoice", "billing", "bill ",
-    "payment", "payout", "payroll", "subscription", "price", "giving",
-    "donation", "tithe", "deposit", "bank", "stripe", "founding",
-)
-_ACCOUNT_WORDS = (
-    "sign in", "signin", "log in", "login", "password", "locked out",
-    "can't get in", "cant get in", "delete my account", "delete our account",
-    "close my account", "cancel", "export", "owner", "transfer the account",
-    "two-factor", "2fa", "verification code", "sees too much", "see everything",
-)
+# Phrases, on word boundaries (M-11 review): single words over-pushed in a
+# church's own language. "card" is also a guest card, a connect card and the
+# Sunday card on Home; "owner" is also a group owner; "cancel" is also
+# "cancel the event"; "giving" is also "set up a giving page". So money
+# means the church's own money moving or going wrong, and account means
+# getting in, who owns it, or ending it.
+_MONEY = tuple(re.compile(p) for p in (
+    r"\bcharged?\b", r"\bcharges\b", r"\bdouble[- ]?charged\b", r"\brefunds?\b",
+    r"\binvoices?\b", r"\bbilling\b", r"\bbilled\b", r"\bpayments?\b",
+    r"\bpayouts?\b", r"\bpayroll\b", r"\bsubscriptions?\b", r"\b(?:my|our) plan\b",
+    r"\bpric(?:e|es|ing)\b", r"\bfounding price\b", r"\bdeposits?\b", r"\bbank\b",
+    r"\bstripe\b",
+    r"\b(?:my|our|the) (?:credit |debit )?card (?:was |is |got |keeps )?(?:declined|charged|failed|expired|rejected)\b",
+    r"\bcard (?:was |is |got )?declined\b", r"\b(?:credit|debit) card\b", r"\b(?:my|our) card\b",
+    r"\bgiving (?:is |was )?(?:down|missing|wrong|broken|not working)\b",
+    r"\bgiving (?:isn'?t|is not|won'?t|doesn'?t|didn'?t) (?:work|working|load|show|go through)\b",
+    r"\b(?:gifts?|donations?|tithes?) (?:are |is |were |was )?(?:missing|wrong|not showing|gone)\b",
+))
+_ACCOUNT = tuple(re.compile(p) for p in (
+    r"\b(?:can'?t|cannot|can not|unable to|won'?t let me) (?:sign|log) ?in\b",
+    r"\b(?:sign|log)[- ]?in (?:problem|issue|error|isn'?t working|not working|fails?)\b",
+    r"\bpassword\b", r"\blocked out\b", r"\bcan'?t get in\b",
+    r"\b(?:delete|close|remove) (?:my|our) (?:account|church|business|data)\b",
+    r"\bcancel (?:my|our|the) (?:plan|subscription|account|membership with you)\b",
+    r"\bexport (?:my|our|all) (?:data|records|information)\b",
+    r"\b(?:account|church|business) owner\b", r"\bchange (?:the )?owner\b",
+    r"\btransfer (?:the )?(?:account|ownership)\b",
+    r"\btwo[- ]factor\b", r"\b2fa\b", r"\bverification code\b",
+    r"\bsees? too much\b", r"\bsees? everything\b",
+))
 
 
 def enabled() -> bool:
@@ -73,10 +93,11 @@ def topic_of(ticket: Dict[str, Any]) -> Optional[str]:
     it must cost nothing and give the same answer twice."""
     if (ticket.get("category") or "").lower() == "billing":
         return "money"
-    text = f" {ticket.get('subject') or ''} {ticket.get('message') or ''} ".lower()
-    if any(w in text for w in _ACCOUNT_WORDS):
+    text = f"{ticket.get('subject') or ''} {ticket.get('message') or ''}".lower()
+    text = text.replace("’", "'")
+    if any(p.search(text) for p in _ACCOUNT):
         return "account"
-    if any(w in text for w in _MONEY_WORDS):
+    if any(p.search(text) for p in _MONEY):
         return "money"
     return None
 

@@ -106,8 +106,17 @@ def test_the_table_reads_plainly():
     ({"category": "billing", "subject": "x", "message": "y"}, "money"),
     ({"category": "question", "subject": "Giving payout", "message": "when"}, "money"),
     ({"category": "question", "subject": "Help", "message": "I can't sign in"}, "account"),
-    ({"category": "question", "subject": "Cancel", "message": "how do we cancel"}, "account"),
+    ({"category": "question", "subject": "Cancel", "message": "how do we cancel our subscription"}, "account"),
     ({"category": "question", "subject": "Where is the calendar", "message": "?"}, None),
+    ({"category": "question", "subject": "Card", "message": "our card was declined"}, "money"),
+    ({"category": "question", "subject": "Giving", "message": "giving is down this morning"}, "money"),
+    ({"category": "question", "subject": "Login", "message": "I can’t log in"}, "account"),
+    # Church words that are not money or the account (M-11 review).
+    ({"category": "question", "subject": "Guest card", "message": "where do guests fill in the connect card"}, None),
+    ({"category": "question", "subject": "Sunday card", "message": "the Sunday card on Home is blank"}, None),
+    ({"category": "question", "subject": "Groups", "message": "can the group owner add people"}, None),
+    ({"category": "question", "subject": "Events", "message": "how do I cancel the event on Friday"}, None),
+    ({"category": "question", "subject": "Giving page", "message": "how do I set up a giving page"}, None),
 ])
 def test_topic(ticket, topic):
     assert sh.topic_of(ticket) == topic
