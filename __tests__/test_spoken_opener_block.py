@@ -52,9 +52,12 @@ def test_block_collapses_whitespace_and_caps_length():
 def test_request_carries_the_field_and_the_voice_lane_appends_it():
     assert "spoken_opener" in cos.ChatRequest.model_fields
     src = chief_source()
-    # Appended right after the voice delivery block, on the voice lane only.
+    # Appended right after the voice delivery block, on the voice lane only. Under CHIEF_FLOW the
+    # delivery block is its discretion twin (chief_conversation_cues, M-9); off, today's block.
     m = re.search(
-        r'if lane == "voice":\s*\n\s*system = system \+ chief_models\.VOICE_DELIVERY_BLOCK\s*\n'
+        r'if lane == "voice":\s*\n(?:\s*#.*\n)*'
+        r'\s*system = system \+ \(chief_conversation_cues\.VOICE_DELIVERY_BLOCK_FLOW if _flow_on\s*'
+        r'else chief_models\.VOICE_DELIVERY_BLOCK\)\s*\n'
         r'(?:\s*#.*\n)*\s*system = system \+ _spoken_opener_block\(req\.spoken_opener\)',
         src)
     assert m, "the opener block must ride the voice lane's delivery block"
