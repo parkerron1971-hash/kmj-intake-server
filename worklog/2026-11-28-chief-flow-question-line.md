@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin said GO on M-9, step 2 E: "the failure line for a question: YES, with your wording"'
 status: waiting on Kevin
-prs: [kmj-intake-server#PR_E]
+prs: [kmj-intake-server#2137]
 migrations: []
 left_undone:
   - "Off until Kevin test-calls it (CHIEF_FLOW=owner, then on)"
