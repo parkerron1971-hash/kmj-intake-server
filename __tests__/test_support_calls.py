@@ -207,6 +207,7 @@ def _staff_client(monkeypatch):
     row = {"id": "33333333-3333-3333-3333-333333333333", "name": "Dana",
            "email": "helper@example.com", "active": True}
     monkeypatch.setattr(support_staff, "staff_row", lambda e: row if e == row["email"] else None)
+    monkeypatch.setattr(support_staff, "confirmed_email", lambda uid: row["email"])
     app = FastAPI()
     app.include_router(sc.router)
     app.dependency_overrides[auth_supabase.require_user] = lambda: auth_supabase.AuthedUser(
@@ -225,6 +226,19 @@ def test_staff_set_their_own_hours_only(monkeypatch):
     assert client.put(f"/platform/support/team/{PLATFORM}/hours", json=hours).status_code == 403
     assert len(writes) == 1 and row["id"] in writes[0][0]
     assert client.post("/platform/support/calls/setup").status_code == 403
+
+
+def test_an_unconfirmed_team_address_opens_no_calls_page(monkeypatch):
+    """M-11 re-check must-fix 1: on the list but the login's address not
+    confirmed (or a different one confirmed) is not staff here either."""
+    import support_staff
+    client, row = _staff_client(monkeypatch)
+    for confirmed in (None, "someone-else@example.com"):
+        monkeypatch.setattr(support_staff, "confirmed_email", lambda uid, c=confirmed: c)
+        assert client.get("/platform/support/calls").status_code == 403
+        assert client.get("/platform/support/calls/bookings").status_code == 403
+        assert client.put(f"/platform/support/team/{row['id']}/hours",
+                          json={"weekly": {}}).status_code == 403
 
 
 def test_the_bookings_list_shows_whats_coming(monkeypatch):
@@ -251,3 +265,4 @@ def test_the_staff_check_is_the_same_file_as_the_support_team_change():
     the second merge conflicts; this pins the shape both rely on."""
     import support_staff
     assert hasattr(support_staff, "require_support") and hasattr(support_staff, "SupportUser")
+    assert hasattr(support_staff, "confirmed_email") and hasattr(support_staff, "staff_for")
