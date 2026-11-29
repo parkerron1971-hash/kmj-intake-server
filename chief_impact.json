@@ -183,7 +183,10 @@
   "POST /link/wallet/{business_id}/complete": "a wallet's passkey approval only the owner can give (Link's own page)",
   "POST /lane/wallet/{business_id}/verify": "a wallet's passkey approval only the owner can give",
   "POST /agentcard/wallet/{business_id}/verify": "a wallet's passkey approval only the owner can give (Agentcard's own page)",
-  "POST /agentcard/wallet/{business_id}/confirm": "confirming a purchase is the owner's own step; Chief only prepares the cart"
+  "POST /agentcard/wallet/{business_id}/confirm": "confirming a purchase is the owner's own step; Chief only prepares the cart",
+  "POST /platform/support/tickets/{ticket_id}/reply": "Solutionist's own support team answering a ticket in the support queue, not a practitioner's work in their business",
+  "POST /platform/support/tickets/{ticket_id}/triage": "Solutionist's own support team sorting a ticket in the support queue, not a practitioner's work in their business",
+  "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business"
  },
  "gaps": {
   "_next": [

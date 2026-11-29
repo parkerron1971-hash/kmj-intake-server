@@ -93,7 +93,10 @@ Frontend (`solutionist-studio`):
   new write route until `chief_impact.json` maps it to a write verb or gives a `not_for_chief`
   reason. `gaps` only shrinks: this desk works it down. `python scripts/chief_impact_tool.py report`
   lists them by area (step 4 of M-9 first), and `suggest <area>` names the verbs that already
-  reach the same code. Moving a route to `verbs` lowers `SEEDED_GAPS` in the test.
+  reach the same code. Moving a route to `verbs` needs no test change: every gap must be one of
+  the frozen 2026-11-28 seed (`chief_impact_seeded_gaps.txt`, never edited), so a gap can be
+  removed but never added or swapped. A `not_for_chief` reason is more than 15 characters and
+  three words, never a placeholder; a new `skip_prefixes` entry is a change to the test's pinned set.
 
 ## 4. Traps already hit
 

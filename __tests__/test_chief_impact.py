@@ -3,8 +3,10 @@ Chief verb or says why Chief should never do it (chief_impact.py, M-9 step 3).
 
 A new route fails here until its PR teaches Chief (a verb, then the route
 under "verbs" in chief_impact.json) or opts it out with a reason
-("not_for_chief"). Today's gaps are seeded and only shrink. The last test
+("not_for_chief"). Today's gaps are seeded and only shrink: every gap is one
+of the frozen seed's routes (chief_impact_seeded_gaps.txt). The last test
 prints the gap report into the CI log for the chief desk."""
+import hashlib
 import json
 import pathlib
 import sys
@@ -16,9 +18,19 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 import chief_impact as CI  # noqa: E402
 
-# Today's gaps (2026-11-28). This number only goes down: when Chief learns a
-# route, move it from gaps to verbs and lower this. A new route never goes in gaps.
+# The gaps as seeded on 2026-11-28 (the cross-review's M5). A count alone let a PR delete one gap and add its
+# own new route as a gap, so the seed's routes are frozen in chief_impact_seeded_gaps.txt and every gap must be
+# one of them. When Chief learns a route, move it from gaps to verbs: nothing here changes. These two lines pin
+# the frozen file itself, so it can't grow a route quietly. They never change.
 SEEDED_GAPS = 672
+SEEDED_SHA256 = "796bea7913419d757e14233bc781def8bc59929c7fbc5e3397c3e2da016eef8d"
+
+# The exact skip_prefixes (the cross-review's M6). A prefix exempts a whole area from the check, so a new one
+# (say "/church/") is a reviewed change to this test, never just a line in the JSON.
+SKIP_PREFIXES = frozenset({
+    "/agents/chief/", "/chief/", "/chief-proposals/", "/chief-suggestions/", "/ai/proxy", "/ai/whisper/", "/mcp/",
+    "/connected-ai/", "/agent-coordination", "/telemetry/", "/push/", "/updates/seen", "/auth/", "/director/_diag/",
+})
 
 HOW_TO_FIX = (
     "\n\nEach of these is new, and Chief can't do it. In the same PR, either:\n"
@@ -53,19 +65,41 @@ def verbs():
 
 def test_every_write_route_a_login_can_call_is_placed(app, data, verbs):
     handlers, known, effect = verbs
-    got = CI.check(app, data, handlers=handlers, known=known, effect_of=effect)
+    got = CI.check(app, data, handlers=handlers, known=known, effect_of=effect, seeded=CI.seeded_gaps())
     assert not got["new"], "\n  ".join(["New write routes with no Chief verb and no reason:"] + got["new"]) + HOW_TO_FIX
     assert not got["twice"], f"In more than one list (pick one): {got['twice']}"
     assert not got["gone"], f"The app no longer has these; delete their lines from chief_impact.json: {got['gone']}"
     assert not got["bad_verb"], f"Mapped to a verb Chief doesn't have as a write: {got['bad_verb']}"
-    assert not got["no_reason"], f"not_for_chief needs a real reason ('later' isn't one): {got['no_reason']}"
+    assert not got["no_reason"], (f"not_for_chief needs a real reason (more than {CI.REASON_MIN_CHARS} characters, "
+                                  f"three words, not 'later' or 'TBD'): {got['no_reason']}")
+    assert not got["unseeded"], (
+        "\n  ".join(["In gaps but not in the 2026-11-28 seed (a gap can be removed, never added or swapped):"]
+                    + got["unseeded"]) + HOW_TO_FIX)
 
 
 def test_the_gaps_only_shrink(data):
-    n = len(CI._gap_keys(data))
-    assert n <= SEEDED_GAPS, (
-        f"chief_impact.json has {n} gaps; it was seeded with {SEEDED_GAPS} and only shrinks. A new route gets a "
-        "Chief verb or a not_for_chief reason, never a place in gaps." + HOW_TO_FIX)
+    gaps = CI._gap_keys(data)
+    extra = sorted(set(gaps) - CI.seeded_gaps())
+    assert not extra, (
+        "\n  ".join(["chief_impact.json has gaps that weren't in the 2026-11-28 seed (gaps only shrink: a new "
+                     "route gets a Chief verb or a not_for_chief reason, never a place in gaps):"] + extra)
+        + HOW_TO_FIX)
+    assert len(gaps) <= SEEDED_GAPS
+
+
+def test_the_seed_is_frozen():
+    text = CI.seeded_text()
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == SEEDED_SHA256, (
+        "chief_impact_seeded_gaps.txt changed. It is the 2026-11-28 seed and never changes: to close a gap, "
+        "move the route from gaps to verbs in chief_impact.json and leave this file alone.")
+    assert len(CI.seeded_gaps()) == SEEDED_GAPS
+
+
+def test_the_skip_prefixes_are_pinned(data):
+    got = {p for p in data["skip_prefixes"] if not p.startswith("_")}
+    assert got == SKIP_PREFIXES, (
+        f"skip_prefixes changed (added {sorted(got - SKIP_PREFIXES)}, removed {sorted(SKIP_PREFIXES - got)}). A "
+        "prefix exempts a whole area from the check: change SKIP_PREFIXES in this test in the same PR, for review.")
 
 
 def test_the_file_is_tidy(data):
@@ -73,7 +107,7 @@ def test_the_file_is_tidy(data):
         assert isinstance(data.get(section), dict), section
     for prefix, why in data["skip_prefixes"].items():
         if not prefix.startswith("_"):
-            assert prefix.startswith("/") and isinstance(why, str) and len(why) > 15, prefix
+            assert prefix.startswith("/") and CI.real_reason(why), prefix
     for area, keys in data["gaps"].items():
         if not area.startswith("_"):
             assert keys == sorted(keys) and all(CI.area_of(k.split(" ", 1)[1]) == area for k in keys), area
@@ -146,6 +180,42 @@ def test_a_new_route_fails_until_it_has_a_verb_or_a_reason():
     assert not any(ok.values())
     lazy = CI.check(a, _data(not_for_chief={"POST /church/groups/{group_id}/leads": "later"}))
     assert lazy["no_reason"] == ["POST /church/groups/{group_id}/leads"]
+
+
+@pytest.mark.parametrize("why", [".", "x", "no", "skip", "n.a.", "TBD.", "later.", "", "   ", None, 7,
+                                 "TBD - fix later, todo", "not for Chief yet.", "xxxxxxxxxxxxxxxxxxxx",
+                                 "skip skip skip skip", "n/a (see above)."])
+def test_a_lazy_reason_is_not_a_reason(why):
+    """The cross-review's M4: each of these passed the old pattern, or would have."""
+    assert not CI.real_reason(why)
+    got = CI.check(_small_app(), _data(not_for_chief={"POST /church/groups/{group_id}/leads": why}))
+    assert got["no_reason"] == ["POST /church/groups/{group_id}/leads"]
+
+
+def test_every_reason_in_the_file_is_real(data):
+    for section in ("skip_prefixes", "not_for_chief"):
+        for k, why in data[section].items():
+            if not k.startswith("_"):
+                assert CI.real_reason(why), f"{section}: {k}"
+
+
+def test_a_gap_cannot_be_swapped_for_a_new_route():
+    """The cross-review's M5: delete one seeded gap, add a new route as a gap: the count holds, the check fails."""
+    a = _small_app()
+    seeded = {"POST /church/old-gap"}
+    d = _data(gaps={"/church/groups": ["POST /church/groups/{group_id}/leads"]})
+    assert CI.check(a, d, seeded=seeded)["unseeded"] == ["POST /church/groups/{group_id}/leads"]
+    assert CI.check(a, d, seeded=seeded | {"POST /church/groups/{group_id}/leads"})["unseeded"] == []
+    assert CI.check(a, d)["unseeded"] == []          # no seed given: not checked
+
+
+def test_the_seed_file_reads_the_same_with_either_line_ending(tmp_path):
+    lf = tmp_path / "lf.txt"
+    crlf = tmp_path / "crlf.txt"
+    lf.write_bytes(b"# a comment\nPOST /a\nPUT /b\n")
+    crlf.write_bytes(b"# a comment\r\nPOST /a\r\nPUT /b\r\n")
+    assert CI.seeded_text(lf) == CI.seeded_text(crlf)
+    assert CI.seeded_gaps(lf) == {"POST /a", "PUT /b"}
 
 
 def test_a_mapped_verb_must_be_a_write_chief_has():

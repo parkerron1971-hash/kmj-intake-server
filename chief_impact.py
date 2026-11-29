@@ -19,13 +19,18 @@ in exactly one of
     verbs           the route → the Chief verb that does the same thing
                     (in ACTION_HANDLERS and action_registry)
     not_for_chief   the route → why Chief should never do it (a reason a
-                    reviewer can read; "later" is not a reason)
+                    reviewer can read: more than 15 characters and three
+                    words, not only placeholders like "later" or "TBD")
     gaps            today's routes Chief can't do yet (seeded 2026-11-28).
                     This list only shrinks: a new route never goes here.
+                    Every gap must be one of the seed's own routes
+                    (chief_impact_seeded_gaps.txt, frozen), so a gap can be
+                    removed but never added or swapped for a new route.
 
 So a new route fails CI until its PR maps it to a verb or opts it out with a
 reason, and the chief desk works `gaps` down (`python scripts/chief_impact_tool.py
-report`).
+report`). The test also pins the exact set of `skip_prefixes`: a new prefix
+exempts a whole area, so adding one is a reviewed change to the test.
 
 WHICH ROUTES. A write route (POST, PUT, PATCH, DELETE) on the app whose
 dependencies include a signed-in login (auth_supabase.require_user /
@@ -48,18 +53,50 @@ import re
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 FILE = pathlib.Path(__file__).with_name("chief_impact.json")
+SEEDED_FILE = pathlib.Path(__file__).with_name("chief_impact_seeded_gaps.txt")
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 
 # A login's dependencies (qualname tails), and the platform owner's gate.
 LOGIN_DEPS = ("require_user", "require_user_session", "authed_request", "business_access.<locals>._dep")
 OWNER_DEPS = ("require_owner",)
 
-# A reason has to say something: not empty, not "todo", not "later".
-_EMPTY_REASON = re.compile(r"^\s*(?:|todo|tbd|later|n/?a|none|-+|\?+)\s*$", re.I)
+# A reason has to say something a reviewer can read. The cross-review (M4) found ".", "x", "no", "skip",
+# "n.a.", "TBD." and "later." all passing the old pattern. Now: more than REASON_MIN_CHARS characters, at
+# least three words, and not only placeholder words once the punctuation is gone ("TBD - fix later, todo"
+# fails). skip_prefixes are held to the same rule (test_the_file_is_tidy).
+REASON_MIN_CHARS = 15
+REASON_MIN_WORDS = 3
+_LAZY_WORDS = frozenset({
+    "todo", "tbd", "tba", "tk", "later", "soon", "yet", "na", "n", "a", "none", "nothing", "skip", "skipped",
+    "no", "nope", "x", "xx", "xxx", "fix", "fixme", "wip", "pending", "unknown", "placeholder", "temp", "tmp",
+    "not", "for", "chief", "now", "ok", "idk", "misc", "other", "etc", "see", "above", "same", "reason", "why",
+    "because", "it", "is", "the", "this", "that", "to", "do", "done", "needed", "required", "needs", "review",
+})
+
+
+def real_reason(why: Any) -> bool:
+    """A reason a reviewer can read: not a placeholder (see _LAZY_WORDS)."""
+    if not isinstance(why, str):
+        return False
+    text = why.strip()
+    words = re.findall(r"[a-z0-9]+", text.casefold())
+    return (len(text) > REASON_MIN_CHARS and len(words) >= REASON_MIN_WORDS
+            and any(w not in _LAZY_WORDS for w in words))
 
 
 def load(path: Optional[pathlib.Path] = None) -> Dict[str, Any]:
     return json.loads((path or FILE).read_text(encoding="utf-8"))
+
+
+def seeded_text(path: Optional[pathlib.Path] = None) -> str:
+    """The frozen seed file, with LF line endings whatever the checkout did to them."""
+    return (path or SEEDED_FILE).read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def seeded_gaps(path: Optional[pathlib.Path] = None) -> frozenset:
+    """The routes gaps was seeded with (2026-11-28). gaps may only ever hold these."""
+    return frozenset(line.strip() for line in seeded_text(path).split("\n")
+                     if line.strip() and not line.lstrip().startswith("#"))
 
 
 def _deps(dependant: Any, out: set) -> set:
@@ -126,7 +163,8 @@ def _gap_keys(data: Dict[str, Any]) -> List[str]:
 
 def check(app: Any, data: Optional[Dict[str, Any]] = None, *, handlers: Optional[Iterable[str]] = None,
           known: Optional[Iterable[str]] = None,
-          effect_of: Optional[Callable[[str], Optional[str]]] = None) -> Dict[str, List[str]]:
+          effect_of: Optional[Callable[[str], Optional[str]]] = None,
+          seeded: Optional[Iterable[str]] = None) -> Dict[str, List[str]]:
     """What's wrong, by kind. Every list empty is a pass.
 
     new          a route in none of the three lists
@@ -134,7 +172,10 @@ def check(app: Any, data: Optional[Dict[str, Any]] = None, *, handlers: Optional
     gone         a listed route the app no longer has (delete the line)
     bad_verb     a mapped verb Chief doesn't have, the registry doesn't class,
                  or that isn't a write (a read or a navigate doesn't do it)
-    no_reason    a not_for_chief line with no real reason
+    no_reason    a not_for_chief line with no real reason (real_reason)
+    unseeded     a gap that isn't one of `seeded` (the frozen seed,
+                 seeded_gaps()): a new route put in gaps, or swapped in for
+                 one Chief learned. Only checked when `seeded` is given.
     """
     data = data if data is not None else load()
     routes = {r["key"] for r in in_scope(app, data)}
@@ -144,7 +185,8 @@ def check(app: Any, data: Optional[Dict[str, Any]] = None, *, handlers: Optional
     listed: Dict[str, int] = {}
     for k in list(verbs) + list(nope) + gaps:
         listed[k] = listed.get(k, 0) + 1
-    out: Dict[str, List[str]] = {"new": [], "twice": [], "gone": [], "bad_verb": [], "no_reason": []}
+    out: Dict[str, List[str]] = {"new": [], "twice": [], "gone": [], "bad_verb": [], "no_reason": [],
+                                 "unseeded": []}
     out["new"] = sorted(routes - set(listed))
     out["twice"] = sorted(k for k, n in listed.items() if n > 1)
     out["gone"] = sorted(set(listed) - routes)
@@ -157,7 +199,9 @@ def check(app: Any, data: Optional[Dict[str, Any]] = None, *, handlers: Optional
                     known is not None and verb not in known) or (
                     effect_of is not None and effect_of(verb) != "write"):
                 out["bad_verb"].append(f"{k} → {verb!r}")
-    out["no_reason"] = sorted(k for k, why in nope.items() if not isinstance(why, str) or _EMPTY_REASON.match(why))
+    out["no_reason"] = sorted(k for k, why in nope.items() if not real_reason(why))
+    if seeded is not None:
+        out["unseeded"] = sorted(set(gaps) - set(seeded))
     return out
 
 
