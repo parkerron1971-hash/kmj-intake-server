@@ -6,8 +6,9 @@ Not money, pricing and Stripe, platform settings, deploys or coupons.
 PLATFORM_OWNER_EMAIL stays the one owner.
 
 Guarded here:
-  - who is staff: an ACTIVE support_team row whose email is the login's;
-    off, removed, a different email, or a failed read is not (fails closed);
+  - who is staff: an ACTIVE support_team row whose email is the login's,
+    and the address Supabase CONFIRMED for that login (M-11 re-check);
+    off, removed, a different email, unconfirmed, or a failed read is not;
   - the owner is never read from the table;
   - the exact list of routes staff can reach (a new one is a decision);
   - owner-only routes stay owner-only for staff (403), tested by calling;
@@ -41,10 +42,21 @@ def _user(email):
 
 # ─── who counts ──────────────────────────────────────────────────────
 
+_REAL_CONFIRMED = ss.confirmed_email
+
+
+@pytest.fixture(autouse=True)
+def _confirmed(monkeypatch):
+    """By default the login's address is confirmed; the tests below that
+    are about confirmation set their own answer."""
+    monkeypatch.setattr(ss, "confirmed_email", lambda uid: STAFF_EMAIL)
+
+
 def test_the_owner_is_never_read_from_the_table(monkeypatch):
-    def boom(e):
+    def boom(*a):
         raise AssertionError("the owner must not depend on support_team")
     monkeypatch.setattr(ss, "staff_row", boom)
+    monkeypatch.setattr(ss, "confirmed_email", boom)
     assert ss.role_of(_user(PLATFORM_OWNER_EMAIL.upper())) == "owner"
     assert ss.require_support(_user(PLATFORM_OWNER_EMAIL)).is_owner
 
@@ -69,6 +81,39 @@ def test_staff_needs_an_active_row_with_the_same_email(monkeypatch):
         with pytest.raises(Exception) as e:
             ss.require_support(_user(STAFF_EMAIL))
         assert getattr(e.value, "status_code", None) == 403
+
+
+@pytest.mark.parametrize("confirmed", [None, "someone-else@example.com"])
+def test_staff_needs_the_address_confirmed(monkeypatch, confirmed):
+    """M-11 re-check must-fix 1: with email confirmation off in the
+    dashboard, whoever signed up first with a team address that had no
+    login yet must not be staff. Unconfirmed (None) or a different
+    confirmed address opens nothing."""
+    monkeypatch.setattr(ss, "staff_row", lambda e: STAFF_ROW if e == STAFF_EMAIL else None)
+    monkeypatch.setattr(ss, "confirmed_email", lambda uid: confirmed)
+    assert ss.role_of(_user(STAFF_EMAIL)) is None
+    with pytest.raises(Exception) as e:
+        ss.require_support(_user(STAFF_EMAIL))
+    assert getattr(e.value, "status_code", None) == 403
+
+
+def test_the_confirmed_check_is_the_office_logins_own(monkeypatch):
+    """Reused, not rewritten: business_users_router._confirmed_email."""
+    import business_users_router as bur
+    real = _REAL_CONFIRMED               # the function itself, not the stand-in
+    asked = []
+
+    def fake(uid):
+        asked.append(uid)
+        return STAFF_EMAIL
+    monkeypatch.setattr(bur, "_confirmed_email", fake)
+    assert real("u-1") == STAFF_EMAIL
+    assert asked == ["u-1"]
+
+    def broken(uid):
+        raise RuntimeError("auth down")
+    monkeypatch.setattr(bur, "_confirmed_email", broken)
+    assert real("u-1") is None          # fails closed
 
 
 def test_a_failed_read_is_not_staff(monkeypatch):
@@ -128,6 +173,7 @@ def test_these_stay_the_owners():
 
 def _app_as(email, monkeypatch):
     monkeypatch.setattr(ss, "staff_row", lambda e: STAFF_ROW if e == STAFF_EMAIL else None)
+    monkeypatch.setattr(ss, "confirmed_email", lambda uid: email)
     app = FastAPI()
     app.include_router(sr.router)
     app.dependency_overrides[auth_supabase.require_user] = lambda: _user(email)

@@ -8,9 +8,16 @@ things (money, pricing and Stripe, platform settings, deploys, coupons)
 unless he grants more later. PLATFORM_OWNER_EMAIL stays the one owner.
 
 Who counts as staff: a signed-in login (verified JWT, the same check
-require_owner trusts) whose email is on support_team and active. Kevin adds
-her by email in Mission Control; she signs in with her own login. Turning
-her off, or removing her, closes the door on her next request.
+require_owner trusts) whose email is on support_team and active, AND whose
+address Supabase has confirmed (M-11 re-check must-fix 1). Kevin adds her
+by email in Mission Control; she signs in with her own login. Turning her
+off, or removing her, closes the door on her next request.
+
+The confirmed check is the office-login door's own
+(business_users_router._confirmed_email, #2058): "an address someone merely
+typed opens nothing". Without it, with email confirmation switched off in
+the Supabase dashboard, whoever signed up first with a team address that
+had no login yet would be staff.
 
     require_support   FastAPI dependency: the owner, or active staff. 403
                       otherwise, the same status require_owner answers, so
@@ -77,21 +84,45 @@ def staff_row(email: Optional[str]) -> Optional[Dict[str, Any]]:
     return row
 
 
+def confirmed_email(user_id: Optional[str]) -> Optional[str]:
+    """The login's own address once Supabase has confirmed it, else None.
+    The office-login door's check, reused; fails closed."""
+    try:
+        from business_users_router import _confirmed_email
+        return _confirmed_email(str(user_id or ""))
+    except Exception as err:
+        logger.warning(f"confirmed email read failed: {type(err).__name__}")
+        return None
+
+
+def staff_for(user: Optional[AuthedUser]) -> Optional[Dict[str, Any]]:
+    """The support_team row when this login is staff: on the list, active,
+    and the same address Supabase confirmed for the login. One admin read,
+    only for someone already on the list."""
+    email = ((user.email if user else None) or "").strip().lower()
+    row = staff_row(email)
+    if not row:
+        return None
+    if confirmed_email(user.id) != email:
+        return None
+    return row
+
+
 def role_of(user: Optional[AuthedUser]) -> Optional[str]:
     email = ((user.email if user else None) or "").strip().lower()
     if not email:
         return None
     if email == PLATFORM_OWNER_EMAIL:
         return "owner"
-    return "staff" if staff_row(email) else None
+    return "staff" if staff_for(user) else None
 
 
 def require_support(user: AuthedUser = Depends(require_user)) -> SupportUser:
-    """The owner, or a person on the support team. 403 for anyone else."""
+    """The owner, or a confirmed person on the support team. 403 otherwise."""
     email = (user.email or "").strip().lower()
     if email and email == PLATFORM_OWNER_EMAIL:
         return SupportUser(id=user.id, email=email, role="owner", person=None)
-    row = staff_row(email)
+    row = staff_for(user)
     if row:
         return SupportUser(id=user.id, email=email, role="staff", person=row)
     raise HTTPException(

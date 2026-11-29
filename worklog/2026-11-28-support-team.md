@@ -28,3 +28,11 @@ church gets it; `triaged_by` records who), the team's names, `/platform/support/
 and read-only `/platform/support/accounts[/{id}]` (no amounts, no Stripe ids).
 `test_support_staff.py` pins the exact staff route list and calls the
 owner-only doors as staff (403); rehearsed by opening dispatch to staff (red).
+
+**M-11 re-check (W22) must-fix 1, 11/29: staff needs a CONFIRMED address.**
+`support_staff.staff_for` counts a login as staff only when its support_team
+row matches AND `confirmed_email(user.id)` (the office-login door's own
+`business_users_router._confirmed_email`, #2058) returns the same address.
+One admin read per staff request, only for someone already on the list; the
+owner path never reads. Fails closed. support_staff.py stays byte-identical in
+#2143 and #2151. Rehearsed: dropping the check turns the new tests red.
