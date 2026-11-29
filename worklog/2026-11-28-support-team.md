@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Through KAI, Kevin: support is Kevin today and his wife is joining; a small platform-level list of support people managed in Mission Control, owner-only with RLS; tickets can be assigned and the queue shows who has it, plus the church name, plan and type'
 status: in progress
-prs: []
+prs: [kmj-intake-server#2143]
 migrations: [supabase/APPLY-2026-11-28-support-team.sql (NOT APPLIED; apply after merge)]
 left_undone: ["the Mission Control screens (solutionist-studio, its own PR)", "new-ticket alerts and the instant reply use this list (support-heard, its own PR)"]
 decisions: ["support_team is platform-level and service-role only (RLS on, no policies); the owner manages it through /platform/support/team", "the assignment lives on support_triage (operator-only), never on the tenant-readable support_tickets", "removing a person lets go of their tickets (on delete set null); turning them off keeps their name on old tickets"]
