@@ -56,11 +56,15 @@ def test_the_promise(plan, church, blocker, at, words):
 
 def test_sunday_morning_says_monday_morning_for_a_church(monkeypatch):
     monkeypatch.delenv("SUPPORT_SUNDAY_MORNING", raising=False)
-    due, said = sp.promise_for("church_large", church=True, blocker=True,
+    due, said = sp.promise_for("church_large", church=True, blocker=False,
                                at=et(2026, 12, 6, 9))
     assert said == "Monday morning"
     assert due.astimezone(ET) == et(2026, 12, 7, 12)
     assert sp.sentence(said) == "We got this. You'll hear from us by Monday morning."
+    # A blocker is never told Monday morning (Kevin, 2026-11-28): urgent
+    # problems reach a person any time, Sundays included.
+    _, said = sp.promise_for("church_small", church=True, blocker=True, at=et(2026, 12, 6, 9))
+    assert said == "11 AM today (Eastern time)"
     # A practitioner on a Sunday morning keeps its own clock.
     _, said = sp.promise_for("practice", church=False, blocker=True, at=et(2026, 12, 6, 9))
     assert said == "1 PM today (Eastern time)"
@@ -163,14 +167,18 @@ async def test_a_new_ticket_is_heard_once(monkeypatch):
         said.append((author, body, kind, email))
         return {}
 
-    async def fake_team(c, ticket_id, mail):
-        mails.append(mail)
+    async def fake_team(c, ticket_id, mail, reply_to=None):
+        mails.append({**mail, "reply_to": reply_to})
         return 2
 
     async def fake_push(c, ticket, facts, severity, topic):
         pushes.append((severity, topic))
         return "pushed"
 
+    async def fake_filer(c, ticket):
+        return "pastor@church.org"
+
+    monkeypatch.setattr(sr, "_recipient_email", fake_filer)
     monkeypatch.setattr(sh, "_claim", fake_claim)
     monkeypatch.setattr(sr, "_append_message", fake_append)
     monkeypatch.setattr(sh, "_email_team", fake_team)
@@ -181,6 +189,8 @@ async def test_a_new_ticket_is_heard_once(monkeypatch):
     assert said == [("system", f"We got this. You'll hear from us by {out['words']}.",
                      "received", True)]
     assert out["team_emails"] == 2 and len(mails) == 1
+    # Replying to the alert reaches the church, not info@ (Kevin, 2026-11-28).
+    assert mails[0]["reply_to"] == "pastor@church.org"
     assert pushes == [("blocker", "money")]      # "double charged" is a blocker phrase
 
     async def lost(c, ticket, patch):
@@ -280,3 +290,57 @@ async def test_a_sample_church_is_never_greeted(monkeypatch):
     monkeypatch.setattr(sh, "hear", fake_hear)
     await sh.heard_tick()
     assert heard == ["t-real"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("severity,topic,staff_paged,level", [
+    ("blocker", None, True, "urgent"),
+    ("high", None, True, "urgent"),
+    ("normal", "money", False, "warn"),
+])
+async def test_urgent_reaches_kevin_and_the_team_any_time(monkeypatch, severity, topic, staff_paged, level):
+    """Kevin (2026-11-28): a phone alert to both him and his wife for urgent
+    or blocker tickets, through quiet hours. A money question that isn't
+    urgent reaches Kevin only, inside his quiet hours."""
+    import dev_alerts
+    seen, staff = {}, []
+
+    async def fake_raise(c, **kw):
+        seen.update(kw)
+        return "pushed"
+
+    async def fake_staff(c, title, body, tag):
+        staff.append(tag)
+        return 1
+
+    monkeypatch.setattr(dev_alerts, "raise_alert", fake_raise)
+    monkeypatch.setattr(sh, "_push_staff", fake_staff)
+    out = await sh._push_owner(None, _ticket(), {"plan_label": "Large Church"}, severity, topic)
+    assert seen["level"] == level
+    assert bool(staff) is staff_paged
+    if staff_paged:
+        assert "staff phones: 1" in out
+
+
+@pytest.mark.anyio
+async def test_staff_phones_leave_the_owner_out(monkeypatch):
+    from lead_admin import PLATFORM_OWNER_EMAIL
+
+    async def fake_get(c, path, params):
+        return [{"email": PLATFORM_OWNER_EMAIL}, {"email": "Dana@Example.com"}]
+
+    class R:
+        status_code = 200
+
+        def json(self):
+            return {"users": [{"id": "u-owner", "email": PLATFORM_OWNER_EMAIL},
+                              {"id": "u-dana", "email": "dana@example.com"},
+                              {"id": "u-x", "email": "someone@church.org"}]}
+
+    class C:
+        async def get(self, url, headers=None, params=None):
+            return R()
+
+    monkeypatch.setattr(sr, "_sb_get", fake_get)
+    monkeypatch.setattr(sr, "_service_headers", lambda: {})
+    assert await sh._staff_user_ids(C()) == ["u-dana"]

@@ -25,7 +25,9 @@ hours, 8 AM to 9 PM Eastern: a blocker at 2 AM is promised for 10 AM.
 SUNDAY MORNING (6 AM to 1 PM Eastern), for a church: the promise says
 "Monday morning", whatever the plan (Kevin: "Sunday mornings say Monday
 morning unless set otherwise"). SUPPORT_SUNDAY_MORNING=plan turns that off,
-and the plan's own clock applies on Sunday like any other day.
+and the plan's own clock applies on Sunday like any other day. A BLOCKER
+is never told Monday morning: urgent problems reach Kevin or his wife any
+time, Sundays included (Kevin, 2026-11-28), so it keeps the blocker clock.
 
 Pure: no I/O. promise_for() takes the time the ticket came in.
 """
@@ -175,7 +177,10 @@ def promise_for(plan: Optional[str], *, church: bool, blocker: bool,
     The words always finish the sentence "You'll hear from us by ...".
     """
     local = _local(at)
-    if church and _sunday_morning(local) and sunday_rule() == "monday_morning":
+    # A blocker keeps its own clock any day, Sunday morning included (Kevin,
+    # 2026-11-28: urgent problems reach Kevin or his wife any time).
+    if (church and not blocker and _sunday_morning(local)
+            and sunday_rule() == "monday_morning"):
         monday = (local + timedelta(days=1)).replace(
             hour=MONDAY_MORNING_HOUR, minute=0, second=0, microsecond=0)
         return monday.astimezone(timezone.utc), "Monday morning"

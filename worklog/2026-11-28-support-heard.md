@@ -22,3 +22,12 @@ blockers, high ones, and money or account topics. The Talk to us email
 promises from the same table and goes to the whole team. Kill switch
 `SUPPORT_HEARD=off`. Tests: `__tests__/test_support_heard.py`; the sample
 skip was rehearsed (removed it, the test went red).
+
+**After the M-11 review (Kevin's decisions).** Urgent (high) and blocker
+tickets page Kevin (dev_alerts level urgent, through quiet hours) AND every
+other active support person's phone (their own login's push, any time); a
+money or account question that isn't urgent still reaches Kevin only. A
+blocker keeps its own clock on a Sunday morning (never "Monday morning").
+Replying to the team's alert email reaches the church (Reply-To is the
+person who wrote in; info@ only when we can't tell). Money/account matching
+is phrases on word boundaries (the review's should-fix). No new switches.

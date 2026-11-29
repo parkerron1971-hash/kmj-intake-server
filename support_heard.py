@@ -106,6 +106,64 @@ def wants_phone(severity: str, topic: Optional[str]) -> bool:
     return severity in ("blocker", "high") or topic in ("money", "account")
 
 
+def urgent(severity: str) -> bool:
+    """Kevin (2026-11-28): "URGENT problems reach Kevin OR his wife any
+    time, Sundays included" -- a phone alert to both for urgent (high) or
+    blocker severity, through quiet hours. A money or account question
+    that isn't urgent still reaches Kevin's phone, inside his quiet hours."""
+    return severity in ("blocker", "high")
+
+
+async def _staff_user_ids(c: httpx.AsyncClient) -> List[str]:
+    """The login ids of the active support team, the platform owner left
+    out (he hears through dev_alerts). Matched by email against the auth
+    users; a person who hasn't signed up yet simply has no phone to reach."""
+    try:
+        rows = await sr._sb_get(c, "support_team", {"active": "eq.true", "select": "email"})
+    except Exception as e:
+        logger.warning(f"support team read failed: {e}")
+        return []
+    from lead_admin import PLATFORM_OWNER_EMAIL
+    want = {(r.get("email") or "").strip().lower() for r in rows} - {"", PLATFORM_OWNER_EMAIL}
+    if not want:
+        return []
+    found: Dict[str, str] = {}
+    base = sr.SUPABASE_URL.rstrip("/")
+    for page in range(1, 11):
+        try:
+            r = await c.get(f"{base}/auth/v1/admin/users", headers=sr._service_headers(),
+                            params={"page": str(page), "per_page": "1000"})
+        except Exception as e:
+            logger.warning(f"auth user read failed: {e}")
+            break
+        if r.status_code >= 400:
+            break
+        body = r.json()
+        users = body.get("users", body) if isinstance(body, dict) else body
+        for u in users or []:
+            e = (u.get("email") or "").strip().lower()
+            if e in want and u.get("id"):
+                found[e] = u["id"]
+        if len(found) == len(want) or len(users or []) < 1000:
+            break
+    return list(found.values())
+
+
+async def _push_staff(c: httpx.AsyncClient, title: str, body: str, tag: str) -> int:
+    """Phone alert to every support person but the owner, any time."""
+    import asyncio
+    import push_notifications
+    reached = 0
+    for uid in await _staff_user_ids(c):
+        try:
+            reached += await asyncio.to_thread(
+                push_notifications.send_to_user, uid, title=title[:90], body=body[:220],
+                nav="studio:platform-support", tag=tag)
+        except Exception as e:
+            logger.warning(f"staff push failed: {e}")
+    return reached
+
+
 def _plain(text: str, limit: int) -> str:
     """Their words in a plain-text email. A '<p' in what they typed would
     make the sender treat the whole body as markup."""
@@ -135,7 +193,8 @@ def team_email(ticket: Dict[str, Any], facts: Dict[str, Any], *, severity: str,
         "",
         _plain(ticket.get("message") or "", 2000),
         "",
-        f"Answer it in Mission Control, Support Tickets: {MC_LINK}",
+        f"Answer it in Mission Control, Support Tickets, so the answer stays on their ticket: {MC_LINK}",
+        "Replying to this email writes to them directly.",
     ]
     return {"subject": subject[:150], "body": "\n".join(lines)}
 
@@ -157,7 +216,9 @@ async def _team_emails(c: httpx.AsyncClient) -> List[str]:
 
 
 async def _email_team(c: httpx.AsyncClient, ticket_id: str,
-                      mail: Dict[str, str]) -> int:
+                      mail: Dict[str, str], reply_to: Optional[str] = None) -> int:
+    """reply_to: the person who wrote in (Kevin, 2026-11-28: replies go to
+    the church, not info@). info@ only when we can't tell who wrote."""
     from email_sender import send_via_resend
     from platform_addresses import public_contact_email
     sent = 0
@@ -167,7 +228,7 @@ async def _email_team(c: httpx.AsyncClient, ticket_id: str,
                 to_email=to, to_name=None,
                 from_email=os.environ.get("RESEND_FROM_EMAIL") or "noreply@mysolutionist.app",
                 from_name="Solutionist Support", subject=mail["subject"],
-                body=mail["body"], reply_to=public_contact_email(),
+                body=mail["body"], reply_to=reply_to or public_contact_email(),
                 idempotency_key=f"support-heard-{ticket_id}-{to}")
             sent += 1
         except Exception as e:
@@ -185,10 +246,14 @@ async def _push_owner(c: httpx.AsyncClient, ticket: Dict[str, Any],
         title = f"Ticket: {name} ({facts.get('plan_label') or 'no plan'})"
         body = (f"{severity.title()}" + (f", about {about}" if about else "") +
                 f": {(ticket.get('subject') or '')[:150]}")
-        return await dev_alerts.raise_alert(
+        outcome = await dev_alerts.raise_alert(
             c, source="support", kind=severity, key=f"ticket:{ticket['id']}",
-            level="urgent" if severity == "blocker" else "warn",
+            level="urgent" if urgent(severity) else "warn",
             title=title, body=body, nav="studio:platform-support")
+        if urgent(severity):
+            reached = await _push_staff(c, title, body, tag=f"support-ticket-{ticket['id']}")
+            outcome = f"{outcome}; staff phones: {reached}"
+        return outcome
     except Exception as e:
         logger.warning(f"owner push failed for {ticket.get('id')}: {e}")
         return "failed"
@@ -233,6 +298,8 @@ async def hear(c: httpx.AsyncClient, ticket: Dict[str, Any],
                                        ticket.get("message") or "")
     topic = topic_of(ticket)
     created = sq.parse_ts(ticket.get("created_at")) or now
+    # An urgent one reaches a person any day (Kevin, 2026-11-28), so a
+    # blocker keeps its own clock on a Sunday morning too.
     due, words = sp.promise_for(facts.get("plan"),
                                 church=facts.get("business_kind") == "church",
                                 blocker=severity == "blocker", at=created)
@@ -251,9 +318,13 @@ async def hear(c: httpx.AsyncClient, ticket: Dict[str, Any],
         logger.warning(f"we-got-it failed for {ticket['id']}: {e}")
         out["told_them"] = False
     try:
+        try:
+            filer = await sr._recipient_email(c, ticket)
+        except Exception:
+            filer = None
         out["team_emails"] = await _email_team(
             c, ticket["id"], team_email(ticket, facts, severity=severity,
-                                        topic=topic, words=words))
+                                        topic=topic, words=words), reply_to=filer)
     except Exception as e:
         logger.warning(f"team alert failed for {ticket['id']}: {e}")
         out["team_emails"] = 0
