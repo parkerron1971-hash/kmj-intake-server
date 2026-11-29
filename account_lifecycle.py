@@ -1345,8 +1345,27 @@ async def _release_sms_lines(client: httpx.AsyncClient, business_id: str) -> int
     return released
 
 
-async def _delete_business(client: httpx.AsyncClient, biz: Dict[str, Any]) -> Dict[str, int]:
+async def _stop_billing(biz: Dict[str, Any], actor_id: Optional[str] = None) -> List[Dict[str, str]]:
+    """Stop the business's Stripe subscription(s) before anything of it is
+    deleted (billing_on_delete.py). A church that leaves must never be
+    charged again. If Stripe can't confirm it, the delete is refused with
+    a plain 502 and NOTHING is removed. Safe to call twice."""
+    import billing_on_delete
+    try:
+        return await billing_on_delete.stop_billing(biz, actor_id)
+    except billing_on_delete.BillingNotStopped as e:
+        logger.error(f"delete of business {biz.get('id')} refused: billing not stopped ({e})")
+        raise HTTPException(502, billing_on_delete.REFUSED)
+
+
+async def _delete_business(client: httpx.AsyncClient, biz: Dict[str, Any],
+                           actor_id: Optional[str] = None) -> Dict[str, int]:
     counts: Dict[str, int] = {}
+    # FIRST, before a single row goes: no business is deleted while it
+    # can still be billed (billing_on_delete.py).
+    stopped = await _stop_billing(biz, actor_id)
+    if stopped:
+        counts["_subscriptions_stopped"] = len(stopped)
     lines = await _release_sms_lines(client, biz["id"])
     if lines:
         counts["_sms_lines_released"] = lines
@@ -1411,7 +1430,7 @@ async def delete_business(business_id: str, request: Request,
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"sample {str(sample['id'])[:8]} of {business_id} not deleted: {e}")
         logger.warning(f"DELETE business {business_id} ({target.get('name')}) by user={user.id}")
-        counts = await _delete_business(client, target)
+        counts = await _delete_business(client, target, str(user.id))
     return {"ok": True, "deleted_business": business_id, "rows_removed": counts}
 
 
@@ -1429,9 +1448,14 @@ async def delete_account(request: Request,
         ledger_unlock.require_unlock(request, str(user.id), ledger_unlock.SCOPE_DANGER,
                                      [b["id"] for b in businesses])
         logger.warning(f"DELETE ACCOUNT user={user.id} email={user.email} businesses={len(businesses)}")
+        # Every business's billing stops BEFORE any of them is deleted: a
+        # refusal on the third must not leave the first two gone and the
+        # account half there. _delete_business asks again (a no-op now).
+        for biz in businesses:
+            await _stop_billing(biz, str(user.id))
         removed = []
         for biz in businesses:
-            await _delete_business(client, biz)
+            await _delete_business(client, biz, str(user.id))
             removed.append(biz["id"])
         # Person-scoped rows (push subscriptions, profile) — keyed by
         # user_id, so they'd survive the per-business sweep otherwise.
