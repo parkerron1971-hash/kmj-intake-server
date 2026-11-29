@@ -39,6 +39,11 @@ REQUIRED = {
     "sol_c": "a booking keeps which post's link it came through (the tab's campaign tags)",
     "marketing_sms_consent": "the optional texts-about-offers box (marketing consent of its own)",
     "offer_code": "an offer's link pre-fills its code at booking (Offers, 2026-10-10)",
+    # 2026-11-29: Book a call's links (/book-a-call?type=demo) arrive with
+    # ?service=<id>; the bundle shipped 10-11 never read it, so Book a demo
+    # opened on the full service list.
+    "[0-9a-fA-F-]{36}": "a link to one service opens on its calendar (?service=, Book a call)",
+    "longGeneric": "times labelled in words (Eastern time), not a code like America/Detroit",
 }
 
 
