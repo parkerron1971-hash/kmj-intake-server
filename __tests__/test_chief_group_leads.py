@@ -254,3 +254,17 @@ def test_plans_never_name_group_leaders_and_the_reads_are_tools():
     assert names == set(cgv.READS)
     import chief_of_staff
     assert set(cgv.VERBS) <= set(chief_of_staff.ACTION_HANDLERS)
+
+
+def test_the_leaders_prompt_names_group_leaders_and_points_at_the_block():
+    """Kevin's second call (2026-11-29): "What can you do with roles and leaders?" could only speak of roles and
+    the leaders map. The leaders text names a group's one leader row, and changes it only through the block,
+    which reaches a turn only where CHIEF_GROUP_LEADS lets Chief use it."""
+    import inspect
+    import chief_prompt
+    src = inspect.getsource(chief_prompt._build_system_prompt)
+    line = next(ln for ln in src.splitlines() if "A group's own leaders sit on its one leader row" in ln)
+    for words in ("its lead", "co-leaders", "the one person the group answers to", "Everyone who leads",
+                  "GROUP LEADERS block when it is in this turn", "name the group leaders too"):
+        assert words in line, words
+    assert cgv.BLOCK.startswith("GROUP LEADERS"), "the block the line points at"
