@@ -1,0 +1,176 @@
+"""Book a call with the Solutionist support team.
+
+Guarded here:
+  - each person's hours: validation, and whether a call fits inside them;
+  - the times offered are only ones a support person is free for, and a
+    failed read offers nothing (never "everyone is free");
+  - a booking goes to a free person, and nobody free is a 409;
+  - every other business is untouched by all three seams;
+  - /book-a-call never dead-ends: booking not ready sends to Talk to us;
+  - the owner endpoints are the owner's.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+import support_calls as sc
+
+ET = ZoneInfo("America/New_York")
+PLATFORM = "11111111-1111-1111-1111-111111111111"
+OTHER = "22222222-2222-2222-2222-222222222222"
+KEVIN = {"id": "p1", "name": "Kevin", "email": "k@example.com",
+         "hours": {"timezone": "America/New_York",
+                   "weekly": {"tue": [{"start": "09:00", "end": "12:00"}]}}}
+DANA = {"id": "p2", "name": "Dana", "email": "d@example.com",
+        "hours": {"timezone": "America/New_York",
+                  "weekly": {"tue": [{"start": "10:00", "end": "17:00"}]}}}
+
+
+def et(h, m=0, d=1):
+    return datetime(2026, 12, d, h, m, tzinfo=ET)          # Dec 1 2026 is a Tuesday
+
+
+@pytest.fixture
+def platform(monkeypatch):
+    monkeypatch.delenv("SUPPORT_CALLS", raising=False)
+    monkeypatch.setattr(sc, "platform_business_id", lambda: PLATFORM)
+    monkeypatch.setattr(sc, "team_with_hours", lambda: [KEVIN, DANA])
+    calls = {}
+    monkeypatch.setattr(sc, "person_calls", lambda b, lo, hi: calls)
+    return calls
+
+
+def test_hours_are_checked():
+    ok = sc.clean_hours({"weekly": {"mon": [{"start": "13:00", "end": "17:00"},
+                                            {"start": "09:00", "end": "12:00"}]}})
+    assert ok["timezone"] == "America/New_York"
+    assert [s["start"] for s in ok["weekly"]["mon"]] == ["09:00", "13:00"]
+    for bad in ({"weekly": {"mon": [{"start": "12:00", "end": "09:00"}]}},
+                {"weekly": {"mon": [{"start": "09:00", "end": "12:00"},
+                                    {"start": "11:00", "end": "13:00"}]}},
+                {"weekly": {"funday": []}},
+                {"timezone": "Mars/Base", "weekly": {}},
+                {"weekly": {"mon": [{"start": "9am", "end": "5pm"}]}}):
+        with pytest.raises(ValueError):
+            sc.clean_hours(bad)
+
+
+def test_a_call_must_fit_inside_the_hours():
+    assert sc.covers(KEVIN["hours"], et(9), 45)
+    assert sc.covers(KEVIN["hours"], et(11, 15), 45)          # ends exactly at noon
+    assert not sc.covers(KEVIN["hours"], et(11, 30), 45)      # runs past noon
+    assert not sc.covers(KEVIN["hours"], et(9, d=2), 30)      # Wednesday: no hours
+    assert not sc.covers(None, et(9), 30)
+
+
+def _slot(t):
+    return {"start_utc": t.astimezone(timezone.utc).isoformat(), "duration_min": 30}
+
+
+def test_only_times_someone_is_free(platform):
+    slots = [_slot(et(h)) for h in (8, 9, 11, 13, 17)]
+    kept = sc.free_slots({"id": PLATFORM}, slots, 30, date(2026, 12, 1), date(2026, 12, 2))
+    assert [s["start_utc"] for s in kept] == [_slot(et(h))["start_utc"] for h in (9, 11, 13)]
+
+
+def test_a_busy_person_is_not_offered_twice(platform):
+    platform["p1"] = [(et(9), et(9, 30))]
+    platform["p2"] = [(et(10), et(10, 30))]
+    kept = sc.free_slots({"id": PLATFORM}, [_slot(et(9)), _slot(et(10))], 30,
+                         date(2026, 12, 1), date(2026, 12, 2))
+    # 9:00: Kevin is booked and Dana starts at 10. 10:00: Dana is booked
+    # but Kevin is free.
+    assert [s["start_utc"] for s in kept] == [_slot(et(10))["start_utc"]]
+
+
+def test_a_failed_read_offers_nothing(platform, monkeypatch):
+    monkeypatch.setattr(sc, "person_calls", lambda b, lo, hi: None)
+    assert sc.free_slots({"id": PLATFORM}, [_slot(et(9))], 30,
+                         date(2026, 12, 1), date(2026, 12, 2)) == []
+
+
+def test_the_call_goes_to_a_free_person(platform):
+    data = sc.assign({"id": PLATFORM}, {"customer_name": "Pastor Sam"},
+                     et(9).isoformat(), 30)
+    assert data["support_person_id"] == "p1" and data["support_person_name"] == "Kevin"
+    platform["p1"] = [(et(10), et(11))]
+    data = sc.assign({"id": PLATFORM}, {}, et(10, 30).isoformat(), 30)
+    assert data["support_person_id"] == "p2"
+    platform["p2"] = [(et(10), et(11))]
+    with pytest.raises(HTTPException) as e:
+        sc.assign({"id": PLATFORM}, {}, et(10, 30).isoformat(), 30)
+    assert e.value.status_code == 409
+
+
+def test_every_other_business_is_untouched(platform):
+    slots = [_slot(et(3))]
+    assert sc.free_slots({"id": OTHER}, slots, 30, date(2026, 12, 1), date(2026, 12, 2)) is slots
+    assert sc.assign({"id": OTHER}, {"x": 1}, et(3).isoformat(), 30) == {"x": 1}
+
+
+def test_off_means_off(platform, monkeypatch):
+    monkeypatch.setenv("SUPPORT_CALLS", "off")
+    slots = [_slot(et(3))]
+    assert sc.free_slots({"id": PLATFORM}, slots, 30, date(2026, 12, 1), date(2026, 12, 2)) is slots
+
+
+def test_before_anyone_has_hours_the_page_works_as_before(platform, monkeypatch):
+    monkeypatch.setattr(sc, "team_with_hours", lambda: [{"id": "p1", "name": "Kevin", "hours": None}])
+    slots = [_slot(et(3))]
+    assert sc.free_slots({"id": PLATFORM}, slots, 30, date(2026, 12, 1), date(2026, 12, 2)) is slots
+    assert "support_person_id" not in sc.assign({"id": PLATFORM}, {}, et(3).isoformat(), 30)
+
+
+def test_the_team_email_says_who_when_and_with_whom():
+    subject, body = sc.call_email({"customer_name": "Pastor Sam", "customer_email": "sam@example.org",
+                                   "service_name_at_booking": "Moving your church over",
+                                   "appointment_at": et(10).astimezone(timezone.utc).isoformat(),
+                                   "support_person_name": "Dana", "notes": "<b>hi</b>"})
+    assert subject == "Call booked: Moving your church over with Pastor Sam, Tue Dec 1, 10:00 AM Eastern"
+    assert "With: Dana" in body and "sam@example.org" in body
+    assert "<b>" not in body
+
+
+def test_book_a_call_never_dead_ends(monkeypatch):
+    monkeypatch.setattr(sc, "platform_business_id", lambda: None)
+    assert sc.redirect_target("move") == "/get-started"
+    monkeypatch.setattr(sc, "platform_business_id", lambda: PLATFORM)
+    import business_sites_helpers
+    import sb_clients
+    monkeypatch.setattr(business_sites_helpers, "booking_url_for_business",
+                        lambda b: "https://solutionist.mysolutionist.app/book")
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda p, **k: [{"settings": {"booking_page": {"published": False}}}])
+    assert sc.redirect_target("move") == "/get-started"            # not published yet
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda p, **k: [{"settings": {"booking_page": {"published": True}}}])
+    monkeypatch.setattr(sc, "call_type_ids", lambda b: {"move": "off-1"})
+    assert sc.redirect_target("move") == "https://solutionist.mysolutionist.app/book?service=off-1"
+    assert sc.redirect_target("nope") == "https://solutionist.mysolutionist.app/book"
+
+
+def test_the_call_types():
+    assert set(sc.CALL_TYPES) == {"onboarding", "move", "before", "help"}
+    assert sc.CALL_TYPES["move"][0] == "Moving your church over"
+    assert sc.public_link("move").endswith("/book-a-call?type=move")
+
+
+@pytest.mark.parametrize("method,path", [
+    ("get", "/platform/support/calls"),
+    ("post", "/platform/support/calls/setup"),
+    ("put", f"/platform/support/team/{PLATFORM}/hours"),
+])
+def test_the_owner_endpoints_are_shut(method, path):
+    app = FastAPI()
+    app.include_router(sc.router)
+    r = TestClient(app).request(method, path, json={"weekly": {}})
+    assert r.status_code in (401, 403), r.text

@@ -1191,6 +1191,10 @@ app.include_router(creative_director_business_router)
 # the ticket area in Solution Space renders without Kevin's JWT).
 from support_router import router as support_queue_router
 app.include_router(support_queue_router)
+# Book a call with the support team: each person's hours and the call
+# types, owner-only (support_calls.py).
+from support_calls import router as support_calls_router
+app.include_router(support_calls_router)
 # Phase 5b of BILLING_PLAN — Stripe subscription billing.
 # /billing/checkout (authed), /billing/portal (authed),
 # /billing/webhook (Stripe signature-verified), /billing/status (open).

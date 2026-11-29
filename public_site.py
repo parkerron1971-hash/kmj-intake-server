@@ -8366,6 +8366,25 @@ async def public_edition_consultants(request: Request):
 async def public_get_started(request: Request):
     return await _platform_page_or_site(request, render_get_started)
 
+# Book a call with the Solutionist support team (support_calls.py). One
+# stable link for every button (the church pages, the Move-in room, the
+# "We got this" message, Chief's Write to us): it sends the visitor to
+# Solutionist's booking page with the call type already picked, or to the
+# Talk to us form while booking isn't ready, never to a dead end.
+@router.get("/book-a-call", include_in_schema=False)
+async def public_book_a_call(request: Request):
+    from fastapi.responses import RedirectResponse
+    host = public_host(request)
+    if extract_slug_from_host(request) or (
+            not _is_api_host(host) and "." in host
+            and not any(host == b or host.endswith(f".{b}") for b in BASE_DOMAINS)):
+        return await _platform_page_or_site(request, lambda: "")
+    import asyncio
+    import support_calls
+    kind = (request.query_params.get("type") or "")[:20]
+    target = await asyncio.to_thread(support_calls.redirect_target, kind)
+    return RedirectResponse(target, status_code=302)
+
 # Arc 18 — desktop download page + login convenience redirect.
 @router.get("/download", include_in_schema=False)
 async def public_download(request: Request):
