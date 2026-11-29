@@ -20,6 +20,10 @@ WHO AN UPDATE IS FOR (for_viewer), the old ledger's rules plus two:
     roles   logins ('owner', 'admin'…): only those roles. NEW: an accountant
             seat no longer reads about the owner's plan and bill
     date    never anything dated on or before the day this login joined
+    needs   the switch the change waits on (SWITCHES, 2026-11-29): only a
+            business where that switch is on. A key the server doesn't know
+            is nobody's, so a change still off at a church is never news
+            there, on the card, in Updates or in Chief's list
 
 HOW THEY RANK (rank), best first: made for this kind of business, for this
 login's area or role, on a page this login opened lately, big over small,
@@ -93,6 +97,90 @@ def is_new(entry: Dict[str, Any], v: "Viewer", today: str) -> bool:
         return False
     since = (date.fromisoformat(today) - timedelta(days=NEW_DAYS)).isoformat()
     return entry["id"] not in v.seen and day >= since
+# ─── The switch an update waits on ──────────────────────────────────────
+# The M-9 review (2026-11-29): an update is published when its PR merges, and
+# a feature often merges behind a switch that is on only for the platform
+# owner's own churches (`owner`) until a Thursday. Chief's list (and the card)
+# then told another church "it already works the new way" about something
+# switched off there. An update names the switch it waits on (`needs`, the
+# frontend whatsNew.ts entry's own field) and shows only where it is on.
+#
+# Each key reads the feature's own module, so its default lives in one place:
+# its mode() (off | owner | on; owner = the platform owner's own businesses,
+# member_asks.platform_church) or, for a kill switch, its enabled(). A key
+# that isn't here, or a module that can't be read, is off: the update waits.
+SWITCHES: Dict[str, str] = {
+    "sunday_hub": "sunday_hub",                 # SUNDAY_HUB: the one Sunday hub (M-7)
+    "group_leads": "church_group_leads",        # GROUP_LEADS: a group's lead and co-leaders (M-8)
+    "church_map": "church_map",                 # CHURCH_MAP: who answers to whom, Everyone who leads
+    "church_assignments": "church_over",        # CHURCH_ASSIGNMENTS: who is over whom, handing out work
+    "church_threads": "church_threads",         # CHURCH_THREADS: member notes that read like texts
+    "church_covenant": "church_covenant",       # CHURCH_COVENANT: the office covenant to sign
+    "money_ticks": "church_money_ticks",        # CHURCH_MONEY_TICKS: giving work for an office login
+    "funds": "funds",                           # FUNDS: Bookkeeping › Funds for the year
+    "bank_statements": "bank_statements",       # BANK_STATEMENTS: statements before the bank feed
+    "giving_deposits": "giving_deposits",       # GIVING_DEPOSITS: the Sunday match
+    "housing_allowance": "housing_allowance",   # HOUSING_ALLOWANCE: a minister's housing allowance
+    "payments_overview": "payments_overview",   # PAYMENTS_OVERVIEW: the Payments page's Overview
+    "support_calls": "support_calls",           # SUPPORT_CALLS: book a call with the team
+    "support_heard": "support_heard",           # SUPPORT_HEARD: "We got this" with a reply time
+}
+
+
+def switch_mode(key: Any) -> str:
+    """off | owner | on for a needs key, read from its feature's module. Off
+    for a key the server doesn't know or a module that can't be read."""
+    name = SWITCHES.get(str(key or ""))
+    if not name:
+        return "off"
+    try:
+        import importlib
+        mod = importlib.import_module(name)
+        if hasattr(mod, "mode"):
+            m = str(mod.mode() or "").strip().lower()
+        else:
+            m = "on" if mod.enabled() else "off"
+    except Exception as e:  # noqa: BLE001: can't tell is off
+        logger.warning(f"[updates] switch {key} not read: {type(e).__name__}")
+        return "off"
+    return m if m in ("off", "owner", "on") else "off"
+
+
+def switch_on(key: Any, business_id: Any) -> bool:
+    """Whether the switch an update waits on is on for this business. A read
+    that fails is a no (the update waits), never a yes."""
+    m = switch_mode(key)
+    if m == "on":
+        return bool(business_id)
+    if m == "owner" and business_id:
+        try:
+            import member_asks
+            return bool(member_asks.platform_church(business_id))
+        except Exception:  # noqa: BLE001: can't tell is off
+            return False
+    return False
+
+
+_NEEDS_READY: Dict[str, bool] = {}
+
+
+def needs_ready() -> bool:
+    """Whether platform_updates has its needs column (APPLY-2026-11-29-whats-new-needs.sql):
+    one probe, remembered once it answers, asked again next time while it
+    doesn't. Before it, no row names a switch and every reader works as it
+    did (church_map.ready's pattern)."""
+    if _NEEDS_READY.get("ok"):
+        return True
+    try:
+        rows = sb_clients.sb_get_as_service("/platform_updates?select=id,needs&limit=1")
+    except Exception:  # noqa: BLE001: not known to be there
+        return False
+    if isinstance(rows, list):
+        _NEEDS_READY["ok"] = True
+        return True
+    return False
+
+
 CARD_SIZE = 3
 PAGE_DEFAULT, PAGE_MAX = 40, 100
 SEEN_MAX = 500
@@ -106,9 +194,11 @@ KEY_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 LIMITS = {"title": 200, "line": 300, "body": 6000, "church_title": 200, "church_line": 300,
           "church_body": 6000, "area": 40, "group_key": 80, "notes": 2000}
 
-COLUMNS = ("id,date,status,source,area,page,kinds,areas,roles,weight,group_key,title,line,body,"
-           "church_title,church_line,church_body,tour,source_repo,source_pr,notes,created_at,"
-           "updated_at,published_at")
+# Every column (id, date, status, source, area, page, kinds, areas, roles,
+# weight, group_key, the words, tour, source_repo/_pr, notes, the times),
+# and needs once APPLY-2026-11-29-whats-new-needs.sql is in. `*` rather than
+# a list, so the reads work the same before that file is applied and after.
+COLUMNS = "*"
 
 
 def _now() -> datetime:
@@ -138,7 +228,13 @@ class Viewer:
 
     def __init__(self, *, kind: str, church: bool, role: Optional[str],
                  areas: Optional[Sequence[str]], joined: str = "",
-                 pages: Iterable[str] = (), seen: Iterable[str] = ()):
+                 pages: Iterable[str] = (), seen: Iterable[str] = (),
+                 business_id: Optional[str] = None, switches_on: Optional[Iterable[str]] = None):
+        self.business_id = str(business_id) if business_id else None
+        # The needs keys on here, when the caller already read them (Chief's
+        # hourly list); else each is read the first time a row names it.
+        self._fixed: Optional[Set[str]] = set(switches_on) if switches_on is not None else None
+        self._switches: Dict[str, bool] = {}
         self.kind = kind or ""
         self.church = bool(church)
         self.role = role or ""
@@ -148,9 +244,20 @@ class Viewer:
         self.rooms: Set[str] = {p.split(":", 1)[0] for p in self.pages}
         self.seen: Set[str] = set(seen)
 
+    def switch_on(self, key: str) -> bool:
+        """switch_on for this business, each key read once for this viewer."""
+        if self._fixed is not None:
+            return key in self._fixed
+        if key not in self._switches:
+            self._switches[key] = switch_on(key, self.business_id)
+        return self._switches[key]
+
 
 def shown_to(entry: Dict[str, Any], v: Viewer) -> bool:
     """Whether this login may see this update at all."""
+    needs = entry.get("needs")
+    if needs and not v.switch_on(str(needs)):
+        return False
     kinds = _list(entry.get("kinds"))
     if kinds and v.kind not in kinds:
         return False
@@ -352,7 +459,8 @@ def viewer_for(business: Dict[str, Any], user_id: str, *, pages: Iterable[str] =
             logger.warning(f"[updates] areas not read: {type(e).__name__}")
             areas = []
     return Viewer(kind=kind, church=kind == "ministry", role=role, areas=areas,
-                  joined=joined_day(business, user_id, role), pages=pages, seen=seen or ())
+                  joined=joined_day(business, user_id, role), pages=pages, seen=seen or (),
+                  business_id=business.get("id"))
 
 
 def clean_pages(raw: Optional[str]) -> List[str]:
@@ -466,6 +574,11 @@ def warnings(entry: Dict[str, Any]) -> List[str]:
         out.append("The title is long for the card (over 90 letters).")
     if entry.get("weight") == "big" and not entry.get("page"):
         out.append("A big change with no page: Show me and the tour have nowhere to go.")
+    needs = entry.get("needs")
+    if needs and needs not in SWITCHES:
+        out.append(f"It waits on “{needs}”, a switch the server doesn't know, so nobody sees it.")
+    elif needs and switch_mode(needs) != "on":
+        out.append(f"It waits on {needs}, which isn't on for everyone yet: only businesses where it is on see it.")
     return out
 
 
@@ -517,6 +630,15 @@ def _clean_entry(raw: Dict[str, Any], *, creating: bool) -> Dict[str, Any]:
         if raw["weight"] not in WEIGHTS:
             raise HTTPException(400, f"weight is one of {', '.join(WEIGHTS)}")
         out["weight"] = raw["weight"]
+    if "needs" in raw:
+        n = raw["needs"]
+        if n not in (None, "") and n not in SWITCHES:
+            raise HTTPException(400, f"needs is one of {', '.join(sorted(SWITCHES))}, or empty")
+        if needs_ready():
+            out["needs"] = n or None
+        elif n:
+            raise HTTPException(400, "Updates can't name a switch until APPLY-2026-11-29-whats-new-needs.sql "
+                                     "is applied. Nothing has changed.")
     if "status" in raw:
         if raw["status"] not in STATUSES:
             raise HTTPException(400, f"status is one of {', '.join(STATUSES)}")

@@ -11,8 +11,18 @@ was never told: on 2026-11-28 a pastor could ask about the Sunday hub's roles
 work. Now each turn carries WHAT CHANGED IN THE APP LATELY: the published
 updates of the last DAYS days that this login would see on its own Updates
 list (platform_updates.for_viewer: this kind of business, this login's role
-and church areas, one row a group), newest first, a title and one line each,
-in a church's own words at a church, cut at about TOKENS tokens.
+and church areas, one row a group), best first (platform_updates.rank: made
+for this kind of business, for this login's area or role, big over small,
+then newest; the M-9 review's S3: newest first kept only the last two days
+under the cap), a title and one line each, in a church's own words at a
+church, cut at about TOKENS tokens.
+
+ONLY WHAT IS ON HERE (the M-9 review, 2026-11-29). An update that waits on a
+switch (platform_updates.SWITCHES, the row's `needs`) is listed only where
+that switch is on: a feature still at `owner` is news at Love City and
+nowhere else, so another church's Chief never hears that it "already works
+the new way". Each business's switches are read once a clock hour, beside
+the rows, so its block still holds still for the hour.
 
 WHERE IT SITS. At the end of the state snapshot, below [[CHIEF_CACHE_SPLIT]]
 and above [[CHIEF_TURN_SPLIT]] (chief_prompt). Nothing per turn is in it, and
@@ -58,12 +68,14 @@ FAIL_SECONDS = 300        # a failed read is asked again after this long, not ev
 ROW_LIMIT = 500           # 30 days of updates is about 150 rows today
 MEMO_MAX = 256
 
-COLUMNS = ("id,date,status,source,area,page,kinds,areas,roles,weight,group_key,title,line,"
-           "church_title,church_line,published_at")
+# Every column: `needs` joins once APPLY-2026-11-29-whats-new-needs.sql is in,
+# and a named list would fail before it (no block at all) rather than read on.
+COLUMNS = "*"
 
 _LOCK = threading.Lock()
 _ROWS: Dict[str, Any] = {"hour": None, "rows": None, "failed_at": 0.0}
 _MEMO: Dict[Tuple[Any, ...], str] = {}
+_ON: Dict[Tuple[Any, ...], Tuple[str, ...]] = {}      # (hour, business id) → the needs keys on there
 
 
 def mode() -> str:
@@ -99,6 +111,7 @@ def forget() -> None:
     with _LOCK:
         _ROWS.update(hour=None, rows=None, failed_at=0.0)
         _MEMO.clear()
+        _ON.clear()
 
 
 def _now() -> datetime:
@@ -144,6 +157,7 @@ def _rows(hour: datetime) -> Optional[List[Dict[str, Any]]]:
             return None
         if _ROWS["hour"] != hour:
             _MEMO.clear()
+            _ON.clear()
         rows = [r for r in got if isinstance(r, dict) and r.get("id") and _published_before(r, hour)]
         _ROWS.update(hour=hour, rows=rows, failed_at=0.0)
         return rows
@@ -201,14 +215,15 @@ def line_for(entry: Dict[str, Any], church: bool) -> str:
 
 
 def render(entries: Sequence[Dict[str, Any]], church: bool, cap_tokens: Optional[int] = None) -> str:
-    """The block, newest first, cut at the cap with how many were left out."""
+    """The block, in the order given (best first), cut at the cap with how
+    many were left out."""
     if not entries:
         return ""
     budget = (cap_tokens or token_cap()) * 4
     who = "church" if church else "business"
     head = (f"WHAT CHANGED IN THE APP LATELY (the What's New list as this login sees it: the last {DAYS} days, "
-            "newest first, updated hourly):")
-    tail = ("How to use it: asked \"what's new?\" or \"what changed?\", answer from this list, newest first, "
+            "the ones that matter most here first, each with its day, updated hourly):")
+    tail = ("How to use it: asked \"what's new?\" or \"what changed?\", answer from this list, "
             f"the few that matter most to this {who}, each in a plain sentence, and offer the rest. When a "
             "question touches something listed here, it already works the new way: answer from how it works "
             "now, not from how it used to. This list says what changed in the app, not what you can do: what "
@@ -219,12 +234,31 @@ def render(entries: Sequence[Dict[str, Any]], church: bool, cap_tokens: Optional
         line = line_for(e, church)
         if used + len(line) + 1 > budget and lines:
             more = len(entries) - i
-            lines.append(f"- and {more} older change{'s' if more != 1 else ''} from the last {DAYS} days "
+            lines.append(f"- and {more} more change{'s' if more != 1 else ''} from the last {DAYS} days "
                          "(the Updates list, behind the bell, has every one)")
             break
         lines.append(line)
         used += len(line) + 1
     return head + "\n" + "\n".join(lines) + "\n" + tail + "\n"
+
+
+def _switches_on(hour: datetime, biz: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
+    """The switches this hour's rows wait on that are on for this business,
+    read once a clock hour per business (platform_updates.switch_on: a read
+    that fails is off). Only the keys the rows name are read: most hours none."""
+    import platform_updates
+    k = (hour, str(biz["id"]))
+    with _LOCK:
+        hit = _ON.get(k)
+    if hit is not None:
+        return hit
+    keys = sorted({str(r["needs"]) for r in rows if r.get("needs")})
+    on = tuple(n for n in keys if platform_updates.switch_on(n, biz["id"]))
+    with _LOCK:
+        if len(_ON) >= MEMO_MAX:
+            _ON.clear()
+        _ON[k] = on
+    return on
 
 
 def block_for(biz: Any, *, role: Optional[str] = None, areas: Optional[Sequence[str]] = None,
@@ -246,14 +280,17 @@ def block_for(biz: Any, *, role: Optional[str] = None, areas: Optional[Sequence[
         kind = vertical_registry.resolve(biz.get("type") or "")
         church = kind == "ministry"
         role = role or "owner"
-        key = (hour, kind, role, tuple(sorted(areas)) if areas is not None else None, token_cap())
+        on = _switches_on(hour, biz, rows)
+        key = (hour, kind, role, tuple(sorted(areas)) if areas is not None else None, token_cap(), on)
         with _LOCK:
             hit = _MEMO.get(key)
         if hit is not None:
             return hit
+        # The hour's switch answers, not a fresh read: the block holds still for the hour.
         v = platform_updates.Viewer(kind=kind, church=church, role=role,
-                                    areas=list(areas) if areas is not None else None)
-        text = render(platform_updates.for_viewer(rows, v), church)
+                                    areas=list(areas) if areas is not None else None,
+                                    business_id=biz["id"], switches_on=on)
+        text = render(platform_updates.rank(rows, v, hour.date().isoformat()), church)
         with _LOCK:
             if len(_MEMO) >= MEMO_MAX:
                 _MEMO.clear()
