@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,6 +50,7 @@ import support_queue as sq
 import support_thread as st
 from auth_supabase import AuthedUser, require_user
 from lead_admin import require_owner, _service_headers, SUPABASE_URL
+from support_staff import SupportUser, require_support
 
 logger = logging.getLogger("support_router")
 
@@ -418,6 +420,91 @@ async def _threads_for(c: httpx.AsyncClient,
     return out
 
 
+# --- who filed it: the business, its plan, church or practitioner ------
+# The queue used to show a business name and nothing else, so nobody could
+# tell a Large church from a trial practitioner at a glance, and a promise
+# that goes by plan level can't be kept for a plan nobody can see.
+
+_EXTRA_PLAN_LABELS = {"cs_screens": "ChurchSavvy Screens",
+                      "cs_planning": "ChurchSavvy Planning",
+                      "cs_both": "ChurchSavvy"}
+
+
+def business_facts(biz: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Name, church or practitioner, its trade, and its plan, from one
+    businesses row. Pure; never raises. An unknown row says so plainly
+    rather than guessing a plan."""
+    if not biz:
+        return {"business_kind": None, "business_type": None,
+                "plan": None, "plan_label": "Unknown", "on_trial": False}
+    import feature_gates
+    import vertical_registry
+    from billing_limits import PLAN_DISPLAY
+    key = vertical_registry.resolve(biz.get("type") or "")
+    kind = "church" if key == "ministry" else "practitioner"
+    type_label = (vertical_registry.CANONICAL.get(key) or {}).get("label") \
+        or (biz.get("type") or "").replace("_", " ").title() or None
+    if kind == "church":
+        type_label = "Church"
+    plan = feature_gates.plan_of(biz)
+    status = (biz.get("subscription_status") or "").lower()
+    comped = (biz.get("comp_tier") or "").strip().lower() in feature_gates.ALL_PLANS
+    if plan:
+        label = PLAN_DISPLAY.get(plan) or _EXTRA_PLAN_LABELS.get(plan) or plan.title()
+        if comped:
+            label += " (comped)"
+    elif status == "past_due":
+        label = "Payment problem"
+    elif status in ("canceled", "cancelled"):
+        label = "Cancelled"
+    else:
+        label = "No plan yet"
+    on_trial = status == "trialing" and not comped
+    if on_trial:
+        label += " (trial)"
+    return {"business_kind": kind, "business_type": type_label,
+            "plan": plan, "plan_label": label, "on_trial": on_trial}
+
+
+_BUSINESS_COLUMNS = "id,name,type,comp_tier,subscription_status,subscription_plan"
+
+
+async def _businesses_for(c: httpx.AsyncClient,
+                          business_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Fail-soft: a business read that fails must not blank the queue."""
+    out: Dict[str, Dict[str, Any]] = {}
+    ids = sorted({b for b in business_ids if b})
+    for i in range(0, len(ids), _ID_CHUNK):
+        chunk = ids[i:i + _ID_CHUNK]
+        try:
+            rows = await _sb_get(c, "businesses", {
+                "id": f"in.({','.join(chunk)})", "select": _BUSINESS_COLUMNS})
+        except HTTPException as e:
+            logger.warning(f"support queue business read failed: {e.detail}")
+            continue
+        for r in rows:
+            out[r["id"]] = r
+    return out
+
+
+# --- the support team -------------------------------------------------
+# Solutionist's own people who answer tickets (support_team, service-role
+# only; APPLY-2026-11-28-support-team.sql). Kevin today, his wife next.
+
+async def support_team(c: httpx.AsyncClient,
+                       active_only: bool = False) -> List[Dict[str, Any]]:
+    """The team, oldest first. Fail-soft to [] (table not applied yet), so
+    the queue and the alerts keep working without it."""
+    params = {"select": "id,name,email,active,created_at", "order": "created_at.asc"}
+    if active_only:
+        params["active"] = "eq.true"
+    try:
+        return await _sb_get(c, "support_team", params)
+    except HTTPException as e:
+        logger.warning(f"support team read failed: {e.detail}")
+        return []
+
+
 async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
     tickets = await _sb_get(c, "support_tickets", {
         "select": "id,business_id,business_name,category,subject,message,context,"
@@ -444,6 +531,9 @@ async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
     threads = await _threads_for(c, [
         t["id"] for t in tickets
         if sq.lane_of((triage.get(t["id"]) or {}).get("fix_state")) != "closed"])
+    businesses = await _businesses_for(c, [t.get("business_id") for t in tickets])
+    team = await support_team(c)
+    names = {p["id"]: p.get("name") for p in team}
 
     now = datetime.now(timezone.utc)
     repeats: Dict[str, int] = {}
@@ -464,6 +554,12 @@ async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
         item = _item(t, tr, repeats.get(key, 1) if key else 1,
                      tasks.get(tr.get("dev_task_id") or ""), now,
                      threads.get(t["id"]))
+        biz = businesses.get(t.get("business_id") or "")
+        item.update(business_facts(biz))
+        if biz and biz.get("name"):
+            item["business"] = biz["name"]
+        item["assigned_to"] = tr.get("assigned_to")
+        item["assignee"] = names.get(tr.get("assigned_to") or "")
         lanes.setdefault(item["lane"], []).append(item)
         counts[tr.get("fix_state") or "new"] = counts.get(tr.get("fix_state") or "new", 0) + 1
         if item["lane"] != "closed":
@@ -500,6 +596,10 @@ async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
         "ok": True,
         "generated_at": now.isoformat(),
         "reconciled": moved,
+        # Who a ticket can be handed to (the active ones; an inactive
+        # person still shows by name on the tickets they already have).
+        "team": [{"id": p["id"], "name": p.get("name")} for p in team
+                 if p.get("active", True)],
         "lanes": lanes,
         "clusters": clusters[:10],
         "counts": {
@@ -515,7 +615,7 @@ async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
 
 
 @router.get("/platform/support/queue")
-async def support_queue(_owner=Depends(require_owner)):
+async def support_queue(_who: SupportUser = Depends(require_support)):
     """Everything the ticket area shows, one call: four working lanes, the
     repeat-problem clusters, and the counts that say whether support is
     keeping up."""
@@ -624,6 +724,8 @@ class TriageBody(BaseModel):
     problem_key: Optional[str] = None
     duplicate_of: Optional[str] = None
     note: Optional[str] = None
+    # A support_team id hands the ticket to that person; "" lets go of it.
+    assigned_to: Optional[str] = None
 
 
 class DispatchBody(BaseModel):
@@ -641,7 +743,7 @@ class ReplyBody(BaseModel):
 
 @router.post("/platform/support/tickets/{ticket_id}/triage")
 async def triage_ticket(ticket_id: str, body: TriageBody,
-                        owner=Depends(require_owner)):
+                        owner: SupportUser = Depends(require_support)):
     patch: Dict[str, Any] = {"updated_at": _now(),
                              "triaged_by": (owner.email or "owner").lower()}
     if body.severity:
@@ -662,6 +764,19 @@ async def triage_ticket(ticket_id: str, body: TriageBody,
         patch["note"] = body.note[:4000]
 
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        if body.assigned_to is not None:
+            who = body.assigned_to.strip()
+            if who:
+                # Only someone on the team, and only an active one: an id
+                # the table doesn't hold would 502 on the foreign key.
+                if not any(p["id"] == who and p.get("active", True)
+                           for p in await support_team(c)):
+                    raise HTTPException(422, "That person isn't on the support team.")
+                patch["assigned_to"] = who
+                patch["assigned_at"] = _now()
+            else:
+                patch["assigned_to"] = None
+                patch["assigned_at"] = None
         ticket = await _get_ticket(c, ticket_id)
         row = await _upsert_triage(c, ticket, patch)
         # A ticket closed as won't-fix, duplicate or answered (Support
@@ -697,6 +812,163 @@ async def dispatch_ticket(ticket_id: str, body: DispatchBody,
                                project_path=body.project_path or "",
                                title=body.title or "", extra=body.details or "",
                                by=(owner.email or "owner").lower())
+
+
+# --- The team, managed by the platform owner ---------------------------
+
+class TeamMemberBody(BaseModel):
+    name: Optional[str] = None
+    email: Optional[str] = None
+    active: Optional[bool] = None
+
+
+def _clean_member(body: TeamMemberBody, *, creating: bool) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    if body.name is not None or creating:
+        name = (body.name or "").strip()
+        if not 1 <= len(name) <= 80:
+            raise HTTPException(422, "Give the person a name (up to 80 letters).")
+        out["name"] = name
+    if body.email is not None or creating:
+        email = (body.email or "").strip().lower()
+        if (len(email) > 200 or email.count("@") != 1 or " " in email
+                or "." not in email.split("@")[1]):
+            raise HTTPException(422, "That email address doesn't look right.")
+        out["email"] = email
+    if body.active is not None:
+        out["active"] = bool(body.active)
+    return out
+
+
+@router.get("/platform/support/team")
+async def get_support_team(who: SupportUser = Depends(require_support)):
+    """The people who answer tickets. owner_email lets the panel offer
+    "add yourself" on an empty list without the app knowing the address.
+    Staff see names only: the emails and every change are the owner's."""
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        team = await support_team(c)
+    if not who.is_owner:
+        team = [{"id": p["id"], "name": p.get("name"), "active": p.get("active", True)}
+                for p in team]
+    return {"ok": True, "team": team, "can_manage": who.is_owner,
+            "owner_email": who.email if who.is_owner else None}
+
+
+@router.get("/platform/support/me")
+async def support_me(who: SupportUser = Depends(require_support)):
+    """Which Mission Control this login gets: 'owner' (all of it) or
+    'staff' (support only). Anyone else gets the same 403 as every
+    owner route."""
+    return {"ok": True, "role": who.role, "email": who.email,
+            "person_id": (who.person or {}).get("id"),
+            "name": (who.person or {}).get("name")}
+
+
+@router.post("/platform/support/team")
+async def add_support_person(body: TeamMemberBody, _owner=Depends(require_owner)):
+    row = _clean_member(body, creating=True)
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        have = await support_team(c)
+        if any((p.get("email") or "").lower() == row["email"] for p in have):
+            raise HTTPException(409, "That email is already on the team.")
+        made = await _sb_insert(c, "support_team", row)
+    return {"ok": True, "person": made[0] if made else row}
+
+
+@router.patch("/platform/support/team/{person_id}")
+async def update_support_person(person_id: str, body: TeamMemberBody,
+                                _owner=Depends(require_owner)):
+    patch = _clean_member(body, creating=False)
+    if not patch:
+        raise HTTPException(422, "Nothing to change.")
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        have = await support_team(c)
+        if not any(p["id"] == person_id for p in have):
+            raise HTTPException(404, "No such person on the team.")
+        if "email" in patch and any((p.get("email") or "").lower() == patch["email"]
+                                    and p["id"] != person_id for p in have):
+            raise HTTPException(409, "That email is already on the team.")
+        await _sb_patch(c, "support_team", {"id": f"eq.{person_id}"}, patch)
+    return {"ok": True}
+
+
+@router.delete("/platform/support/team/{person_id}")
+async def remove_support_person(person_id: str, _owner=Depends(require_owner)):
+    """Their tickets are let go (the foreign key sets null), not lost."""
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        if not any(p["id"] == person_id for p in await support_team(c)):
+            raise HTTPException(404, "No such person on the team.")
+        r = await c.delete(f"{SUPABASE_URL}/rest/v1/support_team",
+                           headers=_service_headers(),
+                           params={"id": f"eq.{person_id}"})
+        if r.status_code >= 400:
+            raise HTTPException(502, f"support team remove failed: {r.text[:200]}")
+    return {"ok": True}
+
+
+# --- Church accounts, read-only, for whoever answers tickets -----------
+# Kevin (2026-11-28): platform staff get "read-only church accounts". What
+# someone answering a ticket needs to see: who the business is, church or
+# practitioner, its plan and standing, when it joined, who owns it, and its
+# tickets. NOT money: no amounts, no Stripe ids, no invoices or payouts
+# (those stay behind require_owner in Mission Control's Money room).
+
+_ACCOUNT_COLUMNS = ("id,name,type,comp_tier,subscription_status,subscription_plan,"
+                    "created_at,owner_id")
+_SAFE_QUERY = re.compile(r"[^A-Za-z0-9 '&.\-]")
+
+
+def _account_card(biz: Dict[str, Any]) -> Dict[str, Any]:
+    facts = business_facts(biz)
+    return {"id": biz.get("id"), "name": biz.get("name"),
+            "created_at": biz.get("created_at"),
+            "subscription_status": biz.get("subscription_status"),
+            **{k: facts[k] for k in ("business_kind", "business_type", "plan_label", "on_trial")}}
+
+
+@router.get("/platform/support/accounts")
+async def support_accounts(q: Optional[str] = None, kind: Optional[str] = None,
+                           _who: SupportUser = Depends(require_support)):
+    """Businesses, newest first (or matching a name), as plain cards."""
+    params = {"select": _ACCOUNT_COLUMNS, "order": "created_at.desc", "limit": "100"}
+    term = _SAFE_QUERY.sub("", (q or "").strip())[:60].strip()
+    if term:
+        params["name"] = f"ilike.*{term}*"
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        rows = await _sb_get(c, "businesses", params)
+    cards = [_account_card(r) for r in rows]
+    if kind in ("church", "practitioner"):
+        cards = [x for x in cards if x["business_kind"] == kind]
+    return {"ok": True, "accounts": cards}
+
+
+@router.get("/platform/support/accounts/{business_id}")
+async def support_account(business_id: str, _who: SupportUser = Depends(require_support)):
+    """One business: the card, who owns it (to know who you're talking
+    to), and its tickets."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", business_id or ""):
+        raise HTTPException(404, "No such account")
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        rows = await _sb_get(c, "businesses", {"id": f"eq.{business_id}",
+                                               "select": _ACCOUNT_COLUMNS, "limit": "1"})
+        if not rows:
+            raise HTTPException(404, "No such account")
+        biz = rows[0]
+        owner_email = None
+        if biz.get("owner_id"):
+            try:
+                r = await c.get(f"{SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{biz['owner_id']}",
+                                headers=_service_headers())
+                if r.status_code < 400:
+                    owner_email = r.json().get("email")
+            except Exception as e:
+                logger.warning(f"account owner lookup failed: {e}")
+        tickets = await _sb_get(c, "support_tickets", {
+            "business_id": f"eq.{business_id}",
+            "select": "id,subject,category,status,stage,created_at,last_message_at",
+            "order": "created_at.desc", "limit": "20"})
+    return {"ok": True, "account": {**_account_card(biz), "owner_email": owner_email},
+            "tickets": tickets}
 
 
 # --- 4. Telling them --------------------------------------------------
@@ -783,7 +1055,8 @@ async def _email_practitioner(c: httpx.AsyncClient, ticket: Dict[str, Any],
 
 
 @router.post("/platform/support/tickets/{ticket_id}/reply")
-async def reply_ticket(ticket_id: str, body: ReplyBody, _owner=Depends(require_owner)):
+async def reply_ticket(ticket_id: str, body: ReplyBody,
+                       who: SupportUser = Depends(require_support)):
     """The answer, written to the ticket AND sent to the person. Before
     this, a reply sat in a column the practitioner had to go looking for."""
     text = (body.text or "").strip()
@@ -813,6 +1086,7 @@ async def reply_ticket(ticket_id: str, body: ReplyBody, _owner=Depends(require_o
         if body.resolve:
             patch["fix_state"] = "answered"
             patch["closed_at"] = _now()
+        patch["triaged_by"] = who.email
         await _upsert_triage(c, ticket, patch)
     return {"ok": True, "emailed": emailed, "email_error": why}
 
