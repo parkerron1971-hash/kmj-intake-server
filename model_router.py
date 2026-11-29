@@ -53,7 +53,7 @@ import time
 import unicodedata
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 LANE_FAST = "fast"
 LANE_FULL = "full"
@@ -965,10 +965,33 @@ _VOICE_LEADS = {
 }
 
 
-def local_lead(kind: str, *, voice: bool = False) -> str:
+# With CHIEF_FLOW (chief_flow): the call's lead turns over instead of
+# saying "One second." on every turn (Kevin's call, 2026-11-28: three turns,
+# three "One second."). Each is one of the call's preloaded openers
+# (callOpeners.ts), so it is audio at once, and none says anything about
+# the records.
+_VOICE_LEAD_TURNS = {
+    "action": ("On it.", "Okay, working on that.", "Sure, give me a moment."),
+    "draft": ("On it.", "Okay, working on that.", "Sure, give me a moment."),
+}
+_VOICE_LEAD_TURNS_DEFAULT = ("Let me take a look.", "One second.", "Let me pull that up.")
+
+
+def local_lead(kind: str, *, voice: bool = False, recent: Sequence[str] = (),
+               rotate: bool = False) -> str:
     """The words that go out when no model has spoken by the deadline. An
     interjection and nothing else: it composes with whatever follows it, and
-    it cannot be wrong. On a call, a short sentence (or nothing)."""
+    it cannot be wrong. On a call, a short sentence (or nothing). With
+    `rotate` (a call under CHIEF_FLOW), the first of the kind's leads that
+    none of the `recent` replies began with."""
     if voice:
-        return _VOICE_LEADS.get(kind or "", "One second.")
+        fixed = _VOICE_LEADS.get(kind or "", "One second.")
+        if not rotate or not fixed or kind in ("confirm",):
+            return fixed
+        turns = _VOICE_LEAD_TURNS.get(kind or "", _VOICE_LEAD_TURNS_DEFAULT)
+        said = [str(r or "").lstrip().lower() for r in recent]
+        for lead in turns:
+            if not any(s.startswith(lead.lower()) for s in said):
+                return lead
+        return turns[len(said) % len(turns)]
     return _LEADS.get(kind or "", "Okay —")

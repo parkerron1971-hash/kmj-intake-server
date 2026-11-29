@@ -1,0 +1,34 @@
+"""chief_flow.py — M-9 step 2: Chief's natural conversation, behind one switch.
+
+Kevin, 2026-11-28, after a voice call with Chief at Love City got stuck (kai/reviews/
+chief-conversation-flow.md): a short opening that fits what he asked instead of "One second.", a
+spoken failure line that suits a question, answers as long as the question needs, and the cues of a
+conversation ("just asking", "never mind", "you already said that").
+
+CHIEF_FLOW = off (the default) | owner (the platform owner's own businesses, for Kevin's test call)
+| on (everyone). Each piece checks on_for(); with it off, every turn is exactly as before.
+"""
+from __future__ import annotations
+
+import os
+from typing import Any
+
+
+def mode() -> str:
+    m = (os.environ.get("CHIEF_FLOW") or "off").strip().lower()
+    return m if m in ("off", "owner", "on") else "off"
+
+
+def on_for(business_id: Any) -> bool:
+    """Whether this business gets the new flow. 'owner' reads who owns it (kept ten minutes per
+    replica): call it off the event loop. A read that fails is a no."""
+    m = mode()
+    if m == "on":
+        return True
+    if m != "owner" or not business_id:
+        return False
+    try:
+        import member_asks
+        return bool(member_asks.platform_church(str(business_id)))
+    except Exception:  # noqa: BLE001 — can't tell: today's flow
+        return False
