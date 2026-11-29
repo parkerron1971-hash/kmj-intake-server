@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: "A FAILED CARD. On invoice.payment_failed and customer.subscription past_due, email the church owner in plain words ... Alert Kevin ... one more reminder before the pause. Idempotent per invoice."
 status: in progress
-prs: [kmj-intake-server#TBD]
+prs: [kmj-intake-server#2144]
 migrations: []
 left_undone: ["Kevin confirms Stripe Dashboard → Billing → Revenue recovery → Retries matches CARD_RETRY_DAYS (default 14, Stripe's default) and that after the last retry the subscription is cancelled; otherwise the pause day in the email is wrong", "account-2 cross-review before merge"]
 decisions: ["the link goes to the app's Billing page, where the existing Fix payment banner opens the Stripe portal; a portal link in an email would be a bearer link past the step-up", "plain text like every billing email", "only a plan past due NOW (read from Stripe) is told: a failed first checkout and an already-ended plan are not", "the hourly tick also sends a first email a missed webhook never sent, and only then alerts Kevin", "switch CARD_FAILED_NOTICE=on|off, default on; LIFECYCLE_EMAILS=off quiets the emails but not Kevin's alert"]
