@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -49,6 +50,7 @@ import support_queue as sq
 import support_thread as st
 from auth_supabase import AuthedUser, require_user
 from lead_admin import require_owner, _service_headers, SUPABASE_URL
+from support_staff import SupportUser, require_support
 
 logger = logging.getLogger("support_router")
 
@@ -613,7 +615,7 @@ async def _load_queue(c: httpx.AsyncClient) -> Dict[str, Any]:
 
 
 @router.get("/platform/support/queue")
-async def support_queue(_owner=Depends(require_owner)):
+async def support_queue(_who: SupportUser = Depends(require_support)):
     """Everything the ticket area shows, one call: four working lanes, the
     repeat-problem clusters, and the counts that say whether support is
     keeping up."""
@@ -741,7 +743,7 @@ class ReplyBody(BaseModel):
 
 @router.post("/platform/support/tickets/{ticket_id}/triage")
 async def triage_ticket(ticket_id: str, body: TriageBody,
-                        owner=Depends(require_owner)):
+                        owner: SupportUser = Depends(require_support)):
     patch: Dict[str, Any] = {"updated_at": _now(),
                              "triaged_by": (owner.email or "owner").lower()}
     if body.severity:
@@ -839,12 +841,27 @@ def _clean_member(body: TeamMemberBody, *, creating: bool) -> Dict[str, Any]:
 
 
 @router.get("/platform/support/team")
-async def get_support_team(owner=Depends(require_owner)):
+async def get_support_team(who: SupportUser = Depends(require_support)):
     """The people who answer tickets. owner_email lets the panel offer
-    "add yourself" on an empty list without the app knowing the address."""
+    "add yourself" on an empty list without the app knowing the address.
+    Staff see names only: the emails and every change are the owner's."""
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
-        return {"ok": True, "team": await support_team(c),
-                "owner_email": (owner.email or "").lower() or None}
+        team = await support_team(c)
+    if not who.is_owner:
+        team = [{"id": p["id"], "name": p.get("name"), "active": p.get("active", True)}
+                for p in team]
+    return {"ok": True, "team": team, "can_manage": who.is_owner,
+            "owner_email": who.email if who.is_owner else None}
+
+
+@router.get("/platform/support/me")
+async def support_me(who: SupportUser = Depends(require_support)):
+    """Which Mission Control this login gets: 'owner' (all of it) or
+    'staff' (support only). Anyone else gets the same 403 as every
+    owner route."""
+    return {"ok": True, "role": who.role, "email": who.email,
+            "person_id": (who.person or {}).get("id"),
+            "name": (who.person or {}).get("name")}
 
 
 @router.post("/platform/support/team")
@@ -887,6 +904,71 @@ async def remove_support_person(person_id: str, _owner=Depends(require_owner)):
         if r.status_code >= 400:
             raise HTTPException(502, f"support team remove failed: {r.text[:200]}")
     return {"ok": True}
+
+
+# --- Church accounts, read-only, for whoever answers tickets -----------
+# Kevin (2026-11-28): platform staff get "read-only church accounts". What
+# someone answering a ticket needs to see: who the business is, church or
+# practitioner, its plan and standing, when it joined, who owns it, and its
+# tickets. NOT money: no amounts, no Stripe ids, no invoices or payouts
+# (those stay behind require_owner in Mission Control's Money room).
+
+_ACCOUNT_COLUMNS = ("id,name,type,comp_tier,subscription_status,subscription_plan,"
+                    "created_at,owner_id")
+_SAFE_QUERY = re.compile(r"[^A-Za-z0-9 '&.\-]")
+
+
+def _account_card(biz: Dict[str, Any]) -> Dict[str, Any]:
+    facts = business_facts(biz)
+    return {"id": biz.get("id"), "name": biz.get("name"),
+            "created_at": biz.get("created_at"),
+            "subscription_status": biz.get("subscription_status"),
+            **{k: facts[k] for k in ("business_kind", "business_type", "plan_label", "on_trial")}}
+
+
+@router.get("/platform/support/accounts")
+async def support_accounts(q: Optional[str] = None, kind: Optional[str] = None,
+                           _who: SupportUser = Depends(require_support)):
+    """Businesses, newest first (or matching a name), as plain cards."""
+    params = {"select": _ACCOUNT_COLUMNS, "order": "created_at.desc", "limit": "100"}
+    term = _SAFE_QUERY.sub("", (q or "").strip())[:60].strip()
+    if term:
+        params["name"] = f"ilike.*{term}*"
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        rows = await _sb_get(c, "businesses", params)
+    cards = [_account_card(r) for r in rows]
+    if kind in ("church", "practitioner"):
+        cards = [x for x in cards if x["business_kind"] == kind]
+    return {"ok": True, "accounts": cards}
+
+
+@router.get("/platform/support/accounts/{business_id}")
+async def support_account(business_id: str, _who: SupportUser = Depends(require_support)):
+    """One business: the card, who owns it (to know who you're talking
+    to), and its tickets."""
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", business_id or ""):
+        raise HTTPException(404, "No such account")
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+        rows = await _sb_get(c, "businesses", {"id": f"eq.{business_id}",
+                                               "select": _ACCOUNT_COLUMNS, "limit": "1"})
+        if not rows:
+            raise HTTPException(404, "No such account")
+        biz = rows[0]
+        owner_email = None
+        if biz.get("owner_id"):
+            try:
+                r = await c.get(f"{SUPABASE_URL.rstrip('/')}/auth/v1/admin/users/{biz['owner_id']}",
+                                headers=_service_headers())
+                if r.status_code < 400:
+                    owner_email = r.json().get("email")
+            except Exception as e:
+                logger.warning(f"account owner lookup failed: {e}")
+        tickets = await _sb_get(c, "support_tickets", {
+            "business_id": f"eq.{business_id}",
+            "select": "id,subject,category,status,stage,created_at,last_message_at",
+            "order": "created_at.desc", "limit": "20"})
+    return {"ok": True, "account": {**_account_card(biz), "owner_email": owner_email},
+            "tickets": tickets}
 
 
 # --- 4. Telling them --------------------------------------------------
@@ -973,7 +1055,8 @@ async def _email_practitioner(c: httpx.AsyncClient, ticket: Dict[str, Any],
 
 
 @router.post("/platform/support/tickets/{ticket_id}/reply")
-async def reply_ticket(ticket_id: str, body: ReplyBody, _owner=Depends(require_owner)):
+async def reply_ticket(ticket_id: str, body: ReplyBody,
+                       who: SupportUser = Depends(require_support)):
     """The answer, written to the ticket AND sent to the person. Before
     this, a reply sat in a column the practitioner had to go looking for."""
     text = (body.text or "").strip()
@@ -1003,6 +1086,7 @@ async def reply_ticket(ticket_id: str, body: ReplyBody, _owner=Depends(require_o
         if body.resolve:
             patch["fix_state"] = "answered"
             patch["closed_at"] = _now()
+        patch["triaged_by"] = who.email
         await _upsert_triage(c, ticket, patch)
     return {"ok": True, "emailed": emailed, "email_error": why}
 
