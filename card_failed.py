@@ -123,7 +123,7 @@ def notice_words(*, name: str, church: bool, amount: str,
     team = "your church team" if church else "your team"
     paid = f" ({amount})" if amount else ""
     pause = (f"If the card isn't updated by {pause_day}, {name}'s plan pauses: {team} won't be "
-             f"able to sign in and use it until a card goes through. Nothing is deleted."
+             f"able to use it until the plan is paid again. Nothing is deleted."
              if pause_day else
              f"If the card isn't updated, {name}'s plan pauses once the last retry fails. "
              f"Nothing is deleted.")
@@ -187,13 +187,26 @@ async def _invoice(invoice_id: str) -> Optional[Dict[str, Any]]:
 
 # ─── Sending ─────────────────────────────────────────────────────────
 
+def _attempt(inv: Dict[str, Any]) -> int:
+    """Which try this is (Stripe's attempt_count: 1 = the first charge)."""
+    try:
+        return int(inv.get("attempt_count") or 1)
+    except (TypeError, ValueError):
+        return 1
+
+
 async def _send(kind: str, inv: Dict[str, Any], biz: Dict[str, Any], *,
                 alert: bool = False) -> str:
     """Send one of the two emails for this invoice (kind "card_failed" or
-    "card_reminder"). Kevin is alerted with the first one when `alert`
-    (the webhook), or when this call is the one that sent it (the tick
-    catching a missed webhook): never every hour. Returns what happened.
-    Never raises."""
+    "card_reminder"). Returns what happened. Never raises.
+
+    Kevin is alerted ONCE per invoice (M-11 review): when this call is the
+    one that sent the first email, or, when no email could go (no address,
+    suppressed, emails off), from the webhook for the invoice's FIRST
+    failed attempt only. Stripe sends a new invoice.payment_failed, with a
+    new event id, for every retry (up to 8 in 2 weeks), and the alert's own
+    dedupe lasts 30 minutes, so neither a retry, a subscription event
+    while past due, nor the hourly tick alerts him again."""
     import lifecycle_emails
     business_id = str(biz.get("id") or "")
     inv_id = str(inv.get("id") or "")
@@ -222,7 +235,9 @@ async def _send(kind: str, inv: Dict[str, Any], biz: Dict[str, Any], *,
                 outcome = "not_sent"
         else:
             outcome = "no_email"
-    if kind == "card_failed" and (alert or outcome == "sent"):
+    first_attempt = _attempt(inv) <= 1
+    if kind == "card_failed" and (outcome == "sent"
+                                  or (alert and first_attempt and outcome != "already_sent")):
         try:
             import dev_alerts
             title, body = alert_words(name=name, church=church, amount=amount, pause_day=pause_day)

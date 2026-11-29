@@ -102,9 +102,37 @@ def test_once_per_invoice_whichever_event_comes_first(world):
     assert asyncio.run(cf.on_past_due_subscription(world["sub"], BIZ)) == "already_sent"
     assert asyncio.run(cf.on_failed_invoice(world["inv"], BIZ)) == "already_sent"
     assert len(world["sent"]) == 1
-    # A new failed invoice next month is a new notice.
+    assert len(world["alerts"]) == 1, "Kevin hears once, not once an event"
+    # A new failed invoice next month is a new notice, and a new alert.
     asyncio.run(cf.on_failed_invoice(_inv(id="in_next"), BIZ))
-    assert len(world["sent"]) == 2
+    assert len(world["sent"]) == 2 and len(world["alerts"]) == 2
+
+
+def test_every_stripe_retry_alerts_kevin_no_more(world):
+    """M-11 review: each retry is a new invoice.payment_failed with a new
+    event id; the alert's own dedupe lasts only 30 minutes."""
+    for attempt in range(1, 9):                                   # Smart Retries: up to 8
+        asyncio.run(cf.on_failed_invoice(_inv(attempt_count=attempt), BIZ))
+        asyncio.run(cf.on_past_due_subscription(world["sub"], BIZ))
+    assert len(world["sent"]) == 1 and len(world["alerts"]) == 1
+
+
+def test_with_no_email_possible_kevin_still_hears_once(world, monkeypatch):
+    import lifecycle_emails
+
+    async def nobody(owner_id):
+        return None
+    monkeypatch.setattr(lifecycle_emails, "_owner_email", nobody)
+    for attempt in range(1, 9):
+        assert asyncio.run(cf.on_failed_invoice(_inv(attempt_count=attempt), BIZ)) == "no_email"
+    assert len(world["alerts"]) == 1, "the first failed attempt only"
+    # The hourly tick never alerts when it couldn't send either.
+    import sb_clients
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: [world["biz"]])
+    world["inv"] = _inv(attempt_count=3)
+    for h in range(5):
+        asyncio.run(cf.reminder_tick(T0 + timedelta(days=12, hours=h)))
+    assert len(world["alerts"]) == 1
 
 
 def test_only_a_plan_past_due_now_is_told(world):
