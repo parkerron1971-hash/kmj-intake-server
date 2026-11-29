@@ -25,6 +25,7 @@ import html as _html
 import json
 import logging
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -6482,9 +6483,14 @@ def render_get_started() -> str:
           throw new Error(t || ('Server ' + res.status));
         }
         msg.classList.add('ok');
+        // When we'll answer is the server's to say: the same promise the
+        // email makes (reply_by, support_promise), or the email's own
+        // "within 24 hours" from a server that doesn't send one yet.
+        var got = await res.json().catch(function () { return {}; });
+        var when = got && got.reply_by ? 'by ' + got.reply_by : 'within 24 hours';
         // A church has no trial (the reply email says the same): its own words.
         var church = data.role === 'pastor' || data.role === 'ministry_leader';
-        msg.textContent = "Got it — we'll reply within 24 hours. " + (church
+        msg.textContent = "Got it — we'll reply " + when + ". " + (church
           ? "You don't have to wait on us to start, though: your church can sign up right now."
           : "You don't have to wait on us to start, though: the trial is open right now.");
         form.reset();
@@ -6810,32 +6816,37 @@ class LeadIntakeRequest(BaseModel):
 LEAD_CHURCH_ROLES = frozenset({"pastor", "ministry_leader"})
 
 
-def _lead_reply_start(role: Optional[str]) -> tuple:
-    """The lead reply's subject, its "you don't have to wait" sentence and
-    its button (inner HTML), by who wrote. Everyone but a church keeps the
-    words it had."""
-    style = ("display:inline-block;background:#1D63E6;color:#fff;text-decoration:none;"
-             "padding:13px 26px;border-radius:8px;font-weight:600;font-size:15px;")
-    if (role or "").strip().lower() in LEAD_CHURCH_ROLES:
-        import church_site
-        go = church_site._church_start_tokens()["CTA_START"]
-        if go == church_site.CHURCH_CTA_SAMPLE:
-            how = ("Sign up and you can look around a sample church that is already set up, "
-                   "then choose your church's plan when you're ready.")
-        else:
-            how = "Sign up, answer a few questions about your church, and choose its plan."
-        import pricing_config
-        first = (f"The first {_trial_days()} days are free once you choose a plan."
-                 if pricing_config.church_free_week() and _trial_days() else
-                 "Your first month starts the day you choose your plan.")
-        return ("We got your note",
-                f"One thing worth saying now: <strong>you don't have to wait on us to start.</strong> {how} {first}",
-                f'<a href="https://mysolutionist.app/start?for=church" style="{style}">{go} &rarr;</a>')
-    return ("We got your note. Your trial is ready whenever you are",
-            "One thing worth saying now: <strong>you don't have to wait on us to start.</strong> The system is "
-            f"self-serve, every plan opens with a {_trial_days()}-day free trial, and your workspace is built "
-            "around your trade the moment you name it.",
-            f'<a href="https://mysolutionist.app/start" style="{style}">Start your free trial &rarr;</a>')
+def _lead_reply_for(role: Optional[str], subject: str, body: str) -> tuple:
+    """The lead reply's (subject, body) by who wrote. Everyone but a church
+    gets them exactly as the template built them. A church (the form's
+    Pastor and Ministry Leader) gets "We got your note", and the template's
+    trial paragraph and Start-your-free-trial button swapped for sign-up
+    words for a church. It rewrites the built body rather than the
+    template, so the template's other lines (the reply-time sentence the
+    support desk owns) stay theirs."""
+    if (role or "").strip().lower() not in LEAD_CHURCH_ROLES:
+        return subject, body
+    import church_site
+    import pricing_config
+    go = church_site._church_start_tokens()["CTA_START"]
+    if go == church_site.CHURCH_CTA_SAMPLE:
+        how = ("Sign up and you can look around a sample church that is already set up, "
+               "then choose your church's plan when you're ready.")
+    else:
+        how = "Sign up, answer a few questions about your church, and choose its plan."
+    first = (f"The first {_trial_days()} days are free once you choose a plan."
+             if pricing_config.church_free_week() and _trial_days() else
+             "Your first month starts the day you choose your plan.")
+    start = f"One thing worth saying now: <strong>you don't have to wait on us to start.</strong> {how} {first}"
+    body = _LEAD_TRIAL_P.sub(lambda m: m.group(1) + start + "</p>", body, count=1)
+    body = _LEAD_TRIAL_BUTTON.sub(
+        lambda m: f'<a href="https://mysolutionist.app/start?for=church"{m.group(1)}>{go} &rarr;</a>', body, count=1)
+    return "We got your note", body
+
+
+# The template's trial paragraph and its button, as _lead_reply_for finds them.
+_LEAD_TRIAL_P = re.compile(r'(<p[^>]*>)One thing worth saying now:.*?</p>', re.S)
+_LEAD_TRIAL_BUTTON = re.compile(r'<a href="https://mysolutionist\.app/start"([^>]*)>Start your free trial &rarr;</a>')
 
 
 async def handle_lead_intake(req: LeadIntakeRequest,
@@ -6965,17 +6976,17 @@ async def handle_lead_intake(req: LeadIntakeRequest,
             logger.warning(f"owner email failed: {e}")
 
         # Lead confirmation
-        reply = _lead_reply_start(role)            # by who wrote: a church never hears "trial"
-        lead_subject = reply[0]
-        lead_start, lead_button = reply[1], reply[2]
+        lead_subject = "We got your note. Your trial is ready whenever you are"
         lead_body = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;padding:20px;max-width:600px;margin:0 auto;background:#fff;line-height:1.65;">
 <h2 style="color:#1D63E6;margin-bottom:14px;">Thanks for writing, {_html.escape(name.split()[0])}.</h2>
 <p style="font-size:15px;color:#333;">We got your note about the Solutionist System, and someone from the team will reply within 24 hours, usually faster.</p>
-<p style="font-size:15px;color:#333;">{lead_start}</p>
-<p style="text-align:center;margin:26px 0;">{lead_button}</p>
+<p style="font-size:15px;color:#333;">One thing worth saying now: <strong>you don't have to wait on us to start.</strong> The system is self-serve, every plan opens with a {_trial_days()}-day free trial, and your workspace is built around your trade the moment you name it.</p>
+<p style="text-align:center;margin:26px 0;"><a href="https://mysolutionist.app/start" style="display:inline-block;background:#1D63E6;color:#fff;text-decoration:none;padding:13px 26px;border-radius:8px;font-weight:600;font-size:15px;">Start your free trial &rarr;</a></p>
 <p style="font-size:14px;color:#666;margin-top:18px;">Either way, just reply to this email. It comes straight to the team.</p>
 <p style="margin-top:24px;font-size:14px;color:#444;">Talk soon,<br><strong>The Solutionist Team</strong><br>The Solutionist System LLC</p>
 </body></html>"""
+        # A church never hears "trial" (_lead_reply_for); everyone else, word for word.
+        lead_subject, lead_body = _lead_reply_for(role, lead_subject, lead_body)
         try:
             await send_via_resend(
                 to_email=email, to_name=name,

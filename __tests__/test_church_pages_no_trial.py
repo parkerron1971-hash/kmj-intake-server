@@ -163,33 +163,65 @@ def test_the_faq_signup_answer_and_buttons_give_a_church_its_own_door(monkeypatc
 
 # ─── The Talk to us reply ────────────────────────────────────────────
 
+def _reply(monkeypatch, role):
+    """Run the real /api/leads handler and catch the confirmation it sends
+    (no database, no mail: send_via_resend is caught)."""
+    import asyncio
+    import email_sender
+    sent = []
+
+    async def send(**kw):
+        sent.append(kw)
+    monkeypatch.setattr(email_sender, "send_via_resend", send)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    req = mp.LeadIntakeRequest(name="Sam Lee", email="sam@church.example", role=role, what_you_do="A church")
+    out = asyncio.run(mp.handle_lead_intake(req))
+    assert out["ok"] is True
+    mail = next(m for m in sent if m.get("to_email") == "sam@church.example")
+    return mail["subject"], mail["body"]
+
+
 @pytest.mark.parametrize("role", ["pastor", "ministry_leader", "Pastor"])
 @pytest.mark.parametrize("sample", [True, False])
 def test_a_pastor_s_reply_promises_no_trial(monkeypatch, role, sample):
     _sample(monkeypatch, sample)
-    subject, start, button = mp._lead_reply_start(role)
-    words = " ".join((subject, start, button))
-    assert TRIAL_WORDS.search(words) is None, words
-    assert "free" not in words.lower()
-    assert "/start?for=church" in button
-    assert ("sample church" in start) is sample
-    assert "Your first month starts the day you choose your plan." in start
+    subject, body = _reply(monkeypatch, role)
+    assert subject == "We got your note"
+    hit = TRIAL_WORDS.search(subject + body)
+    assert hit is None, body[max(0, hit.start() - 80):hit.end() + 40]
+    assert "free" not in body.lower()
+    assert 'href="https://mysolutionist.app/start?for=church"' in body
+    assert ("sample church" in body) is sample
+    assert "Your first month starts the day you choose your plan." in body
+    # the template's other lines are untouched: the reply-time sentence (the
+    # support desk's) and "Either way, just reply"
+    assert "someone from the team will reply" in body
+    assert "Either way, just reply to this email." in body
 
 
 @pytest.mark.parametrize("role", ["coach", "consultant", "practitioner", "other", None, ""])
-def test_everyone_else_keeps_the_trial_reply(role):
-    subject, start, button = mp._lead_reply_start(role)
+def test_everyone_else_keeps_the_trial_reply(monkeypatch, role):
+    subject, body = _reply(monkeypatch, role)
     assert subject == "We got your note. Your trial is ready whenever you are"
-    assert "every plan opens with a 7-day free trial" in start
-    assert 'href="https://mysolutionist.app/start"' in button and "Start your free trial" in button
+    assert "every plan opens with a 7-day free trial" in body
+    assert 'href="https://mysolutionist.app/start"' in body and "Start your free trial" in body
 
 
-def test_the_reply_email_uses_it_and_keeps_its_reply_time_sentence():
+def test_the_church_rewrite_finds_what_it_replaces():
+    # The rewrite works on the built body, so the template's trial lines must
+    # still look the way it looks for them: if the template changes, this fails
+    # instead of a pastor quietly hearing "trial" again.
     src = open(os.path.join(ROOT, "marketing_pages.py"), encoding="utf-8").read()
-    body = src[src.index("reply = _lead_reply_start(role)"):]
-    body = body[:body.index('</body></html>"""')]
-    assert "{lead_start}" in body and "{lead_button}" in body
-    assert "trial" not in body.split("{lead_start}", 1)[1].lower()
-    assert "someone from the team will reply" in body
-    # the form's own thank-you line follows the role picked
-    assert "your church can sign up right now" in src
+    tpl = src[src.index('lead_body = f"""'):]
+    tpl = tpl[:tpl.index('</body></html>"""')]
+    assert mp._LEAD_TRIAL_P.search(tpl) and mp._LEAD_TRIAL_BUTTON.search(tpl)
+    assert "lead_subject, lead_body = _lead_reply_for(role, lead_subject, lead_body)" in src
+
+
+def test_the_page_thank_you_line_says_the_servers_reply_time_and_no_trial_to_a_church():
+    page = mp.render_get_started()
+    assert "var got = await res.json()" in page
+    assert "got.reply_by ? 'by ' + got.reply_by : 'within 24 hours'" in page
+    assert "Got it — we'll reply \" + when + \". \"" in page
+    assert "your church can sign up right now" in page
+    assert "we'll reply within 24 hours. " not in page      # the time is never typed in
