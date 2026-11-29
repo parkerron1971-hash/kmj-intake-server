@@ -302,6 +302,26 @@ INVERSES: Dict[str, Inverse] = {
                       and isinstance(r.get("before"), dict) else None)),
     # A person's job description (chief_church_jobs): its undo is the log's
     # own, and only while that change is still the person's last.
+    # The Sunday hub (chief_sunday_hub): a part given comes back off, a part taken goes back on, and a
+    # Sunday opened for live changes closes again (or the other way), each only when the write changed it.
+    "give_sunday_role": Inverse(
+        "take_back_sunday_role",
+        "take that Sunday part back off",
+        lambda a, r: ({"type": "take_back_sunday_role", "member_id": r["member_id"], "part": r["part"]}
+                      if r.get("changed") and isinstance(r.get("member_id"), str) and r["member_id"]
+                      and isinstance(r.get("part"), str) and r["part"] else None)),
+    "take_back_sunday_role": Inverse(
+        "give_sunday_role",
+        "give that Sunday part back",
+        lambda a, r: ({"type": "give_sunday_role", "member_id": r["member_id"], "part": r["part"]}
+                      if r.get("changed") and isinstance(r.get("member_id"), str) and r["member_id"]
+                      and isinstance(r.get("part"), str) and r["part"] else None)),
+    "open_sunday_live_changes": Inverse(
+        "open_sunday_live_changes",
+        "put that Sunday's live changes back the way they were",
+        lambda a, r: ({"type": "open_sunday_live_changes", "service_id": r["service_id"], "on": not r["on"]}
+                      if r.get("changed") and isinstance(r.get("service_id"), str) and r["service_id"]
+                      and isinstance(r.get("on"), bool) else None)),
     "set_job_description": Inverse(
         "undo_job_description",
         "put that job description back the way it was",

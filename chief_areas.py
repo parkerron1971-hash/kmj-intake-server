@@ -113,6 +113,9 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # An event's volunteers (chief_event_volunteers): how full one event is. Who may read it, and whose names,
         # is the office's own picture's (event_volunteers.picture), never an area's.
         "event_volunteers",
+        # The Sunday hub (chief_sunday_hub): who may read a Sunday, set it up or open it for live changes is the
+        # hub's own (its wall, Sunday setup's part, the owner and Admin seats), never an area's.
+        "this_sunday", "sunday_roles", "give_sunday_role", "take_back_sunday_role", "open_sunday_live_changes",
         # Serving spots (chief_serving_spots): who could take one, asking, offering, taking back and filling.
         # Who may schedule which team is the serving page's own (sunday_planning._scheduler, _place_gate),
         # never an area's.

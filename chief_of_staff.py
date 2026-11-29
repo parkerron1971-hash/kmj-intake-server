@@ -265,6 +265,7 @@ import chief_church_schedule as _church_schedule  # the leaders schedule: who is
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_inbound as _inbound  # needs a look: a held card is a real person, or not a guest (inbound_hold)
 import chief_event_volunteers as _event_volunteers  # an event's volunteers and flyer: the serving teams' ask, how full
+import chief_sunday_hub as _sunday_hub_chief  # This Sunday, Sunday roles, live changes (the Sunday hub's routes)
 import chief_church_jobs as _church_jobs  # church job descriptions: everyone's job, and whose job new work is
 import chief_church_sheet as _church_sheet  # one sheet per person: what a login can open and do, and the church's own jobs
 import chief_church_structure as _church_structure  # the standard start: a church's office team, drafted for review
@@ -431,6 +432,7 @@ _ACTION_PHRASES = {
     **_church_assign.PROGRESS,
     **_church_schedule.PROGRESS,
     **_event_volunteers.PROGRESS,
+    **_sunday_hub_chief.PROGRESS,
     **_serving_spots.PROGRESS,
     **_inbound.PROGRESS,
     **_church_jobs.PROGRESS,
@@ -12688,6 +12690,8 @@ ACTION_HANDLERS = {
     **_church_schedule.HANDLERS,
     # An event's volunteers (chief_event_volunteers): how full one event is, both kinds.
     **_event_volunteers.HANDLERS,
+    # The one Sunday hub (chief_sunday_hub, M-7): its summary, roles, parts and live changes, as the signed-in login.
+    **_sunday_hub_chief.HANDLERS,
     # An open serving spot (chief_serving_spots): the serving page's own ask, offer, take back and fill.
     **_serving_spots.HANDLERS,
     # Needs a look (chief_inbound): Real person / Not a guest for a held card, and putting either back.
@@ -16340,6 +16344,8 @@ async def chief_chat(
                 # it by login, and a Viewer's line differs). A read that fails adds nothing.
                 _login_block += await asyncio.to_thread(_event_volunteers.turn_line, biz,
                                                         str(user_session.user.id))
+                # The Sunday hub (chief_sunday_hub): where Chief may use it for this church, an office seat.
+                _login_block += await asyncio.to_thread(_sunday_hub_chief.turn_line, biz, str(user_session.user.id))
                 # Serving spots (chief_serving_spots): only where Chief may ask people to serve for this
                 # church (its switch, Love City first) and the login has an office seat; the page decides
                 # who may schedule which team. A read that fails adds nothing.
