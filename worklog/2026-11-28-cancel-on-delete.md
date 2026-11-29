@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: "CANCEL ON DELETE (urgent) ... refuse the delete with a clear message if the cancel fails ... a read-only script that lists any live Stripe subscription whose business no longer exists"
 status: in progress
-prs: [kmj-intake-server#TBD]
+prs: [kmj-intake-server#2142]
 migrations: []
 left_undone: ["Kevin runs `! railway run python -I scripts/stripe_orphan_subscriptions.py` from the main checkout once (the classifier blocks me from reading the live Stripe key); nothing it lists is cancelled", "account-2 cross-review before merge"]
 decisions: ["a paid-up plan ends at the period end, like cancelling in the Billing portal; one behind on payment (past_due, unpaid, incomplete, paused) ends now so Stripe stops retrying the card", "no refund on delete", "the ledger row goes to the platform's own business (PLATFORM_BUSINESS_ID, else the platform-books row): the deleted business's ledger is erased with it", "delete account stops every business's billing before deleting any of them"]
