@@ -6867,6 +6867,18 @@ async def handle_lead_intake(req: LeadIntakeRequest,
     else:
         logger.warning("SUPABASE_URL/ANON not configured — skipping persist")
 
+    # When we promise to answer: the same reply-time table every ticket's
+    # "We got this" uses (support_promise.py), the row for someone who
+    # isn't a customer yet.
+    try:
+        import support_promise
+        _due, reply_by = support_promise.promise_for(
+            "lead", church=False, blocker=False,
+            at=datetime.datetime.now(datetime.timezone.utc))
+    except Exception as e:
+        logger.warning(f"reply-time promise failed: {e}")
+        reply_by = "the end of the next business day"
+
     # 2. Send emails via Resend — owner notification + lead confirmation
     try:
         from email_sender import send_via_resend
@@ -6887,6 +6899,7 @@ async def handle_lead_intake(req: LeadIntakeRequest,
 <tr><td style="padding:8px 0;color:#666;">Role</td><td style="padding:8px 0;">{_html.escape(role or '(not specified)')}</td></tr>
 <tr><td style="padding:8px 0;color:#666;">Source</td><td style="padding:8px 0;">{_html.escape(source or '(not specified)')}</td></tr>
 <tr><td style="padding:8px 0;color:#666;">Channel</td><td style="padding:8px 0;">{_html.escape(channel)}</td></tr>
+<tr><td style="padding:8px 0;color:#666;">We told them</td><td style="padding:8px 0;">a reply by {_html.escape(reply_by)}</td></tr>
 </table>
 <div style="margin-top:18px;padding:14px;background:#f5f5f7;border-radius:8px;font-size:13px;line-height:1.6;">
 <strong style="display:block;margin-bottom:6px;color:#444;">About their business:</strong>
@@ -6894,20 +6907,30 @@ async def handle_lead_intake(req: LeadIntakeRequest,
 </div>
 <p style="margin-top:18px;font-size:11px;color:#999;">Lead ID: {inserted_id or '(persist failed)'}</p>
 </body></html>"""
+        # Every support person hears (support_team; the operator's
+        # address when the team is empty), not one inbox.
         try:
-            await send_via_resend(
-                to_email=_operator_email(), to_name=None,
-                from_email=from_email, from_name="Solutionist Site",
-                subject=owner_subject, body=owner_body, reply_to=email,
-            )
+            import support_heard
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as _c:
+                team = await support_heard._team_emails(_c)
         except Exception as e:
-            logger.warning(f"owner email failed: {e}")
+            logger.warning(f"support team read failed: {e}")
+            team = [_operator_email()]
+        for _to in team:
+            try:
+                await send_via_resend(
+                    to_email=_to, to_name=None,
+                    from_email=from_email, from_name="Solutionist Site",
+                    subject=owner_subject, body=owner_body, reply_to=email,
+                )
+            except Exception as e:
+                logger.warning(f"owner email failed: {e}")
 
         # Lead confirmation
         lead_subject = "We got your note. Your trial is ready whenever you are"
         lead_body = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;padding:20px;max-width:600px;margin:0 auto;background:#fff;line-height:1.65;">
 <h2 style="color:#1D63E6;margin-bottom:14px;">Thanks for writing, {_html.escape(name.split()[0])}.</h2>
-<p style="font-size:15px;color:#333;">We got your note about the Solutionist System, and someone from the team will reply within 24 hours, usually faster.</p>
+<p style="font-size:15px;color:#333;">We got your note about the Solutionist System, and someone from the team will reply by {_html.escape(reply_by)}.</p>
 <p style="font-size:15px;color:#333;">One thing worth saying now: <strong>you don't have to wait on us to start.</strong> The system is self-serve, every plan opens with a {_trial_days()}-day free trial, and your workspace is built around your trade the moment you name it.</p>
 <p style="text-align:center;margin:26px 0;"><a href="https://mysolutionist.app/start" style="display:inline-block;background:#1D63E6;color:#fff;text-decoration:none;padding:13px 26px;border-radius:8px;font-weight:600;font-size:15px;">Start your free trial &rarr;</a></p>
 <p style="font-size:14px;color:#666;margin-top:18px;">Either way, just reply to this email. It comes straight to the team.</p>
@@ -6943,4 +6966,4 @@ async def handle_lead_intake(req: LeadIntakeRequest,
         logger.warning(f"capi lead schedule failed: {e}")
 
     logger.info(f"new lead persisted id={inserted_id} from {email}")
-    return {"ok": True, "id": inserted_id}
+    return {"ok": True, "id": inserted_id, "reply_by": reply_by}

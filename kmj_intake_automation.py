@@ -1977,6 +1977,12 @@ async def startup():
             import support_drafts as _support_drafts
             scheduler.add_job(g("support_drafts", _support_drafts.drafts_tick), "interval",
                               minutes=5, id="support_drafts", max_instances=1)
+            # A new ticket is heard (M-10): within a minute, the church gets
+            # "We got this, you'll hear by <time>", the support team gets an
+            # email, and the owner's phone for urgent, money or account ones.
+            import support_heard as _support_heard
+            scheduler.add_job(g("support_heard", _support_heard.heard_tick), "interval",
+                              minutes=1, id="support_heard", max_instances=1)
             # Chief quality & cost (agent ops Wave 3) — the nightly sense over
             # model_route_log and api_usage. 07:00 UTC = 3 AM Eastern.
             import chief_quality as _chief_quality
