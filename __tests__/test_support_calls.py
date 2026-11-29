@@ -156,10 +156,14 @@ def test_book_a_call_never_dead_ends(monkeypatch):
     monkeypatch.setattr(sc, "call_type_ids", lambda b: {"move": "off-1"})
     assert sc.redirect_target("move") == "https://solutionist.mysolutionist.app/book?service=off-1"
     assert sc.redirect_target("nope") == "https://solutionist.mysolutionist.app/book"
+    monkeypatch.setattr(sc, "call_type_ids", lambda b: {"demo": "off-2"})
+    assert sc.redirect_target("before") == "https://solutionist.mysolutionist.app/book?service=off-2"
 
 
 def test_the_call_types():
-    assert set(sc.CALL_TYPES) == {"onboarding", "move", "before", "help"}
+    assert set(sc.CALL_TYPES) == {"onboarding", "move", "demo", "help"}
+    assert sc.CALL_TYPES["demo"][0] == "Book a demo"
+    assert sc.call_key("before") == "demo"            # a link from before the rename
     assert sc.CALL_TYPES["move"][0] == "Moving your church over"
     assert sc.public_link("move").endswith("/book-a-call?type=move")
 

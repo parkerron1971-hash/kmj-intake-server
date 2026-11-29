@@ -60,6 +60,9 @@ logger = logging.getLogger("support_calls")
 
 router = APIRouter(tags=["support-calls"])
 
+# Background email sends, held until they finish (see tell_team).
+_tasks: set = set()
+
 DEFAULT_TZ = "America/New_York"
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -70,11 +73,23 @@ CALL_TYPES: Dict[str, Tuple[str, int, str]] = {
                    "We walk through your setup with you and answer what comes up."),
     "move": ("Moving your church over", 45,
              "We plan your move with you: people, giving history, songs and dates."),
-    "before": ("Questions before you sign up", 30,
-               "Ask anything before you choose a plan."),
+    # Kevin (2026-11-28): "Questions before you sign up" is "Book a demo",
+    # the way a church inside the sample church reaches a person.
+    "demo": ("Book a demo", 30,
+             "See Solutionist working for a church like yours, and ask anything before you choose a plan."),
     "help": ("Help with something", 30,
              "Show us what's wrong or what you're stuck on, and we'll work through it together."),
 }
+
+
+# Older link words that still land on the right call (a link handed out
+# before the rename keeps working).
+ALIASES = {"before": "demo"}
+
+
+def call_key(kind: Optional[str]) -> str:
+    k = (kind or "").strip().lower()
+    return ALIASES.get(k, k)
 
 
 def enabled() -> bool:
@@ -319,7 +334,10 @@ def tell_team(business_id: str, data: Dict[str, Any]) -> None:
                     logger.warning(f"call alert to one person failed: {e}")
 
         try:
-            asyncio.get_running_loop().create_task(_send())
+            # Kept until done: an unreferenced task can be collected mid-send.
+            task = asyncio.get_running_loop().create_task(_send())
+            _tasks.add(task)
+            task.add_done_callback(_tasks.discard)
         except RuntimeError:
             asyncio.run(_send())
     except Exception as e:
@@ -424,12 +442,12 @@ async def setup_calls(_owner=Depends(require_owner)):
         added.append(name)
     seats = max(1, len([p for p in team_with_hours() if (p.get("hours") or {}).get("weekly")]))
     rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{pid}&select=settings") or []
-    settings = dict((rows[0].get("settings") if rows else None) or {})
-    av = dict(settings.get("availability") or {})
+    av = (((rows[0].get("settings") if rows else None) or {}).get("availability") or {})
     if int(av.get("concurrent_capacity") or 1) != seats:
-        av["concurrent_capacity"] = seats
-        settings["availability"] = av
-        sb_clients.sb_patch_as_service(f"/businesses?id=eq.{pid}", {"settings": settings})
+        # By key, never a whole-settings copy (it would race any other
+        # settings write): only availability.concurrent_capacity changes.
+        import business_settings
+        business_settings.merge(pid, set={"concurrent_capacity": seats}, under=["availability"])
     return {**status(), "added": added, "seats": seats}
 
 
@@ -458,7 +476,7 @@ def redirect_target(kind: Optional[str]) -> str:
         if not url or not page.get("published"):
             return fallback
         ids = call_type_ids(pid)
-        oid = ids.get((kind or "").strip().lower())
+        oid = ids.get(call_key(kind))
         return f"{url}?service={oid}" if oid else url
     except Exception as e:
         logger.warning(f"book-a-call redirect failed: {e}")
