@@ -512,7 +512,7 @@ def test_test_mode_writes_only_to_testers(world, mail, monkeypatch):
 
 @pytest.mark.parametrize("env,reason", [
     ({"CHURCH_SAMPLE": "off"}, "switch_off"),
-    ({"CHURCH_SAMPLE": "test"}, "switch_off"),                 # the shipped default: nobody listed
+    ({"CHURCH_SAMPLE": "test"}, "switch_off"),                 # test mode, nobody listed
     ({"LIFECYCLE_EMAILS": "off"}, "disabled"),
     ({"BILLING_ENFORCE": "off"}, "enforcement_off"),
 ])
