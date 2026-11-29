@@ -47,9 +47,17 @@ import os
 PUBLIC_CONTACT_LOCAL = "info"
 OPERATOR_LOCAL = "admin"
 
-# Where mail goes when inbound is NOT configured. A real mailbox that a
-# human reads, on purpose — see the bounce-guard note above.
+# Where OPERATOR mail goes when inbound is NOT configured. A real mailbox
+# that a human reads, on purpose (see the bounce-guard note above). Private:
+# never printed for a customer (Kevin, 2026-11-28: info@mysolutionist.app
+# "everywhere a CUSTOMER sees it").
 FOUNDER_FALLBACK_EMAIL = "kmjcreativesolution@gmail.com"
+
+# The platform's own domain. Its MX is live (AWS SES inbound,
+# inbound-smtp.us-east-1.amazonaws.com, checked 2026-11-28) and mail to
+# info@ lands in Mission Control's inbox (email_sender, platform_emails), so
+# the public address no longer needs the founder mailbox as its fallback.
+PLATFORM_DOMAIN = "mysolutionist.app"
 
 
 def _inbound_domain() -> str:
@@ -60,15 +68,15 @@ def _inbound_domain() -> str:
     return (os.environ.get("INBOUND_EMAIL_DOMAIN") or "").strip().lower()
 
 
-def _derive(local: str, override_env: str) -> str:
-    """override → local@<inbound domain> → founder mailbox."""
+def _derive(local: str, override_env: str, fallback: str) -> str:
+    """override → local@<inbound domain> → fallback."""
     override = (os.environ.get(override_env) or "").strip()
     if override:
         return override
     domain = _inbound_domain()
     if domain:
         return f"{local}@{domain}"
-    return FOUNDER_FALLBACK_EMAIL
+    return fallback
 
 
 def public_contact_email() -> str:
@@ -79,9 +87,12 @@ def public_contact_email() -> str:
          publish isn't the one derived below.
       2. info@INBOUND_EMAIL_DOMAIN — set only when inbound mail is
          actually configured, which is exactly when it is safe to print.
-      3. The founder mailbox — bounce-guard, see module docstring.
+      3. info@mysolutionist.app — the platform's own address, whose MX is
+         live. Never the founder mailbox (Kevin, 2026-11-28): a customer
+         never sees that one.
     """
-    return _derive(PUBLIC_CONTACT_LOCAL, "PUBLIC_CONTACT_EMAIL")
+    return _derive(PUBLIC_CONTACT_LOCAL, "PUBLIC_CONTACT_EMAIL",
+                   f"{PUBLIC_CONTACT_LOCAL}@{PLATFORM_DOMAIN}")
 
 
 def operator_email() -> str:
@@ -92,4 +103,4 @@ def operator_email() -> str:
     PLATFORM_OPERATOR_EMAIL to a personal mailbox puts them back on a
     phone in one env var if the Mission Control inbox isn't watched.
     """
-    return _derive(OPERATOR_LOCAL, "PLATFORM_OPERATOR_EMAIL")
+    return _derive(OPERATOR_LOCAL, "PLATFORM_OPERATOR_EMAIL", FOUNDER_FALLBACK_EMAIL)

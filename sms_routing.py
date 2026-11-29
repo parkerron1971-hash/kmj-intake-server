@@ -71,6 +71,17 @@ from sms_service import (
 )
 
 logger = logging.getLogger("sms_routing")
+
+
+def _support_email() -> str:
+    """The address a HELP reply prints: SUPPORT_EMAIL when set, else the
+    platform's public address (platform_addresses, info@mysolutionist.app),
+    never the owner's own mailbox (Kevin, 2026-11-28)."""
+    override = (os.environ.get("SUPPORT_EMAIL") or "").strip()
+    if override:
+        return override
+    import platform_addresses
+    return platform_addresses.public_contact_email()
 if not logger.handlers:
     h = logging.StreamHandler()
     h.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] route: %(message)s"))
@@ -429,7 +440,7 @@ async def route_inbound(
                 logger.info(f"[ROUTE] HELP from {phone} on biz {business_id[:8]}'s own number")
                 return {"action": "help", "business_id": business_id, "reply": (
                     f"{sender_brand()}: You've reached {name}. Email "
-                    f"{os.environ.get('SUPPORT_EMAIL', 'kmjcreativesolution@gmail.com')} for help. "
+                    f"{_support_email()} for help. "
                     f"Msg & data rates may apply. Reply STOP to opt out."
                 )}
             if is_give_word(body):
@@ -546,7 +557,7 @@ async def route_inbound(
             logger.info(f"[ROUTE] HELP from {phone}")
             return {"action": "help", "reply": (
                 f"{sender_brand()}: We're here - email "
-                f"{os.environ.get('SUPPORT_EMAIL', 'kmjcreativesolution@gmail.com')}. "
+                f"{_support_email()}. "
                 f"Msg & data rates may apply. Reply STOP to opt out."
             )}
 

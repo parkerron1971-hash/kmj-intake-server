@@ -35,9 +35,10 @@ import feature_gates
 import platform_addresses
 import site_news
 
-# Kept as the bounce-guard fallback only — see platform_addresses. Nothing
-# should print this directly; call _public_contact_email() instead.
-CONTACT_EMAIL = platform_addresses.FOUNDER_FALLBACK_EMAIL
+# Kept for old importers: the address the site prints when inbound isn't
+# configured (platform_addresses). Nothing should print this directly; call
+# _public_contact_email() instead. Never the founder mailbox (2026-11-28).
+CONTACT_EMAIL = f"{platform_addresses.PUBLIC_CONTACT_LOCAL}@{platform_addresses.PLATFORM_DOMAIN}"
 BUSINESS_NAME = "The Solutionist System LLC"
 SITE_NAME = "The Solutionist System"
 SITE_DOMAIN = "mysolutionist.app"
