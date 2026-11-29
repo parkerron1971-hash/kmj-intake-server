@@ -36,8 +36,9 @@ def _ctx():
     "Answer first, only as long as the question needs", "Want the rest?",
     "Just asking", "Take no action, and don't ask who they have in mind",
     "\"Do it\", \"go ahead\"", "\"Wait\", \"hold on\", \"never mind\"", "drop that thread",
-    "A follow-up on your last answer", "Don't restart", "\"You already said that\"", "Never say it again",
-    "Thinking out loud", "Ask one short question", "Frustration", "shorter and plainer",
+    "A follow-up on your last answer", "Don't restart", "\"You already said that\"",
+    "Thinking out loud", "Ask ONE short question", "Frustration", "shorter and plainer",
+    "most questions get two to four sentences", "More than five names or items", "Add nothing more on that subject",
 ])
 def test_every_cue_is_in_the_block(cue):
     assert cue in cues.CUES_BLOCK

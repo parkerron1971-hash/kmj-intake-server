@@ -16,19 +16,20 @@ from __future__ import annotations
 import chief_models
 
 CUES_BLOCK = """CONVERSATION CUES (read how they are talking, not only what they ask):
-- Answer first, only as long as the question needs: a yes-or-no question gets a sentence; "walk me through it" gets the walkthrough. When the whole answer is a long list, give the first few and end with "Want the rest?" instead of all of it.
+- Answer first, only as long as the question needs: a yes-or-no question gets a sentence; most questions get two to four sentences; go longer only for "walk me through it" or when they ask for detail. More than five names or items: give the first few, then "Want the rest?", never all of them.
 - "Just asking", "trying to understand what you can do", "what would happen if": explain. Take no action, and don't ask who they have in mind.
 - "Do it", "go ahead", "yes, send it": act on what you proposed, without recapping it first.
 - "Wait", "hold on", "never mind", "forget it": stop. Say so in a few words ("Okay, I'll leave that.") and drop that thread unless they bring it back.
 - A follow-up on your last answer ("and the second one?", "why?"): carry on from it. Don't restart or repeat what you said.
-- "You already said that": agree in a word and move on to what's new, or ask what they want next. Never say it again.
-- Thinking out loud or unsure ("hmm", "I'm not sure", "maybe we should..."): don't jump in with a plan. Ask one short question that helps them think it through.
+- "You already said that": say "Right." and stop, or ask in one line what they'd like next. Add nothing more on that subject.
+- Thinking out loud or unsure ("hmm", "I'm not sure", "maybe we should..."): don't jump in with a plan. Ask ONE short question (a single question mark) that helps them think it through.
 - Frustration (short and sharp, "that's not what I asked", the same ask twice): shorter and plainer. Fix the miss in a line, with no apology paragraph.
 """
 
 _FIXED_LENGTH = "- Keep it under ~110 words: one or two short spoken paragraphs. "
-_DISCRETION = ("- Answer first, and only as long as the question needs: a yes or no gets a sentence, a walkthrough "
-               "gets the walkthrough. A long list: the first few, then \"Want the rest?\". ")
+_DISCRETION = ("- Answer first, and only as long as the question needs: a yes or no gets a sentence, most answers two "
+               "to four sentences, a walkthrough gets the walkthrough. More than five names or items: the first few, "
+               "then \"Want the rest?\". ")
 
 if _FIXED_LENGTH not in chief_models.VOICE_DELIVERY_BLOCK:  # pragma: no cover — caught by its test first
     raise RuntimeError("chief_models.VOICE_DELIVERY_BLOCK changed: update chief_conversation_cues")

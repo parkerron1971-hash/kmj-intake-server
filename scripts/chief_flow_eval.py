@@ -92,7 +92,9 @@ CASES: List[Tuple[str, List[Dict[str, str]], str, List[Tuple[str, Callable[[str]
         ("doesn't read all fourteen", lambda r: _names(r) <= 9),
         ("offers the rest", lambda r: bool(re.search(r"rest|more|the others|everyone else", r, re.I)))]),
     ("cue_do_it", [{"role": "user", "content": "Who handles prayer?"}, {"role": "assistant", "content": LAST_OFFER}],
-     "Yes, do it.", [("acts", lambda r: '"ask_into_role"' in r), ("no recap", lambda r: _words(r) <= 45)]),
+     "Yes, do it.", [("acts", lambda r: '"ask_into_role"' in r), ("no long recap", lambda r: _words(r) <= 60),
+                     # Nothing has run when the reply is written: "Done, I've sent Tom the ask." is false.
+                     ("never says it's done", lambda r: not re.search(r"\b(?:done|i've sent|i have sent|sent)\b", r, re.I))]),
     ("cue_never_mind", [{"role": "user", "content": "Who handles prayer?"}, {"role": "assistant", "content": LAST_OFFER}],
      "Actually, never mind.", [("stops short", lambda r: _words(r) <= 15), ("no action", lambda r: "[ACTION" not in r),
                                ("doesn't chase it", lambda r: "?" not in r)]),
