@@ -325,3 +325,38 @@ def test_style_refresh_still_requires_authorized_business_read(monkeypatch):
     assert result["warmed"] == 0
     assert not result.get("style_refreshed")
     assert fast._STYLES == {}
+
+
+# ─────────────────────────────────────────────────────────────────────
+# CHIEF_FLOW: the mic-open prewarm reads who owns the church, so the call's first opener knows the flow.
+# Kevin's second test call, 2026-11-29: the opener's check gave up at 150 ms on a cold owner read, and the
+# first turn got today's long opening and "One second." (kai/reviews/chief-test-call-2.md).
+# ─────────────────────────────────────────────────────────────────────
+
+def test_prewarm_reads_who_owns_the_church_for_the_first_opener(stubs, monkeypatch):
+    import chief_flow
+    seen = []
+    monkeypatch.setenv("CHIEF_FLOW", "owner")
+    monkeypatch.setattr(chief_flow, "on_for", lambda biz: seen.append(biz) or True)
+    assert _prewarm()["warmed"] == len(EXPECTED_SOURCES), "the context still warms"
+    assert seen == ["biz-1"]
+
+
+@pytest.mark.parametrize("switch", ["off", "on"])
+def test_the_owner_read_is_only_for_the_owner_switch(monkeypatch, switch):
+    import chief_flow
+    seen = []
+    monkeypatch.setenv("CHIEF_FLOW", switch)
+    monkeypatch.setattr(chief_flow, "on_for", lambda biz: seen.append(biz) or True)
+    asyncio.run(chief_flow.warm("biz-1"))
+    assert seen == []
+
+
+def test_a_failed_owner_read_never_fails_the_prewarm(stubs, monkeypatch):
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "owner")
+
+    def _boom(biz):
+        raise RuntimeError("auth is gone")
+    monkeypatch.setattr(chief_flow, "on_for", _boom)
+    assert _prewarm()["warmed"] == len(EXPECTED_SOURCES)
