@@ -238,7 +238,7 @@ def test_summary_shape_with_every_reader_live(env, monkeypatch):
     assert (costs["livekit"]["source"], costs["livekit"]["live_error"]) == ("entered", False)
 
     totals = body["totals"]
-    assert totals["flat_cents"] == 27500
+    assert totals["flat_cents"] == 47500
     assert totals["on_pace_cents"] == sum(paces) == totals["flat_cents"] + totals["usage_cents"]
     assert totals["so_far_usage_cents"] == 4556 + 40 + 12 + 6 + 1840 + 950 + 275
 
@@ -260,7 +260,7 @@ def test_summary_shape_with_every_reader_live(env, monkeypatch):
     pmodel = body["plan_model"]
     assert pmodel["founding_price_cents"] == pricing_config.church_founding_price_cents()["church_growing"]
     assert pmodel["regular_price_cents"] == pricing_config.church_price_cents()["church_growing"]
-    assert (pmodel["per_church_cost_cents"], pmodel["card_fee_pct"], pmodel["card_fee_fixed_cents"]) == (1500, 2.9, 30)
+    assert (pmodel["per_church_cost_cents"], pmodel["card_fee_pct"], pmodel["card_fee_fixed_cents"]) == (1500, 3.6, 30)
     assert pmodel["founding_spots"] == church_founding.spots()
     assert pmodel["base_steps"][1:] == [[50, 80000], [100, 150000]]
 
@@ -296,7 +296,7 @@ def test_every_reader_failing_still_answers(env, monkeypatch, caplog):
     for key in ("railway", "digitalocean", "twilio", "anthropic", "openai", "inworld", "elevenlabs"):
         c = costs[key]
         assert (c["source"], c["live_error"], c["so_far_cents"]) == ("entered", True, None), key
-    assert costs["anthropic"]["on_pace_cents"] == 7000
+    assert costs["anthropic"]["on_pace_cents"] == 9000
     assert body["income"]["live_error"] is True and body["income"]["mrr_cents"] == 0
     assert any(a["key"] == "income" for a in body["alerts"])
     # The logs name the reader and the kind of failure, never a token or the sid.
@@ -431,20 +431,20 @@ def test_income_an_owner_that_cant_be_checked_is_left_out(env, prices):
 
 def test_summary_income_and_split(env, prices, monkeypatch):
     grow_f = pricing_config.church_founding_price_cents()["church_growing"]
-    env.bills = [dict(b, active=True) for b in pm.DEFAULT_BILLS if b["kind"] == "flat"]   # 27,500 a month
+    env.bills = [dict(b, active=True) for b in pm.DEFAULT_BILLS if b["kind"] == "flat"]   # 47,500 a month
     env.businesses = [_biz(i, "price_grow_f") for i in range(3)] + [_biz(9, "price_grow", owner="kevin"),
                                                                     _biz(10, None, status=None, comp="church_large")]
     body = _client().get("/platform/money/summary").json()
     inc = body["income"]
     assert (inc["paying"], inc["founding"], inc["comped"], inc["mrr_cents"]) == (3, 3, 1, 3 * grow_f)
     assert inc["by_plan"] == [{"plan": "church_growing", "name": "Growing Church", "count": 3, "cents": 3 * grow_f}]
-    left = 3 * grow_f - 27500
+    left = 3 * grow_f - 47500
     assert body["left_over_cents"] == left
     split = body["split"]
     assert split["tax_cents"] == left * 30 // 100
     assert split["reserve_cents"] == left * 10 // 100
     assert split["tax_cents"] + split["reserve_cents"] + split["pay_cents"] == left
-    assert split["reserve_goal_cents"] == 3 * 27500
+    assert split["reserve_goal_cents"] == 3 * 47500
     # No business name, id or owner travels.
     assert "b0" not in str(inc) and "someone" not in str(body)
 
@@ -636,7 +636,7 @@ def test_before_the_migration_reads_the_seed_and_saving_says_so(env):
     client = _client()
     body = client.get("/platform/money/summary").json()
     assert body["setup_needed"] is True
-    assert body["totals"]["flat_cents"] == 27500
+    assert body["totals"]["flat_cents"] == 47500
     assert len(body["costs"]) == len(pm.DEFAULT_BILLS)
     assert client.get("/platform/money/config").json()["config"]["pay_pct"] == 60
     r = client.patch("/platform/money/bills/supabase", json={"amount_cents": 1})
@@ -711,3 +711,28 @@ def test_railway_sends_the_token_as_a_bearer(env, monkeypatch):
     assert method == "POST" and url == pm.RAILWAY_URL
     assert kw["headers"]["Authorization"] == "Bearer tok-1"
     assert "currentUsage" in kw["json_body"]["query"]
+
+
+# ─── M-10 (2026-11-28): the numbers the code holds ─────────────────────
+
+def test_the_seed_counts_two_claude_plans_and_stripe_billings_fee():
+    claude = next(b for b in pm.DEFAULT_BILLS if b["key"] == "claude")
+    assert claude["amount_cents"] == 40000 and "two" in claude["what"]
+    # 2.9% + 30c for the card, and 0.7% for Stripe Billing on every plan charge.
+    assert (pm.CARD_FEE_PCT, pm.CARD_FEE_FIXED_CENTS) == (3.6, 30)
+
+
+def test_anthropic_this_month_unread_shows_last_months_measured_not_the_entered(env, monkeypatch):
+    real = env.get_all
+
+    def this_month_down(path, **kw):
+        if "gte.2026-11-01" in path:
+            raise RuntimeError("timeout")
+        return real(path, **kw)
+    monkeypatch.setattr(sb_clients, "sb_get_all_as_service", this_month_down)
+    env.usage["last"] = [{"id": 8, "model": "claude-sonnet-5", "endpoint": "/chief", "cost_cents": 8714}]
+    costs = _costs(_client().get("/platform/money/summary").json())
+    anth = costs["anthropic"]
+    assert anth["on_pace_cents"] == 8714 and anth["last_month_cents"] == 8714
+    assert (anth["source"], anth["live_error"], anth["so_far_cents"]) == ("last_month", True, None)
+    assert costs["openai"]["on_pace_cents"] == 0, "measured nothing is nothing, not the entered $2"

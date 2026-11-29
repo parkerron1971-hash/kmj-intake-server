@@ -16377,6 +16377,15 @@ async def chief_chat(
                 _church_facts_text = await asyncio.to_thread(_church_facts.text_for, biz)
             if _church_facts_text:
                 chief_truth.record('context:church_facts', _church_facts_text, kind='context')
+            # WHAT CHANGED IN THE APP LATELY (chief_whats_new): the What's New list as this login would see it,
+            # read once a clock hour a replica; it ends the state snapshot. '' when off or unread.
+            import chief_whats_new as _whats_new
+            _who_now, _lane_now = chief_areas.WHO.get(), chief_areas.TURN.get()
+            _whats_new_text = await asyncio.to_thread(
+                _whats_new.block_for, biz, role=(_who_now or {}).get("role"),
+                areas=_lane_now.get("areas") if isinstance(_lane_now, dict) else None)
+            if _whats_new_text:
+                chief_truth.record('context:whats_new', _whats_new_text, kind='context')
             # The planning coach at a church: who already does what in the office (church_structure), so
             # the pastor isn't asked twice. For the owner or an Admin only, and the block itself reads
             # this signed-in person's role on this church and answers '' when it is anyone else's turn or
@@ -16414,6 +16423,7 @@ async def chief_chat(
                 # CHIEF_FLOW (M-9 step 2): the conversation cues, in the per-business stable segment.
                 flow_block=("\n" + chief_conversation_cues.CUES_BLOCK
                             if _flow_on and not is_coach_mode else ""),
+                whats_new=_whats_new_text,
             )
 
             # JIT capture: prepend a directive at the very top of the prompt
@@ -17598,8 +17608,13 @@ async def chief_prewarm_endpoint(
                 return {"ok": True, "warmed": 0, "style_refreshed": True}
             sources = _context_sources(client, biz)
             names = list(sources.keys())
+            # CHIEF_FLOW: who owns this church, read now so the call's first opener knows the flow
+            # (kai/reviews/chief-test-call-2.md: its 150 ms check missed a cold read on 11-29).
+            import chief_flow as _chief_flow
+            flow = asyncio.ensure_future(_chief_flow.warm(biz.get("id")))
             results = await asyncio.gather(
                 *[_resolve_source({}, n, *sources[n], optional_deadline=False) for n in names])
+            await asyncio.gather(flow, return_exceptions=True)
 
         payload = dict(zip(names, results))
         chief_prewarm.store(user_id, req.business_id, payload)

@@ -815,7 +815,7 @@ def deleted(monkeypatch):
     import account_lifecycle
     gone = []
 
-    async def fake_delete(client, biz):
+    async def fake_delete(client, biz, actor_id=None):
         gone.append(biz["id"])
         return {"businesses": 1}
 
@@ -983,7 +983,7 @@ def test_a_sample_that_wont_delete_never_stops_the_home(monkeypatch):
     import account_lifecycle as al
     gone = []
 
-    async def flaky(client, biz):
+    async def flaky(client, biz, actor_id=None):
         if biz["id"] == SAMPLE:
             raise HTTPException(502, "nope")
         gone.append(biz["id"])

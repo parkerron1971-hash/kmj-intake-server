@@ -2341,8 +2341,19 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
                                  {"stripe_event": event_type,
                                   "status": obj.get("status")},
                                  source="stripe_webhook")
+            # A plan that just turned past due: its owner hears, once per
+            # invoice (card_failed.py), whichever event comes first.
+            state = (current or obj).get("status")
+            if state in ("past_due", "unpaid") and not await _event_recorded(event.get("id")):
+                import card_failed
+                card_failed.schedule(card_failed.on_past_due_subscription, current or obj, business_id)
         elif event_type == "invoice.payment_failed":
             await _handle_invoice_payment_failed(obj, business_id)
+            # The church is emailed and Kevin alerted (card_failed.py),
+            # once per invoice; a redelivered event is skipped.
+            if not await _event_recorded(event.get("id")):
+                import card_failed
+                card_failed.schedule(card_failed.on_failed_invoice, obj, business_id)
             if business_id:
                 import event_spine
                 event_spine.emit("subscription_updated", business_id,

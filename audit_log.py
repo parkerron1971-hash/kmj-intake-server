@@ -103,7 +103,10 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
                  # equal by test_church_history).
                  "church:card_handed", "church:leader_told", "church:follow_up_late",
                  "church:prayer_handed", "church:prayer_late", "church:shepherd_email",
-                 "church:care_told", "church:care_late"):
+                 "church:care_told", "church:care_late",
+                 # A deleted business's subscription stopped first
+                 # (billing_on_delete.VERB), kept in the platform's ledger.
+                 "billing:cancel_on_delete"):
         out.setdefault(verb, {"verb": verb, "namespace": verb.split(":")[0],
                               "effect": "write"})
     # MUST match the trigger list in APPLY-2026-08-03-ledger-coverage.sql.

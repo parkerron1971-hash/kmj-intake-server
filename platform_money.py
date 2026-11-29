@@ -82,8 +82,9 @@ TWILIO_BASE = "https://api.twilio.com/2010-04-01/Accounts"
 # Kevin's bills on 2026-11-14, the same rows the migration seeds. Read when
 # the table isn't there yet, so the room works before the migration.
 DEFAULT_BILLS: List[Dict[str, Any]] = [
-    {"key": "claude", "vendor": "Claude plan", "what": "Your building tool", "kind": "flat",
-     "amount_cents": 20000, "billing_day": 4, "live": None, "note": None, "watch": False, "sort": 10},
+    # Two Claude Code plans, $200 each (Kevin runs two accounts; M-10, 2026-11-28).
+    {"key": "claude", "vendor": "Claude plan", "what": "Your building tools (two Claude Code plans)", "kind": "flat",
+     "amount_cents": 40000, "billing_day": 4, "live": None, "note": None, "watch": False, "sort": 10},
     {"key": "supabase", "vendor": "Supabase", "what": "The database", "kind": "flat",
      "amount_cents": 3500, "billing_day": 22, "live": None, "note": None, "watch": False, "sort": 20},
     {"key": "vercel", "vendor": "Vercel", "what": "Hosts the app", "kind": "flat",
@@ -97,8 +98,10 @@ DEFAULT_BILLS: List[Dict[str, Any]] = [
     {"key": "twilio", "vendor": "Twilio", "what": "Texts and phone numbers", "kind": "usage",
      "amount_cents": 4000, "billing_day": None, "live": "twilio", "note": "Paid from your Twilio balance",
      "watch": False, "sort": 70},
+    # Read live from api_usage. The amount is only the last resort when no
+    # month has been measured yet: about what was measured (Oct $95, Nov $87).
     {"key": "anthropic", "vendor": "Anthropic", "what": "Chief's AI, by the message", "kind": "usage",
-     "amount_cents": 7000, "billing_day": None, "live": "api_usage:anthropic", "note": None, "watch": False, "sort": 80},
+     "amount_cents": 9000, "billing_day": None, "live": "api_usage:anthropic", "note": None, "watch": False, "sort": 80},
     {"key": "openai", "vendor": "OpenAI", "what": "Voice, transcription, backup AI", "kind": "usage",
      "amount_cents": 200, "billing_day": None, "live": "api_usage:openai", "note": None, "watch": False, "sort": 90},
     {"key": "inworld", "vendor": "Inworld", "what": "Spoken voice, pay as you go", "kind": "usage",
@@ -119,7 +122,12 @@ BILL_FIELDS = ("key", "vendor", "what", "kind", "amount_cents", "billing_day", "
 
 # The plan model behind the screen's "what if" slider (Kevin's numbers).
 PER_CHURCH_COST_CENTS = 1500       # about $10 of AI and $5 of texts a church
-CARD_FEE_PCT = 2.9
+# What Stripe keeps of a plan payment: the card fee (2.9% + 30¢) plus
+# Stripe Billing's 0.7% on every subscription charge. November measured
+# $10.00 kept of $278 (3.6%), M-10.
+CARD_PCT = 2.9
+STRIPE_BILLING_PCT = 0.7
+CARD_FEE_PCT = round(CARD_PCT + STRIPE_BILLING_PCT, 2)
 CARD_FEE_FIXED_CENTS = 30
 BASE_STEPS = ((25, 50000), (50, 80000), (100, 150000))
 
@@ -268,9 +276,7 @@ def _api_usage_by_provider(start: datetime, end: datetime) -> Dict[str, float]:
 _closed_months: Dict[str, Dict[str, float]] = {}
 
 
-def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
-    start, end = month_bounds(now)
-    this = _api_usage_by_provider(start, end)
+def _last_month_usage(now: datetime) -> Optional[Dict[str, float]]:
     last_start, last_end = last_month_bounds(now)
     last: Optional[Dict[str, float]] = _closed_months.get(last_start.strftime("%Y-%m"))
     if last is None:
@@ -279,6 +285,29 @@ def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
             _closed_months[last_start.strftime("%Y-%m")] = last
         except Exception as e:  # noqa: BLE001 — last month is context; this month still stands
             logger.warning("money: api_usage last month unread: %s", _why(e))
+    return last
+
+
+def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
+    """This month's api_usage by provider, and last month's.
+
+    When this month can't be read but last month was measured, the bill
+    shows LAST MONTH'S MEASURED total (flagged as a failed read, so the
+    room says Check) instead of the entered amount: Anthropic's typed $70
+    sat under a measured $87 (M-10). so_far_cents None marks it. Only when
+    neither month can be read does it raise, and the entered amount stands."""
+    start, end = month_bounds(now)
+    try:
+        this: Optional[Dict[str, float]] = _api_usage_by_provider(start, end)
+    except Exception as e:  # noqa: BLE001
+        last = _last_month_usage(now)
+        if last is None:
+            raise
+        logger.warning("money: api_usage this month unread (%s); showing last month's measured", _why(e))
+        return {f"api_usage:{p}": {"so_far_cents": None, "last_month_cents": int(round(last.get(p, 0.0))),
+                                   "start": start, "end": end}
+                for p in API_USAGE_PROVIDERS}
+    last = _last_month_usage(now)
     return {f"api_usage:{p}": {"so_far_cents": int(round(this.get(p, 0.0))),
                                "last_month_cents": None if last is None else int(round(last.get(p, 0.0))),
                                "start": start, "end": end}
@@ -650,6 +679,16 @@ def cost_row(bill: Dict[str, Any], live: Dict[str, Tuple[str, Optional[Dict[str,
         # Not set up is no error: it's the entered amount, as asked. A reader
         # that is set up and didn't answer is.
         row["live_error"] = state != "unset"
+        return row
+    if value.get("so_far_cents") is None:
+        # This month unread, last month measured: show the measurement, and
+        # say the read failed (the room tags it Check).
+        if value.get("last_month_cents") is not None:
+            row.update(source="last_month", live_error=True,
+                       on_pace_cents=int(value["last_month_cents"]),
+                       last_month_cents=int(value["last_month_cents"]))
+        else:
+            row["live_error"] = True
         return row
     so_far = int(value["so_far_cents"])
     row.update(source="live", so_far_cents=so_far,

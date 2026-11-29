@@ -162,10 +162,17 @@ class TestPublicContactAddress:
     """Mail should land in the product, not a personal mailbox — but only
     once an address that actually receives mail exists."""
 
-    def test_falls_back_to_the_real_mailbox_when_inbound_is_not_configured(self, monkeypatch):
+    def test_falls_back_to_info_never_the_founder_mailbox(self, monkeypatch):
+        # Kevin, 2026-11-28: info@mysolutionist.app "everywhere a CUSTOMER
+        # sees it". The domain's MX is live, so the public address no longer
+        # falls back to the founder's Gmail; only operator mail does.
+        import platform_addresses
         monkeypatch.delenv("PUBLIC_CONTACT_EMAIL", raising=False)
+        monkeypatch.delenv("PLATFORM_OPERATOR_EMAIL", raising=False)
         monkeypatch.delenv("INBOUND_EMAIL_DOMAIN", raising=False)
-        assert marketing_pages._public_contact_email() == marketing_pages.CONTACT_EMAIL
+        assert marketing_pages._public_contact_email() == "info@mysolutionist.app"
+        assert marketing_pages.CONTACT_EMAIL == "info@mysolutionist.app"
+        assert platform_addresses.operator_email() == platform_addresses.FOUNDER_FALLBACK_EMAIL
 
     def test_uses_info_at_the_inbound_domain_once_it_is_live(self, monkeypatch):
         """Kevin, 2026-08-23: the published local is `info`. It was

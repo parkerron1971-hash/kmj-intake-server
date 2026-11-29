@@ -835,6 +835,52 @@ def test_flow_a_quiet_turn_gets_no_opening_and_no_lead(monkeypatch, restore_chat
     assert not [c for c in calls if c["endpoint"] == "/chief/opener"]
 
 
+@pytest.fixture
+def _slow_owner_read(monkeypatch):
+    """CHIEF_FLOW=owner and an owner read that takes `delay` seconds (a cold replica: one row, then the login)."""
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "owner")
+    cft.note_full_turn_ok(SESSION.user.id, BIZ)
+
+    def slow(delay, answer=True):
+        def on_for(biz):
+            time.sleep(delay)
+            return answer
+        monkeypatch.setattr(chief_flow, "on_for", on_for)
+    return slow
+
+
+def test_flow_a_slow_owner_read_still_gets_the_short_line(monkeypatch, restore_chat, _router_on, _slow_owner_read):
+    """Kevin's second call (2026-11-29, b4470041): a cold owner read missed the 150 ms check, so the first turn
+    got today's 30-44-word opening, dropped at its clause, and "One second." It keeps checking now, and the
+    lead wait for the short line starts when the answer comes."""
+    _slow_owner_read(0.3)
+    line = "Good question, let me lay out what I can do."
+    fake, calls = _fake_stream(lambda ep: [(0.6, line)])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req("What can you do with roles and leaders?", client_surface="voice"),
+                                 turn_reply="I can ask people into roles.", turn_delay=1.6))
+    assert "5 to 12 words" in calls[0]["system"], "the flow's short line, not today's opening"
+    ds = _deltas(events)
+    assert ds[0]["text"] == line and ds[0]["lead"] == "model", ds[0]
+    assert _router_on[-1]["opener_source"] == "model"
+
+
+def test_flow_an_owner_read_past_its_limit_is_todays_opening(monkeypatch, restore_chat, _router_on, _slow_owner_read):
+    monkeypatch.setenv("CHIEF_FLOW_CHECK_MS", "150")
+    _slow_owner_read(0.4)
+    fake, calls = _fake_stream(lambda ep: [(0.01, "Let me check the invoices and look at what needs you. ")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Check my invoices", client_surface="voice"), turn_reply="Done.", turn_delay=0.8))
+    assert "30 to 44 words" in calls[0]["system"]
+
+
+def test_the_flow_check_limit_is_bounded(monkeypatch):
+    for raw, want in (("", 0.45), ("50", 0.15), ("5000", 0.9), ("x", 0.45), ("300", 0.3)):
+        monkeypatch.setenv("CHIEF_FLOW_CHECK_MS", raw)
+        assert cft.flow_check_max_s() == want, raw
+
+
 def test_flow_quiet_turns_are_short_stops_only():
     for m in ("Actually, never mind.", "You already said that.", "Hold on.", "Okay, forget it"):
         assert cft.quiet_turn(m), m
