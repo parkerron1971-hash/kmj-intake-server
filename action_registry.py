@@ -607,6 +607,16 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "event_volunteers": {**_r("reads how full one event is: the serving teams' spots (open, asked, yes) and its own "
                               "roles, the ask's state and its note; names only where the picture lets this login "
                               "read them", sensitive=True), "chief_only": True},
+    # The one Sunday hub (chief_sunday_hub, M-7): its summary, Sunday setup's team list and parts, and the
+    # pastor's live-changes mark, as the signed-in login (the hub decides who may), so Chief's alone. A part and
+    # the mark are A: no note goes to anyone, and each undo is the same route back.
+    "this_sunday": {**_r("reads This Sunday, step by step, for one service through the hub's own summary: the plan, songs, screens, who's serving, the stream, what comes after; the offering only where the giving gate lets this login see it", sensitive=True), "chief_only": True},
+    "sunday_roles": {**_r("reads who holds which Sunday role by the hub's own rule (each office login's standing, each Sunday team member's parts, each Sunday team's leaders), for whoever sets Sunday up", sensitive=True),
+                     "chief_only": True},
+    "give_sunday_role": {**_w("A", "gives a Sunday team part (planner, worship leader, booth or media) to someone already on the Sunday team through Sunday setup's own change; no note; take_back_sunday_role is the exact undo"),
+                         "chief_only": True},
+    "take_back_sunday_role": {**_w("A", "takes one Sunday team part off someone through Sunday setup's own change, never their last part; no note; give_sunday_role is the exact undo"), "chief_only": True},
+    "open_sunday_live_changes": {**_w("A", "opens (or closes) one Sunday for live changes through the hub's own route, the owner and Admin seats only: media & tech may change its items and notes until that Sunday is over; no note; the same verb the other way is the undo"), "chief_only": True},
     # Serving spots (chief_serving_spots): the serving page's own board, ask, offer, take back and fill, as the
     # signed-in login (its own gates decide who schedules which team), so Chief's alone. C: an ask reaches a
     # volunteer on the next send (every 15 minutes) and can't be recalled once it has.
@@ -627,6 +637,18 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                      "free, not away, under their Sundays a month), through the serving page's own "
                                      "fill; taken back with take_back_serving_ask until they go out", bulk=True),
                            "chief_only": True},
+    # A group's leaders (chief_group_leads, M-8): the leaders page's own GET and save and Leaders & roles'
+    # Everyone who leads, as the signed-in login (the page decides who may), so Chief's alone. Naming a lead or a
+    # co-leader is C: the page sends them "You now lead Parking Team" at once, and a note can't be recalled.
+    # Who a group answers to is A: no note, and undo puts back who it was.
+    "everyone_who_leads": {**_r("reads Leaders & roles' Everyone who leads: every role holder and group leader, who each answers to, and the groups with no leader; for a manager seat and up; leaders by name", sensitive=True),
+                           "chief_only": True},
+    "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
+    "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
+                       "chief_only": True},
+    "add_group_co_leader": {**_w("C", "adds a co-leader to a group (at most four) through the leaders page's own save; the page tells them at once by phone or email"), "chief_only": True},
+    "set_group_answers_to": {**_w("A", "sets (or clears) the one person a group answers to, someone holding a role here, through the leaders page's own save; no note goes to anyone, and undo puts back who it was"),
+                             "chief_only": True},
     "serving_week": {**_r("reads one week of a church's volunteers by department (church_week: who is on, open "
                           "places, away; hours and checks only where church_serving lets this login); volunteers by "
                           "name", sensitive=True), "chief_only": True},
