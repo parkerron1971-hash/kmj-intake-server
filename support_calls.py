@@ -391,7 +391,10 @@ def status() -> Dict[str, Any]:
             "call_types": [{"key": k, "name": v[0], "minutes": v[1],
                             "link": public_link(k), "on": k in have}
                            for k, v in CALL_TYPES.items()],
-            "people_with_hours": len(with_hours)}
+            "people_with_hours": len(with_hours),
+            # Each active person and their hours, for the hours editor.
+            "people": [{"id": p["id"], "name": p.get("name"), "hours": p.get("hours")}
+                       for p in team]}
 
 
 @router.get("/platform/support/calls")
