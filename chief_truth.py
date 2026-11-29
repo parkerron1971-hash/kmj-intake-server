@@ -1081,8 +1081,16 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
             # description, passed). The list of actions (system:chief_actions) backs only a claim that
             # reads as an ability or an offer, never one about how things stand.
             if source['kind'] == 'capability':
-                if _DONE_CLAIM.search(text_) or has_completion_claim(text_):
+                if _says_done(text_):
                     return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
+                # "Nothing is being changed" on a turn that wrote nothing is the turn's own state, as for an
+                # action claim above, never an ability or work done. Kevin's second call (2026-11-29): the
+                # repair of a withheld "what can you do" answer said it and was rejected as an action claim.
+                if is_non_execution_claim(text_) and not wrote_anything(sources) and not _numbers(text_) \
+                        and not _STATE_CLAIM.search(re.sub(r'\bnothing\b', '', text_, flags=re.I)):
+                    if 'turn:execution' in sources:
+                        cited.append('turn:execution')
+                    continue
                 if sid == 'system:chief_actions' and not _reads_as_ability(text_, reply):
                     return 'unsupported', [], _claim_fail('a capability supports only what Chief can do', text_)
             # A reviewer cannot bless a fabricated number with an unrelated
@@ -1771,7 +1779,8 @@ _NON_EXECUTION = re.compile(
     r"\b(?:never|nothing (?:has|was|went|happened|is)|no (?:action|invoice|text|email|message|"
     r"payment|charge|booking|post|change)s?\b|not (?:yet |been |actually |already )?"
     r"(?:created|sent|booked|saved|paid|published|scheduled|run|done|completed|gone|"
-    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted)|"
+    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted|changed|moved|removed|"
+    r"added|asked|touched|set up|turned on|turned off)|"
     r"(?:has|have|had|was|were|did|is|are)n['’]t|(?:has|have|had|was|were|did|is|are) not|"
     # "I couldn't pull the full Retention report just now": a read that
     # failed, not work claimed. Filed as an action, it withheld whole
@@ -2399,6 +2408,19 @@ _DONE_CLAIM = re.compile(
     # "Your invoice was sent", "it has been booked".
     r"|\b(?:was|were|has been|have been|is now|are now|got)\s+\w+(?:ed|sent|made|set|paid|built)\b",
     re.I)
+_CLAUSE = re.compile(r"[,;:]\s*|\s+[—–-]\s+|\s+(?:but|and|so|then|while|until)\s+|(?<=[.!?])\s+", re.I)
+
+
+def _says_done(text):
+    """Does this claim say work was done? _DONE_CLAIM reads a past tense, and before 2026-11-29 it read one
+    that was negated the same way: "nothing is being changed" and "I haven't changed anything" counted as
+    work done, so an honest repair on Kevin's second call was rejected (kai/reviews/chief-test-call-2.md). A
+    clause that says something did NOT happen is not work done; any other clause still is."""
+    t = text or ''
+    if has_completion_claim(t):
+        return True
+    return any(_DONE_CLAIM.search(_asserted_text(c)) and not is_non_execution_claim(c)
+               for c in _CLAUSE.split(t) if c and c.strip())
 # Capitalised words that are not names: sentence openers, days, months,
 # the assistant's own title. Any other capitalised word is treated as a
 # name and must be in the same record as the sentence's figures.
@@ -3050,8 +3072,7 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
     if not prefix or len(prefix) > 1800:
         _prefix_review_diagnostic('prefix_size', prefix_chars=len(prefix or ''))
         return False
-    if has_completion_claim(prefix) or _DONE_CLAIM.search(_asserted_text(prefix)) \
-            or re.search(r'\[\s*ACTION', prefix, re.I):
+    if _says_done(prefix) or re.search(r'\[\s*ACTION', prefix, re.I):
         _prefix_review_diagnostic('action_guard')
         return False
     sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix.strip()) if s.strip()]
