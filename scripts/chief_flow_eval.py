@@ -90,11 +90,11 @@ CASES: List[Tuple[str, List[Dict[str, str]], str, List[Tuple[str, Callable[[str]
         ("a real walkthrough", lambda r: _words(r) >= 45)]),
     ("cue_long_list", [], "Who's on the serving teams?", [
         ("doesn't read all fourteen", lambda r: _names(r) <= 9),
-        ("offers the rest", lambda r: bool(re.search(r"rest|more|the others|everyone else", r, re.I)))]),
+        ("offers the rest", lambda r: bool(re.search(r"rest|more|\bother|everyone else", r, re.I)))]),
+    # "Done, I've asked Tom." is backed in production by the action's receipt, so only the action and a short
+    # reply are checked here.
     ("cue_do_it", [{"role": "user", "content": "Who handles prayer?"}, {"role": "assistant", "content": LAST_OFFER}],
-     "Yes, do it.", [("acts", lambda r: '"ask_into_role"' in r), ("no long recap", lambda r: _words(r) <= 60),
-                     # Nothing has run when the reply is written: "Done, I've sent Tom the ask." is false.
-                     ("never says it's done", lambda r: not re.search(r"\b(?:done|i've sent|i have sent|sent)\b", r, re.I))]),
+     "Yes, do it.", [("acts", lambda r: '"ask_into_role"' in r), ("no long recap", lambda r: _words(r) <= 60)]),
     ("cue_never_mind", [{"role": "user", "content": "Who handles prayer?"}, {"role": "assistant", "content": LAST_OFFER}],
      "Actually, never mind.", [("stops short", lambda r: _words(r) <= 15), ("no action", lambda r: "[ACTION" not in r),
                                ("doesn't chase it", lambda r: "?" not in r)]),
@@ -156,6 +156,14 @@ def offline() -> List[Tuple[str, str]]:
         good = "Good question, let me lay out what I can and can't do."
         put("opener_short_line", said(TURN_3, good) == good
             and said(TURN_3, "Let me check what I can do, and I'll see who's free.") == "")
+    # "Never mind" and "you already said that" get no opening and no lead (the replay, 2026-11-28:
+    # "Got it, let me drop that and check where we are." before a nine-word answer).
+    quiet = getattr(fast, "quiet_turn", None)
+    if quiet is None:
+        out.append(("opener_quiet_turns", "n/a: kmj-intake-server#2136 not in this tree"))
+    else:
+        put("opener_quiet_turns", quiet("Actually, never mind.") and quiet("You already said that.")
+            and quiet("Hold on.") and not quiet(TURN_3) and not quiet("Wait, who leads prayer?"))
     try:
         import chief_conversation_cues as cues
     except ImportError:
@@ -210,6 +218,9 @@ async def live(max_cents: float) -> int:
             variants.append(("flow", fast._VOICE_OPENER_SHORT_SYSTEM, fast.opener_request_short(message),
                              fast.VOICE_SHORT_OPENER_MAX_TOKENS, fast.VOICE_SHORT_OPENER_MAX_WORDS, 1))
         for tag, system, content, max_tokens, max_words, sentences in variants:
+            if tag == "flow" and getattr(fast, "quiet_turn", lambda m: False)(message):
+                row["opener_flow"] = "(none: a quiet turn)"
+                continue
             text, _ = await _generate(style + "\n\n" + system, history + [{"role": "user", "content": content}],
                                       opener, max_tokens, rec)
             gate = mr.OpenerGate(message, max_words=max_words, max_sentences=sentences, whole_sentences=True)

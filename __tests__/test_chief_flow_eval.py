@@ -14,7 +14,7 @@ import chief_flow_eval  # noqa: E402
 
 def test_every_offline_case_passes_or_waits_for_its_pr():
     results = chief_flow_eval.offline()
-    assert len(results) == 6
+    assert len(results) == 7
     bad = [(name, verdict) for name, verdict in results if not verdict.startswith(("PASS", "n/a"))]
     assert not bad, bad
 
