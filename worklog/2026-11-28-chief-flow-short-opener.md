@@ -15,6 +15,7 @@ decisions:
   - "The short line: one sentence, 5 to 12 words, one clause, through the same OpenerGate (16 words, whole sentences): no names, figures, 'already' or second clause"
   - "The lead waits ROUTER_VOICE_LEAD_MS (900) for it; a cut or empty line sends the lead at once instead of waiting out the deadline"
   - "The fallback lead turns over among the call's preloaded openers (callOpeners.ts), skipping any that began Chief's last three replies, read from the request (never process memory)"
+  - "A quiet turn ('never mind', 'hold on', 'you already said that', short messages only) gets no opening and no lead: the live replay said 'Got it, let me drop that and check where we are.' in front of a nine-word answer"
 related: [2026-10-23-chief-opener-whole-sentences.md, 2026-11-28-chief-ability-in-its-sentence.md]
 ---
 Kevin's call (2026-11-28, 23:06-23:09 UTC): every turn logged

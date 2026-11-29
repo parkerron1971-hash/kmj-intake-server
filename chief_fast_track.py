@@ -461,6 +461,22 @@ def voice_lead_wait_s() -> float:
         return 0.9
 
 
+# Under CHIEF_FLOW, a call says nothing first when the owner stops Chief or says it is repeating itself:
+# "never mind", "hold on", "you already said that". The replay (2026-11-28) said "Got it, let me drop that
+# and check where we are." in front of a nine-word answer. Short messages only: "Wait, who leads prayer?"
+# is a question.
+_QUIET_TURN = re.compile(
+    r"^\W*(?:(?:actually|okay|ok|oh|no|um|uh|sorry)[,.!\s]+)*"
+    r"(?:never\s?mind|forget (?:it|that|about it)|hold on|hang on|wait(?:\s+a\s+(?:sec|second|minute))?\W*$|stop\W*$|"
+    r"you(?:'ve|\s+have)?\s+already\s+(?:said|told|mentioned|went over)|i\s+already\s+(?:know|heard))", re.I)
+
+
+def quiet_turn(message: str) -> bool:
+    """A short stop or "you already said that": no opening and no lead on a call (CHIEF_FLOW)."""
+    m = (message or "").strip()
+    return len(m.split()) <= 8 and bool(_QUIET_TURN.search(m))
+
+
 def opener_request_short(message: str) -> str:
     """The short call line's request: the owner's words as data."""
     return ("Write the one short line (5 to 12 words) Chief says on hearing the owner message below, before "
@@ -868,6 +884,8 @@ class TwoTrack:
         """This turn's local lead: an interjection on screen, a whole short
         sentence on a call (or none, for thanks and goodbyes)."""
         if self.flow:
+            if self.voice and quiet_turn(self.message):
+                return ""
             return mr.local_lead(kind or self.c.kind, voice=self.voice, rotate=True,
                                  recent=_recent_replies(self.req))
         return mr.local_lead(kind or self.c.kind, voice=self.voice)
@@ -962,7 +980,8 @@ class TwoTrack:
         # ("I'll look into that. I'll look into that. …"); while the
         # classifier decides, the local lead holds the budget instead.
         want_opener = (_on("CHIEF_ROUTER_OPENER") and not self.client_opener
-                       and self.model_opener and not self.route.ambiguous)
+                       and self.model_opener and not self.route.ambiguous
+                       and not (self.flow and self.voice and quiet_turn(self.message)))
         if self.client_opener:
             self.rec.mark_first_token("client")
         verdict_task = None

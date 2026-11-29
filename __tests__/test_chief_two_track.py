@@ -822,3 +822,21 @@ def test_flow_off_keeps_todays_call_opening(monkeypatch, restore_chat, _router_o
     monkeypatch.setattr(cft, "stream_text", fake)
     asyncio.run(_run(_req("Check my invoices", client_surface="voice"), turn_reply="Done.", turn_delay=0.3))
     assert "30 to 44 words" in calls[0]["system"]
+
+
+@pytest.mark.parametrize("message", ["Actually, never mind.", "You already said that."])
+def test_flow_a_quiet_turn_gets_no_opening_and_no_lead(monkeypatch, restore_chat, _router_on, _flow, message):
+    fake, calls = _fake_stream(lambda ep: [(0.05, "Got it, let me drop that and check where we are.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req(message, client_surface="voice"), turn_reply="Okay, I'll leave that.",
+                                 turn_delay=0.7))
+    shown = "".join(d["text"] for d in _deltas(events))
+    assert shown == "Okay, I'll leave that.", shown
+    assert not [c for c in calls if c["endpoint"] == "/chief/opener"]
+
+
+def test_flow_quiet_turns_are_short_stops_only():
+    for m in ("Actually, never mind.", "You already said that.", "Hold on.", "Okay, forget it"):
+        assert cft.quiet_turn(m), m
+    for m in ("Wait, who leads prayer?", LIMITS, "Stop talking about the budget and tell me who leads prayer"):
+        assert not cft.quiet_turn(m), m
