@@ -33,3 +33,10 @@ the row's subscription id or the row's customer id.
 
 The orphan check ran once on 2026-11-28 (read-only): no live subscription
 without its business. Nothing to cancel.
+
+M-11 review (account 2), fixed in this PR: a business whose Stripe customer
+doesn't exist in this key's mode (made under the test key, or deleted in the
+Dashboard) could never be deleted. Stripe's 400 resource_missing on
+param=customer now counts as nothing to stop, is logged, and is a ledger row
+(done: nothing_bills); any other refusal still refuses. The account delete's
+refusal now says a plan already set to end still ends (REFUSED_ACCOUNT).

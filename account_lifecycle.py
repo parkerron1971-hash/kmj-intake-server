@@ -1452,7 +1452,12 @@ async def delete_account(request: Request,
         # refusal on the third must not leave the first two gone and the
         # account half there. _delete_business asks again (a no-op now).
         for biz in businesses:
-            await _stop_billing(biz, str(user.id))
+            try:
+                await _stop_billing(biz, str(user.id))
+            except HTTPException as e:
+                # The ones before it may already be set to end: say so.
+                import billing_on_delete
+                raise HTTPException(e.status_code, billing_on_delete.REFUSED_ACCOUNT) from e
         removed = []
         for biz in businesses:
             await _delete_business(client, biz, str(user.id))

@@ -240,7 +240,49 @@ def test_an_account_delete_stops_every_business_first(monkeypatch):
     user = SimpleNamespace(id="user-1", email="owner@example.com")
     with pytest.raises(HTTPException) as e:
         asyncio.run(al.delete_account(request=None, user=user))
-    assert e.value.status_code == 502
+    assert e.value.status_code == 502 and e.value.detail == bod.REFUSED_ACCOUNT
+    assert "nothing was deleted" in e.value.detail and "still end" in e.value.detail
     # The first business's billing was stopped (harmless, and safe to
     # repeat), but neither business lost a single row.
     assert done == [("stopped", BIZ)]
+
+
+# ─── A customer Stripe has never heard of (M-11 review) ─────────────
+
+class NoSuchCustomer(FakeStripe):
+    def __init__(self, error, **k):
+        super().__init__(**k)
+        self.error = error
+
+    async def __call__(self, method, path, **k):
+        if method == "GET" and path == "/subscriptions":
+            self.calls.append((method, path, dict(k.get("params") or []), None, None))
+            return _resp(400, {"error": self.error})
+        return await super().__call__(method, path, **k)
+
+
+def test_a_customer_stripe_never_heard_of_bills_nobody_and_the_delete_goes_on(stripe):
+    stripe(NoSuchCustomer({"code": "resource_missing", "param": "customer",
+                           "message": "No such customer: 'cus_made_up'"}))
+    out = asyncio.run(bod.stop_billing(_biz(), "user-1"))
+    assert out == [{"id": "cus_made_up", "status": "no_such_customer", "done": "nothing_bills"}]
+    (where, row), = stripe.ledger
+    assert where == PLATFORM and row["ok"] is True
+    assert row["payload"]["subscriptions"] == out, "logged in the ledger, with why"
+
+
+def test_the_subscription_on_the_row_is_still_checked_when_the_customer_is_gone(stripe):
+    fake = stripe(NoSuchCustomer({"code": "resource_missing", "param": "customer"},
+                                 retrieve={"sub_row": {"id": "sub_row", "status": "active"}}))
+    out = asyncio.run(bod.stop_billing(_biz(stripe_subscription_id="sub_row")))
+    assert [o["done"] for o in out] == ["nothing_bills", "period_end"]
+    assert fake.calls[-1][:2] == ("POST", "/subscriptions/sub_row")
+
+
+def test_any_other_refusal_is_still_a_refusal(stripe):
+    for error in ({"code": "resource_missing", "param": "price"},
+                  {"code": "parameter_invalid_empty", "param": "customer"},
+                  {"type": "invalid_request_error"}):
+        stripe(NoSuchCustomer(error))
+        with pytest.raises(bod.BillingNotStopped):
+            asyncio.run(bod.stop_billing(_biz()))

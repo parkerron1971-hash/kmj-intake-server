@@ -60,6 +60,12 @@ NOW = ("past_due", "unpaid", "incomplete", "paused")
 REFUSED = ("We couldn't stop this plan's billing with Stripe just now, so nothing was "
            "deleted. Please try again in a minute. If it keeps happening, write to us "
            "and we'll stop it for you.")
+# Deleting a whole account stops every business's plan first, so when the
+# third refuses, the first two may already be set to end (M-11 review).
+REFUSED_ACCOUNT = ("We couldn't stop billing for one of your plans with Stripe just now, so "
+                   "nothing was deleted. Any plan we had already set to end will still end at "
+                   "the end of its paid period. Please try again in a minute. If it keeps "
+                   "happening, write to us and we'll finish it for you.")
 
 
 class BillingNotStopped(Exception):
@@ -81,10 +87,26 @@ async def _stripe(method: str, path: str, *, params: Optional[list] = None,
                                headers=headers)
 
 
-async def _subscriptions_of(biz: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _customer_missing(r: httpx.Response) -> bool:
+    """Stripe's "No such customer": a customer made under the other key
+    (test vs live) or deleted in the Dashboard. Only that exact answer:
+    any other refusal is still a refusal."""
+    if r.status_code not in (400, 404):
+        return False
+    try:
+        err = (r.json() or {}).get("error") or {}
+    except Exception:  # noqa: BLE001
+        return False
+    return err.get("code") == "resource_missing" and err.get("param") == "customer"
+
+
+async def _subscriptions_of(biz: Dict[str, Any], missing: Optional[List[str]] = None
+                            ) -> List[Dict[str, Any]]:
     """Every subscription this business holds, read fresh from Stripe.
     Raises BillingNotStopped when a read fails: "couldn't read" is never
-    "has none"."""
+    "has none". A customer Stripe has never heard of (in this key's mode)
+    bills nobody: it is added to `missing` and counts as none, so the
+    business can still be deleted (M-11 review)."""
     found: Dict[str, Dict[str, Any]] = {}
     customer = (biz.get("stripe_customer_id") or "").strip()
     if customer:
@@ -94,6 +116,10 @@ async def _subscriptions_of(biz: Dict[str, Any]) -> List[Dict[str, Any]]:
             if after:
                 params.append(("starting_after", after))
             r = await _stripe("GET", "/subscriptions", params=params)
+            if _customer_missing(r):
+                if missing is not None:
+                    missing.append(customer)
+                break
             if r.status_code >= 400:
                 raise BillingNotStopped(f"list subscriptions of {customer}: "
                                         f"{r.status_code} {r.text[:200]}")
@@ -230,10 +256,17 @@ async def stop_billing(biz: Dict[str, Any], actor_id: Optional[str] = None) -> L
     if not (biz.get("stripe_customer_id") or biz.get("stripe_subscription_id")):
         return []                                    # never billed: no Stripe call
     stopped: List[Dict[str, str]] = []
+    missing: List[str] = []
     try:
         if not _key():
             raise BillingNotStopped("STRIPE_SECRET_KEY is not set")
-        for sub in await _subscriptions_of(biz):
+        subs = await _subscriptions_of(biz, missing)
+        for customer in missing:
+            # Logged and in the ledger: nothing to stop, and why.
+            logger.warning(f"[billing] business {business_id}: Stripe has no customer {customer} "
+                           "(another key's, or deleted); nothing bills it")
+            stopped.append({"id": customer, "status": "no_such_customer", "done": "nothing_bills"})
+        for sub in subs:
             if not sub.get("id") or _plan_for(sub) is None:
                 continue
             done = await _stop_one(sub, business_id)
