@@ -176,6 +176,8 @@ TICKS = {
     "ledger_anchor_upgrade": "anchor_scheduler:upgrade_tick",
     "lifecycle_emails": "lifecycle_emails:sweep_tick",
     "welcome_retry": "lifecycle_emails:welcome_retry_tick",
+    # The win-back note (church_win_back.py) reads is_sample=not.is.true rows only.
+    "church_win_back": "church_win_back:tick",
     "signup_reminders": "lifecycle_emails:signup_reminders_tick",
     "week_beats": "lifecycle_emails:week_beats_tick",
     # BE-5: the day-3 note reads HOMES only (is_sample=is.false), never a sample.

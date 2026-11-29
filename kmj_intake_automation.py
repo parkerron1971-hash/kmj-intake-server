@@ -2864,6 +2864,12 @@ async def startup():
                           "cron", minute=30, id="lifecycle_emails")
         scheduler.add_job(g("welcome_retry", _lifecycle.welcome_retry_tick),
                           "interval", minutes=15, id="welcome_retry")
+        # One kind note a month after a church chose to leave
+        # (church_win_back.py). Daily at 15:10 server time (UTC on Railway);
+        # once per church. WIN_BACK_EMAIL=on turns it on (default off).
+        import church_win_back as _win_back
+        scheduler.add_job(g("church_win_back", _win_back.tick),
+                          "cron", hour=15, minute=10, id="church_win_back")
         scheduler.add_job(g("signup_reminders", _lifecycle.signup_reminders_tick),
                           "cron", minute=5, id="signup_reminders")
         # The week (2026-09-02): day-three and day-seven beats, once each.
