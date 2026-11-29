@@ -248,6 +248,8 @@ _RECORDS = _rx([
     r"how many", r"how much", r"who owes", r"owe", r"owed", r"overdue", r"unpaid",
     r"paid", r"outstanding", r"since", r"latest", r"recent(?:ly)?", r"new", r"status",
     r"update on", r"catch me up", r"what'?s (?:new|up|happening|going on)",
+    # What changed in the app (chief_whats_new): the list is in the full turn's snapshot, not Haiku's.
+    r"what(?:'?s| has| have)? changed", r"what'?s different", r"any updates", r"changed lately",
     r"where (?:are|is) we", r"anything",
 ])
 _CODE = re.compile(
