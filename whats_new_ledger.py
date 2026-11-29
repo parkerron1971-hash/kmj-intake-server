@@ -19,6 +19,13 @@ on or before the cut-over day never counts as new, so the first import doesn't
 hand every login a hundred-odd "new" updates. It is in the Updates list, not on
 the card. An entry PRs add after that day is new as usual.
 
+A SWITCH COMES ALONG (2026-11-29). An entry's `needs` (the switch it waits on,
+platform_updates.SWITCHES) goes onto its row, so it shows only where that
+switch is on. Until APPLY-2026-11-29-whats-new-needs.sql adds the column, an
+entry that names a switch waits in the file rather than landing without it
+(published without its switch, it would read as working everywhere, and the
+row is never overwritten); the rest land as before.
+
 THE PARSER reads the one shape the file has: an array of object literals whose
 keys are plain names and whose values are strings ('…', "…" or `…` with no ${})
 or lists of strings, with // and /* */ comments between. Anything else stops the
@@ -235,13 +242,20 @@ def to_row(e: Dict[str, Any], now: str) -> Tuple[Optional[Dict[str, Any]], Optio
         return None, f"{uid}: no title"
     page = e.get("page") if isinstance(e.get("page"), str) and PAGE_RE.match(e["page"]) else None
     keys = lambda k: [x for x in (e.get(k) or []) if isinstance(x, str) and KEY_RE.match(x)]  # noqa: E731
-    return {
+    needs = e.get("needs")
+    if needs is not None and not (isinstance(needs, str) and KEY_RE.match(needs)):
+        # Dropping a switch it waits on would publish it as working everywhere.
+        return None, f"{uid}: bad needs"
+    row = {
         "id": uid, "date": day, "status": "published", "source": "ledger",
         "area": (_plain(e.get("area")) or "Everywhere")[:40], "page": page,
         "kinds": keys("kinds"), "areas": keys("areas"), "roles": [], "weight": "normal",
         "title": title[:200], "line": first_line(body)[:300], "body": body[:6000],
         "published_at": now,
-    }, None
+    }
+    if needs:
+        row["needs"] = needs
+    return row, None
 
 
 # ─── The sync ───────────────────────────────────────────────────────────
@@ -286,6 +300,15 @@ def sync(text: Optional[str] = None) -> Dict[str, Any]:
         else:
             seen_ids.add(row["id"])
             rows.append(row)
+    if any(r.get("needs") for r in rows):
+        import platform_updates
+        if platform_updates.needs_ready():
+            for r in rows:                      # one bulk write takes the same keys on every row
+                r.setdefault("needs", None)
+        else:
+            skipped += [f"{r['id']}: names a switch, so it waits for APPLY-2026-11-29-whats-new-needs.sql"
+                        for r in rows if r.get("needs")]
+            rows = [r for r in rows if not r.get("needs")]
     added = 0
     for i in range(0, len(rows), BATCH):
         res = sb_clients.sb_post_as_service(

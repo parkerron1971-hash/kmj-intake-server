@@ -102,6 +102,64 @@ def test_why_it_was_picked_is_plain():
     assert PU._why(up("2026-11-20-f", page="build:settings"), v) == "New for everyone"
 
 
+# ─── The switch an update waits on ───────────────────────────────────────
+
+OTHER = "33333333-3333-4333-8333-333333333333"
+
+
+def test_an_update_shows_only_where_its_switch_is_on(monkeypatch):
+    """The M-9 review: an update published at merge, for a feature still on
+    only at the platform owner's own church, must not reach another church
+    as working (its card, its Updates list, its Chief)."""
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid == BIZ)
+    hub, plain = up("2026-11-28-hub", needs="sunday_hub"), up("2026-11-28-plain")
+    for m, mine, theirs in (("on", True, True), ("owner", True, False), ("off", False, False),
+                            ("typo", False, False)):
+        monkeypatch.setenv("SUNDAY_HUB", m)
+        assert PU.shown_to(hub, viewer(business_id=BIZ)) is mine, m
+        assert PU.shown_to(hub, viewer(business_id=OTHER)) is theirs, m
+        assert PU.shown_to(plain, viewer(business_id=OTHER)), m       # waits on nothing: as before
+    monkeypatch.setenv("SUNDAY_HUB", "on")
+    # A key the server doesn't know is nobody's, and so is a viewer with no business.
+    assert not PU.shown_to(up("2026-11-28-x", needs="martian_mode"), viewer(business_id=BIZ))
+    assert not PU.shown_to(hub, viewer())
+    # A kill switch (enabled()) reads the same way, from its own default.
+    call = up("2026-11-28-call", needs="support_calls")
+    monkeypatch.setenv("SUPPORT_CALLS", "off")
+    assert not PU.shown_to(call, viewer(business_id=OTHER))
+    monkeypatch.delenv("SUPPORT_CALLS")
+    assert PU.shown_to(call, viewer(business_id=OTHER))
+
+
+def test_a_switch_that_cannot_be_read_is_off_and_is_read_once_a_viewer(monkeypatch):
+    import member_asks
+    asked = []
+    monkeypatch.setenv("FUNDS", "owner")
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: asked.append(bid) or True)
+    v = viewer(business_id=BIZ)
+    rows = [up(f"2026-11-2{d}-funds", date=f"2026-11-2{d}", needs="funds") for d in range(3)]
+    assert len(PU.for_viewer(rows, v)) == 3 and asked == [BIZ]
+    def boom(bid):
+        raise RuntimeError("read failed")
+    monkeypatch.setattr(member_asks, "platform_church", boom)
+    assert PU.for_viewer(rows, viewer(business_id=BIZ)) == []
+    # Chief's list hands in the hour's answers: nothing is read.
+    assert len(PU.for_viewer(rows, viewer(business_id=BIZ, switches_on=["funds"]))) == 3
+    assert PU.for_viewer(rows, viewer(business_id=BIZ, switches_on=[])) == []
+
+
+def test_every_switch_key_reads_its_own_feature():
+    """Each key names a module with its own mode() or enabled(): a renamed
+    module would hide its updates everywhere, quietly."""
+    import importlib
+    for key, name in PU.SWITCHES.items():
+        assert PU.KEY_RE.match(key), key
+        mod = importlib.import_module(name)
+        assert callable(getattr(mod, "mode", None)) or callable(getattr(mod, "enabled", None)), key
+        assert PU.switch_mode(key) in ("off", "owner", "on"), key
+
+
 # ─── The routes ──────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -275,6 +333,59 @@ def test_create_edit_and_publish(app):
                 {"title": ""}, {"line": "x" * 301}, {"tour": [{"nope": 1}]}, {"date": "tomorrow"}):
         assert app.client.patch(f"/platform/updates/{row['id']}", json=bad).status_code == 400, bad
     assert app.client.patch("/platform/updates/2026-01-01-missing", json={"title": "x"}).status_code == 404
+
+
+def test_for_me_leaves_out_an_update_whose_switch_is_off_here(app, monkeypatch):
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
+    app.rows.append(up("2026-11-27-funds", date="2026-11-27", needs="funds"))
+    monkeypatch.setenv("FUNDS", "owner")
+    PU.forget_cache()
+    got = app.client.get(f"/updates/for-me?business_id={BIZ}").json()
+    assert "2026-11-27-funds" not in [e["id"] for e in got["updates"] + got["card"]] and got["unseen"] == 4
+    # Nor can it be marked seen there.
+    app.client.post(f"/updates/seen?business_id={BIZ}", json={"ids": ["2026-11-27-funds"], "how": "list"})
+    assert "2026-11-27-funds" not in app.seen
+    monkeypatch.setenv("FUNDS", "on")
+    got = app.client.get(f"/updates/for-me?business_id={BIZ}").json()
+    assert "2026-11-27-funds" in [e["id"] for e in got["updates"]] and got["unseen"] == 5
+
+
+def test_the_editor_sets_the_switch_an_update_waits_on(app, monkeypatch):
+    import lead_admin
+    app.who.email = lead_admin.PLATFORM_OWNER_EMAIL
+    uid = "2026-11-20-draft"
+    r = app.client.patch(f"/platform/updates/{uid}", json={"needs": "sunday_hub"})
+    assert r.status_code == 200 and app.patches[-1][1]["needs"] == "sunday_hub"
+    assert app.client.patch(f"/platform/updates/{uid}", json={"needs": "nope"}).status_code == 400
+    assert app.client.patch(f"/platform/updates/{uid}", json={"needs": ""}).status_code == 200
+    assert app.patches[-1][1]["needs"] is None
+    # Before APPLY-2026-11-29-whats-new-needs.sql: naming a switch says why it can't; clearing one is nothing.
+    monkeypatch.setattr(PU, "needs_ready", lambda: False)
+    r = app.client.patch(f"/platform/updates/{uid}", json={"needs": "funds"})
+    assert r.status_code == 400 and "APPLY-2026-11-29" in r.json()["detail"]
+    n = len(app.patches)
+    assert app.client.patch(f"/platform/updates/{uid}", json={"needs": None}).status_code == 200
+    assert len(app.patches) == n
+
+
+def test_the_editor_is_warned_about_a_switch(monkeypatch):
+    w = PU.warnings(up("2026-11-27-u", needs="martian_mode"))
+    assert any("doesn't know" in s and "nobody sees it" in s for s in w)
+    monkeypatch.setenv("FUNDS", "owner")
+    assert any("isn't on for everyone" in s for s in PU.warnings(up("2026-11-27-t", needs="funds")))
+    monkeypatch.setenv("FUNDS", "on")
+    assert not [s for s in PU.warnings(up("2026-11-27-t", needs="funds")) if "waits on" in s]
+
+
+def test_needs_ready_probes_once_it_answers(monkeypatch):
+    asked = []
+    monkeypatch.setattr(PU, "_NEEDS_READY", {})
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: asked.append(path) or None)
+    assert PU.needs_ready() is False and PU.needs_ready() is False and len(asked) == 2   # asked again while missing
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: asked.append(path) or [])
+    assert PU.needs_ready() and PU.needs_ready() and len(asked) == 3                     # then remembered
+    assert "select=id,needs" in asked[-1]
 
 
 def test_the_editor_is_warned_about_words_that_cross_over():

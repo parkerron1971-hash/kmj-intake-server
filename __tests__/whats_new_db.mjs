@@ -1,4 +1,4 @@
-// What's New in the database, on a real Postgres (PGlite): supabase/APPLY-2026-11-27-whats-new.sql.
+// What's New in the database, on a real Postgres (PGlite): supabase/APPLY-2026-11-27-whats-new.sql, then APPLY-2026-11-29-whats-new-needs.sql.
 //
 // Three server-only tables (RLS on, no policies, the browser's roles can't read or
 // write them); the rows platform_updates.py writes are the rows the checks take;
@@ -89,5 +89,27 @@ assert.deepEqual(after, { seen: 0, news_update: null }); checks++;
 await db.query(seen, [u1, b1, '2026-11-26-quarterly', 'list']);
 await db.query('DELETE FROM businesses WHERE id = $1', [b1]);
 assert.equal((await one('SELECT count(*)::int AS n FROM platform_update_seen')).n, 0); checks++;
+
+// APPLY-2026-11-29-whats-new-needs.sql: the switch an update waits on. The rows it names
+// get their switch, a row someone already set keeps its own, the rest stay null, and a
+// key that isn't a plain lower-case key is refused. Safe to run twice.
+await db.query(`INSERT INTO platform_updates(id, date, title, status) VALUES
+  ('2026-11-28-this-sunday-step-by-step', '2026-11-28', 'This Sunday', 'published'),
+  ('2026-11-28-who-leads-it', '2026-11-28', 'Who leads it', 'published'),
+  ('2026-11-03-church-reports', '2026-11-03', 'Funds in your reports', 'published'),
+  ('2026-11-28-pay-staff-round', '2026-11-28', 'Pay staff', 'published')`);
+const needs = await readFile(new URL('../supabase/APPLY-2026-11-29-whats-new-needs.sql', import.meta.url), 'utf8');
+await db.exec(needs);
+await db.query(`UPDATE platform_updates SET needs = 'church_map' WHERE id = '2026-11-28-who-leads-it'`);
+await db.exec(needs);   // safe to run twice, and an edit stands
+const tagged = (await db.query(`SELECT id, needs FROM platform_updates ORDER BY id`)).rows;
+assert.deepEqual(tagged, [
+  { id: '2026-11-03-church-reports', needs: 'funds' },
+  { id: '2026-11-26-quarterly', needs: null },
+  { id: '2026-11-28-pay-staff-round', needs: null },
+  { id: '2026-11-28-this-sunday-step-by-step', needs: 'sunday_hub' },
+  { id: '2026-11-28-who-leads-it', needs: 'church_map' },
+]); checks++;
+await refuses(`UPDATE platform_updates SET needs = 'Sunday Hub' WHERE id = '2026-11-26-quarterly'`, [], /needs_shape/);
 
 console.log(`whats_new_db: ${checks} checks passed`);

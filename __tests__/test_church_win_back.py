@@ -88,6 +88,19 @@ def test_one_note_with_whats_new_the_records_a_way_back_and_an_optional_why(worl
     assert "only note" in body
 
 
+def test_an_update_whose_switch_is_off_at_this_church_is_not_in_the_note(world, monkeypatch):
+    """What's New's needs (2026-11-29): a feature still off at this church is
+    not news to it, in the note either."""
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
+    world["news"].append({"id": "2026-12-12-funds", "date": "2026-12-12", "status": "published", "needs": "funds",
+                          "title": "Funds for the year", "line": "Place spending on a fund."})
+    monkeypatch.setenv("FUNDS", "owner")
+    assert [n["title"] for n in wb.news_since("2026-12-01", _row())] == ["Plan your Sunday in one place"]
+    monkeypatch.setenv("FUNDS", "on")
+    assert "Funds for the year" in [n["title"] for n in wb.news_since("2026-12-01", _row())]
+
+
 def test_never_repeated(world):
     _run()
     for day in range(1, 20):

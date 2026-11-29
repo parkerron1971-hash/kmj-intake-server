@@ -69,8 +69,9 @@ def news_since(left_on: str, business: Dict[str, Any]) -> List[Dict[str, str]]:
         import vertical_registry
         # The kind the app's own What's New uses (platform_updates.viewer_for).
         kind = vertical_registry.resolve(str(business.get("type") or "")) or "ministry"
+        # Its own id, so an update that waits on a switch (needs) is told only where it is on there.
         viewer = pu.Viewer(kind=kind, church=True,
-                           role="owner", areas=None, joined=left_on)
+                           role="owner", areas=None, joined=left_on, business_id=business.get("id"))
         out = []
         for e in pu.rank(pu.published(), viewer, _now().date().isoformat())[:MOST_UPDATES]:
             words = pu.words_for(e, True)

@@ -1,9 +1,10 @@
 """Chief knows what changed in the app lately (chief_whats_new.py, M-9 step 3).
 
 The What's New list, as this login would see it, ends Chief's state snapshot:
-the right kind of business, role and church areas, newest first, a church's
-own words, cut at a token cap, the same block on every replica for a clock
-hour, and nothing (never a guess) when it can't be read."""
+the right kind of business, role and church areas, best first, a church's
+own words, only what is switched on at this church, cut at a token cap, the
+same block on every replica for a clock hour, and nothing (never a guess)
+when it can't be read."""
 import inspect
 from datetime import datetime, timedelta, timezone
 
@@ -117,10 +118,10 @@ def test_it_is_cut_at_the_token_cap_and_says_how_many_were_left(monkeypatch):
     text = W.block_for(COACH, now=NOW)
     assert len(text) <= 400 * 4 + 50
     assert "Change number 28" in text and "Change number 1 " not in text
-    assert "older changes from the last 30 days" in text
+    assert "more changes from the last 30 days" in text
     listed = sum(1 for ln in text.splitlines() if ln.startswith("- 2026-11-"))
     import re
-    left = int(re.search(r"- and (\d+) older", text).group(1))
+    left = int(re.search(r"- and (\d+) more", text).group(1))
     assert listed + left == 28
     # Each line is short.
     assert all(len(ln) <= W.LINE_CHARS for ln in text.splitlines() if ln.startswith("- "))
@@ -186,6 +187,73 @@ def test_the_switch(monkeypatch):
     assert W.mode() == "owner"                         # the default until a Thursday flip
     monkeypatch.setenv("CHIEF_WHATS_NEW", "on")
     assert "A change" in W.block_for(COACH, now=NOW)
+
+
+# ─── Only what is switched on here (the M-9 review) ───────────────────────
+
+OTHER_CHURCH = {"id": "33333333-3333-4333-8333-333333333333", "type": "church", "name": "Hope"}
+
+
+def test_an_update_that_waits_on_a_switch_is_news_only_where_it_is_on(monkeypatch):
+    """A feature still at `owner` is news at the platform owner's own church
+    and nowhere else: another church's Chief must never hear that it
+    "already works the new way"."""
+    _serve(monkeypatch, [
+        up("2026-11-28-hub", date="2026-11-28", kinds=["ministry"], needs="sunday_hub", title="This Sunday, step by step"),
+        up("2026-11-27-plain", title="For every church"),
+        up("2026-11-27-unknown", needs="not_a_switch", title="Waits on nothing we know"),
+    ])
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid == CHURCH["id"])
+    monkeypatch.setenv("SUNDAY_HUB", "owner")
+    mine, theirs = W.block_for(CHURCH, now=NOW), W.block_for(OTHER_CHURCH, now=NOW)
+    assert "This Sunday, step by step" in mine and "This Sunday, step by step" not in theirs
+    assert "For every church" in mine and "For every church" in theirs
+    assert "Waits on nothing we know" not in mine + theirs        # a key the server doesn't know: nobody's
+    monkeypatch.setenv("SUNDAY_HUB", "on")
+    W.forget()
+    assert "This Sunday, step by step" in W.block_for(OTHER_CHURCH, now=NOW)
+
+
+def test_the_switches_are_read_once_an_hour_so_the_block_holds_still(monkeypatch):
+    _serve(monkeypatch, [up("2026-11-28-funds", date="2026-11-28", needs="funds", title="Funds for the year")])
+    import member_asks
+    asked = []
+    yes = {"now": True}
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: asked.append(bid) or yes["now"])
+    monkeypatch.setenv("FUNDS", "owner")
+    a = W.block_for(CHURCH, now=HOUR + timedelta(minutes=5))
+    yes["now"] = False                                     # a read that would now say no (or fail)
+    b = W.block_for(CHURCH, role="admin", now=HOUR + timedelta(minutes=40))
+    assert "Funds for the year" in a and "Funds for the year" in b and asked == [CHURCH["id"]]
+    c = W.block_for(CHURCH, now=HOUR + timedelta(minutes=65))   # the next hour reads again
+    assert "Funds for the year" not in c and len(asked) == 2
+
+
+def test_before_the_switch_column_every_update_shows_as_it_did(monkeypatch):
+    """Until APPLY-2026-11-29-whats-new-needs.sql is in, no row has `needs`,
+    and every column is read (a named list would fail and leave no block)."""
+    asked = _serve(monkeypatch, [up("2026-11-27-a", title="A change")])
+    assert "A change" in W.block_for(OTHER_CHURCH, now=NOW)
+    assert "select=*" in asked[0]
+
+
+def test_the_weightiest_updates_come_first_not_only_the_newest(monkeypatch):
+    """The M-9 review's S3: newest first kept about two days under the cap.
+    Best first (platform_updates.rank): made for churches and big over small
+    stay above the newest everyday change; each line keeps its day."""
+    _serve(monkeypatch, [
+        up("2026-11-28-small", date="2026-11-28", weight="small", title="A small fix"),
+        up("2026-11-27-everyone", date="2026-11-27", title="For everyone"),
+        up("2026-11-12-leaders", date="2026-11-12", kinds=["ministry"], weight="big", title="Every group has a leader"),
+    ])
+    text = W.block_for(CHURCH, now=NOW)
+    order = [text.index(t) for t in ("Every group has a leader", "For everyone", "A small fix")]
+    assert order == sorted(order)
+    assert "- 2026-11-12 · Every group has a leader" in text
+    # A business doesn't get the church's update at all, and its own still read newest first.
+    coach = W.block_for(COACH, now=NOW)
+    assert "Every group" not in coach and coach.index("For everyone") < coach.index("A small fix")
 
 
 # ─── Safe in the prompt ───────────────────────────────────────────────────

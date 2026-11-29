@@ -98,6 +98,40 @@ def test_a_sync_that_cannot_parse_or_write_writes_nothing(monkeypatch):
     assert L.sync() == {"ok": False, "error": "whatsNew.ts couldn't be read"}
 
 
+def test_the_switch_an_entry_waits_on_comes_along(monkeypatch):
+    """An entry's needs (the switch it waits on) goes onto its row. Before the
+    column is in, that entry waits in the file rather than landing without it:
+    published without its switch, it would read as working everywhere, and a
+    row is never overwritten. The rest land as before."""
+    hub = FILE.replace("// a trailing comment",
+                       "{ id: '2026-11-28-this-sunday', date: '2026-11-28', area: 'Operate', needs: 'sunday_hub', "
+                       "title: 'This Sunday', body: 'Step by step.' },")
+    row, why = L.to_row(L.parse_ledger(hub)[-1], "now")
+    assert why is None and row["needs"] == "sunday_hub"
+    assert "needs" not in L.to_row(L.parse_ledger(FILE)[0], "now")[0]
+    # A switch that isn't a key is never dropped (the entry would read as on everywhere): the entry waits.
+    assert L.to_row({"id": "2026-11-28-z", "date": "2026-11-28", "title": "z", "needs": "Sunday Hub"},
+                    "now") == (None, "2026-11-28-z: bad needs")
+    sent = []
+    monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda path, body, **k: sent.append(body) or body)
+    monkeypatch.setattr(PU, "needs_ready", lambda: False)
+    got = L.sync(hub)
+    assert got["ok"] and got["added"] == 3
+    assert got["skipped"] == ["2026-11-28-this-sunday: names a switch, so it waits for "
+                              "APPLY-2026-11-29-whats-new-needs.sql"]
+    assert all("needs" not in r for r in sent[0])            # today's table takes the rest as before
+    sent.clear()
+    monkeypatch.setattr(PU, "needs_ready", lambda: True)
+    got = L.sync(hub)
+    assert got["added"] == 4 and got["skipped"] == []
+    # One bulk write takes the same keys on every row (PostgREST).
+    assert {r["id"]: r["needs"] for r in sent[0]}["2026-11-28-this-sunday"] == "sunday_hub"
+    assert len({tuple(sorted(r)) for r in sent[0]}) == 1
+    # A file with no switches never asks whether the column is in.
+    monkeypatch.setattr(PU, "needs_ready", lambda: (_ for _ in ()).throw(AssertionError("asked")))
+    assert L.sync(FILE)["ok"]
+
+
 def test_a_duplicate_id_in_the_file_is_skipped_not_doubled(monkeypatch):
     monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda path, body, **k: body)
     twice = FILE.replace("// a trailing comment",
