@@ -380,6 +380,10 @@ def _item(ticket: Dict[str, Any], triage: Dict[str, Any], repeats: int,
         # reaches the practitioner solely through the reply endpoint, when a
         # person sends it.
         "draft": _current_draft(ticket, triage),
+        # The time we told them they'd hear from us (support_heard, by plan
+        # level), and whether the first reply has beaten it yet.
+        "promised_by": triage.get("promised_by"),
+        "acknowledged_at": triage.get("acknowledged_at"),
         "rank": score,
         "why": why,
         "dev_task": ({
@@ -521,6 +525,17 @@ async def support_queue(_owner=Depends(require_owner)):
     keeping up."""
     async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
         return await _load_queue(c)
+
+
+@router.get("/platform/support/promises")
+async def support_promises(_owner=Depends(require_owner)):
+    """The reply-time table, as promised to customers (support_promise.py),
+    so Mission Control can show it without anyone opening the code."""
+    import support_promise as sp
+    return {"ok": True, "table": sp.table_for_display(),
+            "business_hours": "Monday to Friday, 9 AM to 5 PM Eastern",
+            "blocker_hours": "8 AM to 9 PM Eastern, any day",
+            "sunday_morning": sp.sunday_rule()}
 
 
 # --- 2. Dispatch: a ticket becomes work -------------------------------

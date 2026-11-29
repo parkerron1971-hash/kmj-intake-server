@@ -1,0 +1,308 @@
+"""
+support_heard.py: a new ticket is heard, within a minute, wherever it came from.
+
+The gap (M-10 review, gap 3): a ticket is a row the browser inserts straight
+into support_tickets (Help → Contact, the Help Center's Write to us, Chief's
+"Write to us" / Contact support, which open that same form), or one a server
+path writes (a Chief reply report, a build request, a church's move). No
+server step ran on any of them: nobody was told, and the church heard
+nothing back.
+
+So one pass, every minute, over tickets that came in during the last few
+hours and have not been heard yet. For each one, exactly once:
+
+  1. THE CHURCH HEARS BACK. A fixed system sentence on their thread, and the
+     same sentence by email: "We got this. You'll hear from us by <time>."
+     Not AI-written. The time comes from support_promise (by plan level).
+  2. THE TEAM HEARS. An email to every active support person (support_team;
+     the operator's address when the team is empty), with the business
+     name, its plan and church or practitioner, how urgent it looks, and the
+     promised time.
+  3. THE OWNER'S PHONE, for a blocker or high one, or a money or account
+     topic: the existing owner alert (dev_alerts, source "support").
+
+"Exactly once" is a claim: the triage row's acknowledged_at is set by a
+PATCH that only matches while it is still null, so two replicas or two
+overlapping passes can't both send. The promise is stored beside it
+(promised_by), so the queue can show the clock the church was given.
+
+Old tickets are never swept in: only tickets created in the last
+LOOKBACK_HOURS, so turning this on doesn't greet months-old tickets.
+
+Kill switch: SUPPORT_HEARD=off.
+"""
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+import support_promise as sp
+import support_queue as sq
+import support_router as sr
+
+logger = logging.getLogger("support_heard")
+
+LOOKBACK_HOURS = 6
+MAX_PER_TICK = 20
+HTTP_TIMEOUT = httpx.Timeout(20.0)
+MC_LINK = "https://system.mysolutionist.app/?view=platform-support"
+
+_MONEY_WORDS = (
+    "charge", "charged", "refund", "card", "invoice", "billing", "bill ",
+    "payment", "payout", "payroll", "subscription", "price", "giving",
+    "donation", "tithe", "deposit", "bank", "stripe", "founding",
+)
+_ACCOUNT_WORDS = (
+    "sign in", "signin", "log in", "login", "password", "locked out",
+    "can't get in", "cant get in", "delete my account", "delete our account",
+    "close my account", "cancel", "export", "owner", "transfer the account",
+    "two-factor", "2fa", "verification code", "sees too much", "see everything",
+)
+
+
+def enabled() -> bool:
+    return (os.environ.get("SUPPORT_HEARD") or "on").strip().lower() != "off"
+
+
+def topic_of(ticket: Dict[str, Any]) -> Optional[str]:
+    """'money', 'account', or None. Keyword-based, like the severity guess:
+    it must cost nothing and give the same answer twice."""
+    if (ticket.get("category") or "").lower() == "billing":
+        return "money"
+    text = f" {ticket.get('subject') or ''} {ticket.get('message') or ''} ".lower()
+    if any(w in text for w in _ACCOUNT_WORDS):
+        return "account"
+    if any(w in text for w in _MONEY_WORDS):
+        return "money"
+    return None
+
+
+def wants_phone(severity: str, topic: Optional[str]) -> bool:
+    return severity in ("blocker", "high") or topic in ("money", "account")
+
+
+def _plain(text: str, limit: int) -> str:
+    """Their words in a plain-text email. A '<p' in what they typed would
+    make the sender treat the whole body as markup."""
+    return (text or "").strip()[:limit].replace("<", "‹")
+
+
+def team_email(ticket: Dict[str, Any], facts: Dict[str, Any], *, severity: str,
+               topic: Optional[str], words: str) -> Dict[str, str]:
+    """(subject, body) for the support team. Internal; never reaches the
+    church."""
+    name = ticket.get("business_name") or facts.get("name") or "A business"
+    kind = facts.get("business_type") or ("Church" if facts.get("business_kind") == "church"
+                                          else "Practitioner")
+    plan = facts.get("plan_label") or "Unknown"
+    flag = {"blocker": "BLOCKER: ", "high": "Urgent: "}.get(severity, "")
+    subject = f"{flag}New ticket from {name} ({plan}): {(ticket.get('subject') or '')[:80]}"
+    about = {"money": "Money", "account": "Their account"}.get(topic or "", "")
+    lines = [
+        f"{name} wrote in.",
+        "",
+        f"Who: {name} · {kind} · {plan}",
+        f"How urgent it looks: {severity}" + (f" · {about}" if about else ""),
+        f"What it's about: {ticket.get('category') or 'general'}",
+        f"We told them: you'll hear from us by {words}.",
+        "",
+        f"Subject: {_plain(ticket.get('subject') or '', 200)}",
+        "",
+        _plain(ticket.get("message") or "", 2000),
+        "",
+        f"Answer it in Mission Control, Support Tickets: {MC_LINK}",
+    ]
+    return {"subject": subject[:150], "body": "\n".join(lines)}
+
+
+async def _team_emails(c: httpx.AsyncClient) -> List[str]:
+    """Every active support person; the operator's address when the team
+    is empty or can't be read (support_team not applied yet)."""
+    emails: List[str] = []
+    try:
+        rows = await sr._sb_get(c, "support_team", {
+            "active": "eq.true", "select": "email", "order": "created_at.asc"})
+        emails = [r["email"].strip().lower() for r in rows if r.get("email")]
+    except Exception as e:
+        logger.warning(f"support team read failed: {e}")
+    if not emails:
+        from platform_addresses import operator_email
+        emails = [operator_email()]
+    return list(dict.fromkeys(emails))
+
+
+async def _email_team(c: httpx.AsyncClient, ticket_id: str,
+                      mail: Dict[str, str]) -> int:
+    from email_sender import send_via_resend
+    from platform_addresses import public_contact_email
+    sent = 0
+    for to in await _team_emails(c):
+        try:
+            await send_via_resend(
+                to_email=to, to_name=None,
+                from_email=os.environ.get("RESEND_FROM_EMAIL") or "noreply@mysolutionist.app",
+                from_name="Solutionist Support", subject=mail["subject"],
+                body=mail["body"], reply_to=public_contact_email(),
+                idempotency_key=f"support-heard-{ticket_id}-{to}")
+            sent += 1
+        except Exception as e:
+            logger.warning(f"team alert to one person failed for {ticket_id}: {e}")
+    return sent
+
+
+async def _push_owner(c: httpx.AsyncClient, ticket: Dict[str, Any],
+                      facts: Dict[str, Any], severity: str,
+                      topic: Optional[str]) -> str:
+    try:
+        import dev_alerts
+        name = ticket.get("business_name") or "A business"
+        about = {"money": "money", "account": "their account"}.get(topic or "")
+        title = f"Ticket: {name} ({facts.get('plan_label') or 'no plan'})"
+        body = (f"{severity.title()}" + (f", about {about}" if about else "") +
+                f": {(ticket.get('subject') or '')[:150]}")
+        return await dev_alerts.raise_alert(
+            c, source="support", kind=severity, key=f"ticket:{ticket['id']}",
+            level="urgent" if severity == "blocker" else "warn",
+            title=title, body=body, nav="studio:platform-support")
+    except Exception as e:
+        logger.warning(f"owner push failed for {ticket.get('id')}: {e}")
+        return "failed"
+
+
+async def _claim(c: httpx.AsyncClient, ticket: Dict[str, Any],
+                 patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Seed the triage row if it has none, then take the ticket: a PATCH
+    that only matches while acknowledged_at is still null. Returns the row
+    when this pass won it, None when another did."""
+    headers = dict(sr._service_headers())
+    headers["Prefer"] = "return=representation,resolution=ignore-duplicates"
+    r = await c.post(f"{sr.SUPABASE_URL}/rest/v1/support_triage", headers=headers,
+                     json=sr._seed_triage(ticket))
+    if r.status_code >= 400 and r.status_code != 409:
+        raise RuntimeError(f"triage seed failed {r.status_code}: {r.text[:200]}")
+    headers = dict(sr._service_headers())
+    headers["Prefer"] = "return=representation"
+    r = await c.patch(f"{sr.SUPABASE_URL}/rest/v1/support_triage", headers=headers,
+                      params={"ticket_id": f"eq.{ticket['id']}",
+                              "acknowledged_at": "is.null"},
+                      json=patch)
+    if r.status_code >= 400:
+        raise RuntimeError(f"claim failed {r.status_code}: {r.text[:200]}")
+    rows = r.json() if r.text else []
+    return rows[0] if rows else None
+
+
+async def hear(c: httpx.AsyncClient, ticket: Dict[str, Any],
+               biz: Optional[Dict[str, Any]], *,
+               now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Everything one new ticket gets. Each step fails soft after the claim:
+    a team email that bounced must not stop the church hearing back."""
+    now = now or datetime.now(timezone.utc)
+    # support_router.business_facts arrives with the support-team change
+    # (its own PR); until both are in, this file's smaller reading stands in.
+    facts = sr.business_facts(biz) if hasattr(sr, "business_facts") else _facts(biz)
+    if biz and biz.get("name"):
+        facts["name"] = biz["name"]
+    severity, _why = sq.guess_severity(ticket.get("category") or "",
+                                       ticket.get("subject") or "",
+                                       ticket.get("message") or "")
+    topic = topic_of(ticket)
+    created = sq.parse_ts(ticket.get("created_at")) or now
+    due, words = sp.promise_for(facts.get("plan"),
+                                church=facts.get("business_kind") == "church",
+                                blocker=severity == "blocker", at=created)
+    won = await _claim(c, ticket, {"acknowledged_at": now.isoformat(),
+                                   "promised_by": due.isoformat()})
+    if not won:
+        return {"ticket_id": ticket["id"], "skipped": "already heard"}
+
+    out: Dict[str, Any] = {"ticket_id": ticket["id"], "promised_by": due.isoformat(),
+                           "words": words, "severity": severity, "topic": topic}
+    try:
+        await sr._append_message(c, ticket, "system", sp.sentence(words),
+                                 kind="received", email=True)
+        out["told_them"] = True
+    except Exception as e:
+        logger.warning(f"we-got-it failed for {ticket['id']}: {e}")
+        out["told_them"] = False
+    try:
+        out["team_emails"] = await _email_team(
+            c, ticket["id"], team_email(ticket, facts, severity=severity,
+                                        topic=topic, words=words))
+    except Exception as e:
+        logger.warning(f"team alert failed for {ticket['id']}: {e}")
+        out["team_emails"] = 0
+    if wants_phone(severity, topic):
+        out["phone"] = await _push_owner(c, ticket, facts, severity, topic)
+    return out
+
+
+def _facts(biz: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The business's plan and kind, for a server without
+    support_router.business_facts (the support-team change adds it)."""
+    import feature_gates
+    from billing_limits import PLAN_DISPLAY
+    if not biz:
+        return {"business_kind": None, "business_type": None, "plan": None,
+                "plan_label": "Unknown"}
+    import church_billing
+    church = church_billing.is_church(biz)
+    plan = feature_gates.plan_of(biz)
+    return {"business_kind": "church" if church else "practitioner",
+            "business_type": "Church" if church else None, "plan": plan,
+            "plan_label": PLAN_DISPLAY.get(plan or "", plan or "No plan yet")}
+
+
+async def heard_tick() -> Dict[str, Any]:
+    """One pass. Never raises (scheduler-safe)."""
+    if not enabled():
+        return {"skipped": True}
+    done: List[Dict[str, Any]] = []
+    try:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
+            # 'Z', never '+00:00': a '+' in a query string reads as a space.
+            since = (datetime.now(timezone.utc) - timedelta(hours=LOOKBACK_HOURS)
+                     ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            tickets = await sr._sb_get(c, "support_tickets", {
+                "created_at": f"gt.{since}",
+                "select": "id,business_id,business_name,user_id,category,subject,message,"
+                          "context,status,replied_at,created_at,stage,last_message_author",
+                "order": "created_at.asc", "limit": "100"})
+            if not tickets:
+                return {"heard": []}
+            triage = await sr._triage_for(c, [t["id"] for t in tickets])
+            todo = [t for t in tickets
+                    if not (triage.get(t["id"]) or {}).get("acknowledged_at")
+                    and not t.get("replied_at")
+                    and sq.lane_of((triage.get(t["id"]) or {}).get("fix_state")) != "closed"
+                    ][:MAX_PER_TICK]
+            if not todo:
+                return {"heard": []}
+            ids = sorted({t["business_id"] for t in todo if t.get("business_id")})
+            businesses: Dict[str, Dict[str, Any]] = {}
+            if ids:
+                try:
+                    rows = await sr._sb_get(c, "businesses", {
+                        "id": f"in.({','.join(ids)})",
+                        "select": "id,name,type,comp_tier,subscription_status,subscription_plan"})
+                    businesses = {r["id"]: r for r in rows}
+                except Exception as e:
+                    logger.warning(f"heard: business read failed: {e}")
+            import sample_church
+            for t in todo:
+                # A sample church is a showroom: nothing in it mails anyone.
+                if await sample_church.is_sample_async(t.get("business_id")):
+                    continue
+                try:
+                    done.append(await hear(c, t, businesses.get(t.get("business_id") or "")))
+                except Exception as e:
+                    logger.warning(f"heard: ticket {t.get('id')} failed: {e}")
+                    print(f"[support_heard] ticket {t.get('id')} failed: {e}", flush=True)
+    except Exception as e:
+        logger.warning(f"heard tick failed: {e}")
+        print(f"[support_heard] tick failed: {e}", flush=True)
+    return {"heard": done}

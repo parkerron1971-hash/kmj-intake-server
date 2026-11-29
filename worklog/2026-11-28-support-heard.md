@@ -1,0 +1,24 @@
+---
+title: A new ticket is heard - team alerts, the instant "We got this", reply times by plan (M-10, support steps 2-4, the server)
+date: 2026-11-28
+agent: Claude Code (Claude Opus 5.5)
+asked: 'Through KAI, Kevin: every new ticket alerts the team wherever it comes from (email to every support person, plus the owner phone alert for high severity or money and account topics), with the church name, plan and type; an instant fixed "We got this. You will hear from us by <time>" by plan level, business hours, Sunday mornings say Monday morning; fix the false "reply within 24 hours" in the Talk to us email from the same table'
+status: in progress
+prs: []
+migrations: [supabase/APPLY-2026-11-28-support-heard.sql (NOT APPLIED; apply after merge)]
+left_undone: ["the Mission Control clock and the promise table on screen (solutionist-studio)", "the /get-started page's own after-submit line still says 'within 24 hours' and mentions the trial; the API now returns reply_by for it, left to the worker removing the trial line", "the Book a call link in the We got this message for money and account topics (the booking calendar PRs)"]
+decisions: ["one config: support_promise.REPLY_TIMES; nothing else may hardcode a reply time", "a minute pass, not a server endpoint: tickets are inserted from the browser and by several server paths, and the pass covers all of them", "sent exactly once: a PATCH on support_triage that only matches while acknowledged_at is null", "only tickets from the last 6 hours, so old tickets are never greeted", "a sample church is skipped", "times are said in Eastern time"]
+related: [2026-11-28-support-team.md]
+---
+Read both repos' work logs and open PRs first: nothing else alerts on new
+tickets or promises a time. `support_promise.py` holds the reply-time table
+(the proposal for Kevin is in its docstring), business hours (Mon-Fri 9-5
+Eastern), the blocker clock (8 AM-9 PM, any day) and the Sunday-morning
+rule (`SUPPORT_SUNDAY_MORNING=plan` turns it off). `support_heard.py` runs
+every minute: the church gets the fixed sentence on its thread and by
+email, every active support person gets an email (the operator when the
+team is empty), and the owner's phone (dev_alerts source `support`) gets
+blockers, high ones, and money or account topics. The Talk to us email
+promises from the same table and goes to the whole team. Kill switch
+`SUPPORT_HEARD=off`. Tests: `__tests__/test_support_heard.py`; the sample
+skip was rehearsed (removed it, the test went red).

@@ -1,0 +1,271 @@
+"""A new ticket is heard, and every reply-time promise comes from one table.
+
+Guarded here:
+  - the promise table: business hours, the blocker clock, waking hours, the
+    Sunday-morning rule, and that every plan a business can be on has a row;
+  - the "We got this" sentence passes the practitioner guard;
+  - money and account topics, and urgent ones, reach the owner's phone;
+  - a ticket is heard exactly once: a lost claim sends nothing;
+  - the pass never greets an answered, closed or already-heard ticket;
+  - the Talk to us confirmation no longer says "within 24 hours".
+"""
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import pytest
+
+import support_heard as sh
+import support_promise as sp
+import support_router as sr
+import support_thread as st
+
+ET = ZoneInfo("America/New_York")
+TICKET = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+BIZ = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+
+
+def et(y, m, d, h, mi=0):
+    return datetime(y, m, d, h, mi, tzinfo=ET)
+
+
+# 2026-12-01 is a Tuesday; 12-04 Friday; 12-05 Saturday; 12-06 Sunday.
+
+@pytest.mark.parametrize("plan,church,blocker,at,words", [
+    ("church_large", True, False, et(2026, 12, 1, 10), "2 PM today (Eastern time)"),
+    ("church_established", True, False, et(2026, 12, 1, 15), "11 AM tomorrow (Eastern time)"),
+    ("church_small", True, False, et(2026, 12, 4, 16), "4 PM Monday (Eastern time)"),
+    ("church_growing", True, False, et(2026, 12, 5, 11), "5 PM Monday (Eastern time)"),
+    ("church_small", True, True, et(2026, 12, 5, 15), "5 PM today (Eastern time)"),
+    ("church_small", True, True, et(2026, 12, 1, 2), "10 AM today (Eastern time)"),
+    ("church_small", True, True, et(2026, 12, 1, 20), "9 AM tomorrow (Eastern time)"),
+    ("starter", False, False, et(2026, 12, 1, 10), "10 AM Thursday (Eastern time)"),
+    (None, False, False, et(2026, 12, 1, 10, 10), "10:30 AM Thursday (Eastern time)"),
+    ("lead", False, False, et(2026, 12, 1, 10), "10 AM tomorrow (Eastern time)"),
+])
+def test_the_promise(plan, church, blocker, at, words):
+    due, said = sp.promise_for(plan, church=church, blocker=blocker, at=at)
+    assert said == words
+    assert due.tzinfo is not None and due >= at
+
+
+def test_sunday_morning_says_monday_morning_for_a_church(monkeypatch):
+    monkeypatch.delenv("SUPPORT_SUNDAY_MORNING", raising=False)
+    due, said = sp.promise_for("church_large", church=True, blocker=True,
+                               at=et(2026, 12, 6, 9))
+    assert said == "Monday morning"
+    assert due.astimezone(ET) == et(2026, 12, 7, 12)
+    assert sp.sentence(said) == "We got this. You'll hear from us by Monday morning."
+    # A practitioner on a Sunday morning keeps its own clock.
+    _, said = sp.promise_for("practice", church=False, blocker=True, at=et(2026, 12, 6, 9))
+    assert said == "1 PM today (Eastern time)"
+    # Sunday afternoon is not Sunday morning.
+    _, said = sp.promise_for("church_large", church=True, blocker=True, at=et(2026, 12, 6, 14))
+    assert said == "4 PM today (Eastern time)"
+
+
+def test_sunday_morning_can_be_set_to_the_plan(monkeypatch):
+    monkeypatch.setenv("SUPPORT_SUNDAY_MORNING", "plan")
+    _, said = sp.promise_for("church_large", church=True, blocker=True, at=et(2026, 12, 6, 9))
+    assert said == "11 AM today (Eastern time)"
+
+
+def test_every_plan_has_a_promise():
+    """A new plan must not quietly fall to the no-plan row: add it to the
+    table on purpose."""
+    import feature_gates
+    missing = [p for p in feature_gates.ALL_PLANS if p not in sp.REPLY_TIMES]
+    assert not missing, f"add these plans to support_promise.REPLY_TIMES: {missing}"
+
+
+def test_bigger_churches_hear_first():
+    assert sp.reply_times("church_large")[0] < sp.reply_times("church_small")[0]
+    assert sp.reply_times("church_established")[0] <= sp.reply_times("church_growing")[0]
+
+
+def test_the_sentence_is_safe_to_show_them():
+    for words in ("Monday morning", "2 PM today (Eastern time)"):
+        ok, hits = st.practitioner_safe(sp.sentence(words))
+        assert ok, hits
+
+
+def test_the_table_reads_plainly():
+    rows = {r["plan"]: r for r in sp.table_for_display()}
+    assert rows["church_large"]["first_reply"] == "4 business hours"
+    assert rows["church_small"]["first_reply"] == "1 business day"
+    assert rows[None]["first_reply"] == "2 business days"
+    assert rows["lead"]["blocker"] is None
+
+
+@pytest.mark.parametrize("ticket,topic", [
+    ({"category": "billing", "subject": "x", "message": "y"}, "money"),
+    ({"category": "question", "subject": "Giving payout", "message": "when"}, "money"),
+    ({"category": "question", "subject": "Help", "message": "I can't sign in"}, "account"),
+    ({"category": "question", "subject": "Cancel", "message": "how do we cancel"}, "account"),
+    ({"category": "question", "subject": "Where is the calendar", "message": "?"}, None),
+])
+def test_topic(ticket, topic):
+    assert sh.topic_of(ticket) == topic
+
+
+def test_who_reaches_the_phone():
+    assert sh.wants_phone("blocker", None)
+    assert sh.wants_phone("high", None)
+    assert sh.wants_phone("normal", "money")
+    assert sh.wants_phone("low", "account")
+    assert not sh.wants_phone("normal", None)
+
+
+def test_the_team_email_names_the_church_its_plan_and_the_promise():
+    mail = sh.team_email(
+        {"business_name": "Grace Street", "subject": "Giving", "category": "billing",
+         "message": "a <p> tag in their words"},
+        {"business_kind": "church", "business_type": "Church", "plan_label": "Large Church"},
+        severity="high", topic="money", words="2 PM today (Eastern time)")
+    assert "Grace Street" in mail["subject"] and "Large Church" in mail["subject"]
+    assert mail["subject"].startswith("Urgent: ")
+    assert "Church · Large Church" in mail["body"]
+    assert "you'll hear from us by 2 PM today" in mail["body"]
+    assert "<p" not in mail["body"]          # stays plain text
+
+
+def _ticket(**kw):
+    return {"id": TICKET, "business_id": BIZ, "business_name": "Grace Street",
+            "category": "billing", "subject": "Charged twice", "message": "we were double charged",
+            "created_at": "2026-12-01T15:00:00Z", "status": "open", **kw}
+
+
+@pytest.mark.anyio
+async def test_a_new_ticket_is_heard_once(monkeypatch):
+    said, mails, pushes = [], [], []
+
+    async def fake_claim(c, ticket, patch):
+        assert patch["acknowledged_at"] and patch["promised_by"]
+        return {"ticket_id": ticket["id"], **patch}
+
+    async def fake_append(c, ticket, author, body, *, kind=None, stage=None, email=False):
+        said.append((author, body, kind, email))
+        return {}
+
+    async def fake_team(c, ticket_id, mail):
+        mails.append(mail)
+        return 2
+
+    async def fake_push(c, ticket, facts, severity, topic):
+        pushes.append((severity, topic))
+        return "pushed"
+
+    monkeypatch.setattr(sh, "_claim", fake_claim)
+    monkeypatch.setattr(sr, "_append_message", fake_append)
+    monkeypatch.setattr(sh, "_email_team", fake_team)
+    monkeypatch.setattr(sh, "_push_owner", fake_push)
+
+    out = await sh.hear(None, _ticket(), {"id": BIZ, "name": "Grace Street",
+                                          "type": "ministry", "comp_tier": "church_large"})
+    assert said == [("system", f"We got this. You'll hear from us by {out['words']}.",
+                     "received", True)]
+    assert out["team_emails"] == 2 and len(mails) == 1
+    assert pushes == [("blocker", "money")]      # "double charged" is a blocker phrase
+
+    async def lost(c, ticket, patch):
+        return None
+
+    monkeypatch.setattr(sh, "_claim", lost)
+    said.clear(); mails.clear(); pushes.clear()
+    out = await sh.hear(None, _ticket(), None)
+    assert out["skipped"] == "already heard"
+    assert not said and not mails and not pushes
+
+
+@pytest.mark.anyio
+async def test_the_pass_greets_only_new_unanswered_tickets(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    tickets = [
+        _ticket(id="t-new", created_at=now),
+        _ticket(id="t-heard", created_at=now),
+        _ticket(id="t-answered", created_at=now, replied_at=now),
+        _ticket(id="t-closed", created_at=now),
+    ]
+    triage = {"t-heard": {"acknowledged_at": now, "fix_state": "new"},
+              "t-closed": {"fix_state": "answered"}}
+    heard = []
+
+    async def fake_get(c, path, params):
+        if path == "support_tickets":
+            assert params["created_at"].startswith("gt.")      # never the old ones
+            return tickets
+        if path == "businesses":
+            return [{"id": BIZ, "name": "Grace Street", "type": "ministry"}]
+        return []
+
+    async def fake_triage(c, ids):
+        return triage
+
+    async def fake_hear(c, t, biz, now=None):
+        heard.append(t["id"])
+        return {"ticket_id": t["id"]}
+
+    monkeypatch.setattr(sr, "_sb_get", fake_get)
+    monkeypatch.setattr(sr, "_triage_for", fake_triage)
+    monkeypatch.setattr(sh, "hear", fake_hear)
+    await sh.heard_tick()
+    assert heard == ["t-new"]
+
+
+@pytest.mark.anyio
+async def test_off_means_off(monkeypatch):
+    monkeypatch.setenv("SUPPORT_HEARD", "off")
+    assert (await sh.heard_tick()) == {"skipped": True}
+
+
+def test_the_talk_to_us_email_uses_the_table():
+    src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "marketing_pages.py"), encoding="utf-8").read()
+    body = src[src.index("async def handle_lead_intake"):]
+    assert "within 24 hours" not in body
+    assert "support_promise.promise_for(" in body
+    assert "will reply by {_html.escape(reply_by)}" in body
+
+
+def test_support_is_an_owner_alert_source():
+    import dev_alerts
+    assert dev_alerts.SOURCES.get("support") == "push"
+    assert "studio:platform-support" in dev_alerts.OTHER_NAV
+
+
+@pytest.mark.anyio
+async def test_a_sample_church_is_never_greeted(monkeypatch):
+    """The sample church is a showroom: nothing in it mails anyone. (The
+    shared sample-church sweep can't reach this pass, because the service
+    settings are read at import, so it is proven here.)"""
+    import sample_church
+    now = datetime.now(timezone.utc).isoformat()
+    heard = []
+
+    async def fake_get(c, path, params):
+        if path == "support_tickets":
+            return [_ticket(id="t-sample", business_id="sample-biz", created_at=now),
+                    _ticket(id="t-real", created_at=now)]
+        return []
+
+    async def fake_triage(c, ids):
+        return {}
+
+    async def fake_is_sample(bid):
+        return bid == "sample-biz"
+
+    async def fake_hear(c, t, biz, now=None):
+        heard.append(t["id"])
+        return {}
+
+    monkeypatch.setattr(sr, "_sb_get", fake_get)
+    monkeypatch.setattr(sr, "_triage_for", fake_triage)
+    monkeypatch.setattr(sample_church, "is_sample_async", fake_is_sample)
+    monkeypatch.setattr(sh, "hear", fake_hear)
+    await sh.heard_tick()
+    assert heard == ["t-real"]

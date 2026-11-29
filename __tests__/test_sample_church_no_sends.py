@@ -64,6 +64,11 @@ TICKS = {
     "gmail_sync": "gmail_sync:sync_tick",
     "hermes_tick": "hermes_agent:hermes_tick",
     "support_drafts": "support_drafts:drafts_tick",
+    # A new ticket's "We got this" and the team's email: a sample church is
+    # passed by (sample_church.is_sample_async) before anything is claimed.
+    # Its service settings are read at import, so this sweep can't reach it;
+    # test_support_heard.test_a_sample_church_is_never_greeted proves the skip.
+    "support_heard": "support_heard:heard_tick",
     "chief_quality": "chief_quality:quality_tick",
     "customer_health": "customer_health:health_tick",
     "unfinished_work": "unfinished_work:watch_tick",
