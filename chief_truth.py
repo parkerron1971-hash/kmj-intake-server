@@ -379,6 +379,41 @@ def _reads_as_ability(text_, reply):
         lead = lines[j].strip() if j >= 0 else ''
         if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_asserted_text(lead)):
             return True
+    return _follows_an_offer(want, reply)
+
+
+# Kevin's second call, 2026-11-29, Love City, "What can you do with roles and leaders?" twice: both answers were
+# withheld over a TRUE sentence that follows Chief's "I can" and isn't one itself. What happens next ("They get
+# an email explaining the role and say yes on their member page.") and where the limit is ("Anything involving
+# money levels or the board's yes stays with you alone."): both are in the list of actions, word for word.
+# Such a sentence counts when an earlier sentence of the reply says what Chief can do, and it names nobody,
+# states no record, no figure, nothing absent and nothing done (kai/reviews/chief-test-call-2.md).
+_FOLLOW_ON_PAST = re.compile(
+    r"\b(?:was|were|had|has been|have been|got|said|asked|accepted|agreed|answered|replied|signed|" +
+    "|".join(sorted(_PAST_FORMS)) + r")\b", re.I)
+_FOLLOW_ON_COUNT = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|"
+                              r"hundreds?|thousands?|several|most|half)\b", re.I)
+# A capitalised first word that opens a follow-on or a limit, never a name ("Money levels ... are the owner's").
+_FOLLOW_ON_OPENERS = frozenset("anything everything something money giving spending once until either both each "
+                               "whatever whoever nobody someone anyone everyone".split())
+
+
+def _follows_an_offer(want, reply):
+    sentences = [s for line in (reply or '').split('\n') for s in re.split(r'(?<=[.!?])\s+', line) if s.strip()]
+    for i, sentence in enumerate(sentences):
+        flat = ' '.join(sentence.split()).lower()
+        if want not in flat:
+            continue
+        body = _LIST_ITEM.sub('', sentence).strip()
+        words = body.split()
+        rest = ' '.join(words[1:]) if words and words[0].lower().strip(",'’") in _FOLLOW_ON_OPENERS else body
+        if (_DONE_CLAIM.search(_asserted_text(body)) or has_completion_claim(body) or _FOLLOW_ON_PAST.search(body)
+                or _STATE_CLAIM.search(body) or _STANDING_CLAIM.search(body) or _ABSENCE.search(body)
+                or _numbers(body) or _FOLLOW_ON_COUNT.search(body) or _fast_lane_names(rest)
+                or _weather_assertions(body)
+                or _OWN_ABILITY.search(body)):
+            return False    # Chief's own "I can" in it is read by the sentence rule above, never here
+        return any(_OWN_ABILITY.search(s) and not _DONE_CLAIM.search(_asserted_text(s)) for s in sentences[:i])
     return False
 
 
@@ -1046,8 +1081,16 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
             # description, passed). The list of actions (system:chief_actions) backs only a claim that
             # reads as an ability or an offer, never one about how things stand.
             if source['kind'] == 'capability':
-                if _DONE_CLAIM.search(text_) or has_completion_claim(text_):
+                if _says_done(text_):
                     return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
+                # "Nothing is being changed" on a turn that wrote nothing is the turn's own state, as for an
+                # action claim above, never an ability or work done. Kevin's second call (2026-11-29): the
+                # repair of a withheld "what can you do" answer said it and was rejected as an action claim.
+                if is_non_execution_claim(text_) and not wrote_anything(sources) and not _numbers(text_) \
+                        and not _STATE_CLAIM.search(re.sub(r'\bnothing\b', '', text_, flags=re.I)):
+                    if 'turn:execution' in sources:
+                        cited.append('turn:execution')
+                    continue
                 if sid == 'system:chief_actions' and not _reads_as_ability(text_, reply):
                     return 'unsupported', [], _claim_fail('a capability supports only what Chief can do', text_)
             # A reviewer cannot bless a fabricated number with an unrelated
@@ -1212,8 +1255,12 @@ ACTION_WITHOUT_RECEIPT = 'action claim without a write receipt'
 # mark Task colon … due two thousand twenty-six…" (2026-09-25). The false
 # sentence is cut instead, the rest re-checked, and the reply says a part
 # is not done.
+# A sentence the list of actions can't back is cut the same way, never the whole answer: Kevin's second call
+# (2026-11-29) lost "what can you do with roles" twice, 20 s each, over one sentence ("a capability supports
+# only what Chief can do" was not cuttable).
 _TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|"
-                        r"cited source does not exist|" + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
+                        r"cited source does not exist|a capability supports only what Chief can do|"
+                        + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
                         re.S)
 _UNREVIEWED_FIGURE = re.compile(r"^draft number ([\d.,]+) has no reviewed claim$")
 
@@ -1732,7 +1779,8 @@ _NON_EXECUTION = re.compile(
     r"\b(?:never|nothing (?:has|was|went|happened|is)|no (?:action|invoice|text|email|message|"
     r"payment|charge|booking|post|change)s?\b|not (?:yet |been |actually |already )?"
     r"(?:created|sent|booked|saved|paid|published|scheduled|run|done|completed|gone|"
-    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted)|"
+    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted|changed|moved|removed|"
+    r"added|asked|touched|set up|turned on|turned off)|"
     r"(?:has|have|had|was|were|did|is|are)n['’]t|(?:has|have|had|was|were|did|is|are) not|"
     # "I couldn't pull the full Retention report just now": a read that
     # failed, not work claimed. Filed as an action, it withheld whole
@@ -2360,6 +2408,19 @@ _DONE_CLAIM = re.compile(
     # "Your invoice was sent", "it has been booked".
     r"|\b(?:was|were|has been|have been|is now|are now|got)\s+\w+(?:ed|sent|made|set|paid|built)\b",
     re.I)
+_CLAUSE = re.compile(r"[,;:]\s*|\s+[—–-]\s+|\s+(?:but|and|so|then|while|until)\s+|(?<=[.!?])\s+", re.I)
+
+
+def _says_done(text):
+    """Does this claim say work was done? _DONE_CLAIM reads a past tense, and before 2026-11-29 it read one
+    that was negated the same way: "nothing is being changed" and "I haven't changed anything" counted as
+    work done, so an honest repair on Kevin's second call was rejected (kai/reviews/chief-test-call-2.md). A
+    clause that says something did NOT happen is not work done; any other clause still is."""
+    t = text or ''
+    if has_completion_claim(t):
+        return True
+    return any(_DONE_CLAIM.search(_asserted_text(c)) and not is_non_execution_claim(c)
+               for c in _CLAUSE.split(t) if c and c.strip())
 # Capitalised words that are not names: sentence openers, days, months,
 # the assistant's own title. Any other capitalised word is treated as a
 # name and must be in the same record as the sentence's figures.
@@ -2993,17 +3054,78 @@ def _early_capability(sentence):
     return {'kind': 'capability', 'complete': True, 'text': text} if text else None
 
 
+_PREFIX_REASON: contextvars.ContextVar[str] = contextvars.ContextVar('chief.truth.prefix_reason', default='')
+REFUSED_SENTENCE_CHARS = 120
+
+
 def _prefix_review_diagnostic(reason, **counts):
-    """Why early speech waited, without logging sentence or record contents."""
+    """Why early speech waited, without logging sentence or record contents (the refused sentence has its own
+    line, `[chief prefix refused]`)."""
     import chief_request_timing
     trace = chief_request_timing.CURRENT.get()
+    _PREFIX_REASON.set(reason)
     logger.info('[chief prefix review] %s', json.dumps({
         'request_id': trace.request_id if trace else '', 'reason': reason,
         **counts,
     }, separators=(',', ':')))
 
 
+def _refused_text(text):
+    """A refused sentence as the log keeps it: its first 120 characters, figures as #, no email or link."""
+    t = ' '.join((text or '').split())[:REFUSED_SENTENCE_CHARS]
+    t = re.sub(r'\S+@\S+', '[email]', t)
+    t = re.sub(r'https?://\S+', '[link]', t)
+    return re.sub(r'\d', '#', t)
+
+
+def _log_refused(prefix):
+    """Which sentence the early check held, so the next call can be read (Kevin's second call, 2026-11-29:
+    both turns' first sentences were held, action_guard and not_supported, and nothing kept them). For
+    action_guard, the words that read as work done, which may sit in an earlier sentence."""
+    import chief_request_timing
+    trace = chief_request_timing.CURRENT.get()
+    sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', (prefix or '').strip()) if s.strip()]
+    reason = _PREFIX_REASON.get()
+    row = {'request_id': trace.request_id if trace else '', 'reason': reason,
+           'sentence': _refused_text(sentences[-1] if sentences else '')}
+    if reason == 'action_guard':
+        hit = _DONE_CLAIM.search(_asserted_text(prefix or ''))
+        if hit:
+            row['words'] = _refused_text(hit.group(0))
+    logger.info('[chief prefix refused] %s', json.dumps(row, ensure_ascii=False, separators=(',', ':')))
+
+
+def refused_log_on(business_id) -> bool:
+    """Whether a held sentence is logged for this business. The early check's lines are otherwise
+    content-free (test_chief_connected_stream), so the sentence is kept only where it is the platform owner's
+    own (CHIEF_LOG_REFUSED = owner, the default: his test calls), or everywhere on `on`. `owner` reads only the
+    owner answer this replica keeps (CHIEF_FLOW's check fills it each turn), never a fresh read."""
+    m = (os.environ.get('CHIEF_LOG_REFUSED') or 'owner').strip().lower()
+    if m == 'on':
+        return True
+    if m != 'owner' or not business_id:
+        return False
+    try:
+        import member_asks
+        return member_asks.platform_church_kept(business_id) is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def review_stream_prefix(client, prefix, *, sources, message, business_id):
+    """The early sentence check (_review_stream_prefix), and a log line naming what it held."""
+    _PREFIX_REASON.set('')
+    ok = await _review_stream_prefix(client, prefix, sources=sources, message=message, business_id=business_id)
+    if not ok:
+        try:
+            if refused_log_on(business_id):
+                _log_refused(prefix)
+        except Exception:  # noqa: BLE001 — a log line never costs the answer
+            pass
+    return ok
+
+
+async def _review_stream_prefix(client, prefix, *, sources, message, business_id):
     """Small, bounded check of the next sentence, in the context already said.
     The caller limits it to two attempts/four seconds; no repair or unchecked
     fallback. Existing provenance checks still decide whether it may stream.
@@ -3011,8 +3133,7 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
     if not prefix or len(prefix) > 1800:
         _prefix_review_diagnostic('prefix_size', prefix_chars=len(prefix or ''))
         return False
-    if has_completion_claim(prefix) or _DONE_CLAIM.search(_asserted_text(prefix)) \
-            or re.search(r'\[\s*ACTION', prefix, re.I):
+    if _says_done(prefix) or re.search(r'\[\s*ACTION', prefix, re.I):
         _prefix_review_diagnostic('action_guard')
         return False
     sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix.strip()) if s.strip()]

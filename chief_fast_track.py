@@ -452,6 +452,17 @@ VOICE_SHORT_OPENER_MAX_TOKENS = 40
 VOICE_SHORT_OPENER_MAX_WORDS = 16
 
 
+def flow_check_max_s() -> float:
+    """How long a call's first track waits to learn whether CHIEF_FLOW is on for this business (the owner
+    read: one row, then the owner's login). Kept or warmed at mic open it answers at once; a cold read took
+    longer than the old 150 ms on 11-29. Env CHIEF_FLOW_CHECK_MS, 150-900, default 450."""
+    try:
+        ms = int(os.environ.get("CHIEF_FLOW_CHECK_MS") or 450)
+    except (TypeError, ValueError):
+        ms = 450
+    return min(900, max(150, ms)) / 1000.0
+
+
 def voice_lead_wait_s() -> float:
     """How long a call waits for the short opening before its fallback lead (CHIEF_FLOW only). Haiku's
     first token is 450-570 ms; a 5-12 word sentence is whole by about 700-800 ms."""
@@ -755,8 +766,10 @@ class TwoTrack:
         self.holder.parallel_voice = (self.voice and self.model_opener and not passive
                                       and route.lane == mr.LANE_FULL and not route.ambiguous
                                       and not self.client_opener and _on("CHIEF_ROUTER_OPENER"))
-        # CHIEF_FLOW (chief_flow) for this business: decided in lead(), off the event loop.
+        # CHIEF_FLOW (chief_flow) for this business: decided in lead(), off the event loop. `flow_known` is
+        # when that answer came (the call's lead wait for the short line starts there).
         self.flow = False
+        self.flow_known = rec.arrived
 
     # -- what the endpoint asks ------------------------------------------------
 
@@ -830,11 +843,16 @@ class TwoTrack:
         deadline = self.rec.arrived + route_ledger.budget_ms() / 1000.0 - _deadline_margin_s()
         self.holder.deadline = deadline
         if self.voice and self.verified and chief_flow.mode() != "off":
+            # The owner answer is usually kept (the mic-open prewarm reads it). A cold read keeps going for
+            # up to FLOW_CHECK_MAX_S, and the lead wait for the short line starts when it answers. Kevin's
+            # second call, 2026-11-29: at 150 ms it gave up, so the first turn got today's long opening,
+            # dropped, and "One second." (kai/reviews/chief-test-call-2.md).
             try:
                 self.flow = bool(await asyncio.wait_for(
-                    asyncio.to_thread(chief_flow.on_for, self.business_id), timeout=0.15))
+                    asyncio.to_thread(chief_flow.on_for, self.business_id), timeout=flow_check_max_s()))
             except Exception:  # noqa: BLE001 — slow or failed: today's flow
                 self.flow = False
+            self.flow_known = time.perf_counter()
         if self.calculated_answer is not None:
             # This uses the same previously authorized user/business pair as
             # the fast lane, and still checks its current rate/spend guards.
@@ -1019,7 +1037,7 @@ class TwoTrack:
         short = self.voice and self.flow
         fuller_voice = self.voice and not direction.brief_opener and not short
         if short:
-            deadline = max(deadline, self.rec.arrived + voice_lead_wait_s())
+            deadline = max(deadline, max(self.rec.arrived, self.flow_known) + voice_lead_wait_s())
             self.holder.deadline = deadline
         gate = mr.OpenerGate(self.message,
                              max_words=(VOICE_SHORT_OPENER_MAX_WORDS if short else

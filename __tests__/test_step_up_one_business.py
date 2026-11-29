@@ -192,13 +192,17 @@ def deleting(monkeypatch):
     async def mine(client, uid):
         return [{"id": A, "name": "First Light Church"}, {"id": B, "name": "First Light Books"}]
 
-    async def delete(client, biz):
+    async def delete(client, biz, actor_id=None):
         gone.append(biz["id"])
         return {}
 
     async def rows(client, uid):
         return {}
+
+    async def billing(biz, actor_id=None):        # billing_on_delete: tested on its own
+        return []
     monkeypatch.setattr(al, "_owned_businesses", mine)
+    monkeypatch.setattr(al, "_stop_billing", billing)
     monkeypatch.setattr(al, "_delete_business", delete)
     monkeypatch.setattr(al, "_delete_user_rows", rows)
     return al, gone

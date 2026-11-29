@@ -47,7 +47,7 @@ def _address_line() -> str:
     return f"{BUSINESS_ADDRESS}<br>" if BUSINESS_ADDRESS.strip() else ""
 
 # ──────────────────────────────────────────────────────────────────────
-# Shared HTML shell — matches the landing page (MARKETING_HTML) styling
+# Shared HTML shell — the legal and help pages' own styling
 # so all pages feel like the same site. Keep this in sync if the
 # landing page restyles.
 # ──────────────────────────────────────────────────────────────────────

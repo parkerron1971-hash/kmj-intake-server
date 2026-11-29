@@ -29,7 +29,11 @@ CUES_BLOCK = """CONVERSATION CUES (read how they are talking, not only what they
 _FIXED_LENGTH = "- Keep it under ~110 words: one or two short spoken paragraphs. "
 _DISCRETION = ("- Answer first, and only as long as the question needs: a yes or no gets a sentence, most answers two "
                "to four sentences, a walkthrough gets the walkthrough. More than five names or items: the first few, "
-               "then \"Want the rest?\". ")
+               "then \"Want the rest?\". "
+               # Kevin's second call (2026-11-29): "What can you do with roles and leaders?" was drafted at about
+               # 190 and 230 words, 75-90 s spoken, and every sentence more was one more for the answer check.
+               "Asked what you can do (\"what can you do with roles\", \"your limits\"): the three biggest things in "
+               "about 60 to 80 words, then offer the rest (\"Want the rest?\"); never the whole list on a call. ")
 
 if _FIXED_LENGTH not in chief_models.VOICE_DELIVERY_BLOCK:  # pragma: no cover — caught by its test first
     raise RuntimeError("chief_models.VOICE_DELIVERY_BLOCK changed: update chief_conversation_cues")

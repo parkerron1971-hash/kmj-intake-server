@@ -326,6 +326,13 @@ def _notify_practitioner_of_booking(business_id: str, data: Dict[str, Any]) -> N
     best-effort: a booking is never rolled back because a notification
     failed.
     """
+    # A call with Solutionist's support team also emails the team
+    # (support_calls). Any other business: no-op.
+    try:
+        import support_calls
+        support_calls.tell_team(business_id, data)
+    except Exception as e:
+        logger.warning(f"support call alert failed soft: {e}")
     who = str(data.get("name") or data.get("customer_name") or "Someone").strip()
     what = str(data.get("offering_name") or data.get("offering") or "").strip()
     when = str(data.get("starts_at") or data.get("time") or data.get("slot") or "").strip()
@@ -764,7 +771,10 @@ def _slots_per_offering(
                 to_date=horizon,
                 busy_blocks=outside_busy,
             )
-            out[oid] = slots
+            # Solutionist's own business: only times a support person is
+            # free (support_calls). Every other business: untouched.
+            import support_calls
+            out[oid] = support_calls.free_slots(business, slots, int(dur), today, horizon)
         except Exception as e:  # pragma: no cover — never break widget
             logger.warning(
                 f"slot compute failed for biz={business['id']} "
@@ -1028,6 +1038,10 @@ async def book_anon(
             status_code=409,
             detail="Sorry — that time was just booked. Please pick another.",
         )
+    # A call with Solutionist's support team goes to a person who is free
+    # then (support_calls); 409 when nobody is. Any other business: no-op.
+    import support_calls
+    entry_data = support_calls.assign(biz, entry_data, appt_iso, int(dur_min or 0))
 
     offer = _apply_offer(biz, entry_data, body.offer_code, contact_id, appt_iso)
 
@@ -1137,6 +1151,8 @@ async def book(
             status_code=409,
             detail="Sorry — that time was just booked. Please pick another.",
         )
+    import support_calls
+    entry_data = support_calls.assign(biz, entry_data, appt_iso, int(dur_min or 0))
 
     offer = _apply_offer(biz, entry_data, body.offer_code, contact_id, appt_iso)
     entry = _create_appointment(business_id, module["id"], entry_data)

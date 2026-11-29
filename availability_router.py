@@ -215,6 +215,9 @@ def get_available_slots(
         to_date=td,
         busy_blocks=_outside_busy(business_id, fd, td),
     )
+    # Solutionist's own business: only times a support person is free.
+    import support_calls
+    slots = support_calls.free_slots(biz, slots, int(duration_min), fd, td)
 
     out = {
         "ok": True,

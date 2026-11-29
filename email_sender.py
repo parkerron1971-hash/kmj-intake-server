@@ -1147,6 +1147,13 @@ async def inbound_email(request: Request):
                 logger.info(
                     f"[INBOUND] platform inbox: to={platform_addr} "
                     f"from={pii_mask.mask_email(from_email)} id={pid}")
+                # info@/support@/billing@ reach a person: a copy to the owner's
+                # own mailbox and the support team (platform_inbox_forward).
+                try:
+                    import platform_inbox_forward
+                    platform_inbox_forward.schedule(parsed, platform_addr, pid)
+                except Exception as e:  # noqa: BLE001
+                    logger.warning(f"[INBOUND] inbox forward not started: {type(e).__name__}")
                 return {"status": "platform_inbox", "to": platform_addr, "id": pid}
 
         # ── 3. Email-based fallback ──────────────────────────────────

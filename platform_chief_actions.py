@@ -47,6 +47,8 @@ from typing import Any, Dict, List, Optional
 import httpx
 from fastapi import HTTPException
 
+import platform_addresses
+
 from lead_admin import _service_headers, SUPABASE_URL
 
 
@@ -308,7 +310,9 @@ async def _handler_send_practitioner_email(payload: Dict[str, Any]) -> Dict[str,
             from_name="Solutionist System",
             subject=subject,
             body=body,
-            reply_to=os.environ.get("PLATFORM_OWNER_EMAIL", "kmjcreativesolution@gmail.com"),
+            # A customer replies to the platform's public address, never the
+            # owner's own login mailbox (Kevin, 2026-11-28).
+            reply_to=platform_addresses.public_contact_email(),
         )
     except Exception as e:
         return {"ok": False, "label": "Resend send failed", "error": str(e)[:200]}

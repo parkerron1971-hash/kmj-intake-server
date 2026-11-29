@@ -1191,6 +1191,10 @@ app.include_router(creative_director_business_router)
 # the ticket area in Solution Space renders without Kevin's JWT).
 from support_router import router as support_queue_router
 app.include_router(support_queue_router)
+# Book a call with the support team: each person's hours and the call
+# types, owner-only (support_calls.py).
+from support_calls import router as support_calls_router
+app.include_router(support_calls_router)
 # Phase 5b of BILLING_PLAN — Stripe subscription billing.
 # /billing/checkout (authed), /billing/portal (authed),
 # /billing/webhook (Stripe signature-verified), /billing/status (open).
@@ -1977,6 +1981,12 @@ async def startup():
             import support_drafts as _support_drafts
             scheduler.add_job(g("support_drafts", _support_drafts.drafts_tick), "interval",
                               minutes=5, id="support_drafts", max_instances=1)
+            # A new ticket is heard (M-10): within a minute, the church gets
+            # "We got this, you'll hear by <time>", the support team gets an
+            # email, and the owner's phone for urgent, money or account ones.
+            import support_heard as _support_heard
+            scheduler.add_job(g("support_heard", _support_heard.heard_tick), "interval",
+                              minutes=1, id="support_heard", max_instances=1)
             # Chief quality & cost (agent ops Wave 3) — the nightly sense over
             # model_route_log and api_usage. 07:00 UTC = 3 AM Eastern.
             import chief_quality as _chief_quality
@@ -2854,6 +2864,12 @@ async def startup():
                           "cron", minute=30, id="lifecycle_emails")
         scheduler.add_job(g("welcome_retry", _lifecycle.welcome_retry_tick),
                           "interval", minutes=15, id="welcome_retry")
+        # One kind note a month after a church chose to leave
+        # (church_win_back.py). Daily at 15:10 server time (UTC on Railway);
+        # once per church. WIN_BACK_EMAIL=on turns it on (default off).
+        import church_win_back as _win_back
+        scheduler.add_job(g("church_win_back", _win_back.tick),
+                          "cron", hour=15, minute=10, id="church_win_back")
         scheduler.add_job(g("signup_reminders", _lifecycle.signup_reminders_tick),
                           "cron", minute=5, id="signup_reminders")
         # The week (2026-09-02): day-three and day-seven beats, once each.
@@ -2864,6 +2880,12 @@ async def startup():
         # nobody in; never reads a sample row.
         scheduler.add_job(g("sample_follow_up", _lifecycle.sample_follow_up_tick),
                           "cron", minute=50, id="sample_follow_up")
+        # A failed card (card_failed.py): the first email if a webhook was
+        # missed, and the one reminder before the plan pauses. Hourly;
+        # once per invoice each. CARD_FAILED_NOTICE=off stops it.
+        import card_failed as _card_failed
+        scheduler.add_job(g("card_failed_reminders", _card_failed.reminder_tick),
+                          "cron", minute=20, id="card_failed_reminders")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 
