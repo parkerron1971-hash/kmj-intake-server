@@ -16,3 +16,21 @@ volunteers (the M-8 PR's lines sit beside serving spots, so the two don't
 touch the same lines). Checks: `__tests__/test_chief_sunday_hub.py` (18) at
 the hub's own fixture; with the live mark written directly instead of
 through the page's route, the owner-and-Admin test failed.
+
+2026-11-29, the cross-review (kai/reviews/M-9-review.md), M2 and S4:
+- "Asked what you can do with roles and leaders, name the Sunday roles too."
+  moved out of the shared, cached leaders line in `chief_prompt.py` into
+  `chief_sunday_hub.BLOCK`. The block is the uncached tail and shows only
+  where the verbs are on.
+- Each handler carries `open_here(business_id)`, so the answer check lists
+  these verbs only where the block would show.
+  - The check is Chief's switch, plus the hub not off.
+  - It never reads: owner mode uses `member_asks.platform_church_kept`.
+  - `chief_truth.actions_capability` respects the attribute from #2140 on.
+    Until #2140 merges, the attribute is simply unread.
+- S4: `"on":"false"`, `"no"`, `"off"` or `0` closes a Sunday for live
+  changes; before, any string opened it.
+- Two new tests in `test_chief_sunday_hub.py`.
+- Still undone: S5 (Sunday roles reads each login in turn, about 100 reads
+  at a 15-login church, and misses a person matched only by sign-in email)
+  is the chief desk's, after these merge.

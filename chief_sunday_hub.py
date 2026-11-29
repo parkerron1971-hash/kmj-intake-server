@@ -152,6 +152,23 @@ def church_open(business_id: Any) -> bool:
         return False
 
 
+def open_here(business_id: Any) -> bool:
+    """For the answer check's list of what Chief can do (chief_truth.actions_capability, the M-9 review's M2):
+    whether these verbs are on at this church, as the turn's block decides it (Chief's switch, and the hub not
+    off), without a read: owner mode is the answer the block already asked for (member_asks keeps it ten
+    minutes). Can't tell is no, so "I can give someone a Sunday role" is never backed where the verbs are off."""
+    try:
+        m = mode()
+        if not business_id or m == "off" or _hub().mode() == "off":
+            return False
+        if m == "on":
+            return True
+        import member_asks
+        return member_asks.platform_church_kept(business_id) is True
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
 def _tainted() -> bool:
     try:
         from chief_of_staff import untrusted_taint
@@ -487,10 +504,21 @@ def _give(church: Dict[str, Any], user: Any, action: Dict[str, Any], give: bool)
             "changed": True, "nav": NAV_SETUP}
 
 
+_CLOSES = ("false", "no", "off", "0", "close", "closed")
+
+
+def _opens(raw: Any) -> bool:
+    """"on" as a tag carries it (the M-9 review's S4): false, 0 or a quoted "false", "no" or "off" closes;
+    nothing at all, or anything else, opens. `is not False` read "false" as open."""
+    if isinstance(raw, str):
+        return raw.strip().lower() not in _CLOSES
+    return raw is None or bool(raw)
+
+
 def _live(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     import sunday_live
     svc = _service(church, user, action)
-    on = action.get("on") is not False
+    on = _opens(action.get("on"))
     was = _hub().live_ok(str(church["id"]), str(svc["id"]))
     if bool(was.get("on")) == on:
         return {"result": (f"{svc['_when']} is already open for live changes until Sunday is over. Nothing changed."
@@ -536,6 +564,7 @@ def _handler(atype: str):
         return await _run(atype, biz, action or {})
     handle.__name__ = f"handle_{atype}"
     handle.__qualname__ = handle.__name__
+    handle.open_here = open_here     # the answer check lists the verb only where this says yes
     return handle
 
 
@@ -556,7 +585,8 @@ BLOCK = (
     '[ACTION:{"type":"open_sunday_live_changes","day":"2026-11-29"}] — the pastor or an admin only: media & tech may '
     'change that Sunday\'s items and notes until Sunday is over; "on":false closes it.\n'
     "A team leader is named as the team's leader (set_group_lead where GROUP LEADERS shows); ministry operations and "
-    "an office login's parts come from duties; nobody becomes Pastor through Chief. Say what the receipt says.\n")
+    "an office login's parts come from duties; nobody becomes Pastor through Chief. Say what the receipt says. Asked what you can "
+    "do with roles and leaders, name the Sunday roles too.\n")
 
 
 def turn_line(business: Dict[str, Any], user_id: Any) -> str:

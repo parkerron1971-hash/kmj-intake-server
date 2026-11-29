@@ -193,6 +193,18 @@ def test_the_pastor_opens_a_sunday_for_live_changes_and_undo_closes_it(hubc):
     assert _svc(hubc.db, NEXT)["live_ok_until"] is None
 
 
+def test_a_quoted_false_closes_it(hubc):
+    """The M-9 review's S4: `on is not False` read "on":"false" (a string) as open."""
+    assert not run("open_sunday_live_changes", service_id=NEXT, on=True).get("failed")
+    closed = run("open_sunday_live_changes", service_id=NEXT, on="false")
+    assert not closed.get("failed") and "closed for live changes" in closed["result"]
+    assert _svc(hubc.db, NEXT)["live_ok_until"] is None
+    assert "isn't open for live changes" in run("open_sunday_live_changes", service_id=NEXT, on="no")["result"]
+    assert "isn't open for live changes" in run("open_sunday_live_changes", service_id=NEXT, on=0)["result"]
+    assert "is open for live changes" in run("open_sunday_live_changes", service_id=NEXT, on="true")["result"]
+    assert csh._opens(None) and csh._opens("yes") and not csh._opens(" OFF ") and not csh._opens(False)
+
+
 def test_only_the_pastor_or_an_admin_opens_it(hubc):
     hubc.who_uid["uid"] = "u-planner"
     out = run("open_sunday_live_changes")
@@ -263,6 +275,33 @@ def test_the_leaders_prompt_names_the_sunday_roles_and_points_at_the_block():
     src = inspect.getsource(chief_prompt._build_system_prompt)
     line = next(ln for ln in src.splitlines() if "Sunday roles are the Sunday hub's own" in ln)
     for words in ("Pastor", "Planner", "Team leader", "Media & tech", "Ministry operations", "Sunday setup",
-                  "SUNDAY HUB block when it is in this turn", "name the Sunday roles too"):
+                  "SUNDAY HUB block when it is in this turn", "without it, say where they're set"):
         assert words in line, words
     assert csh.BLOCK.startswith("SUNDAY HUB"), "the block the line points at"
+    # The M-9 review's M2: the shared line reaches every church, the verbs only Love City. "Name the Sunday
+    # roles too" is said only where the verbs are on: in the block, the uncached tail.
+    assert "name the Sunday roles too" not in line
+    assert "name the Sunday roles too" in csh.BLOCK
+
+
+def test_the_verbs_are_open_only_where_the_block_is_and_never_read(monkeypatch):
+    """open_here is the answer check's question (chief_truth.actions_capability lists a verb whose handler
+    carries it only where it says yes). It never reads: owner mode is the kept answer from the turn's block."""
+    import member_asks
+    kept = {"lc": True}
+    monkeypatch.setattr(member_asks, "platform_church_kept", lambda bid: kept.get(bid))
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: pytest.fail("open_here must not read"))
+    monkeypatch.setenv("SUNDAY_HUB", "on")
+    monkeypatch.setenv("CHIEF_SUNDAY_HUB", "on")
+    assert csh.open_here("lc") and csh.open_here("grace") and not csh.open_here("")
+    monkeypatch.setenv("CHIEF_SUNDAY_HUB", "owner")
+    assert csh.open_here("lc") and not csh.open_here("grace")
+    kept.clear()
+    assert not csh.open_here("lc"), "not kept is a no, never a guess"
+    kept["lc"] = True
+    monkeypatch.setenv("SUNDAY_HUB", "off")
+    assert not csh.open_here("lc"), "the hub's own switch"
+    monkeypatch.setenv("SUNDAY_HUB", "on")
+    monkeypatch.setenv("CHIEF_SUNDAY_HUB", "off")
+    assert not csh.open_here("lc")
+    assert all(csh.HANDLERS[v].open_here is csh.open_here for v in csh.VERBS)
