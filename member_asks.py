@@ -213,6 +213,15 @@ def platform_church(business_id: Any) -> bool:
     return yes
 
 
+def platform_church_kept(business_id: Any) -> Optional[bool]:
+    """platform_church's answer if this replica has it kept, else None: never a read (for a path that must
+    not wait on one, like a log line inside a streaming turn)."""
+    hit = _OWNER_CACHE.get(str(business_id or ""))
+    if hit and time.monotonic() - hit[0] < OWNER_CACHE_SECONDS:
+        return hit[1]
+    return None
+
+
 def _switch_open(m: str, business_id: Any) -> bool:
     if m == "on":
         return True

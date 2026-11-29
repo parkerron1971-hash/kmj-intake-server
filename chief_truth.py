@@ -2993,17 +2993,78 @@ def _early_capability(sentence):
     return {'kind': 'capability', 'complete': True, 'text': text} if text else None
 
 
+_PREFIX_REASON: contextvars.ContextVar[str] = contextvars.ContextVar('chief.truth.prefix_reason', default='')
+REFUSED_SENTENCE_CHARS = 120
+
+
 def _prefix_review_diagnostic(reason, **counts):
-    """Why early speech waited, without logging sentence or record contents."""
+    """Why early speech waited, without logging sentence or record contents (the refused sentence has its own
+    line, `[chief prefix refused]`)."""
     import chief_request_timing
     trace = chief_request_timing.CURRENT.get()
+    _PREFIX_REASON.set(reason)
     logger.info('[chief prefix review] %s', json.dumps({
         'request_id': trace.request_id if trace else '', 'reason': reason,
         **counts,
     }, separators=(',', ':')))
 
 
+def _refused_text(text):
+    """A refused sentence as the log keeps it: its first 120 characters, figures as #, no email or link."""
+    t = ' '.join((text or '').split())[:REFUSED_SENTENCE_CHARS]
+    t = re.sub(r'\S+@\S+', '[email]', t)
+    t = re.sub(r'https?://\S+', '[link]', t)
+    return re.sub(r'\d', '#', t)
+
+
+def _log_refused(prefix):
+    """Which sentence the early check held, so the next call can be read (Kevin's second call, 2026-11-29:
+    both turns' first sentences were held, action_guard and not_supported, and nothing kept them). For
+    action_guard, the words that read as work done, which may sit in an earlier sentence."""
+    import chief_request_timing
+    trace = chief_request_timing.CURRENT.get()
+    sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', (prefix or '').strip()) if s.strip()]
+    reason = _PREFIX_REASON.get()
+    row = {'request_id': trace.request_id if trace else '', 'reason': reason,
+           'sentence': _refused_text(sentences[-1] if sentences else '')}
+    if reason == 'action_guard':
+        hit = _DONE_CLAIM.search(_asserted_text(prefix or ''))
+        if hit:
+            row['words'] = _refused_text(hit.group(0))
+    logger.info('[chief prefix refused] %s', json.dumps(row, ensure_ascii=False, separators=(',', ':')))
+
+
+def refused_log_on(business_id) -> bool:
+    """Whether a held sentence is logged for this business. The early check's lines are otherwise
+    content-free (test_chief_connected_stream), so the sentence is kept only where it is the platform owner's
+    own (CHIEF_LOG_REFUSED = owner, the default: his test calls), or everywhere on `on`. `owner` reads only the
+    owner answer this replica keeps (CHIEF_FLOW's check fills it each turn), never a fresh read."""
+    m = (os.environ.get('CHIEF_LOG_REFUSED') or 'owner').strip().lower()
+    if m == 'on':
+        return True
+    if m != 'owner' or not business_id:
+        return False
+    try:
+        import member_asks
+        return member_asks.platform_church_kept(business_id) is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def review_stream_prefix(client, prefix, *, sources, message, business_id):
+    """The early sentence check (_review_stream_prefix), and a log line naming what it held."""
+    _PREFIX_REASON.set('')
+    ok = await _review_stream_prefix(client, prefix, sources=sources, message=message, business_id=business_id)
+    if not ok:
+        try:
+            if refused_log_on(business_id):
+                _log_refused(prefix)
+        except Exception:  # noqa: BLE001 — a log line never costs the answer
+            pass
+    return ok
+
+
+async def _review_stream_prefix(client, prefix, *, sources, message, business_id):
     """Small, bounded check of the next sentence, in the context already said.
     The caller limits it to two attempts/four seconds; no repair or unchecked
     fallback. Existing provenance checks still decide whether it may stream.
