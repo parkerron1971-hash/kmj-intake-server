@@ -2864,6 +2864,12 @@ async def startup():
         # nobody in; never reads a sample row.
         scheduler.add_job(g("sample_follow_up", _lifecycle.sample_follow_up_tick),
                           "cron", minute=50, id="sample_follow_up")
+        # One kind note a month after a church chose to leave
+        # (church_win_back.py). Daily at 15:10 server time (UTC on Railway);
+        # once per church. WIN_BACK_EMAIL=on turns it on (default off).
+        import church_win_back as _win_back
+        scheduler.add_job(g("church_win_back", _win_back.tick),
+                          "cron", hour=15, minute=10, id="church_win_back")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 

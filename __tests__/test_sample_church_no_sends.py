@@ -175,6 +175,8 @@ TICKS = {
     "week_beats": "lifecycle_emails:week_beats_tick",
     # BE-5: the day-3 note reads HOMES only (is_sample=is.false), never a sample.
     "sample_follow_up": "lifecycle_emails:sample_follow_up_tick",
+    # The win-back note (church_win_back.py) reads is_sample=not.is.true rows only.
+    "church_win_back": "church_win_back:tick",
     "devotional_daily_texts": "devotional_daily:sweep_tick",
     "devotional_daily_morning": "devotional_daily:morning_tick",
     # A member's own plan reminder (member_plan_prefs): a sample church is skipped
