@@ -4,7 +4,7 @@ date: 2026-11-29
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI for Kevin: Book a demo opens with Book a demo picked; free calls show no price; times say Eastern time'
 status: in review
-prs: [kmj-intake-server#BEPR, solutionist-studio#FEPR]
+prs: [kmj-intake-server#2162, solutionist-studio#1749]
 migrations: []
 left_undone: []
 decisions: ["static/embed.js is the solutionist-studio build (dist-embed/embed.js), copied byte for byte (same git blob 215c77f2)", "the staleness alarm (test_embed_bundle_current) now also requires the ?service= reader and the plain-words zone label"]
