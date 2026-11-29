@@ -10,6 +10,7 @@ CHIEF_FLOW = off (the default) | owner (the platform owner's own businesses, for
 """
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
@@ -31,4 +32,14 @@ def on_for(business_id: Any) -> bool:
         import member_asks
         return bool(member_asks.platform_church(str(business_id)))
     except Exception:  # noqa: BLE001 — can't tell: today's flow
+        return False
+
+
+async def on_for_turn(business_id: Any) -> bool:
+    """on_for() from a turn: at once when the switch is off, else off the event loop."""
+    if mode() == "off":
+        return False
+    try:
+        return bool(await asyncio.to_thread(on_for, business_id))
+    except Exception:  # noqa: BLE001
         return False
