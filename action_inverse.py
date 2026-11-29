@@ -300,6 +300,16 @@ INVERSES: Dict[str, Inverse] = {
         lambda a, r: ({"type": "undo_move_in_fill", "item": r["item"], "answers": r["before"]}
                       if r.get("changed") and isinstance(r.get("item"), str)
                       and isinstance(r.get("before"), dict) else None)),
+    # Who a group answers to (chief_group_leads): the leaders page's own save, back to the person it
+    # answered to before (the result carries them), or to nobody named when it had nobody.
+    "set_group_answers_to": Inverse(
+        "set_group_answers_to",
+        "put back who that group answered to",
+        lambda a, r: (({"type": "set_group_answers_to", "group_id": r["group_id"], "contact_id": r["before"]}
+                       if r.get("before") else
+                       {"type": "set_group_answers_to", "group_id": r["group_id"], "clear": True})
+                      if isinstance(r.get("group_id"), str) and r["group_id"] and "before" in r
+                      and not r.get("failed") else None)),
     # A person's job description (chief_church_jobs): its undo is the log's
     # own, and only while that change is still the person's last.
     "set_job_description": Inverse(
