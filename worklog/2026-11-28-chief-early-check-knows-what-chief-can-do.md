@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin, after a voice call with Chief at Love City ("got stuck", "improve the conversation"); KAI: build PR D after A'
 status: shipped
-prs: [kmj-intake-server#PR_D]
+prs: [kmj-intake-server#2134]
 migrations: []
 left_undone:
   - "M-9 step 2 (natural flow: short in-context opener, spoken failure line, answer-length discretion, conversation cues) is the next PRs, behind a switch"
