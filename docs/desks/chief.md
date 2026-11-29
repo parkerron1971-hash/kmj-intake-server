@@ -88,6 +88,15 @@ Frontend (`solutionist-studio`):
 - A new Chief capability is a feature. It needs a Build slot and ships behind a switch
   (owner-only until a Thursday flip). Fixes need no slot.
 - No state between requests in process memory: the web tier runs several replicas.
+- Chief impact (CLAUDE.md): any PR that adds or changes something a user can do teaches Chief or
+  says why not (`Chief impact:` in the PR description). `__tests__/test_chief_impact.py` fails a
+  new write route until `chief_impact.json` maps it to a write verb or gives a `not_for_chief`
+  reason. `gaps` only shrinks: this desk works it down. `python scripts/chief_impact_tool.py report`
+  lists them by area (step 4 of M-9 first), and `suggest <area>` names the verbs that already
+  reach the same code. Moving a route to `verbs` needs no test change: every gap must be one of
+  the frozen 2026-11-28 seed (`chief_impact_seeded_gaps.txt`, never edited), so a gap can be
+  removed but never added or swapped. A `not_for_chief` reason is more than 15 characters and
+  three words, never a placeholder; a new `skip_prefixes` entry is a change to the test's pinned set.
 
 ## 4. Traps already hit
 
@@ -125,6 +134,7 @@ Frontend (`solutionist-studio`):
   - Injection and RLS: `test_prose_injection_boundary.py`, `test_untrusted_content_boundary.py`,
     `test_chief_rls_wiring.py`.
   - Speed, MCP, guards: `test_model_router.py`, `test_mcp_writes.py`, `test_per_tenant_spend_ceiling.py`.
+  - Chief impact: `test_chief_impact.py` (any verb or route change).
 - Live evals: `scripts/chief_turn_eval.py`, `chief_factual_eval.py`, `chief_advice_eval.py` and
   the other `scripts/chief_*_eval.py` (weekly: `.github/workflows/chief-eval-weekly.yml`).
   **They bill the production Anthropic account**, and spend_guard does not see them. Running out
