@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin said GO on M-9 ("Chief: natural conversation, always up to date"), step 2 C: "One short in-context line instead of One second., the lead waits about 900 ms for it, and the fallback rotates"'
 status: waiting on Kevin
-prs: [kmj-intake-server#PR_C]
+prs: [kmj-intake-server#2136]
 migrations: []
 left_undone:
   - "Off until Kevin test-calls it: set CHIEF_FLOW=owner on kmj-intake-server (his own businesses), call Chief at Love City, then on"
