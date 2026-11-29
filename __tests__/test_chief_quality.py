@@ -125,7 +125,7 @@ def _turn(reply, n=2, hours_ago=1):
 
 def test_the_wall_prefixes_are_the_answer_checks_own():
     import chief_truth
-    walls = (chief_truth.UNVERIFIED_REPLY, chief_truth.NO_ACTION_REPLY)
+    walls = chief_truth.WITHHELD_REPLIES   # with CHIEF_FLOW's question line (M-9 step 2 E)
     for prefix in cq.WALL_PREFIXES:
         assert any(w.startswith(prefix) for w in walls), prefix
     for w in walls:

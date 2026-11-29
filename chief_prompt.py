@@ -1196,6 +1196,7 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
                          office_roster: str = "",
                          church_facts: str = "",
                          church_skills_contents: str = "",
+                         flow_block: str = "",
                          whats_new: str = "") -> str:
     # Coach modes are different personas entirely — neither shares the
     # operational Chief's prompt.
@@ -2571,7 +2572,7 @@ Reference RECENT AGENT ACTIVITY. If an agent created drafts the practitioner has
 {suggestions_block}
 
 Keep responses concise unless asked for depth.
-
+{flow_block}
 [[CHIEF_CACHE_SPLIT]]
 
 BUSINESS STATE — DATA SNAPSHOT (changes when the business's data

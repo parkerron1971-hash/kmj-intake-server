@@ -792,7 +792,7 @@ class _SentenceStreamer:
 
 
 _WITHHELD_REPLIES = ("No action ran in this request.", "Your request came through. I couldn",
-                     "I could not verify the explanation")
+                     "I could not verify the explanation", "Sorry, I couldn't confirm that answer")
 
 
 def _stitch_after_stream(prefix: str, final: str) -> str:
@@ -16298,6 +16298,9 @@ async def chief_chat(
             # message asks for, only when this login may use every action the job names. The turn's tail; the
             # contents (one line a job) ride the per-church segment. Nothing for the coach.
             import church_skills as _church_skills
+            import chief_conversation_cues
+            import chief_flow as _chief_flow
+            _flow_on = await _chief_flow.on_for_turn(biz.get('id'))
             _skills_turn = await asyncio.to_thread(_church_skills.prepare, biz)
             _church_skills.begin_turn(_skills_turn, chief_areas.TURN.get())
             if not is_coach_mode:
@@ -16411,6 +16414,9 @@ async def chief_chat(
                 office_roster=_office_shown,
                 church_facts=_church_facts_text or "",
                 church_skills_contents=_church_skills.contents_for(_skills_turn),
+                # CHIEF_FLOW (M-9 step 2): the conversation cues, in the per-business stable segment.
+                flow_block=("\n" + chief_conversation_cues.CUES_BLOCK
+                            if _flow_on and not is_coach_mode else ""),
                 whats_new=_whats_new_text,
             )
 
@@ -16549,7 +16555,9 @@ async def chief_chat(
             #   everything else → "chat".
             lane = chief_models.lane_for_chat(req.mode or "", req.client_surface or "")
             if lane == "voice":
-                system = system + chief_models.VOICE_DELIVERY_BLOCK
+                # CHIEF_FLOW: as long as the question needs, not a fixed ~110 words (Kevin, M-9).
+                system = system + (chief_conversation_cues.VOICE_DELIVERY_BLOCK_FLOW if _flow_on
+                                   else chief_models.VOICE_DELIVERY_BLOCK)
                 # After the delivery block, in the uncached tail with it.
                 system = system + _spoken_opener_block(req.spoken_opener)
                 system = system + await _tone_notes_block(req, client, biz)
@@ -16939,6 +16947,12 @@ async def chief_chat(
                 repairer=chief_truth.repair_reply,
                 # A spoken reply that arrives after a minute is no reply.
                 budget_s=20.0 if lane == "voice" else 45.0)
+            # CHIEF_FLOW (M-9 step 2 E): a withheld answer to a question says so in a question's words.
+            if (grounding or {}).get('status') == 'withheld' and clean in (
+                    chief_truth.UNVERIFIED_REPLY, chief_truth.NO_ACTION_REPLY):
+                import chief_flow as _chief_flow
+                if await _chief_flow.on_for_turn(biz.get('id')):
+                    clean = chief_truth.question_withheld_reply(clean, req.message or '', taken)
             # Freeze the visible prefix before history/final-payload stitching.
             if isinstance(_sentence_streamer, _SentenceStreamer):
                 _sentence_streamer.close()
