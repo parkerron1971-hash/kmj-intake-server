@@ -173,3 +173,21 @@ def test_the_inbound_webhook_forwards_mail_to_info(monkeypatch):
     assert out["status"] == "platform_inbox" and out["id"] == "row-9"
     assert {m["to_email"] for m in sent} == {platform_addresses.FOUNDER_FALLBACK_EMAIL.lower(), "helper@gmail.com"}
     assert all(m["reply_to"] == PASTOR for m in sent)
+
+
+def test_nothing_the_writer_controls_becomes_markup_in_the_copy(monkeypatch):
+    # The display name, address, subject and text are all the writer's: in a
+    # copy sent from our own domain none of them may become a link or a tag
+    # (M-11 re-check, must-fix 2: the footer line printed the name raw).
+    _team(monkeypatch, [])
+    sent = _sends(monkeypatch)
+    evil = dict(PARSED, from_name='<a href="https://evil.example">Kevin</a>',
+                subject='<img src=x onerror=alert(1)>', raw_text='<script>x()</script>')
+    assert asyncio.run(fwd.forward(evil, "info@mysolutionist.app", "row-2")) == 1
+    body = sent[0]["body"]
+    assert 'href="https://evil.example"' not in body and "<img" not in body and "<script" not in body
+    assert body.count("&lt;a href=&quot;https://evil.example&quot;&gt;Kevin&lt;/a&gt;") == 2   # header and footer, escaped
+    assert "&lt;img src=x onerror=alert(1)&gt;" in body and "&lt;script&gt;x()&lt;/script&gt;" in body
+    # the only links in the copy are ours: the writer's own mailto
+    import re
+    assert re.findall(r'href="([^"]+)"', body) == [f"mailto:{PASTOR}"]

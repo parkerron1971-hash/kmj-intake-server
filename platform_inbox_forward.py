@@ -124,7 +124,10 @@ def _copy(parsed: Dict[str, Any], to_address: str) -> Dict[str, str]:
     sender = (parsed.get("from_email") or "").strip()
     subject = (parsed.get("subject") or "").strip() or "(no subject)"
     text = (parsed.get("raw_text") or parsed.get("body") or "").strip()[:_BODY_CAP]
-    by = f"{who} &lt;{_html.escape(sender)}&gt;" if who else _html.escape(sender)
+    # Everything the writer controls is escaped: a display name like
+    # '<a href="https://evil">Kevin</a>' must not become a link in mail
+    # that comes from our own domain.
+    by = f"{_html.escape(who)} &lt;{_html.escape(sender)}&gt;" if who else _html.escape(sender)
     body = (
         '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;padding:20px;'
         'max-width:640px;margin:0 auto;background:#fff;line-height:1.6;">'
