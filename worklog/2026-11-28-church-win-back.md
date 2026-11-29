@@ -4,7 +4,7 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: "Kevin said YES to a win-back note. When a church cancels, send ONE kind email 30 days later (what's new since they left, their records are still exportable, and a link to come back), with the cancellation reason asked but optional. One email only, never repeated, and it respects unsubscribes."
 status: in progress
-prs: [kmj-intake-server#TBD]
+prs: [kmj-intake-server#2149]
 migrations: []
 left_undone: ["WIN_BACK_EMAIL=on on the web and the worker, on a Thursday, once merged (default off)", "account-2 cross-review before merge"]
 decisions: ["only a church whose plan was cancelled because someone asked (Stripe cancellation_details.reason cancellation_requested); a plan ended by a failed card is not written to", "30 days after the subscription's ended_at, on a daily run, up to day 44 if a run was missed", "once: lifecycle_delivery key business/<id>/win_back", "the reason is asked in the email and answered by reply; not asked again when the Billing portal already took one", "what's new = up to three What's New updates dated after the plan ended, in the church's words; none, and the list is left out", "no new table, no migration: narrowed in SQL by current_period_end, then read exactly from Stripe"]
