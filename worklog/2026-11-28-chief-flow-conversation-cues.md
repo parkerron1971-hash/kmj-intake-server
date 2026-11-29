@@ -4,11 +4,11 @@ date: 2026-11-28
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin said GO on M-9, step 2: F "NOT a fixed cap ... DISCRETION: answer first, as short as the question allows ... want the rest?", and NEW "conversation cues" (just asking, do it, never mind, follow-up, you already said that, thinking out loud, frustration), with eval and replay cases'
 status: waiting on Kevin
-prs: [kmj-intake-server#PR_F]
+prs: [kmj-intake-server#2138]
 migrations: []
 left_undone:
   - "Off until Kevin test-calls it (CHIEF_FLOW=owner, then on)"
-  - "Live replay numbers are in the PR description (scripts/chief_flow_eval.py --live, fictional church)"
+  - "Live replay (C+E+F merged locally, 2 runs, 46.4 cents): checks today 20/26, CHIEF_FLOW 24/26 (the 2 misses were the check's own, fixed); short openers spoken 12/12 vs today's dropped 7/12. Open explanations ran slightly longer with flow: watch on Kevin's call"
 decisions:
   - "The cues block (8 lines, about 400 tokens) rides the per-business stable segment, after 'Keep responses concise unless asked for depth.': the same bytes every turn of a business, so its cache holds; never above the global split; the turn tail is step 3's (the what-changed feed)"
   - "Off, the prompt is byte-identical; with CHIEF_FLOW on, a call's delivery block trades 'under ~110 words' for discretion and nothing else"
