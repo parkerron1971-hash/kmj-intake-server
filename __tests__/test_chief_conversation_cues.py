@@ -75,3 +75,12 @@ def test_both_reach_the_turn_only_behind_chief_flow():
     assert "_flow_on = await _chief_flow.on_for_turn(biz.get('id'))" in src
     assert "chief_conversation_cues.CUES_BLOCK\n                            if _flow_on and not is_coach_mode" in src
     assert "VOICE_DELIVERY_BLOCK_FLOW if _flow_on" in src
+
+
+def test_a_call_answer_to_what_can_you_do_is_the_three_biggest_things_and_an_offer():
+    """Kevin's second call (2026-11-29): "What can you do with roles and leaders?" ran about 190 and 230 words."""
+    flow = cues.VOICE_DELIVERY_BLOCK_FLOW
+    assert "Asked what you can do" in flow and "the three biggest things" in flow
+    assert "about 60 to 80 words" in flow and "never the whole list on a call" in flow
+    assert "three biggest things" not in cues.CUES_BLOCK, "a call's length only: the typed answer keeps its cues"
+    assert "three biggest things" not in chief_models.VOICE_DELIVERY_BLOCK, "today's call block is untouched"
