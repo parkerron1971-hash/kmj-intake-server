@@ -379,6 +379,41 @@ def _reads_as_ability(text_, reply):
         lead = lines[j].strip() if j >= 0 else ''
         if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_asserted_text(lead)):
             return True
+    return _follows_an_offer(want, reply)
+
+
+# Kevin's second call, 2026-11-29, Love City, "What can you do with roles and leaders?" twice: both answers were
+# withheld over a TRUE sentence that follows Chief's "I can" and isn't one itself. What happens next ("They get
+# an email explaining the role and say yes on their member page.") and where the limit is ("Anything involving
+# money levels or the board's yes stays with you alone."): both are in the list of actions, word for word.
+# Such a sentence counts when an earlier sentence of the reply says what Chief can do, and it names nobody,
+# states no record, no figure, nothing absent and nothing done (kai/reviews/chief-test-call-2.md).
+_FOLLOW_ON_PAST = re.compile(
+    r"\b(?:was|were|had|has been|have been|got|said|asked|accepted|agreed|answered|replied|signed|" +
+    "|".join(sorted(_PAST_FORMS)) + r")\b", re.I)
+_FOLLOW_ON_COUNT = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|"
+                              r"hundreds?|thousands?|several|most|half)\b", re.I)
+# A capitalised first word that opens a follow-on or a limit, never a name ("Money levels ... are the owner's").
+_FOLLOW_ON_OPENERS = frozenset("anything everything something money giving spending once until either both each "
+                               "whatever whoever nobody someone anyone everyone".split())
+
+
+def _follows_an_offer(want, reply):
+    sentences = [s for line in (reply or '').split('\n') for s in re.split(r'(?<=[.!?])\s+', line) if s.strip()]
+    for i, sentence in enumerate(sentences):
+        flat = ' '.join(sentence.split()).lower()
+        if want not in flat:
+            continue
+        body = _LIST_ITEM.sub('', sentence).strip()
+        words = body.split()
+        rest = ' '.join(words[1:]) if words and words[0].lower().strip(",'’") in _FOLLOW_ON_OPENERS else body
+        if (_DONE_CLAIM.search(_asserted_text(body)) or has_completion_claim(body) or _FOLLOW_ON_PAST.search(body)
+                or _STATE_CLAIM.search(body) or _STANDING_CLAIM.search(body) or _ABSENCE.search(body)
+                or _numbers(body) or _FOLLOW_ON_COUNT.search(body) or _fast_lane_names(rest)
+                or _weather_assertions(body)
+                or _OWN_ABILITY.search(body)):
+            return False    # Chief's own "I can" in it is read by the sentence rule above, never here
+        return any(_OWN_ABILITY.search(s) and not _DONE_CLAIM.search(_asserted_text(s)) for s in sentences[:i])
     return False
 
 
@@ -1212,8 +1247,12 @@ ACTION_WITHOUT_RECEIPT = 'action claim without a write receipt'
 # mark Task colon … due two thousand twenty-six…" (2026-09-25). The false
 # sentence is cut instead, the rest re-checked, and the reply says a part
 # is not done.
+# A sentence the list of actions can't back is cut the same way, never the whole answer: Kevin's second call
+# (2026-11-29) lost "what can you do with roles" twice, 20 s each, over one sentence ("a capability supports
+# only what Chief can do" was not cuttable).
 _TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|"
-                        r"cited source does not exist|" + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
+                        r"cited source does not exist|a capability supports only what Chief can do|"
+                        + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
                         re.S)
 _UNREVIEWED_FIGURE = re.compile(r"^draft number ([\d.,]+) has no reviewed claim$")
 
