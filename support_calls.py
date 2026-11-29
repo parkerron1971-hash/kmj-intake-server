@@ -390,6 +390,76 @@ def call_type_ids(business_id: str) -> Dict[str, str]:
             if v[0].lower() in by_name}
 
 
+# ─── the booking module ──────────────────────────────────────────────
+# The public booking page lists services from its booking module's
+# offering_ref field. Solutionist's own module (an early "Demos" one) had no
+# such field and no booking settings, so the page offered nothing even with
+# every call type added (found 2026-11-29). Setup makes sure it can: the
+# standard booking fields every working Bookings module has, added by name,
+# nothing already there touched.
+
+BOOKING_FIELDS: List[Dict[str, Any]] = [
+    {"name": "contact_id", "type": "contact_link", "label": "Who it's with",
+     "required": True, "customer_facing": False},
+    {"name": "appointment_at", "type": "date", "label": "Date & time",
+     "required": True, "customer_facing": True},
+    {"name": "service", "type": "offering_ref", "label": "Call", "required": True,
+     "customer_facing": True, "offering_categories": ["service"]},
+    {"name": "duration_min", "type": "number", "label": "Duration (minutes)",
+     "required": False, "system_set": True, "customer_facing": False},
+    {"name": "status", "type": "select", "label": "Status",
+     "options": ["scheduled", "completed", "cancelled", "no_show"],
+     "required": True, "system_set": True, "customer_facing": False},
+    {"name": "customer_notes", "type": "textarea", "label": "Anything we should know?",
+     "required": False, "customer_facing": True},
+]
+BOOKING_PARAMS = {"color_field": "service", "primary_date_field": "appointment_at",
+                  "duration_minutes_field": "duration_min"}
+
+
+def booking_module(business_id: str) -> Optional[Dict[str, Any]]:
+    """The module the booking page uses (the widget's own query)."""
+    rows = sb_clients.sb_get_as_service(
+        f"/custom_modules?business_id=eq.{business_id}"
+        "&archetype=eq.booking_calendar&is_active=eq.true&limit=1"
+        "&select=id,name,schema,archetype_params")
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
+def lists_calls(module: Optional[Dict[str, Any]]) -> bool:
+    """Whether the booking page can list the call types from this module:
+    a customer-facing service field over 'service' offerings, and a date
+    field the booking settings point at."""
+    if not module:
+        return False
+    fields = ((module.get("schema") or {}).get("fields") or [])
+    names = {f.get("name") for f in fields if isinstance(f, dict)}
+    has_service = any(isinstance(f, dict) and f.get("type") == "offering_ref"
+                      and f.get("customer_facing")
+                      and "service" in (f.get("offering_categories") or [])
+                      for f in fields)
+    date_field = (module.get("archetype_params") or {}).get("primary_date_field")
+    return has_service and date_field in names
+
+
+def make_bookable(module: Dict[str, Any]) -> bool:
+    """Add the standard booking fields the module is missing (by name) and
+    the booking settings it lacks. Keeps every field and setting it has.
+    Returns whether anything was written."""
+    schema = dict(module.get("schema") or {})
+    fields = [f for f in (schema.get("fields") or []) if isinstance(f, dict)]
+    have = {f.get("name") for f in fields}
+    added = [dict(f) for f in BOOKING_FIELDS if f["name"] not in have]
+    params = dict(module.get("archetype_params") or {})
+    new_params = {**BOOKING_PARAMS, **{k: v for k, v in params.items() if v}}
+    if not added and new_params == params:
+        return False
+    schema["fields"] = fields + added
+    sb_clients.sb_patch_as_service(f"/custom_modules?id=eq.{module['id']}",
+                                   {"schema": schema, "archetype_params": new_params})
+    return True
+
+
 def status() -> Dict[str, Any]:
     pid = platform_business_id()
     if not pid:
@@ -402,6 +472,10 @@ def status() -> Dict[str, Any]:
     page = ((biz.get("settings") or {}).get("booking_page") or {})
     if not page.get("published"):
         blockers.append("The booking page isn't published yet.")
+    module = booking_module(pid)
+    if module and not lists_calls(module):
+        blockers.append("The booking page can't list the calls yet: press Add the call types "
+                        "(or Check the setup again) and it gets the fields it needs.")
     have = call_type_ids(pid)
     missing = [CALL_TYPES[k][0] for k in CALL_TYPES if k not in have]
     team = team_with_hours()
@@ -485,6 +559,8 @@ async def setup_calls(_owner=Depends(require_owner)):
             "duration_min": minutes, "current_price": 0, "is_active": True,
         })
         added.append(name)
+    module = booking_module(pid)
+    fixed_module = bool(module) and not lists_calls(module) and make_bookable(module)
     seats = max(1, len([p for p in team_with_hours() if (p.get("hours") or {}).get("weekly")]))
     rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{pid}&select=settings") or []
     av = (((rows[0].get("settings") if rows else None) or {}).get("availability") or {})
@@ -493,7 +569,7 @@ async def setup_calls(_owner=Depends(require_owner)):
         # settings write): only availability.concurrent_capacity changes.
         import business_settings
         business_settings.merge(pid, set={"concurrent_capacity": seats}, under=["availability"])
-    return {**status(), "added": added, "seats": seats}
+    return {**status(), "added": added, "seats": seats, "fixed_module": fixed_module}
 
 
 # ─── the public link ─────────────────────────────────────────────────
@@ -503,26 +579,60 @@ def public_link(kind: Optional[str] = None) -> str:
     return f"{base}/book-a-call" + (f"?type={kind}" if kind else "")
 
 
-def redirect_target(kind: Optional[str]) -> str:
+def redirect_target(kind: Optional[str]) -> Optional[str]:
     """Where /book-a-call sends someone: the booking page with the call
-    picked, or the Talk to us form while booking isn't ready (never a
-    dead end)."""
-    fallback = "/get-started"
+    picked. None while booking isn't ready: the route then shows soon_page()
+    (never a dead end, and never the business trial page: a church clicking
+    Book a demo landed on "7 days free" until 2026-11-29)."""
     if not enabled():
-        return fallback
+        return None
     pid = platform_business_id()
     if not pid:
-        return fallback
+        return None
     try:
         from business_sites_helpers import booking_url_for_business
         url = booking_url_for_business(pid)
         rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{pid}&select=settings") or []
         page = (((rows[0].get("settings") if rows else None) or {}).get("booking_page") or {})
-        if not url or not page.get("published"):
-            return fallback
+        if not url or not page.get("published") or not lists_calls(booking_module(pid)):
+            return None
         ids = call_type_ids(pid)
         oid = ids.get(call_key(kind))
         return f"{url}?service={oid}" if oid else url
     except Exception as e:
         logger.warning(f"book-a-call redirect failed: {e}")
-        return fallback
+        return None
+
+
+def soon_page(kind: Optional[str] = None, *, at: Optional[datetime] = None) -> str:
+    """The page /book-a-call shows while booking isn't open: write to us
+    instead, with the time we promise (support_promise, the Talk to us row).
+    No trial, no plan names: churches reach it from Book a demo."""
+    import html as _html
+    from platform_addresses import public_contact_email
+    email = public_contact_email()
+    name = CALL_TYPES.get(call_key(kind), ("a call",))[0]
+    try:
+        import support_promise
+        _due, words = support_promise.promise_for("lead", church=False, blocker=False,
+                                                  at=at or datetime.now(timezone.utc))
+        promise = f"A person writes back by {words}."
+    except Exception:
+        promise = "A person writes back, usually within a business day."
+    subject = _html.escape(name if kind else "Book a call", quote=True).replace(" ", "%20")
+    return f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a call · Solutionist</title>
+<style>
+body{{margin:0;background:#07080B;color:#F5F6F8;font-family:Inter,Arial,sans-serif;line-height:1.6}}
+main{{max-width:560px;margin:0 auto;padding:64px 20px}}
+h1{{font-size:30px;line-height:1.2;margin:0 0 16px}}
+p{{font-size:17px;color:#C9CCD3;margin:0 0 16px}}
+.btn{{display:inline-block;background:#F5F6F8;color:#07080B;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px;margin:8px 0 24px}}
+a.quiet{{color:#F5F6F8}}
+</style></head><body><main>
+<h1>Booking a call opens shortly</h1>
+<p>Calendar times aren't open just yet. Write to us with what you'd like to talk about, and a good time for you. {_html.escape(promise)}</p>
+<a class="btn" href="mailto:{_html.escape(email, quote=True)}?subject={subject}">Write to {_html.escape(email)}</a>
+<p><a class="quiet" href="/churches">Back to Solutionist for churches</a></p>
+</main></body></html>"""

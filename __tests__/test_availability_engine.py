@@ -237,6 +237,23 @@ def test_open_default_no_availability_config_emits_slots():
     assert len(slots) == 15, f"expected 15 slots from open-default, got {len(slots)}"
 
 
+def test_open_default_whole_day_without_a_window():
+    """The real default (no window passed, the widget's call) is the whole
+    day. It used to build a 00:00-24:00 range, which TimeRange refuses, so
+    every business with no hours set offered no times (2026-11-29)."""
+    for av in (None, BusinessAvailability.from_settings_dict(None)):
+        slots = compute_slots(
+            availability=av,
+            offering_duration_min=30,
+            from_date=date(2026, 9, 14),
+            to_date=date(2026, 9, 14),
+            now=datetime(2026, 9, 14, 0, 0, 0),
+        )
+        # 00:00 to 23:59 in 30-minute steps: the last 30-minute slot that
+        # fits starts 23:00 (23:30 would end after 23:59).
+        assert len(slots) == 47, len(slots)
+
+
 # ─── 7. Existing bookings subtract ──────────────────────────────────
 
 def test_existing_booking_removes_overlapping_slot():

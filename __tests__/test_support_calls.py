@@ -142,15 +142,16 @@ def test_the_team_email_says_who_when_and_with_whom():
 
 def test_book_a_call_never_dead_ends(monkeypatch):
     monkeypatch.setattr(sc, "platform_business_id", lambda: None)
-    assert sc.redirect_target("move") == "/get-started"
+    assert sc.redirect_target("move") is None                      # the soon page, not /get-started
     monkeypatch.setattr(sc, "platform_business_id", lambda: PLATFORM)
+    monkeypatch.setattr(sc, "booking_module", lambda b: GOOD_MODULE)
     import business_sites_helpers
     import sb_clients
     monkeypatch.setattr(business_sites_helpers, "booking_url_for_business",
                         lambda b: "https://solutionist.mysolutionist.app/book")
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda p, **k: [{"settings": {"booking_page": {"published": False}}}])
-    assert sc.redirect_target("move") == "/get-started"            # not published yet
+    assert sc.redirect_target("move") is None                      # not published yet
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda p, **k: [{"settings": {"booking_page": {"published": True}}}])
     monkeypatch.setattr(sc, "call_type_ids", lambda b: {"move": "off-1"})
@@ -158,6 +159,101 @@ def test_book_a_call_never_dead_ends(monkeypatch):
     assert sc.redirect_target("nope") == "https://solutionist.mysolutionist.app/book"
     monkeypatch.setattr(sc, "call_type_ids", lambda b: {"demo": "off-2"})
     assert sc.redirect_target("before") == "https://solutionist.mysolutionist.app/book?service=off-2"
+    # Published, but the module can't list the calls: the soon page.
+    monkeypatch.setattr(sc, "booking_module", lambda b: OLD_DEMOS)
+    assert sc.redirect_target("demo") is None
+
+
+# The early "Demos" module Solutionist's booking page ran on (2026-11-29):
+# no service field, no booking settings, so the page listed nothing.
+OLD_DEMOS = {"id": "m-1", "name": "Demos", "archetype_params": {}, "schema": {"fields": [
+    {"name": "contact_id", "type": "contact_link", "label": "Prospect"},
+    {"name": "company", "type": "text", "label": "Company"},
+    {"name": "scheduled_at", "type": "date", "label": "Scheduled"},
+    {"name": "outcome", "type": "select", "label": "Outcome", "options": ["held", "won"]},
+]}}
+GOOD_MODULE = {"id": "m-2", "archetype_params": dict(sc.BOOKING_PARAMS),
+               "schema": {"fields": [dict(f) for f in sc.BOOKING_FIELDS]}}
+
+
+def test_a_module_without_a_service_field_cannot_list_the_calls():
+    assert not sc.lists_calls(None)
+    assert not sc.lists_calls(OLD_DEMOS)
+    assert sc.lists_calls(GOOD_MODULE)
+
+
+def test_make_bookable_adds_what_is_missing_and_keeps_the_rest(monkeypatch):
+    import sb_clients
+    writes = []
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b, **k: writes.append((p, b)))
+    assert sc.make_bookable(OLD_DEMOS) is True
+    path, body = writes[0]
+    assert path == "/custom_modules?id=eq.m-1"
+    names = [f["name"] for f in body["schema"]["fields"]]
+    # Every field it had is kept, in place, first.
+    assert names[:4] == ["contact_id", "company", "scheduled_at", "outcome"]
+    assert {"appointment_at", "service", "duration_min", "status", "customer_notes"} <= set(names)
+    assert names.count("contact_id") == 1
+    assert body["archetype_params"] == sc.BOOKING_PARAMS
+    assert sc.lists_calls({"schema": body["schema"], "archetype_params": body["archetype_params"]})
+    # A module that already lists the calls is left alone.
+    writes.clear()
+    assert sc.make_bookable(GOOD_MODULE) is False and writes == []
+
+
+def test_make_bookable_keeps_settings_already_there(monkeypatch):
+    import sb_clients
+    writes = []
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b, **k: writes.append(b))
+    mod = {**OLD_DEMOS, "archetype_params": {"color_field": "outcome"}}
+    sc.make_bookable(mod)
+    assert writes[0]["archetype_params"]["color_field"] == "outcome"
+    assert writes[0]["archetype_params"]["primary_date_field"] == "appointment_at"
+
+
+def test_setup_fixes_the_module(monkeypatch):
+    import sb_clients
+    import business_settings
+    monkeypatch.setattr(sc, "platform_business_id", lambda: PLATFORM)
+    monkeypatch.setattr(sc, "_offerings", lambda b: [{"name": n} for n, _m, _w in sc.CALL_TYPES.values()])
+    monkeypatch.setattr(sc, "booking_module", lambda b: OLD_DEMOS)
+    fixed = []
+    monkeypatch.setattr(sc, "make_bookable", lambda m: fixed.append(m["id"]) or True)
+    monkeypatch.setattr(sc, "team_with_hours", lambda: [])
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda p, **k: [{"settings": {}}])
+    monkeypatch.setattr(business_settings, "merge", lambda *a, **k: None)
+    monkeypatch.setattr(sc, "status", lambda: {"ok": True})
+    import asyncio
+    out = asyncio.run(sc.setup_calls(None))
+    assert fixed == ["m-1"] and out["fixed_module"] is True
+
+
+def test_the_soon_page_is_church_safe():
+    import re
+    import brand_voice
+    from datetime import datetime
+    page = sc.soon_page("demo", at=datetime(2026, 12, 1, 15, 0, tzinfo=timezone.utc))
+    assert re.search(r"start free|free trial|7-day|free week|days free|\btrial\b", page, re.I) is None
+    assert "Starter" not in page and "Professional" not in page
+    assert "mailto:" in page and "subject=Book%20a%20demo" in page
+    assert "A person writes back by" in page
+    assert brand_voice.offenses(page) == []
+
+
+def test_the_route_shows_the_soon_page_when_not_ready(monkeypatch):
+    from fastapi.testclient import TestClient
+    import public_site
+    from fastapi import FastAPI
+    monkeypatch.setattr(sc, "redirect_target", lambda kind: None)
+    app = FastAPI()
+    app.include_router(public_site.router)
+    r = TestClient(app).get("/book-a-call?type=demo", headers={"host": "mysolutionist.app"},
+                            follow_redirects=False)
+    assert r.status_code == 200 and "Booking a call opens shortly" in r.text
+    monkeypatch.setattr(sc, "redirect_target", lambda kind: "https://x.mysolutionist.app/book")
+    r = TestClient(app).get("/book-a-call?type=demo", headers={"host": "mysolutionist.app"},
+                            follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "https://x.mysolutionist.app/book"
 
 
 def test_the_call_types():
