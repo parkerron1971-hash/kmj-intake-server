@@ -4,7 +4,7 @@ date: 2026-11-29
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin: "why does the book a demo open with this webpage https://mysolutionist.app/get-started, check it out", then "yes do both, weekdays 10am to 4pm": set up the calendar, and a PR so it cannot happen again'
 status: in review
-prs: [kmj-intake-server#PR]
+prs: [kmj-intake-server#2160]
 migrations: []
 left_undone: ["Jessica McCloud has no call hours yet; every call goes to Kevin until she sets hers (Mission Control, Book a call card)"]
 decisions: ["the open-default day ends 23:59, not 24:00 (TimeRange refuses 24:00); a business with no hours set offers the whole day, as the engine always meant to", "Set up adds the standard booking fields to Solutionist's booking module by name and keeps everything there; it never builds a new module", "while booking isn't ready, /book-a-call shows its own short page (write to info@, with the Talk to us reply-by time), never /get-started, which promises a 7-day trial a church doesn't get"]
