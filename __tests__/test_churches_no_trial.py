@@ -109,6 +109,9 @@ def _env(monkeypatch):
               "CHURCH_SAMPLE", "CHURCH_SAMPLE_TESTERS", "LIFECYCLE_EMAILS",
               "PLAN_CHURCH_FREE_WEEK", "CHURCH_FREE_WEEK"):
         monkeypatch.delenv(k, raising=False)
+    # A church outside the sample: the sample is on by default since
+    # 2026-11-28, so these say so; the tests that walk the modes set their own.
+    monkeypatch.setenv("CHURCH_SAMPLE", "off")
     monkeypatch.setattr(um, "is_grandfathered_user", lambda uid: uid == "gf")
     monkeypatch.setattr(sc, "_columns_ready", lambda: True)
     monkeypatch.setattr(sc, "_owner_email", lambda owner: PASTOR)

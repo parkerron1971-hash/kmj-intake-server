@@ -346,6 +346,10 @@ async def claim(business_id: str, plan: Optional[str], price_id: Optional[str]) 
     if plan not in feature_gates.CHURCH_PLANS:
         return None
     biz = await sb._load_business(business_id)
+    # A sample church never takes a place, even if a paid subscription ever
+    # named one: the count skips samples (taken), and so does the claim.
+    if biz.get("is_sample") is True:
+        return None
     held = record(biz)
     if held:
         return held

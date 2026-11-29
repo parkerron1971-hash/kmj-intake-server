@@ -152,6 +152,14 @@ def test_the_platform_owners_churches_take_no_place(church, owner):
     assert _claim() is None and church["writes"] == []
 
 
+def test_a_sample_church_never_takes_a_place(church):
+    # 2026-11-28: every new church gets a sample church by default. The count
+    # skips samples (below), and the claim refuses one too, so a sample can
+    # never hold a founding place even if a paid subscription ever named it.
+    church["biz"]["is_sample"] = True
+    assert _claim() is None and church["writes"] == []
+
+
 @pytest.mark.parametrize("plan", ["professional", "cs_both", None, "church_tiny"])
 def test_only_a_church_plan_takes_a_place(church, plan):
     assert _claim(plan=plan) is None and church["writes"] == []
