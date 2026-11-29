@@ -822,7 +822,15 @@ def _stitch_after_stream(prefix: str, final: str) -> str:
         return prefix + final[i:]
     if not final.strip() or any(final.strip().startswith(w) for w in _WITHHELD_REPLIES):
         return prefix.rstrip() + "\n\nI couldn't confirm the rest of that from your records, so I stopped there."
-    return prefix.rstrip() + "\n\n" + final
+    # The answer check cut a sentence that was already said (or one before it), so the reply no longer
+    # starts with what streamed. What was said is said once: only the sentences not yet heard follow it.
+    said = {squash(s) for s in re.split(r"(?<=[.!?])\s+|\n+", prefix) if s.strip()}
+    rest = final
+    for s in re.split(r"(?<=[.!?])\s+|\n+", final):
+        if s.strip() and squash(s) in said:
+            rest = rest.replace(s, "", 1)
+    rest = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", rest)).strip()
+    return prefix.rstrip() + "\n\n" + rest if rest else prefix.rstrip()
 
 
 def _stitch_after_headline(headline: str, streamed: str, final: str) -> str:

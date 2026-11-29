@@ -35,6 +35,16 @@ _DISCRETION = ("- Answer first, and only as long as the question needs: a yes or
                "Asked what you can do (\"what can you do with roles\", \"your limits\"): the three biggest things in "
                "about 60 to 80 words, then offer the rest (\"Want the rest?\"); never the whole list on a call. ")
 
+# Kevin's third call (2026-11-29): with the line above in place, "Yes." (to "pull up the leaders map?") was
+# answered with all twelve departments and fourteen roles, 1,249 characters, and "can you also delete
+# positions?" with 1,305: over a minute of talking each, and every sentence one more for the answer check.
+# The same rule again as the block's LAST line, where it is read just before the answer is written. Still
+# his discretion (M-9 step 2, "not a fixed cap"): a walkthrough or the rest they asked for runs as long as
+# it needs.
+_LAST_CHECK = ("- Last, before you speak: is this more than four sentences, or more than five names or items? Then "
+               "say the answer and the first few, and stop at \"Want the rest?\". Only a walkthrough they asked "
+               "for, or the rest they just asked for, runs longer.\n")
+
 if _FIXED_LENGTH not in chief_models.VOICE_DELIVERY_BLOCK:  # pragma: no cover — caught by its test first
     raise RuntimeError("chief_models.VOICE_DELIVERY_BLOCK changed: update chief_conversation_cues")
-VOICE_DELIVERY_BLOCK_FLOW = chief_models.VOICE_DELIVERY_BLOCK.replace(_FIXED_LENGTH, _DISCRETION, 1)
+VOICE_DELIVERY_BLOCK_FLOW = chief_models.VOICE_DELIVERY_BLOCK.replace(_FIXED_LENGTH, _DISCRETION, 1) + _LAST_CHECK
