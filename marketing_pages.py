@@ -477,7 +477,10 @@ SHARED_CSS = """
   .footer-cols b{display:block;font-family:var(--font-mono, monospace);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px;font-weight:500;}
   .footer-cols a{display:block;color:var(--text-dim);font-size:13px;padding:4px 0;transition:color .15s;}
   .footer-cols a:hover{color:var(--text-primary);}
-  @media (max-width:720px){.footer-cols{grid-template-columns:1fr 1fr;max-width:none;}}
+  /* On a phone the columns take their own row: beside the brand they were
+     squeezed to ~94px, and 1fr can't shrink below its words, so the page
+     scrolled sideways at 390 (M-10 review, 2026-11-28). */
+  @media (max-width:720px){.footer-cols{flex:1 1 100%;grid-template-columns:repeat(2,minmax(0,1fr));max-width:none;}}
   .footer-bottom{max-width:1140px;margin:32px auto 0;padding:16px 28px 0;border-top:1px solid var(--border);font-size:11px;color:var(--text-dim);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 
   /* ─── shared feature mini-visuals ─── */
@@ -5543,6 +5546,7 @@ def render_faq() -> str:
       .faq-body{padding:0 22px 20px;font-size:14.5px;color:var(--text-secondary);line-height:1.65;}
       .faq-body p{margin-bottom:10px;}
       .faq-body p:last-child{margin-bottom:0;}
+      .faq-ctas{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:48px;}
     """
     body = """
 <section class="page-hero">
@@ -5575,7 +5579,7 @@ def render_faq() -> str:
       </details>
       <details class="faq-item" data-g="money">
         <summary>What about pricing?</summary>
-        <div class="faq-body"><p>Starter is __PRICE_STARTER__/month, Professional __PRICE_PRO__, and Solutionist __PRICE_SOL__. Every plan is the whole product; bigger plans add AI headroom, deeper analysis, and room for a team. See the <a href="/compare" style="color:var(--accent);">plan comparison</a> for the side-by-side. Every plan opens with __TRIAL_FREE__, and you can move between tiers or cancel yourself from inside the app.</p></div>
+        <div class="faq-body"><p><strong>For a business</strong>, Starter is __PRICE_STARTER__/month, Professional __PRICE_PRO__, and Solutionist __PRICE_SOL__. Every plan is the whole product; bigger plans add AI headroom, deeper analysis, and room for a team. See the <a href="/compare" style="color:var(--accent);">plan comparison</a> for the side-by-side. Every business plan opens with __TRIAL_FREE__, and you can move between tiers or cancel yourself from inside the app.</p>__CHURCH_PRICES__</div>
       </details>
       <details class="faq-item" data-g="how">
         <summary>How is this different from Notion, HubSpot, or just using ChatGPT?</summary>
@@ -5633,16 +5637,34 @@ def render_faq() -> str:
       </details>
       <details class="faq-item" data-g="money">
         <summary>When can I sign up?</summary>
-        <div class="faq-body"><p>Right now, and you do it yourself. <a href="/start" style="color:var(--accent);">Start your free trial</a>, name your business, and the workspace is built around that kind of business before you have typed anything else. No application, no waiting list, no call to book. If you would rather talk to a person first, <a href="/get-started" style="color:var(--accent);">we're here</a>.</p></div>
+        <div class="faq-body"><p>Right now, and you do it yourself. <a href="/start" style="color:var(--accent);">Start your free trial</a>, name your business, and the workspace is built around that kind of business before you have typed anything else. No application, no waiting list, no call to book. If you would rather talk to a person first, <a href="/get-started" style="color:var(--accent);">we're here</a>.</p>__CHURCH_SIGNUP__</div>
       </details>
     </div>
-    <div style="text-align:center;margin-top:48px;" class="reveal reveal-delay-2">
+    <div class="faq-ctas reveal reveal-delay-2">
       <a class="btn-primary" href="/start">Start your free trial →</a>
+      <a class="btn-secondary" href="/start?for=church">For a church: __CHURCH_GO__ →</a>
     </div>
   </div>
 </section>
 """
-    body = (body.replace("__MARKETING_LADDER__", _marketing_ladder_html())
+    # A church has no free days and no no-card trial, so the FAQ says the
+    # trial only of business plans and gives a church its own answer
+    # (church_site.faq_price_answer, from the same dials as the church pages).
+    import church_site
+    church_go = church_site._church_start_tokens()["CTA_START"]
+    next_steps = ("a few questions about your church, then a sample church to look around, then your plan"
+                  if church_go == church_site.CHURCH_CTA_SAMPLE else
+                  "a few questions about your church, then your plan")
+    import pricing_config
+    first = (f"Its first {_trial_days()} days are free once it chooses its plan."
+             if pricing_config.church_free_week() and _trial_days() else
+             "Its first month starts the day it chooses its plan.")
+    church_signup = (f'<p>A church <a href="/start?for=church" style="color:var(--accent);">starts here</a>: '
+                     f'{next_steps}. {first}</p>')
+    body = (body.replace("__CHURCH_PRICES__", church_site.faq_price_answer())
+                .replace("__CHURCH_SIGNUP__", church_signup)
+                .replace("__CHURCH_GO__", church_go[:1].lower() + church_go[1:])
+                .replace("__MARKETING_LADDER__", _marketing_ladder_html())
                 .replace("__SOCIAL_NETWORKS__", _networks_in_words())
                 .replace("__CHURCH_LOGINS__", _church_logins_in_words() + _church_texts_in_words()))
     return _render_shell(
@@ -6460,7 +6482,11 @@ def render_get_started() -> str:
           throw new Error(t || ('Server ' + res.status));
         }
         msg.classList.add('ok');
-        msg.textContent = "Got it — we'll reply within 24 hours. You don't have to wait on us to start, though: the trial is open right now.";
+        // A church has no trial (the reply email says the same): its own words.
+        var church = data.role === 'pastor' || data.role === 'ministry_leader';
+        msg.textContent = "Got it — we'll reply within 24 hours. " + (church
+          ? "You don't have to wait on us to start, though: your church can sign up right now."
+          : "You don't have to wait on us to start, though: the trial is open right now.");
         form.reset();
         btn.textContent = 'Sent ✓';
       } catch (err) {
@@ -6776,6 +6802,42 @@ class LeadIntakeRequest(BaseModel):
     attribution: Optional[Dict[str, Any]] = None
 
 
+# Who wrote from /get-started as a church (the form's role choices). A church
+# has no free days and no no-card trial (no_card_trial.eligible says
+# "church"), so its reply never promises one (Kevin, 2026-11-28: "remove the
+# Start free / 7-day trial things"). Pinned by
+# __tests__/test_church_pages_no_trial.py.
+LEAD_CHURCH_ROLES = frozenset({"pastor", "ministry_leader"})
+
+
+def _lead_reply_start(role: Optional[str]) -> tuple:
+    """The lead reply's subject, its "you don't have to wait" sentence and
+    its button (inner HTML), by who wrote. Everyone but a church keeps the
+    words it had."""
+    style = ("display:inline-block;background:#1D63E6;color:#fff;text-decoration:none;"
+             "padding:13px 26px;border-radius:8px;font-weight:600;font-size:15px;")
+    if (role or "").strip().lower() in LEAD_CHURCH_ROLES:
+        import church_site
+        go = church_site._church_start_tokens()["CTA_START"]
+        if go == church_site.CHURCH_CTA_SAMPLE:
+            how = ("Sign up and you can look around a sample church that is already set up, "
+                   "then choose your church's plan when you're ready.")
+        else:
+            how = "Sign up, answer a few questions about your church, and choose its plan."
+        import pricing_config
+        first = (f"The first {_trial_days()} days are free once you choose a plan."
+                 if pricing_config.church_free_week() and _trial_days() else
+                 "Your first month starts the day you choose your plan.")
+        return ("We got your note",
+                f"One thing worth saying now: <strong>you don't have to wait on us to start.</strong> {how} {first}",
+                f'<a href="https://mysolutionist.app/start?for=church" style="{style}">{go} &rarr;</a>')
+    return ("We got your note. Your trial is ready whenever you are",
+            "One thing worth saying now: <strong>you don't have to wait on us to start.</strong> The system is "
+            f"self-serve, every plan opens with a {_trial_days()}-day free trial, and your workspace is built "
+            "around your trade the moment you name it.",
+            f'<a href="https://mysolutionist.app/start" style="{style}">Start your free trial &rarr;</a>')
+
+
 async def handle_lead_intake(req: LeadIntakeRequest,
                              request: Any = None,
                              background_tasks: Any = None) -> Dict[str, Any]:
@@ -6903,12 +6965,14 @@ async def handle_lead_intake(req: LeadIntakeRequest,
             logger.warning(f"owner email failed: {e}")
 
         # Lead confirmation
-        lead_subject = "We got your note. Your trial is ready whenever you are"
+        reply = _lead_reply_start(role)            # by who wrote: a church never hears "trial"
+        lead_subject = reply[0]
+        lead_start, lead_button = reply[1], reply[2]
         lead_body = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;padding:20px;max-width:600px;margin:0 auto;background:#fff;line-height:1.65;">
 <h2 style="color:#1D63E6;margin-bottom:14px;">Thanks for writing, {_html.escape(name.split()[0])}.</h2>
 <p style="font-size:15px;color:#333;">We got your note about the Solutionist System, and someone from the team will reply within 24 hours, usually faster.</p>
-<p style="font-size:15px;color:#333;">One thing worth saying now: <strong>you don't have to wait on us to start.</strong> The system is self-serve, every plan opens with a {_trial_days()}-day free trial, and your workspace is built around your trade the moment you name it.</p>
-<p style="text-align:center;margin:26px 0;"><a href="https://mysolutionist.app/start" style="display:inline-block;background:#1D63E6;color:#fff;text-decoration:none;padding:13px 26px;border-radius:8px;font-weight:600;font-size:15px;">Start your free trial &rarr;</a></p>
+<p style="font-size:15px;color:#333;">{lead_start}</p>
+<p style="text-align:center;margin:26px 0;">{lead_button}</p>
 <p style="font-size:14px;color:#666;margin-top:18px;">Either way, just reply to this email. It comes straight to the team.</p>
 <p style="margin-top:24px;font-size:14px;color:#444;">Talk soon,<br><strong>The Solutionist Team</strong><br>The Solutionist System LLC</p>
 </body></html>"""

@@ -617,7 +617,10 @@ def test_the_trial_line_says_look_around_first_only_when_sample_is_on(site, monk
     monkeypatch.setenv("CHURCH_SAMPLE", "on")
     on = site._trial_tokens(church=True)
     assert on == {
-        "CTA_START": "Start free, no card",
+        # 2026-11-28 (Kevin: "remove the Start free / 7-day trial things"): the
+        # button names what comes next, never "free"
+        "CTA_START": "See the sample church",
+        "CTA_STEPS": "Look around the sample church, pick your plan, then ask for the move",
         "TRIAL_LINE": f"Look around a sample church first, no card needed. {site.PROMISE}",
         "TRIAL_FINE": ("Look around a sample church first, no card needed · "
                        "your first month starts the day you choose your plan"),
