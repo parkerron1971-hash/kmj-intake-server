@@ -792,7 +792,7 @@ class _SentenceStreamer:
 
 
 _WITHHELD_REPLIES = ("No action ran in this request.", "Your request came through. I couldn",
-                     "I could not verify the explanation")
+                     "I could not verify the explanation", "Sorry, I couldn't confirm that answer")
 
 
 def _stitch_after_stream(prefix: str, final: str) -> str:
@@ -16929,6 +16929,12 @@ async def chief_chat(
                 repairer=chief_truth.repair_reply,
                 # A spoken reply that arrives after a minute is no reply.
                 budget_s=20.0 if lane == "voice" else 45.0)
+            # CHIEF_FLOW (M-9 step 2 E): a withheld answer to a question says so in a question's words.
+            if (grounding or {}).get('status') == 'withheld' and clean in (
+                    chief_truth.UNVERIFIED_REPLY, chief_truth.NO_ACTION_REPLY):
+                import chief_flow as _chief_flow
+                if await _chief_flow.on_for_turn(biz.get('id')):
+                    clean = chief_truth.question_withheld_reply(clean, req.message or '', taken)
             # Freeze the visible prefix before history/final-payload stitching.
             if isinstance(_sentence_streamer, _SentenceStreamer):
                 _sentence_streamer.close()

@@ -49,6 +49,43 @@ UNVERIFIED_REPLY = ("Your request came through. I couldn't verify the answer "
                     "from the information available.")
 NO_ACTION_REPLY = ("No action ran in this request. I couldn't verify my proposed answer. "
                    "Would you like me to try again?")
+# CHIEF_FLOW (M-9 step 2 E): the same withheld answer, for a turn that asked something rather than asked
+# for work. Kevin's call, 2026-11-28: "I'm just trying to get an understanding of your limits" was
+# answered "No action ran in this request..." after 16 s of silence, and he hung up. Still says plainly
+# that the answer was not given; "couldn't confirm" keeps the wall counts (chief_quality, chief_rail).
+QUESTION_WITHHELD_REPLY = "Sorry, I couldn't confirm that answer, so I won't guess. Ask me again and I'll go through it."
+WITHHELD_REPLIES = (UNVERIFIED_REPLY, NO_ACTION_REPLY, QUESTION_WITHHELD_REPLY)
+# A message that asks for work: an action verb first, after an optional "please" / "can you" / "go ahead
+# and", or a go-ahead. Anything else (a question, "just asking", thinking out loud) asked something.
+_ASKS_FOR_WORK = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|so|and|also|now|then|alright|all right)[,\s]+)*"
+    r"(?:(?:please|pls|can you|could you|would you|will you|go ahead and|i need you to|i want you to|"
+    r"i'?d like you to|let'?s|you can|just)\s+)*"
+    r"(?:send|text|email|e-mail|message|create|add|book|schedule|draft|make|write|update|change|set|remind|post|"
+    r"cancel|move|reschedule|delete|remove|assign|invite|ask|put|record|pay|charge|mark|log|file|fill|approve|"
+    r"publish|turn|start|stop|archive|undo|save|plan|order|refund|void|match|import|share|call|reply|forward)\b"
+    r"|^\W*(?:yes|yep|yeah|go ahead|do it|send it|make it so|confirm|approved?)\b", re.I)
+
+
+def asks_for_work(message):
+    """Does the owner's message ask Chief to do something (rather than ask or think out loud)?"""
+    return bool(_ASKS_FOR_WORK.search((message or '').strip()))
+
+
+def question_withheld_reply(reply, message, taken):
+    """The withheld line in a question's words, when the turn asked rather than asked for work and nothing was
+    written (a write that ran makes "ask me again" a way to do it twice). Otherwise the reply unchanged."""
+    if reply not in (UNVERIFIED_REPLY, NO_ACTION_REPLY) or asks_for_work(message):
+        return reply
+    try:
+        import action_registry
+        for t in taken or []:
+            kind = (action_registry.classification(str((t or {}).get('type') or '')) or {}).get('effect')
+            if kind not in ('read', 'ui'):
+                return reply
+    except Exception:  # noqa: BLE001 — can't tell what ran: today's line
+        return reply
+    return QUESTION_WITHHELD_REPLY
 
 
 def conversation_check_reply(message: str) -> str | None:
@@ -453,7 +490,7 @@ def verification_explanation(message, history):
         role = entry.get('role') if isinstance(entry, dict) else getattr(entry, 'role', None)
         content = entry.get('content', '') if isinstance(entry, dict) else getattr(entry, 'content', '')
         if role == 'assistant':
-            if content not in (UNVERIFIED_REPLY, NO_ACTION_REPLY):
+            if content not in WITHHELD_REPLIES:
                 return None
             return ("I check answers against available records, this conversation, and results from actions that ran. "
                     "My previous answer failed that check; that message did not confirm any work was completed. "
@@ -2777,6 +2814,8 @@ are not evidence: do not assume they are empty or infer absence from this subset
 A source with rows_omitted holds only the rows that match this sentence: it supports
 what those rows say, never a total, ranking or absence. Completed actions
 are never supported in this lane. If multiple sources are needed, return false.
+A capability source (system:chief_actions) supports only a sentence about what Chief can
+do or offers to do, never that anything ran, how a record stands, or a name or number.
 Pure suggestions or conversational remarks may use empty source_id and quote,
 but a factual premise inside a suggestion still needs evidence. No explanation."""
 
@@ -2928,6 +2967,32 @@ def _stream_review_sources(sources, sentence, preceding, message):
     return selected, [sid for sid in valid if sid not in selected]
 
 
+def _offer_only(sentence):
+    """A sentence the list of actions alone may back in the early check: Chief's own "I can" or offer, and
+    nothing about the records in it. The early check reviews a whole sentence as ONE claim, so "Minnie leads
+    prayer, and I can ask her" or "Your count is open, so I can record the gifts" must never pass on the
+    "I can" (said early, it cannot be taken back)."""
+    s = sentence or ''
+    return bool(_OWN_ABILITY.search(s)) and not (
+        _DONE_CLAIM.search(_asserted_text(s)) or has_completion_claim(s) or _STATE_CLAIM.search(s)
+        or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _fast_lane_names(s)
+        or _weather_assertions(s))
+
+
+def _early_capability(sentence):
+    """The list of actions for the early check, for a sentence that only says what Chief can do (Kevin's call,
+    2026-11-28: "For a leader role, I can ask the person." was not_supported early, because the list was only
+    ever given to the full review, so the rest of the answer waited 4-5 s for it). None otherwise."""
+    if not _offer_only(sentence):
+        return None
+    try:
+        import chief_areas
+        text = actions_capability(sentence, chief_areas.TURN.get())
+    except Exception:  # noqa: BLE001 — no list is today's early check
+        return None
+    return {'kind': 'capability', 'complete': True, 'text': text} if text else None
+
+
 def _prefix_review_diagnostic(reason, **counts):
     """Why early speech waited, without logging sentence or record contents."""
     import chief_request_timing
@@ -2955,9 +3020,12 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         return False
     sentence = sentences[-1]
     preceding = ' '.join(sentences[:-1])
+    capability = _early_capability(sentence)
     sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
-    if sources is None:
+    if sources is None and capability is None:
         return False
+    if capability is not None:
+        sources = {**(sources or {}), 'system:chief_actions': capability}
     turn = _turn.get()
     payload = {'owner_message': (message or '')[:1200], 'preceding_text': preceding,
                'sentence': sentence, 'sources': sources, 'omitted_sources': omitted,
@@ -2991,6 +3059,9 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         return safe
     if sid not in sources or not quote:
         _prefix_review_diagnostic('missing_citation')
+        return False
+    if sid == 'system:chief_actions' and not _offer_only(sentence):
+        _prefix_review_diagnostic('capability_not_an_offer')
         return False
     if _UNPROVABLE_STATE.search(sentence) and not sources[sid].get('complete'):
         _prefix_review_diagnostic('incomplete_source')
