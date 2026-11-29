@@ -196,6 +196,18 @@ def test_start_carries_a_church_start_and_nothing_else(client):
         assert "for=" not in client.get(f"/start?for={other}", headers=HOST).headers["location"]
 
 
+def test_start_carries_which_church_door_and_nothing_else(client):
+    """Kevin, 2026-11-28: the church pages' doors say which one was pressed,
+    intent=plan (Choose a plan) or intent=sample (See the sample church).
+    Whitelisted, and only beside for=church."""
+    loc = client.get("/start?for=church&intent=plan", headers=HOST).headers["location"]
+    assert loc == "https://system.mysolutionist.app/?for=church&intent=plan&signup=1"
+    loc = client.get("/start?for=church&intent=sample", headers=HOST).headers["location"]
+    assert "intent=sample" in loc
+    for bad in ("/start?for=church&intent=admin", "/start?intent=plan"):
+        assert "intent=" not in client.get(bad, headers=HOST).headers["location"], bad
+
+
 def test_start_carries_which_price_was_clicked(client):
     loc = client.get("/start?plan=professional", headers=HOST).headers["location"]
     assert "plan=professional" in loc

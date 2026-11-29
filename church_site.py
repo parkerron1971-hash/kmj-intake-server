@@ -155,7 +155,7 @@ BUSINESS_PATH = "/business"
 
 # Where a church page's Start buttons go: public_site's /start carries for=church to the
 # app, whose signup and setup then speak church (Kevin's run-through, 2026-11-05).
-START_PATH = "/start?for=church"
+START_PATH = "/start?for=church&intent=plan"
 
 
 def business_path() -> str:
@@ -249,25 +249,32 @@ def _sample_open() -> bool:
         return False
 
 
-# What a church's Start button says (Kevin, 2026-11-28: "remove the Start free
-# / 7-day trial things"). A church has no free days and no no-card trial
-# (no_card_trial.eligible says "church"): signing up leads to the plan screen,
-# or, while every new church gets one, to the sample church first. So no
-# church page says "free" about starting: the button names what really comes
-# next. The plan cards and the size picker name a plan, so they say
-# CHURCH_PLAN_GO in every mode. Pinned by
+# What a church's doors say (Kevin, 2026-11-28). "Remove the Start free /
+# 7-day trial things": a church has no free days and no no-card trial
+# (no_card_trial.eligible says "church"). Then the three doors, "no one is
+# forced through a demo": Choose a plan (straight to the subscription) and
+# Book a demo (a guided tour with a person, the support team's booking) are
+# the main pair on every church page; See the sample church is a quieter
+# link, only while the sample is open to every new church. The plan cards
+# and the size picker name a plan, so they say CHURCH_PLAN_GO. Pinned by
 # __tests__/test_church_pages_no_trial.py.
+CHURCH_CTA = "Choose a plan"
+CHURCH_DEMO = "Book a demo"
 CHURCH_CTA_SAMPLE = "See the sample church"
-CHURCH_CTA = "Get started"
-CHURCH_PLAN_GO = "Get started"
+CHURCH_PLAN_GO = "Choose this plan"
+# The support team's booking page (support_calls, /book-a-call), the demo
+# call type; an unknown type still lands on the booking page, never a dead end.
+DEMO_PATH = "/book-a-call?type=demo"
+# The quieter door: signing up with intent=sample opens the sample church.
+SAMPLE_PATH = "/start?for=church&intent=sample"
 
 
 def _church_start_tokens() -> Dict[str, str]:
-    """The church section's Start words, from what signing up really does:
-    the sample church first while it is open to every new church
-    (sample_church.open_to_all), and the first month charged the day the
-    church chooses its plan (or its free days, while PLAN_CHURCH_FREE_WEEK
-    brings them back; checkout then grants them, so saying so is true)."""
+    """The church section's doors, from what signing up really does: the
+    first month is charged the day the church chooses its plan (or its free
+    days, while PLAN_CHURCH_FREE_WEEK brings them back; checkout then grants
+    them, so saying so is true), and the sample church only while it is
+    open to every new church (sample_church.open_to_all)."""
     import marketing_pages as mp
     import pricing_config
     if pricing_config.church_free_week() and mp._trial_days():
@@ -275,16 +282,17 @@ def _church_start_tokens() -> Dict[str, str]:
         then = f"{start}."
     else:
         start, then = "your first month starts the day you choose your plan", PROMISE
+    sample = ""
     if _sample_open():
         # Looking around takes no card and costs nothing; the plan does.
-        return {"CTA_START": CHURCH_CTA_SAMPLE,
-                "CTA_STEPS": "Look around the sample church, pick your plan, then ask for the move",
-                "TRIAL_LINE": f"{SAMPLE_LINE}, no card needed. {then}",
-                "TRIAL_FINE": f"{SAMPLE_LINE}, no card needed · {start}"}
-    # No sample: the plan screen is the first screen after signing up, so
-    # nothing here says "no card" either.
+        sample = (f'<p style="margin: 6px 0 0; font-size: 15px; font-weight: 400; color: #C9CDD6"><a href="{ORIGIN}{SAMPLE_PATH}" '
+                  'style="color: #C9CDD6; text-decoration: underline; text-underline-offset: 3px">'
+                  f'Or {CHURCH_CTA_SAMPLE[0].lower()}{CHURCH_CTA_SAMPLE[1:]} first</a>, no card needed.</p>')
     return {"CTA_START": CHURCH_CTA,
-            "CTA_STEPS": "Sign up, pick your plan, then ask for the move",
+            "CTA_DEMO": CHURCH_DEMO,
+            "DEMO_URL": ORIGIN + DEMO_PATH,
+            "SAMPLE_LINK": sample,
+            "CTA_STEPS": "Choose a plan, then ask for the move",
             "TRIAL_LINE": then,
             "TRIAL_FINE": f"No setup fee · {start}"}
 

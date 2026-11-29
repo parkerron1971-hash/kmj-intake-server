@@ -55,20 +55,28 @@ def test_no_church_page_promises_a_trial(monkeypatch, no_card, sample):
         assert hit is None, (slug, html[max(0, hit.start() - 80):hit.end() + 40])
         assert "no card to sign up" not in html.lower(), slug
         assert brand_voice.offenses(html) == [], slug
-        go = cs.CHURCH_CTA_SAMPLE if sample else cs.CHURCH_CTA
-        assert f">{go}</a>" in html, slug
+        # the three doors: Choose a plan and Book a demo everywhere, the sample
+        # church a quieter link only while it is open
+        assert f">{cs.CHURCH_CTA}</a>" in html and f">{cs.CHURCH_DEMO}</a>" in html, slug
+        assert f'href="{cs.ORIGIN}{cs.DEMO_PATH}"' in html, slug
+        assert (cs.SAMPLE_PATH in html) is sample, slug
 
 
-def test_the_start_button_names_what_comes_next(monkeypatch):
+def test_the_doors_name_what_comes_next(monkeypatch):
+    # Kevin, 2026-11-28: "Choose a plan" and "Book a demo" as the main pair,
+    # "See the sample church" as a quieter link; no one is forced through a demo.
     _sample(monkeypatch, True)
     on = cs._trial_tokens(church=True)
-    assert on["CTA_START"] == "See the sample church"
-    assert on["CTA_STEPS"].startswith("Look around the sample church")
+    assert (on["CTA_START"], on["CTA_DEMO"]) == ("Choose a plan", "Book a demo")
+    assert on["DEMO_URL"] == "https://mysolutionist.app/book-a-call?type=demo"
+    assert "sample church first</a>, no card needed." in on["SAMPLE_LINK"]
+    assert on["CTA_STEPS"] == "Choose a plan, then ask for the move"
     _sample(monkeypatch, False)
     off = cs._trial_tokens(church=True)
-    assert off["CTA_START"] == "Get started"
-    assert off["CTA_STEPS"] == "Sign up, pick your plan, then ask for the move"
+    assert off["SAMPLE_LINK"] == "" and off["CTA_START"] == "Choose a plan"
     assert "no card" not in str(off).lower()
+    # Choose a plan carries intent=plan, which the app reads to go straight to the plans
+    assert cs.START_PATH == "/start?for=church&intent=plan"
 
 
 def test_no_static_start_free_is_left_in_the_church_templates():
@@ -152,12 +160,12 @@ def test_the_faq_signup_answer_and_buttons_give_a_church_its_own_door(monkeypatc
     signup = html[i:html.index("</details>", i)]
     church = signup[signup.index("A church <a"):]
     assert TRIAL_WORDS.search(church) is None, church
-    assert 'href="/start?for=church"' in church
+    assert 'href="/start?for=church&amp;intent=plan"' in church
+    assert f'href="{cs.DEMO_PATH}"' in church and ">Book a demo</a>" in church
     assert ("sample church" in church) is sample
     ctas = html[html.index('class="faq-ctas'):]
     ctas = ctas[:ctas.index("</div>")]
-    go = "see the sample church" if sample else "get started"
-    assert f'href="/start?for=church">For a church: {go} →</a>' in ctas
+    assert 'href="/start?for=church&amp;intent=plan">For a church: choose a plan →</a>' in ctas
     assert 'href="/start">Start your free trial →</a>' in ctas       # the business door is unchanged
 
 
@@ -190,7 +198,9 @@ def test_a_pastor_s_reply_promises_no_trial(monkeypatch, role, sample):
     hit = TRIAL_WORDS.search(subject + body)
     assert hit is None, body[max(0, hit.start() - 80):hit.end() + 40]
     assert "free" not in body.lower()
-    assert 'href="https://mysolutionist.app/start?for=church"' in body
+    assert 'href="https://mysolutionist.app/start?for=church&amp;intent=plan"' in body
+    assert "Choose a plan &rarr;" in body
+    assert "https://mysolutionist.app/book-a-call?type=demo" in body and "book a demo" in body
     assert ("sample church" in body) is sample
     assert "Your first month starts the day you choose your plan." in body
     # the template's other lines are untouched: the reply-time sentence (the

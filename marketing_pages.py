@@ -5643,7 +5643,7 @@ def render_faq() -> str:
     </div>
     <div class="faq-ctas reveal reveal-delay-2">
       <a class="btn-primary" href="/start">Start your free trial →</a>
-      <a class="btn-secondary" href="/start?for=church">For a church: __CHURCH_GO__ →</a>
+      <a class="btn-secondary" href="/start?for=church&amp;intent=plan">For a church: __CHURCH_GO__ →</a>
     </div>
   </div>
 </section>
@@ -5652,16 +5652,17 @@ def render_faq() -> str:
     # trial only of business plans and gives a church its own answer
     # (church_site.faq_price_answer, from the same dials as the church pages).
     import church_site
-    church_go = church_site._church_start_tokens()["CTA_START"]
-    next_steps = ("a few questions about your church, then a sample church to look around, then your plan"
-                  if church_go == church_site.CHURCH_CTA_SAMPLE else
+    church_go = church_site.CHURCH_CTA
+    next_steps = ("a few questions about your church, then your plan (or a look around a sample church first)"
+                  if church_site._sample_open() else
                   "a few questions about your church, then your plan")
     import pricing_config
     first = (f"Its first {_trial_days()} days are free once it chooses its plan."
              if pricing_config.church_free_week() and _trial_days() else
              "Its first month starts the day it chooses its plan.")
-    church_signup = (f'<p>A church <a href="/start?for=church" style="color:var(--accent);">starts here</a>: '
-                     f'{next_steps}. {first}</p>')
+    church_signup = (f'<p>A church <a href="/start?for=church&amp;intent=plan" style="color:var(--accent);">starts here</a>: '
+                     f'{next_steps}. {first} Rather see it with a person first? '
+                     f'<a href="{church_site.DEMO_PATH}" style="color:var(--accent);">Book a demo</a>.</p>')
     body = (body.replace("__CHURCH_PRICES__", church_site.faq_price_answer())
                 .replace("__CHURCH_SIGNUP__", church_signup)
                 .replace("__CHURCH_GO__", church_go[:1].lower() + church_go[1:])
@@ -6828,19 +6829,20 @@ def _lead_reply_for(role: Optional[str], subject: str, body: str) -> tuple:
         return subject, body
     import church_site
     import pricing_config
-    go = church_site._church_start_tokens()["CTA_START"]
-    if go == church_site.CHURCH_CTA_SAMPLE:
-        how = ("Sign up and you can look around a sample church that is already set up, "
-               "then choose your church's plan when you're ready.")
+    go = church_site.CHURCH_CTA
+    demo = (f'<a href="https://mysolutionist.app{church_site.DEMO_PATH}" style="color:#1D63E6;">book a demo</a>')
+    if church_site._sample_open():
+        how = ("Choose your church's plan when you're ready, look around a sample church that is "
+               f"already set up, or {demo} and one of us will show you around.")
     else:
-        how = "Sign up, answer a few questions about your church, and choose its plan."
+        how = f"Choose your church's plan when you're ready, or {demo} and one of us will show you around."
     first = (f"The first {_trial_days()} days are free once you choose a plan."
              if pricing_config.church_free_week() and _trial_days() else
              "Your first month starts the day you choose your plan.")
     start = f"One thing worth saying now: <strong>you don't have to wait on us to start.</strong> {how} {first}"
     body = _LEAD_TRIAL_P.sub(lambda m: m.group(1) + start + "</p>", body, count=1)
     body = _LEAD_TRIAL_BUTTON.sub(
-        lambda m: f'<a href="https://mysolutionist.app/start?for=church"{m.group(1)}>{go} &rarr;</a>', body, count=1)
+        lambda m: f'<a href="https://mysolutionist.app/start?for=church&amp;intent=plan"{m.group(1)}>{go} &rarr;</a>', body, count=1)
     return "We got your note", body
 
 
