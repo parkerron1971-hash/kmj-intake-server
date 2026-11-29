@@ -5,8 +5,10 @@ chief-conversation-flow.md): a short opening that fits what he asked instead of 
 spoken failure line that suits a question, answers as long as the question needs, and the cues of a
 conversation ("just asking", "never mind", "you already said that").
 
-CHIEF_FLOW = off (the default) | owner (the platform owner's own businesses, for Kevin's test call)
-| on (everyone). Each piece checks on_for(); with it off, every turn is exactly as before.
+CHIEF_FLOW = off | owner (the default: the platform owner's own businesses, for Kevin's test call; KAI,
+2026-11-29: the merge alone turns it on there, no Railway step) | on (everyone). Each piece checks
+on_for(); off, or any other business under owner, every turn is exactly as before. A value that isn't
+one of the three is off.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from typing import Any
 
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_FLOW") or "off").strip().lower()
+    m = (os.environ.get("CHIEF_FLOW") or "owner").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
