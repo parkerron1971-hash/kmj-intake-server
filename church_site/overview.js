@@ -220,7 +220,7 @@
       var P = PLANS[i];
       nm.textContent = P.name; pr.textContent = period === 'yearly' ? P.y : period === 'quarterly' && P.q ? P.q : P.m; per.textContent = period === 'yearly' ? 'a year' : period === 'quarterly' && P.q ? 'every 3 months' : 'a month';
       fill(ul, P.items);
-      go.hidden = false; go.textContent = 'Start free';
+      go.hidden = false; go.textContent = 'Choose this plan';
     }
     cards.forEach(function (c, ci) { c.classList.toggle('is-you', ci === i); });
     var cap = document.getElementById('pk-cap');

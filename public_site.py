@@ -7679,6 +7679,12 @@ async def public_start(request: Request):
     # Whitelisted like plan.
     if (request.query_params.get("for") or "").strip().lower() == "church":
         carried["for"] = "church"
+        # Which church door (church_site, Kevin 2026-11-28): "plan" (Choose a
+        # plan, straight to the subscription) or "sample" (See the sample
+        # church). Whitelisted like plan.
+        intent = (request.query_params.get("intent") or "").strip().lower()
+        if intent in ("plan", "sample"):
+            carried["intent"] = intent
     # Everyone who reaches /start pressed a "start" button, so the app opens on
     # Create account. Without this it opened on "Welcome back / Sign in" and the
     # 21 people who clicked Start in September all stopped there (2026-10-01).

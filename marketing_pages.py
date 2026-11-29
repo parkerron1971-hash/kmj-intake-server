@@ -25,6 +25,7 @@ import html as _html
 import json
 import logging
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -478,7 +479,10 @@ SHARED_CSS = """
   .footer-cols b{display:block;font-family:var(--font-mono, monospace);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);margin-bottom:12px;font-weight:500;}
   .footer-cols a{display:block;color:var(--text-dim);font-size:13px;padding:4px 0;transition:color .15s;}
   .footer-cols a:hover{color:var(--text-primary);}
-  @media (max-width:720px){.footer-cols{grid-template-columns:1fr 1fr;max-width:none;}}
+  /* On a phone the columns take their own row: beside the brand they were
+     squeezed to ~94px, and 1fr can't shrink below its words, so the page
+     scrolled sideways at 390 (M-10 review, 2026-11-28). */
+  @media (max-width:720px){.footer-cols{flex:1 1 100%;grid-template-columns:repeat(2,minmax(0,1fr));max-width:none;}}
   .footer-bottom{max-width:1140px;margin:32px auto 0;padding:16px 28px 0;border-top:1px solid var(--border);font-size:11px;color:var(--text-dim);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;}
 
   /* ─── shared feature mini-visuals ─── */
@@ -5544,6 +5548,7 @@ def render_faq() -> str:
       .faq-body{padding:0 22px 20px;font-size:14.5px;color:var(--text-secondary);line-height:1.65;}
       .faq-body p{margin-bottom:10px;}
       .faq-body p:last-child{margin-bottom:0;}
+      .faq-ctas{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:48px;}
     """
     body = """
 <section class="page-hero">
@@ -5576,7 +5581,7 @@ def render_faq() -> str:
       </details>
       <details class="faq-item" data-g="money">
         <summary>What about pricing?</summary>
-        <div class="faq-body"><p>Starter is __PRICE_STARTER__/month, Professional __PRICE_PRO__, and Solutionist __PRICE_SOL__. Every plan is the whole product; bigger plans add AI headroom, deeper analysis, and room for a team. See the <a href="/compare" style="color:var(--accent);">plan comparison</a> for the side-by-side. Every plan opens with __TRIAL_FREE__, and you can move between tiers or cancel yourself from inside the app.</p></div>
+        <div class="faq-body"><p><strong>For a business</strong>, Starter is __PRICE_STARTER__/month, Professional __PRICE_PRO__, and Solutionist __PRICE_SOL__. Every plan is the whole product; bigger plans add AI headroom, deeper analysis, and room for a team. See the <a href="/compare" style="color:var(--accent);">plan comparison</a> for the side-by-side. Every business plan opens with __TRIAL_FREE__, and you can move between tiers or cancel yourself from inside the app.</p>__CHURCH_PRICES__</div>
       </details>
       <details class="faq-item" data-g="how">
         <summary>How is this different from Notion, HubSpot, or just using ChatGPT?</summary>
@@ -5634,16 +5639,35 @@ def render_faq() -> str:
       </details>
       <details class="faq-item" data-g="money">
         <summary>When can I sign up?</summary>
-        <div class="faq-body"><p>Right now, and you do it yourself. <a href="/start" style="color:var(--accent);">Start your free trial</a>, name your business, and the workspace is built around that kind of business before you have typed anything else. No application, no waiting list, no call to book. If you would rather talk to a person first, <a href="/get-started" style="color:var(--accent);">we're here</a>.</p></div>
+        <div class="faq-body"><p>Right now, and you do it yourself. <a href="/start" style="color:var(--accent);">Start your free trial</a>, name your business, and the workspace is built around that kind of business before you have typed anything else. No application, no waiting list, no call to book. If you would rather talk to a person first, <a href="/get-started" style="color:var(--accent);">we're here</a>.</p>__CHURCH_SIGNUP__</div>
       </details>
     </div>
-    <div style="text-align:center;margin-top:48px;" class="reveal reveal-delay-2">
+    <div class="faq-ctas reveal reveal-delay-2">
       <a class="btn-primary" href="/start">Start your free trial →</a>
+      <a class="btn-secondary" href="/start?for=church&amp;intent=plan">For a church: __CHURCH_GO__ →</a>
     </div>
   </div>
 </section>
 """
-    body = (body.replace("__MARKETING_LADDER__", _marketing_ladder_html())
+    # A church has no free days and no no-card trial, so the FAQ says the
+    # trial only of business plans and gives a church its own answer
+    # (church_site.faq_price_answer, from the same dials as the church pages).
+    import church_site
+    church_go = church_site.CHURCH_CTA
+    next_steps = ("a few questions about your church, then your plan (or a look around a sample church first)"
+                  if church_site._sample_open() else
+                  "a few questions about your church, then your plan")
+    import pricing_config
+    first = (f"Its first {_trial_days()} days are free once it chooses its plan."
+             if pricing_config.church_free_week() and _trial_days() else
+             "Its first month starts the day it chooses its plan.")
+    church_signup = (f'<p>A church <a href="/start?for=church&amp;intent=plan" style="color:var(--accent);">starts here</a>: '
+                     f'{next_steps}. {first} Rather see it with a person first? '
+                     f'<a href="{church_site.DEMO_PATH}" style="color:var(--accent);">Book a demo</a>.</p>')
+    body = (body.replace("__CHURCH_PRICES__", church_site.faq_price_answer())
+                .replace("__CHURCH_SIGNUP__", church_signup)
+                .replace("__CHURCH_GO__", church_go[:1].lower() + church_go[1:])
+                .replace("__MARKETING_LADDER__", _marketing_ladder_html())
                 .replace("__SOCIAL_NETWORKS__", _networks_in_words())
                 .replace("__CHURCH_LOGINS__", _church_logins_in_words() + _church_texts_in_words()))
     return _render_shell(
@@ -6461,7 +6485,16 @@ def render_get_started() -> str:
           throw new Error(t || ('Server ' + res.status));
         }
         msg.classList.add('ok');
-        msg.textContent = "Got it — we'll reply within 24 hours. You don't have to wait on us to start, though: the trial is open right now.";
+        // When we'll answer is the server's to say: the same promise the
+        // email makes (reply_by, support_promise), or the email's own
+        // "within 24 hours" from a server that doesn't send one yet.
+        var got = await res.json().catch(function () { return {}; });
+        var when = got && got.reply_by ? 'by ' + got.reply_by : 'within 24 hours';
+        // A church has no trial (the reply email says the same): its own words.
+        var church = data.role === 'pastor' || data.role === 'ministry_leader';
+        msg.textContent = "Got it — we'll reply " + when + ". " + (church
+          ? "You don't have to wait on us to start, though: your church can sign up right now."
+          : "You don't have to wait on us to start, though: the trial is open right now.");
         form.reset();
         btn.textContent = 'Sent ✓';
       } catch (err) {
@@ -6777,6 +6810,48 @@ class LeadIntakeRequest(BaseModel):
     attribution: Optional[Dict[str, Any]] = None
 
 
+# Who wrote from /get-started as a church (the form's role choices). A church
+# has no free days and no no-card trial (no_card_trial.eligible says
+# "church"), so its reply never promises one (Kevin, 2026-11-28: "remove the
+# Start free / 7-day trial things"). Pinned by
+# __tests__/test_church_pages_no_trial.py.
+LEAD_CHURCH_ROLES = frozenset({"pastor", "ministry_leader"})
+
+
+def _lead_reply_for(role: Optional[str], subject: str, body: str) -> tuple:
+    """The lead reply's (subject, body) by who wrote. Everyone but a church
+    gets them exactly as the template built them. A church (the form's
+    Pastor and Ministry Leader) gets "We got your note", and the template's
+    trial paragraph and Start-your-free-trial button swapped for sign-up
+    words for a church. It rewrites the built body rather than the
+    template, so the template's other lines (the reply-time sentence the
+    support desk owns) stay theirs."""
+    if (role or "").strip().lower() not in LEAD_CHURCH_ROLES:
+        return subject, body
+    import church_site
+    import pricing_config
+    go = church_site.CHURCH_CTA
+    demo = (f'<a href="https://mysolutionist.app{church_site.DEMO_PATH}" style="color:#1D63E6;">book a demo</a>')
+    if church_site._sample_open():
+        how = ("Choose your church's plan when you're ready, look around a sample church that is "
+               f"already set up, or {demo} and one of us will show you around.")
+    else:
+        how = f"Choose your church's plan when you're ready, or {demo} and one of us will show you around."
+    first = (f"The first {_trial_days()} days are free once you choose a plan."
+             if pricing_config.church_free_week() and _trial_days() else
+             "Your first month starts the day you choose your plan.")
+    start = f"One thing worth saying now: <strong>you don't have to wait on us to start.</strong> {how} {first}"
+    body = _LEAD_TRIAL_P.sub(lambda m: m.group(1) + start + "</p>", body, count=1)
+    body = _LEAD_TRIAL_BUTTON.sub(
+        lambda m: f'<a href="https://mysolutionist.app/start?for=church&amp;intent=plan"{m.group(1)}>{go} &rarr;</a>', body, count=1)
+    return "We got your note", body
+
+
+# The template's trial paragraph and its button, as _lead_reply_for finds them.
+_LEAD_TRIAL_P = re.compile(r'(<p[^>]*>)One thing worth saying now:.*?</p>', re.S)
+_LEAD_TRIAL_BUTTON = re.compile(r'<a href="https://mysolutionist\.app/start"([^>]*)>Start your free trial &rarr;</a>')
+
+
 async def handle_lead_intake(req: LeadIntakeRequest,
                              request: Any = None,
                              background_tasks: Any = None) -> Dict[str, Any]:
@@ -6936,6 +7011,8 @@ async def handle_lead_intake(req: LeadIntakeRequest,
 <p style="font-size:14px;color:#666;margin-top:18px;">Either way, just reply to this email. It comes straight to the team.</p>
 <p style="margin-top:24px;font-size:14px;color:#444;">Talk soon,<br><strong>The Solutionist Team</strong><br>The Solutionist System LLC</p>
 </body></html>"""
+        # A church never hears "trial" (_lead_reply_for); everyone else, word for word.
+        lead_subject, lead_body = _lead_reply_for(role, lead_subject, lead_body)
         try:
             await send_via_resend(
                 to_email=email, to_name=name,
