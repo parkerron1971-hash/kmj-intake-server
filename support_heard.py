@@ -18,8 +18,10 @@ hours and have not been heard yet. For each one, exactly once:
      the operator's address when the team is empty), with the business
      name, its plan and church or practitioner, how urgent it looks, and the
      promised time.
-  3. THE OWNER'S PHONE, for a blocker or high one, or a money or account
-     topic: the existing owner alert (dev_alerts, source "support").
+  3. PHONES, for a blocker or high one, or a money or account topic: the
+     owner alert (dev_alerts, source "support") and, for blocker or high,
+     the support team's own phones. Only a blocker pages at night and on
+     Sundays; the rest ring in normal hours only (_push_owner).
 
 "Exactly once" is a claim: the triage row's acknowledged_at is set by a
 PATCH that only matches while it is still null, so two replicas or two
