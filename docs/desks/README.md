@@ -47,6 +47,18 @@ give it.
 The same rule is in `CLAUDE.md`; each playbook's "How to check work"
 lists the files to run.
 
+## Chief impact (every desk)
+
+A PR on any desk that adds or changes something a user can do teaches
+Chief (a verb, prompt text, or a church skill) or says why not, on its own
+line in the PR description: `Chief impact: <verbs/prompt updated> | not
+needed because <reason>`. CI checks the routes: a new write route a
+signed-in login can call fails `__tests__/test_chief_impact.py` until
+`chief_impact.json` maps it to a Chief verb or gives the reason Chief
+should never do it under `not_for_chief`. A domain desk writes the verb with
+the chief desk (the chief playbook, section 6). The full rule is in
+`CLAUDE.md`, "Chief impact".
+
 ## How KAI uses these
 
 When KAI (the owner's orchestrator in Solution Space) opens a Claude Code

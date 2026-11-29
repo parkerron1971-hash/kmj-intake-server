@@ -98,6 +98,26 @@ three build sessions run at a time. Features switch on on Thursdays.
   invisible to every other session (the 2026-09-30 security audit sat
   uncommitted for days because of exactly this).
 
+## Chief impact (every PR, Claude Code and Codex)
+
+Kevin, 2026-11-28: "Any changes we do in the system, Chief needs to be
+aware of, at all times." M-7 and M-8 shipped routes a pastor uses every
+week, and Chief had no verb for either.
+
+- **A PR that adds or changes something a user can do teaches Chief** (a
+  verb, prompt text, or a church skill) **or says why not.** The PR
+  description says which, on its own line: `Chief impact: <verbs/prompt
+  updated> | not needed because <reason>`.
+- **CI holds the routes to it** (`__tests__/test_chief_impact.py`): every
+  write route a signed-in login can call is in `chief_impact.json`, either
+  under `verbs` (its Chief verb) or under `not_for_chief` with a reason.
+  Today's gaps are listed there and only shrink; a new route never goes in
+  them. The report: `python scripts/chief_impact_tool.py report`.
+- The check can't see a screen writing straight to Supabase or a new
+  choice on an old route. The rule still covers both.
+- Chief reads the What's New list every turn (`chief_whats_new.py`), so a
+  user-facing change also needs its What's New entry.
+
 ## Local test load (every session, Claude Code and Codex)
 
 Kevin's PC runs several sessions at once and is short on memory; CI is
