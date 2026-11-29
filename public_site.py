@@ -7634,6 +7634,9 @@ async def public_book_a_call(request: Request):
     import support_calls
     kind = (request.query_params.get("type") or "")[:20]
     target = await asyncio.to_thread(support_calls.redirect_target, kind)
+    if not target:
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(support_calls.soon_page(kind))
     return RedirectResponse(target, status_code=302)
 
 # Arc 18 — desktop download page + login convenience redirect.

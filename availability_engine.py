@@ -486,8 +486,13 @@ def compute_slots(
     # Open-default window for emission
     open_start_hr, open_end_hr = (open_default_window or (0, 24))
     is_open = is_open_default(av)
+    # TimeRange takes HH:MM up to 23:59, so the whole day's end is written
+    # 23:59: "24:00" raised, every offering of a business with no hours set
+    # came back with no times at all (the widget swallowed the error), from
+    # June until the Book a call setup found it (2026-11-29).
+    open_end = "23:59" if open_end_hr >= 24 else f"{open_end_hr:02d}:00"
     open_default_ranges = (
-        [TimeRange(start=f"{open_start_hr:02d}:00", end=f"{open_end_hr:02d}:00")]
+        [TimeRange(start=f"{open_start_hr:02d}:00", end=open_end)]
         if is_open
         else None
     )
