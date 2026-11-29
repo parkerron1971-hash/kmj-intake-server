@@ -106,13 +106,18 @@ PARSED = {"from_email": PASTOR, "from_name": "Pastor Sam", "subject": "Why was m
           "raw_text": "Hi, <b>my</b> card was charged twice.", "message_id": "msg-123"}
 
 
-def test_each_person_gets_a_copy_that_replies_to_the_writer(monkeypatch):
+def test_each_person_gets_a_copy_that_says_answer_in_mission_control(monkeypatch):
     _team(monkeypatch, [{"email": "helper@gmail.com"}])
     sent = _sends(monkeypatch)
     n = asyncio.run(fwd.forward(PARSED, "info@mysolutionist.app", "row-1"))
     assert n == 2 and [m["to_email"] for m in sent] == [platform_addresses.FOUNDER_FALLBACK_EMAIL.lower(), "helper@gmail.com"]
     for m in sent:
-        assert m["reply_to"] == PASTOR
+        # M-11 re-check D5: Reply-To is info@, never the writer, so an emailed
+        # reply can't show the replier's own mailbox; and the first line says
+        # to answer in Mission Control, the same line as the team's alert
+        assert m["reply_to"] == "info@mysolutionist.app"
+        assert m["body"].index(fwd.REPLY_LINE) < m["body"].index("New mail to info@")
+        assert f'href="{fwd.MISSION_CONTROL_URL}"' in m["body"]
         assert m["subject"] == "[info@] Why was my card charged?"
         assert m["idempotency_key"] == f"inbox-forward/msg-123/{m['to_email']}"      # a retried webhook sends nothing new
         assert "Pastor Sam" in m["body"] and "&lt;b&gt;my&lt;/b&gt;" in m["body"]       # the writer's text, escaped
@@ -172,7 +177,7 @@ def test_the_inbound_webhook_forwards_mail_to_info(monkeypatch):
     out = asyncio.run(run())
     assert out["status"] == "platform_inbox" and out["id"] == "row-9"
     assert {m["to_email"] for m in sent} == {platform_addresses.FOUNDER_FALLBACK_EMAIL.lower(), "helper@gmail.com"}
-    assert all(m["reply_to"] == PASTOR for m in sent)
+    assert all(m["reply_to"] == "info@mysolutionist.app" for m in sent)
 
 
 def test_nothing_the_writer_controls_becomes_markup_in_the_copy(monkeypatch):
@@ -188,6 +193,24 @@ def test_nothing_the_writer_controls_becomes_markup_in_the_copy(monkeypatch):
     assert 'href="https://evil.example"' not in body and "<img" not in body and "<script" not in body
     assert body.count("&lt;a href=&quot;https://evil.example&quot;&gt;Kevin&lt;/a&gt;") == 2   # header and footer, escaped
     assert "&lt;img src=x onerror=alert(1)&gt;" in body and "&lt;script&gt;x()&lt;/script&gt;" in body
-    # the only links in the copy are ours: the writer's own mailto
+    # the only links in the copy are ours: Mission Control and the writer's own mailto
     import re
-    assert re.findall(r'href="([^"]+)"', body) == [f"mailto:{PASTOR}"]
+    assert re.findall(r'href="([^"]+)"', body) == [fwd.MISSION_CONTROL_URL, f"mailto:{PASTOR}"]
+
+
+@pytest.mark.parametrize("subject", ["Re: [info@] Why was my card charged?", "RE: [INFO@] x", "Fwd: [support@] x", "[billing@] x"])
+def test_a_copy_coming_back_is_never_copied_again(subject):
+    # A staff member answering a copy by email: it lands at info@ (the copy's
+    # Reply-To) with the tag still in the subject.
+    assert not fwd.should_forward("info@mysolutionist.app", "helper@gmail.com", subject)
+
+
+def test_mail_from_one_of_the_people_we_copy_is_not_copied_back(monkeypatch):
+    # A reply from Kevin's own mailbox or a team member's lands at info@ with
+    # a fresh subject: it stays in the inbox and goes to nobody.
+    _team(monkeypatch, [{"email": "helper@gmail.com"}])
+    sent = _sends(monkeypatch)
+    for sender in (platform_addresses.FOUNDER_FALLBACK_EMAIL, "Helper@Gmail.com"):
+        reply = dict(PARSED, from_email=sender, subject="About your card", message_id=f"m-{sender}")
+        assert asyncio.run(fwd.forward(reply, "info@mysolutionist.app", "row-3")) == 0
+    assert sent == []

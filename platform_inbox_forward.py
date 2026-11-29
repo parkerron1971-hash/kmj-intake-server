@@ -17,12 +17,17 @@ support, billing) that lands in the inbox is also emailed, once, to:
     desk's team list; read leniently, so before that table exists the owner
     alone hears).
 
-The copy's Reply-To is the person who wrote, Kevin's rule for team mail
-(2026-11-28: "replies go to the church, not info@"), so answering is one
-Reply. The message stays in Mission Control's inbox as before.
+The copy opens with "Reply from Mission Control so it comes from info@ and
+stays on the ticket" and a link (M-11 re-check D5, the same line as the
+support team's new-ticket alert in #2147). Its Reply-To is info@, so an
+emailed reply never shows the replier's own mailbox (Kevin's Gmail), which
+#2152 hides everywhere else; such a reply lands back in Mission Control's
+inbox. The message stays in Mission Control's inbox as before.
 
-Never a loop: no copy goes to a FORWARD_LOCALS address at the inbound domain,
-and nothing our own domain sent, a bounce or an auto-sender is copied.
+Never a loop: no copy goes to a FORWARD_LOCALS address at the inbound domain;
+nothing our own domain sent, a bounce or an auto-sender is copied; a subject
+carrying a copy's tag ("Re: [info@] ...") is never copied again; and mail
+from one of the people we copy (a reply that landed at info@) isn't either.
 Exactly once per message: Resend's idempotency key is the message's id (or
 the stored row's) plus the recipient, so a retried inbound webhook can't send
 a second copy. Never in the way: it runs after the message is stored, in the
@@ -40,11 +45,17 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
+import platform_addresses
+
 logger = logging.getLogger("platform_inbox_forward")
 
 FORWARD_LOCALS = ("info", "support", "billing")
 _AUTO_SENDERS = ("noreply", "no-reply", "donotreply", "do-not-reply", "mailer-daemon", "postmaster", "bounce", "bounces")
 _PLATFORM_DOMAIN = "mysolutionist.app"
+# The first line of every copy (M-11 re-check D5): the same sentence and link
+# as the support team's new-ticket alert (support_heard, #2147).
+REPLY_LINE = "Reply from Mission Control so it comes from info@ and stays on the ticket"
+MISSION_CONTROL_URL = "https://system.mysolutionist.app/?view=platform-support"
 _TASKS: set = set()
 _BODY_CAP = 20_000
 
@@ -82,7 +93,8 @@ def should_forward(to_address: str, from_email: str, subject: str = "") -> bool:
         return False
     if _local_of(sender) in _AUTO_SENDERS:
         return False
-    if (subject or "").startswith("[info@]") or (subject or "").startswith("[support@]"):
+    # a copy coming back ("Re: [info@] ...", "Fwd: [support@] ..."): never again
+    if any(f"[{local}@]" in (subject or "").lower() for local in FORWARD_LOCALS):
         return False
     return True
 
@@ -131,14 +143,17 @@ def _copy(parsed: Dict[str, Any], to_address: str) -> Dict[str, str]:
     body = (
         '<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;color:#222;padding:20px;'
         'max-width:640px;margin:0 auto;background:#fff;line-height:1.6;">'
+        f'<p style="font-size:14px;font-weight:600;margin:0 0 4px;">{REPLY_LINE}</p>'
+        f'<p style="margin:0 0 18px;"><a href="{MISSION_CONTROL_URL}" style="color:#1D63E6;font-weight:600;">'
+        'Open Mission Control</a></p>'
         f'<p style="font-size:13px;color:#666;margin:0 0 4px;">New mail to {local}@ from</p>'
         f'<p style="font-size:16px;font-weight:600;margin:0 0 14px;">{_html.escape(who) + " · " if who else ""}'
         f'<a href="mailto:{_html.escape(sender)}">{_html.escape(sender)}</a></p>'
         f'<p style="font-size:15px;font-weight:600;margin:0 0 8px;">{_html.escape(subject)}</p>'
         '<div style="white-space:pre-wrap;font-size:14px;padding:14px;background:#f5f5f7;border-radius:8px;">'
         f'{_html.escape(text) or "(no text)"}</div>'
-        f'<p style="font-size:13px;color:#666;margin-top:16px;">Reply to this email and your answer goes to {by}, '
-        'from your own mailbox. It is also in Mission Control&rsquo;s inbox.</p>'
+        f'<p style="font-size:13px;color:#666;margin-top:16px;">From {by}. Replying to this email goes to info@, '
+        'not to them: answer in Mission Control.</p>'
         '</body></html>')
     return {"subject": f"[{local}@] {subject}"[:240], "body": body}
 
@@ -152,6 +167,11 @@ async def forward(parsed: Dict[str, Any], to_address: str, row_id: Optional[str]
         sent = 0
         async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as client:
             people = await recipients(client)
+        if (parsed.get("from_email") or "").strip().lower() in people:
+            # one of the people we copy wrote it (a reply that landed at
+            # info@): it is in the inbox; copying it back would loop
+            logger.info(f"[inbox-forward] row={row_id} from a recipient, not copied")
+            return 0
         for to in people:
             try:
                 await send_via_resend(
@@ -159,7 +179,11 @@ async def forward(parsed: Dict[str, Any], to_address: str, row_id: Optional[str]
                     from_email=os.environ.get("RESEND_FROM_EMAIL") or "noreply@mysolutionist.app",
                     from_name="Solutionist inbox",
                     subject=mail["subject"], body=mail["body"],
-                    reply_to=(parsed.get("from_email") or None),
+                    # info@, never the writer: an emailed reply from a copy would
+                    # show the replier's own mailbox (Kevin's Gmail), which #2152
+                    # hides everywhere else (M-11 re-check D5). It lands back in
+                    # Mission Control's inbox, and the guard above never copies it.
+                    reply_to=platform_addresses.public_contact_email(),
                     idempotency_key=(f"inbox-forward/{key_base}/{to}"[:250] if key_base else None),
                 )
                 sent += 1
