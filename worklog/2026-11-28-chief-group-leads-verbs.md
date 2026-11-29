@@ -17,3 +17,23 @@ missions, the read tools, the turn's line, one inverse). Checks:
 `__tests__/test_chief_group_leads.py` (16) through the page's real routes at
 the three-church fixture; with the page's gate bypassed on purpose, three of
 them failed.
+
+2026-11-29, the cross-review (kai/reviews/M-9-review.md), M1:
+- "Asked what you can do with roles and leaders, name the group leaders too."
+  moved out of the shared, cached leaders line in `chief_prompt.py` into
+  `chief_group_leads.BLOCK`. The block is the uncached tail and shows only
+  where the verbs are on. The shared line keeps "without it, say where
+  they're set".
+- The answer check's list of what Chief can do
+  (`chief_truth.actions_capability`) now respects per-church switches. A
+  handler carrying `open_here(business_id)` is listed only where that says
+  yes. Off, can't tell, or a failing switch leaves the verb out.
+  - `chief_group_leads.open_here` checks both switches (CHIEF_GROUP_LEADS
+    and the page's GROUP_LEADS) and never reads: owner mode uses
+    `member_asks.platform_church_kept`, which the turn's own block filled.
+  - Both call sites (the early sentence check and the full review) pass the
+    turn's business id.
+  - A verb without the attribute is listed as before.
+- S6: the job-description comment in `action_inverse.py` is back above its
+  own entry.
+- Three new tests in `test_chief_group_leads.py`.

@@ -128,6 +128,24 @@ def church_open(business_id: Any) -> bool:
         return False
 
 
+def open_here(business_id: Any) -> bool:
+    """For the answer check's list of what Chief can do (chief_truth.actions_capability, the M-9 review's M1):
+    whether these verbs are on at this church, both switches, without a read. The turn's block already asked
+    (member_asks keeps the answer ten minutes), and the check runs inside a streaming turn. Can't tell is no,
+    so "I can name a group's leader" is never backed at a church where the verbs are off."""
+    def _on(m: str) -> bool:
+        if m == "on":
+            return True
+        if m != "owner":
+            return False
+        import member_asks
+        return member_asks.platform_church_kept(business_id) is True
+    try:
+        return bool(business_id) and _on(mode()) and _on(_cgl().mode())
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
 def _tainted() -> bool:
     try:
         from chief_of_staff import untrusted_taint
@@ -436,6 +454,7 @@ def _handler(atype: str):
         return await _run(atype, biz, action or {})
     handle.__name__ = f"handle_{atype}"
     handle.__qualname__ = handle.__name__
+    handle.open_here = open_here     # the answer check lists the verb only where this says yes
     return handle
 
 
@@ -455,7 +474,8 @@ BLOCK = (
     '[ACTION:{"type":"set_group_answers_to","group":"Parking Team","person":"Pastor James"}] — someone holding a '
     'role here; "nobody" clears it. No note; undo puts it back.\n'
     "Who may is the page's: the pastor, an admin or whoever looks after groups names leaders and who a group answers "
-    "to; a group's own lead adds co-leaders only. Say what the receipt says, and who got the note.\n")
+    "to; a group's own lead adds co-leaders only. Say what the receipt says, and who got the note. Asked what you "
+    "can do with roles and leaders, name the group leaders too.\n")
 
 
 def turn_line(business: Dict[str, Any], user_id: Any) -> str:

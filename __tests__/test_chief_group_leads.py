@@ -265,6 +265,65 @@ def test_the_leaders_prompt_names_group_leaders_and_points_at_the_block():
     src = inspect.getsource(chief_prompt._build_system_prompt)
     line = next(ln for ln in src.splitlines() if "A group's own leaders sit on its one leader row" in ln)
     for words in ("its lead", "co-leaders", "the one person the group answers to", "Everyone who leads",
-                  "GROUP LEADERS block when it is in this turn", "name the group leaders too"):
+                  "GROUP LEADERS block when it is in this turn", "without it, say where they're set"):
         assert words in line, words
     assert cgv.BLOCK.startswith("GROUP LEADERS"), "the block the line points at"
+    # The M-9 review's M1: the shared line reaches every church, the verbs only Love City. "Name the group
+    # leaders too" is said only where the verbs are on: in the block, the uncached tail.
+    assert "name the group leaders too" not in line
+    assert "name the group leaders too" in cgv.BLOCK
+
+
+def test_the_verbs_are_open_only_where_both_switches_are_and_never_read(monkeypatch):
+    """open_here is the answer check's question (chief_truth.actions_capability). It never reads: owner mode is
+    the kept answer from the turn's own block, and nothing kept is a no."""
+    import member_asks
+    kept = {LC: True}
+    monkeypatch.setattr(member_asks, "platform_church_kept", lambda bid: kept.get(bid))
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: pytest.fail("open_here must not read"))
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "on")
+    assert cgv.open_here(LC) and cgv.open_here(GRACE)
+    assert not cgv.open_here("") and not cgv.open_here(None)
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "owner")
+    assert cgv.open_here(LC) and not cgv.open_here(GRACE)
+    kept.clear()
+    assert not cgv.open_here(LC), "not kept is a no, never a guess"
+    kept[LC] = True
+    monkeypatch.setenv("GROUP_LEADS", "off")
+    assert not cgv.open_here(LC), "the page's own switch"
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "off")
+    assert not cgv.open_here(LC)
+    assert all(cgv.HANDLERS[v].open_here is cgv.open_here for v in cgv.VERBS)
+
+
+def test_the_answer_check_backs_an_offer_only_where_the_verbs_are_on(monkeypatch):
+    """M1: "I can name a group's leader" was backed at every church, because the answer check's list named every
+    verb in ACTION_HANDLERS. Now a verb whose handler carries open_here is listed only where it says yes."""
+    import chief_truth
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church_kept", lambda bid: True if bid == LC else None)
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "owner")
+    draft = "I can name a group's leader or add a co-leader to the group, and they get a note."
+    hs = {v: cgv.HANDLERS[v] for v in cgv.VERBS}
+    here = chief_truth.actions_capability(draft, handlers=hs, business_id=LC)
+    assert "set_group_lead" in here and "add_group_co_leader" in here
+    assert chief_truth.actions_capability(draft, handlers=hs, business_id=GRACE) == ""
+    assert chief_truth.actions_capability(draft, handlers=hs) == "", "no church named: can't tell is off"
+
+    def broken(_bid):
+        raise RuntimeError("no switch")
+
+    async def plain(client, biz, action):
+        return {}
+
+    def gated(client, biz, action):
+        return {}
+
+    gated.open_here = broken
+    both = {"set_group_lead": gated, "add_group_co_leader": plain}
+    text = chief_truth.actions_capability(draft, handlers=both, business_id=LC)
+    assert "add_group_co_leader" in text, "a verb with no switch is listed as before"
+    assert "set_group_lead" not in text, "a switch that fails is off"

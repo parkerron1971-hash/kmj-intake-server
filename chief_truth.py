@@ -444,9 +444,24 @@ def _capability_terms(text):
     return {_cap_stem(w) for w in _words(text) if len(w) > 2 and w not in _CAPABILITY_STOP}
 
 
-def actions_capability(reply, scope=None, *, handlers=None):
+def _switched_off(handler, business_id) -> bool:
+    """A verb behind a per-church switch carries `open_here(business_id)` on its handler (chief_group_leads,
+    chief_sunday_hub). The M-9 review's M1/M2: this list named every verb in ACTION_HANDLERS, so at a church
+    where a verb is off, "I can name a group's leader" was backed and the tag then failed "isn't switched on for
+    this church yet". Off, or can't tell, leaves the verb out; a verb without the attribute is listed as before."""
+    gate = getattr(handler, 'open_here', None)
+    if gate is None:
+        return False
+    try:
+        return not gate(business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return True
+
+
+def actions_capability(reply, scope=None, *, handlers=None, business_id=None):
     """A capability source: the actions this login may use that the draft's words point at, with what each
-    does. '' when none do. `scope` is the login's lane (chief_areas.TURN; None is every action)."""
+    does. '' when none do. `scope` is the login's lane (chief_areas.TURN; None is every action);
+    `business_id` is the turn's church, for the verbs behind a per-church switch (_switched_off)."""
     try:
         import action_registry
         import chief_areas
@@ -468,6 +483,8 @@ def actions_capability(reply, scope=None, *, handlers=None):
             if not named and len(hits) < 3:
                 continue
             if chief_areas.refusal(verb, {}, scope) is not None:
+                continue
+            if _switched_off(handlers[verb], business_id):
                 continue
             scored.append((-(len(hits) + 2 * len(named)), verb, why))
         scored.sort()
@@ -3040,7 +3057,7 @@ def _offer_only(sentence):
         or _weather_assertions(s))
 
 
-def _early_capability(sentence):
+def _early_capability(sentence, business_id=None):
     """The list of actions for the early check, for a sentence that only says what Chief can do (Kevin's call,
     2026-11-28: "For a leader role, I can ask the person." was not_supported early, because the list was only
     ever given to the full review, so the rest of the answer waited 4-5 s for it). None otherwise."""
@@ -3048,7 +3065,7 @@ def _early_capability(sentence):
         return None
     try:
         import chief_areas
-        text = actions_capability(sentence, chief_areas.TURN.get())
+        text = actions_capability(sentence, chief_areas.TURN.get(), business_id=business_id)
     except Exception:  # noqa: BLE001 — no list is today's early check
         return None
     return {'kind': 'capability', 'complete': True, 'text': text} if text else None
@@ -3141,7 +3158,7 @@ async def _review_stream_prefix(client, prefix, *, sources, message, business_id
         return False
     sentence = sentences[-1]
     preceding = ' '.join(sentences[:-1])
-    capability = _early_capability(sentence)
+    capability = _early_capability(sentence, business_id)
     sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
     if sources is None and capability is None:
         return False
@@ -3309,7 +3326,7 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
                                         'text': computer_capability(((ctx or {}).get('business') or {}).get('id'))}
     try:
         import chief_areas
-        _can = actions_capability(reply, chief_areas.TURN.get())
+        _can = actions_capability(reply, chief_areas.TURN.get(), business_id=business_id)
     except Exception:  # noqa: BLE001
         _can = ''
     if _can:
