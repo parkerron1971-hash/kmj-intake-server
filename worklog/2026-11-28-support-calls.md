@@ -22,3 +22,13 @@ feature's own confirmation with a calendar file. Owner endpoints:
 the four call types, one seat per person with hours),
 `PUT /platform/support/team/{id}/hours`. Tests:
 `__tests__/test_support_calls.py`; the booking and availability suites pass.
+
+**After the M-11 review (Kevin's decisions).** Questions before you sign up is
+now **Book a demo** (key `demo`; `?type=before` still lands on it), the way a
+church inside the sample church reaches a person. Platform staff
+(`support_staff.require_support`, the same file as kmj-intake-server#2143,
+byte-identical so neither PR needs the other) see the status, the bookings
+list (`GET /platform/support/calls/bookings`) and set their OWN hours; setup
+and anyone else's hours stay the owner's. Review nits: settings written by
+key (`business_settings.merge`, under availability), the email task kept
+until done. No new switches.

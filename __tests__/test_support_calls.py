@@ -178,3 +178,76 @@ def test_the_owner_endpoints_are_shut(method, path):
     app.include_router(sc.router)
     r = TestClient(app).request(method, path, json={"weekly": {}})
     assert r.status_code in (401, 403), r.text
+
+
+# ─── platform staff (Kevin, 2026-11-28) ─────────────────────────────
+
+def _routes_using(dep):
+    out = set()
+    for r in sc.router.routes:
+        deps = getattr(getattr(r, "dependant", None), "dependencies", [])
+        if any(d.call is dep for d in deps):
+            out |= {f"{m} {r.path}" for m in r.methods}
+    return out
+
+
+def test_staff_reach_bookings_status_and_hours_but_not_setup():
+    import support_staff
+    assert _routes_using(support_staff.require_support) == {
+        "GET /platform/support/calls",
+        "GET /platform/support/calls/bookings",
+        "PUT /platform/support/team/{person_id}/hours",
+    }
+    assert "POST /platform/support/calls/setup" in _routes_using(sc.require_owner)
+
+
+def _staff_client(monkeypatch):
+    import auth_supabase
+    import support_staff
+    row = {"id": "33333333-3333-3333-3333-333333333333", "name": "Dana",
+           "email": "helper@example.com", "active": True}
+    monkeypatch.setattr(support_staff, "staff_row", lambda e: row if e == row["email"] else None)
+    app = FastAPI()
+    app.include_router(sc.router)
+    app.dependency_overrides[auth_supabase.require_user] = lambda: auth_supabase.AuthedUser(
+        id="u-2", email="helper@example.com", role="authenticated")
+    return TestClient(app), row
+
+
+def test_staff_set_their_own_hours_only(monkeypatch):
+    import sb_clients
+    client, row = _staff_client(monkeypatch)
+    writes = []
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda p, **k: [{"id": row["id"]}])
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b, **k: writes.append((p, b)))
+    hours = {"weekly": {"mon": [{"start": "09:00", "end": "12:00"}]}}
+    assert client.put(f"/platform/support/team/{row['id']}/hours", json=hours).status_code == 200
+    assert client.put(f"/platform/support/team/{PLATFORM}/hours", json=hours).status_code == 403
+    assert len(writes) == 1 and row["id"] in writes[0][0]
+    assert client.post("/platform/support/calls/setup").status_code == 403
+
+
+def test_the_bookings_list_shows_whats_coming(monkeypatch):
+    import sb_clients
+    client, _ = _staff_client(monkeypatch)
+    monkeypatch.setattr(sc, "platform_business_id", lambda: PLATFORM)
+    soon = datetime.now(timezone.utc).replace(microsecond=0)
+    from datetime import timedelta as td
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda p, **k: [
+        {"id": "b2", "data": {"appointment_at": (soon + td(days=2)).isoformat(), "customer_name": "B",
+                              "service_name_at_booking": "Book a demo", "support_person_name": "Kevin"}},
+        {"id": "b1", "data": {"appointment_at": (soon + td(hours=3)).isoformat(), "customer_name": "A",
+                              "service_name_at_booking": "Onboarding call"}},
+        {"id": "old", "data": {"appointment_at": (soon - td(days=2)).isoformat()}},
+    ])
+    got = client.get("/platform/support/calls/bookings").json()["bookings"]
+    assert [b["id"] for b in got] == ["b1", "b2"]
+    assert got[1]["with"] == "Kevin" and got[1]["call"] == "Book a demo"
+
+
+def test_the_staff_check_is_the_same_file_as_the_support_team_change():
+    """support_staff.py ships in two PRs (support team, and this one) so
+    neither depends on the other's code. They must stay byte-identical, or
+    the second merge conflicts; this pins the shape both rely on."""
+    import support_staff
+    assert hasattr(support_staff, "require_support") and hasattr(support_staff, "SupportUser")

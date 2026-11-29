@@ -55,6 +55,7 @@ from pydantic import BaseModel
 
 import sb_clients
 from lead_admin import require_owner
+from support_staff import SupportUser, require_support
 
 logger = logging.getLogger("support_calls")
 
@@ -352,7 +353,11 @@ class HoursBody(BaseModel):
 
 
 @router.put("/platform/support/team/{person_id}/hours")
-async def set_person_hours(person_id: str, body: HoursBody, _owner=Depends(require_owner)):
+async def set_person_hours(person_id: str, body: HoursBody,
+                           who: SupportUser = Depends(require_support)):
+    """The owner sets anyone's hours; a support person sets their own."""
+    if not who.is_owner and str((who.person or {}).get("id")) != str(person_id):
+        raise HTTPException(403, "You can set your own hours. Kevin sets everyone else's.")
     try:
         hours = clean_hours(body.model_dump())
     except ValueError as e:
@@ -416,8 +421,48 @@ def status() -> Dict[str, Any]:
 
 
 @router.get("/platform/support/calls")
-async def get_calls_status(_owner=Depends(require_owner)):
-    return status()
+async def get_calls_status(who: SupportUser = Depends(require_support)):
+    """Status, links and hours. Setup stays the owner's (can_set_up)."""
+    return {**status(), "can_set_up": who.is_owner,
+            "me": (who.person or {}).get("id")}
+
+
+@router.get("/platform/support/calls/bookings")
+async def get_call_bookings(_who: SupportUser = Depends(require_support)):
+    """The calls booked from today on, soonest first: when, which call, who
+    booked and how to reach them, what they wrote, and who has it."""
+    pid = platform_business_id()
+    if not pid:
+        return {"ok": True, "bookings": []}
+    from availability_engine import booking_window_filter
+    today = date.today()
+    rows = sb_clients.sb_get_as_service(
+        f"/module_entries?business_id=eq.{pid}&status=eq.active"
+        f"&{booking_window_filter(today - timedelta(days=1), today + timedelta(days=60))}"
+        "&select=id,appointment_at,data&limit=500")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "Couldn't read the calls. Try again.")
+    now = datetime.now(timezone.utc)
+    out = []
+    for r in rows:
+        d = r.get("data") or {}
+        start = _parse(d.get("appointment_at") or r.get("appointment_at"))
+        if not start or start < now - timedelta(hours=1):
+            continue
+        out.append({
+            "id": r.get("id"),
+            "starts_at": start.isoformat(),
+            "when": _when(start),
+            "call": d.get("service_name_at_booking") or d.get("offering_name") or "A call",
+            "minutes": d.get("duration_min_at_booking"),
+            "name": d.get("customer_name") or d.get("name"),
+            "email": d.get("customer_email") or d.get("email"),
+            "notes": str(d.get("notes") or d.get("message") or "")[:1000],
+            "with": d.get("support_person_name"),
+            "with_id": d.get("support_person_id"),
+        })
+    out.sort(key=lambda b: b["starts_at"])
+    return {"ok": True, "bookings": out}
 
 
 @router.post("/platform/support/calls/setup")
