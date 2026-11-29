@@ -98,7 +98,18 @@ def enabled() -> bool:
 
 
 def platform_business_id() -> Optional[str]:
-    """Solutionist's own business, when it can be told; None otherwise."""
+    """Solutionist's own business, when it can be told; None otherwise.
+
+    PLATFORM_BUSINESS_ID first: the server's own setting, no read at all.
+    The seams below run inside the booking widget's async handlers, where
+    platform_suite's sync lookup won't read on the event loop and answers
+    "unknown" until a refresh lands; free_slots then left the times
+    unfiltered and the booking page offered every hour of every day
+    (2026-11-29, caught within minutes, nothing booked). The lookup stays
+    the fallback for a server without the setting."""
+    env = (os.environ.get("PLATFORM_BUSINESS_ID") or "").strip()
+    if re.fullmatch(r"[0-9a-fA-F-]{36}", env):
+        return env.lower()
     try:
         import platform_suite
         verdict, row = platform_suite.books_business()

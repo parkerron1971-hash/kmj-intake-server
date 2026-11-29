@@ -362,3 +362,42 @@ def test_the_staff_check_is_the_same_file_as_the_support_team_change():
     import support_staff
     assert hasattr(support_staff, "require_support") and hasattr(support_staff, "SupportUser")
     assert hasattr(support_staff, "confirmed_email") and hasattr(support_staff, "staff_for")
+
+
+# ─── the platform business inside an async handler (2026-11-29) ──────
+# The booking widget runs these seams on the event loop, where
+# platform_suite's lookup answers "unknown" instead of reading. The page
+# then offered every hour of every day. PLATFORM_BUSINESS_ID is read first.
+
+def _unknown_lookup(monkeypatch):
+    import platform_suite
+    monkeypatch.setattr(platform_suite, "books_business",
+                        lambda *a, **k: (platform_suite.UNKNOWN, None))
+
+
+def test_the_setting_names_the_platform_business_without_a_lookup(monkeypatch):
+    _unknown_lookup(monkeypatch)
+    monkeypatch.setenv("PLATFORM_BUSINESS_ID", PLATFORM)
+    assert sc.platform_business_id() == PLATFORM
+    assert sc.applies({"id": PLATFORM})
+    assert not sc.applies({"id": "22222222-2222-2222-2222-222222222222"})
+    monkeypatch.setenv("PLATFORM_BUSINESS_ID", "not-an-id")
+    assert sc.platform_business_id() is None          # falls back to the lookup (unknown here)
+
+
+def test_free_slots_keeps_only_the_team_hours_when_the_lookup_cannot_read(monkeypatch):
+    _unknown_lookup(monkeypatch)
+    monkeypatch.setenv("PLATFORM_BUSINESS_ID", PLATFORM)
+    hours = {"timezone": "America/New_York",
+             "weekly": {d: [{"start": "10:00", "end": "16:00"}] for d in ("mon", "tue", "wed", "thu", "fri")}}
+    monkeypatch.setattr(sc, "team_with_hours", lambda: [{"id": "k", "name": "Kevin", "hours": hours}])
+    monkeypatch.setattr(sc, "person_calls", lambda *a, **k: {})
+    et = ZoneInfo("America/New_York")
+    def slot(y, mo, d, h):
+        return {"start_utc": datetime(y, mo, d, h, 0, tzinfo=et).astimezone(timezone.utc).isoformat(),
+                "duration_min": 30}
+    slots = [slot(2026, 11, 29, 3),    # Sunday 3 AM
+             slot(2026, 12, 1, 11),    # Tuesday 11 AM
+             slot(2026, 12, 1, 18)]    # Tuesday 6 PM
+    kept = sc.free_slots({"id": PLATFORM}, slots, 30, date(2026, 11, 29), date(2026, 12, 13))
+    assert kept == [slots[1]]
