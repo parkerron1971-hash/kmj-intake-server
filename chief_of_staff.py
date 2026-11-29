@@ -792,7 +792,7 @@ class _SentenceStreamer:
 
 
 _WITHHELD_REPLIES = ("No action ran in this request.", "Your request came through. I couldn",
-                     "I could not verify the explanation")
+                     "I could not verify the explanation", "Sorry, I couldn't confirm that answer")
 
 
 def _stitch_after_stream(prefix: str, final: str) -> str:
@@ -16298,6 +16298,9 @@ async def chief_chat(
             # message asks for, only when this login may use every action the job names. The turn's tail; the
             # contents (one line a job) ride the per-church segment. Nothing for the coach.
             import church_skills as _church_skills
+            import chief_conversation_cues
+            import chief_flow as _chief_flow
+            _flow_on = await _chief_flow.on_for_turn(biz.get('id'))
             _skills_turn = await asyncio.to_thread(_church_skills.prepare, biz)
             _church_skills.begin_turn(_skills_turn, chief_areas.TURN.get())
             if not is_coach_mode:
@@ -16368,6 +16371,15 @@ async def chief_chat(
                 _church_facts_text = await asyncio.to_thread(_church_facts.text_for, biz)
             if _church_facts_text:
                 chief_truth.record('context:church_facts', _church_facts_text, kind='context')
+            # WHAT CHANGED IN THE APP LATELY (chief_whats_new): the What's New list as this login would see it,
+            # read once a clock hour a replica; it ends the state snapshot. '' when off or unread.
+            import chief_whats_new as _whats_new
+            _who_now, _lane_now = chief_areas.WHO.get(), chief_areas.TURN.get()
+            _whats_new_text = await asyncio.to_thread(
+                _whats_new.block_for, biz, role=(_who_now or {}).get("role"),
+                areas=_lane_now.get("areas") if isinstance(_lane_now, dict) else None)
+            if _whats_new_text:
+                chief_truth.record('context:whats_new', _whats_new_text, kind='context')
             # The planning coach at a church: who already does what in the office (church_structure), so
             # the pastor isn't asked twice. For the owner or an Admin only, and the block itself reads
             # this signed-in person's role on this church and answers '' when it is anyone else's turn or
@@ -16402,6 +16414,10 @@ async def chief_chat(
                 office_roster=_office_shown,
                 church_facts=_church_facts_text or "",
                 church_skills_contents=_church_skills.contents_for(_skills_turn),
+                # CHIEF_FLOW (M-9 step 2): the conversation cues, in the per-business stable segment.
+                flow_block=("\n" + chief_conversation_cues.CUES_BLOCK
+                            if _flow_on and not is_coach_mode else ""),
+                whats_new=_whats_new_text,
             )
 
             # JIT capture: prepend a directive at the very top of the prompt
@@ -16539,7 +16555,9 @@ async def chief_chat(
             #   everything else → "chat".
             lane = chief_models.lane_for_chat(req.mode or "", req.client_surface or "")
             if lane == "voice":
-                system = system + chief_models.VOICE_DELIVERY_BLOCK
+                # CHIEF_FLOW: as long as the question needs, not a fixed ~110 words (Kevin, M-9).
+                system = system + (chief_conversation_cues.VOICE_DELIVERY_BLOCK_FLOW if _flow_on
+                                   else chief_models.VOICE_DELIVERY_BLOCK)
                 # After the delivery block, in the uncached tail with it.
                 system = system + _spoken_opener_block(req.spoken_opener)
                 system = system + await _tone_notes_block(req, client, biz)
@@ -16929,6 +16947,12 @@ async def chief_chat(
                 repairer=chief_truth.repair_reply,
                 # A spoken reply that arrives after a minute is no reply.
                 budget_s=20.0 if lane == "voice" else 45.0)
+            # CHIEF_FLOW (M-9 step 2 E): a withheld answer to a question says so in a question's words.
+            if (grounding or {}).get('status') == 'withheld' and clean in (
+                    chief_truth.UNVERIFIED_REPLY, chief_truth.NO_ACTION_REPLY):
+                import chief_flow as _chief_flow
+                if await _chief_flow.on_for_turn(biz.get('id')):
+                    clean = chief_truth.question_withheld_reply(clean, req.message or '', taken)
             # Freeze the visible prefix before history/final-payload stitching.
             if isinstance(_sentence_streamer, _SentenceStreamer):
                 _sentence_streamer.close()
@@ -17578,8 +17602,13 @@ async def chief_prewarm_endpoint(
                 return {"ok": True, "warmed": 0, "style_refreshed": True}
             sources = _context_sources(client, biz)
             names = list(sources.keys())
+            # CHIEF_FLOW: who owns this church, read now so the call's first opener knows the flow
+            # (kai/reviews/chief-test-call-2.md: its 150 ms check missed a cold read on 11-29).
+            import chief_flow as _chief_flow
+            flow = asyncio.ensure_future(_chief_flow.warm(biz.get("id")))
             results = await asyncio.gather(
                 *[_resolve_source({}, n, *sources[n], optional_deadline=False) for n in names])
+            await asyncio.gather(flow, return_exceptions=True)
 
         payload = dict(zip(names, results))
         chief_prewarm.store(user_id, req.business_id, payload)

@@ -64,6 +64,11 @@ TICKS = {
     "gmail_sync": "gmail_sync:sync_tick",
     "hermes_tick": "hermes_agent:hermes_tick",
     "support_drafts": "support_drafts:drafts_tick",
+    # A new ticket's "We got this" and the team's email: a sample church is
+    # passed by (sample_church.is_sample_async) before anything is claimed.
+    # Its service settings are read at import, so this sweep can't reach it;
+    # test_support_heard.test_a_sample_church_is_never_greeted proves the skip.
+    "support_heard": "support_heard:heard_tick",
     "chief_quality": "chief_quality:quality_tick",
     "customer_health": "customer_health:health_tick",
     "unfinished_work": "unfinished_work:watch_tick",
@@ -171,10 +176,15 @@ TICKS = {
     "ledger_anchor_upgrade": "anchor_scheduler:upgrade_tick",
     "lifecycle_emails": "lifecycle_emails:sweep_tick",
     "welcome_retry": "lifecycle_emails:welcome_retry_tick",
+    # The win-back note (church_win_back.py) reads is_sample=not.is.true rows only.
+    "church_win_back": "church_win_back:tick",
     "signup_reminders": "lifecycle_emails:signup_reminders_tick",
     "week_beats": "lifecycle_emails:week_beats_tick",
     # BE-5: the day-3 note reads HOMES only (is_sample=is.false), never a sample.
     "sample_follow_up": "lifecycle_emails:sample_follow_up_tick",
+    # A failed card's first email and one reminder (card_failed.py): a sample
+    # church (is_sample) is skipped before Stripe is asked about it.
+    "card_failed_reminders": "card_failed:reminder_tick",
     "devotional_daily_texts": "devotional_daily:sweep_tick",
     "devotional_daily_morning": "devotional_daily:morning_tick",
     # A member's own plan reminder (member_plan_prefs): a sample church is skipped

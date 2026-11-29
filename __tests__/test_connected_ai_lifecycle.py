@@ -35,6 +35,8 @@ def test_business_erasure_removes_connections_before_jobs(monkeypatch):
             assert params['id']=='eq.example-business'
             deleted.append('businesses')
             return SimpleNamespace(status_code=204)
+    async def billing(*args):return []
+    monkeypatch.setattr(al,'_stop_billing',billing)
     monkeypatch.setattr(al,'_release_sms_lines',noop)
     monkeypatch.setattr(al,'_delete_storage_objects',noop)
     monkeypatch.setattr(al,'_delete_table_rows',remove)

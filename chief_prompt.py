@@ -1195,7 +1195,9 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
                          week_day: int = 0,
                          office_roster: str = "",
                          church_facts: str = "",
-                         church_skills_contents: str = "") -> str:
+                         church_skills_contents: str = "",
+                         flow_block: str = "",
+                         whats_new: str = "") -> str:
     # Coach modes are different personas entirely — neither shares the
     # operational Chief's prompt.
     if mode == "strategy_coach":
@@ -1280,6 +1282,9 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
     # CHURCH JOBS WITH WRITTEN STEPS (church_skills): one line a job, for a church with skills on; the steps
     # themselves come with the turn that needs them.
     church_skills_block = (church_skills_contents.rstrip() + "\n") if church_skills_contents else ""
+    # WHAT CHANGED IN THE APP LATELY (chief_whats_new): the What's New list as this login sees it. It holds
+    # still for a clock hour, so it ends the state snapshot and caches with it; '' when off or unread.
+    whats_new_block = (whats_new.rstrip() + "\n") if whats_new else ""
 
     # Intelligence blocks — supplied by chief_chat. Each is empty string
     # when there's nothing useful to inject so the prompt stays clean.
@@ -2567,7 +2572,7 @@ Reference RECENT AGENT ACTIVITY. If an agent created drafts the practitioner has
 {suggestions_block}
 
 Keep responses concise unless asked for depth.
-
+{flow_block}
 [[CHIEF_CACHE_SPLIT]]
 
 BUSINESS STATE — DATA SNAPSHOT (changes when the business's data
@@ -2599,6 +2604,7 @@ above it is your stable operating manual):
 
 {nudges_block}
 
+{whats_new_block}
 [[CHIEF_TURN_SPLIT]]
 
 THIS TURN (fresh every message):

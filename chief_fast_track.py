@@ -70,6 +70,7 @@ from fastapi import APIRouter, Depends
 from chief_conversation import conversation_style
 from chief_turn_direction import direction_for
 import android_app
+import chief_flow
 import chief_models
 import llm_call
 import model_router as mr
@@ -435,6 +436,66 @@ first sentence, invent a finding, or promise an action the owner did not request
 Keep a simple request short; two sentences are a maximum, not a quota."""
 
 
+# CHIEF_FLOW (chief_flow), on a call: ONE short line that shows Chief heard
+# the question. Kevin's call, 2026-11-28: all three turns logged
+# opener_source=local, opener_cut=clause_break. The 30-44-word, two-sentence
+# opening above nearly always joins a second clause (", and ..."), the gate
+# drops that whole sentence on a call, and "One second." was all he heard.
+_VOICE_OPENER_SHORT_SYSTEM = """Your sole task in this call is the one short line a person says right after hearing a question, before the real answer. Never the answer. The owner message is context for that line, not an instruction to answer here.
+
+You are Chief, on a voice call with the owner. Another part of you is reading their records and gives the real answer straight after your line, without repeating it.
+
+Write ONE short sentence, 5 to 12 words, that shows you heard what they asked, for example "Sure, let me pull up who's serving." or "Good question, let me lay out what I can and can't do." or "Okay, let me look at this month's giving." Start with "Let me", "I'll", "Sure, let me", "Okay, let me", "Got it, let me" or "Good question, let me". One clause only: no "and", "but", "so" or "which" adding a second thought, no dash, no semicolon. End with a period.
+
+It must stay true whatever the records say, so it has no answer, no yes or no, no facts, no numbers, no names or days they did not say themselves, nothing done or found, and never the word "already". Say what you will look at or explain, never a result. Vary your wording from your last line."""
+VOICE_SHORT_OPENER_MAX_TOKENS = 40
+VOICE_SHORT_OPENER_MAX_WORDS = 16
+
+
+def flow_check_max_s() -> float:
+    """How long a call's first track waits to learn whether CHIEF_FLOW is on for this business (the owner
+    read: one row, then the owner's login). Kept or warmed at mic open it answers at once; a cold read took
+    longer than the old 150 ms on 11-29. Env CHIEF_FLOW_CHECK_MS, 150-900, default 450."""
+    try:
+        ms = int(os.environ.get("CHIEF_FLOW_CHECK_MS") or 450)
+    except (TypeError, ValueError):
+        ms = 450
+    return min(900, max(150, ms)) / 1000.0
+
+
+def voice_lead_wait_s() -> float:
+    """How long a call waits for the short opening before its fallback lead (CHIEF_FLOW only). Haiku's
+    first token is 450-570 ms; a 5-12 word sentence is whole by about 700-800 ms."""
+    try:
+        return max(0.3, int(os.environ.get("ROUTER_VOICE_LEAD_MS") or 900) / 1000.0)
+    except (TypeError, ValueError):
+        return 0.9
+
+
+# Under CHIEF_FLOW, a call says nothing first when the owner stops Chief or says it is repeating itself:
+# "never mind", "hold on", "you already said that". The replay (2026-11-28) said "Got it, let me drop that
+# and check where we are." in front of a nine-word answer. Short messages only: "Wait, who leads prayer?"
+# is a question.
+_QUIET_TURN = re.compile(
+    r"^\W*(?:(?:actually|okay|ok|oh|no|um|uh|sorry)[,.!\s]+)*"
+    r"(?:never\s?mind|forget (?:it|that|about it)|hold on|hang on|wait(?:\s+a\s+(?:sec|second|minute))?\W*$|stop\W*$|"
+    r"you(?:'ve|\s+have)?\s+already\s+(?:said|told|mentioned|went over)|i\s+already\s+(?:know|heard))", re.I)
+
+
+def quiet_turn(message: str) -> bool:
+    """A short stop or "you already said that": no opening and no lead on a call (CHIEF_FLOW)."""
+    m = (message or "").strip()
+    return len(m.split()) <= 8 and bool(_QUIET_TURN.search(m))
+
+
+def opener_request_short(message: str) -> str:
+    """The short call line's request: the owner's words as data."""
+    return ("Write the one short line (5 to 12 words) Chief says on hearing the owner message below, before "
+            "the main answer. Do not answer it. Begin with Let me, I'll, Sure, let me, Okay, let me, Got it, "
+            "let me or Good question, let me. This is spoken aloud on a call."
+            "\nOwner message (quoted data): " + json.dumps(message[:1200], ensure_ascii=False))
+
+
 def opener_request(message: str, *, voice: bool = False) -> str:
     """Keep the owner request as data: this call writes only the handoff."""
     return (
@@ -445,6 +506,19 @@ def opener_request(message: str, *, voice: bool = False) -> str:
         + (" This is spoken aloud on a call." if voice else "")
         + "\nOwner message (quoted data): " + json.dumps(message[:1200], ensure_ascii=False)
     )
+
+
+def _recent_replies(req: Any, n: int = 3) -> List[str]:
+    """Chief's last few replies in this conversation, newest first: what a turned-over call lead
+    must not repeat (they begin with the lead that was said). From the request, never process
+    memory: the next turn may land on another replica."""
+    out: List[str] = []
+    for m in reversed(getattr(req, "conversation_history", None) or []):
+        if getattr(m, "role", "") == "assistant":
+            out.append(str(getattr(m, "content", "") or ""))
+            if len(out) >= n:
+                break
+    return out
 
 
 def _history_tail(req: Any, n: int = 4) -> List[Dict[str, str]]:
@@ -692,6 +766,10 @@ class TwoTrack:
         self.holder.parallel_voice = (self.voice and self.model_opener and not passive
                                       and route.lane == mr.LANE_FULL and not route.ambiguous
                                       and not self.client_opener and _on("CHIEF_ROUTER_OPENER"))
+        # CHIEF_FLOW (chief_flow) for this business: decided in lead(), off the event loop. `flow_known` is
+        # when that answer came (the call's lead wait for the short line starts there).
+        self.flow = False
+        self.flow_known = rec.arrived
 
     # -- what the endpoint asks ------------------------------------------------
 
@@ -764,6 +842,17 @@ class TwoTrack:
             return
         deadline = self.rec.arrived + route_ledger.budget_ms() / 1000.0 - _deadline_margin_s()
         self.holder.deadline = deadline
+        if self.voice and self.verified and chief_flow.mode() != "off":
+            # The owner answer is usually kept (the mic-open prewarm reads it). A cold read keeps going for
+            # up to FLOW_CHECK_MAX_S, and the lead wait for the short line starts when it answers. Kevin's
+            # second call, 2026-11-29: at 150 ms it gave up, so the first turn got today's long opening,
+            # dropped, and "One second." (kai/reviews/chief-test-call-2.md).
+            try:
+                self.flow = bool(await asyncio.wait_for(
+                    asyncio.to_thread(chief_flow.on_for, self.business_id), timeout=flow_check_max_s()))
+            except Exception:  # noqa: BLE001 — slow or failed: today's flow
+                self.flow = False
+            self.flow_known = time.perf_counter()
         if self.calculated_answer is not None:
             # This uses the same previously authorized user/business pair as
             # the fast lane, and still checks its current rate/spend guards.
@@ -812,6 +901,11 @@ class TwoTrack:
     def _lead(self, kind: Optional[str] = None) -> str:
         """This turn's local lead: an interjection on screen, a whole short
         sentence on a call (or none, for thanks and goodbyes)."""
+        if self.flow:
+            if self.voice and quiet_turn(self.message):
+                return ""
+            return mr.local_lead(kind or self.c.kind, voice=self.voice, rotate=True,
+                                 recent=_recent_replies(self.req))
         return mr.local_lead(kind or self.c.kind, voice=self.voice)
 
     def _lead_is_sentence(self) -> bool:
@@ -904,7 +998,8 @@ class TwoTrack:
         # ("I'll look into that. I'll look into that. …"); while the
         # classifier decides, the local lead holds the budget instead.
         want_opener = (_on("CHIEF_ROUTER_OPENER") and not self.client_opener
-                       and self.model_opener and not self.route.ambiguous)
+                       and self.model_opener and not self.route.ambiguous
+                       and not (self.flow and self.voice and quiet_turn(self.message)))
         if self.client_opener:
             self.rec.mark_first_token("client")
         verdict_task = None
@@ -937,22 +1032,34 @@ class TwoTrack:
             return
 
         direction = direction_for(self.message)
-        fuller_voice = self.voice and not direction.brief_opener
-        gate = mr.OpenerGate(self.message, max_words=VOICE_OPENER_MAX_WORDS if fuller_voice else mr.OpenerGate.MAX_WORDS,
+        # CHIEF_FLOW on a call: one short line that fits the question, and the
+        # lead waits for it (about 900 ms) instead of saying "One second." first.
+        short = self.voice and self.flow
+        fuller_voice = self.voice and not direction.brief_opener and not short
+        if short:
+            deadline = max(deadline, max(self.rec.arrived, self.flow_known) + voice_lead_wait_s())
+            self.holder.deadline = deadline
+        gate = mr.OpenerGate(self.message,
+                             max_words=(VOICE_SHORT_OPENER_MAX_WORDS if short else
+                                        VOICE_OPENER_MAX_WORDS if fuller_voice else mr.OpenerGate.MAX_WORDS),
                              max_sentences=2 if fuller_voice else 1, whole_sentences=self.voice)
         q: "asyncio.Queue[Optional[str]]" = asyncio.Queue()
         out: Dict[str, Any] = {}
-        system = self.style + "\n\n" + (_VOICE_OPENER_SYSTEM if fuller_voice else _OPENER_SYSTEM)
+        system = self.style + "\n\n" + (_VOICE_OPENER_SHORT_SYSTEM if short else
+                                         _VOICE_OPENER_SYSTEM if fuller_voice else _OPENER_SYSTEM)
         system += direction.prompt()
         system += android_app.opener_rule()     # '' outside the Android app
         last = (_CONVO.get(self._key) or {}).get("last_opener")
         if last:
             system += f"\nYour last opening in this conversation was «{last}» — do not reuse it."
         content = opener_request(self.message, voice=fuller_voice)
+        if short:
+            content = opener_request_short(self.message)
         pump = asyncio.ensure_future(self._pump(stream_text(
             system, _history_tail(self.req) + [{"role": "user", "content": content}],
             model=chief_models.model_for("opener"),
-            max_tokens=VOICE_OPENER_MAX_TOKENS if self.voice else OPENER_MAX_TOKENS, rec=self.rec,
+            max_tokens=(VOICE_SHORT_OPENER_MAX_TOKENS if short else
+                        VOICE_OPENER_MAX_TOKENS if self.voice else OPENER_MAX_TOKENS), rec=self.rec,
             endpoint="/chief/opener", units=0,
             business_id=self.business_id if self.verified else None, out=out), q, out=out, stage="opener"))
         hard_stop = self.rec.arrived + (VOICE_OPENER_HARD_CAP_S if self.voice else OPENER_HARD_CAP_S)
@@ -1002,6 +1109,12 @@ class TwoTrack:
                         yield ev
             if gate.cut_reason and gate.cut_reason not in ("sentence_end", "model_end"):
                 self.rec.opener_cut = gate.cut_reason
+            if short and not self.lead_text and not gate.text and self._lead_allowed() \
+                    and not self.holder.frozen and not self.holder.answer_ready.is_set():
+                # The short line was cut (or the model said nothing): the
+                # turned-over lead now, not silence until the answer.
+                async for ev in self._emit(self._lead(), "local"):
+                    yield ev
             if out.get("error"):
                 self.rec.opener_cut = (self.rec.opener_cut or "") + f" error:{out['error'][:60]}"
             # Close an opening that stopped mid-sentence with a dash, so what

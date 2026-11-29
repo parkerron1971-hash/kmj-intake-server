@@ -539,7 +539,8 @@ def prove(answer: Answer, rec: Records, tz) -> Tuple[str, List[str]]:
 # ─── What Chief said ─────────────────────────────────────────────────
 
 _WALL = re.compile(r"couldn['’]t (?:verify|confirm)|could not (?:verify|confirm)|"
-                   r"^No action ran in this request|^Your request came through\. I couldn", re.I)
+                   r"^No action ran in this request|^Your request came through\. I couldn|"
+                   r"^Sorry, I couldn['’]t confirm that answer", re.I)
 # "$100, then…": a comma after the figure ends it; only ",000" continues it.
 _DOLLARS = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|,\d)")
 _CLOCK_SAID = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?|\b(noon|midday)\b", re.I)

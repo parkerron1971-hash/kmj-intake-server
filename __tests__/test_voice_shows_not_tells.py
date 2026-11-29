@@ -65,7 +65,11 @@ def test_voice_block_is_appended_only_on_voice_turns():
     import chief_of_staff
     src = chief_source()
     assert 'if lane == "voice":' in src
-    assert "system = system + chief_models.VOICE_DELIVERY_BLOCK" in src
+    # CHIEF_FLOW (M-9) picks the discretion twin; off, it is exactly today's block.
+    import re
+    assert re.search(
+        r"system = system \+ \(chief_conversation_cues\.VOICE_DELIVERY_BLOCK_FLOW if _flow_on\s*"
+        r"else chief_models\.VOICE_DELIVERY_BLOCK\)", src)
 
 
 def test_voice_block_keeps_its_spoken_delivery_rules():

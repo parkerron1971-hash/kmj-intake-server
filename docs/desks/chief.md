@@ -25,6 +25,9 @@ Backend (`kmj-intake-server`):
   → per-business stable → `[[CHIEF_CACHE_SPLIT]]` → dynamic tail. `chief_lean_brief.py`: the short
   manual (`CHIEF_BRIEF=lean`) and its church edition (`CHIEF_CHURCH_EDITION`). `church_skills.py`
   + `church_skills/`: written steps for church jobs (`CHIEF_CHURCH_SKILLS`, off by default).
+  `chief_whats_new.py`: WHAT CHANGED IN THE APP LATELY, the What's New list (`platform_updates`) as
+  this login sees it, at the end of the state snapshot, the same on every replica for a clock hour
+  (`CHIEF_WHATS_NEW` = owner by default | on | off).
 - `chief_models.py`: lanes (`chat`, `voice`, `deep`, `draft`, `insight`, `background`, `review`,
   `review_fallback`, `repair`, `fast`, `opener`, `route`), `model_for(lane, plan)`, `effort_for`;
   env `CHIEF_MODEL_<LANE>` overrides. `model_ladder.py` (`effort_kwargs`), `llm_call.py`, `chief_llm.py`.
