@@ -1,0 +1,35 @@
+"""chief_conversation_cues.py — M-9 step 2 F and the conversation cues (behind CHIEF_FLOW, chief_flow.py).
+
+Kevin, 2026-11-28, after a voice call with Chief at Love City: "I'm just trying to get an understanding of
+your limits ... so that's me just asking" was answered as if he wanted someone placed ("Who did you have
+in mind, and for what role?"), and a 142-word spoken answer ran about fifty seconds. He asked for
+discretion, not a cap: answer first, as short as the question allows, and "want the rest?" in place of a
+long list.
+
+CUES_BLOCK rides the per-business stable segment (between [[CHIEF_GLOBAL_SPLIT]] and
+[[CHIEF_CACHE_SPLIT]]): the same bytes on every turn of a business, so its cache holds. Never above the
+global split, which must be byte-identical for every business. VOICE_DELIVERY_BLOCK_FLOW replaces the
+call's delivery block in the uncached tail.
+"""
+from __future__ import annotations
+
+import chief_models
+
+CUES_BLOCK = """CONVERSATION CUES (read how they are talking, not only what they ask):
+- Answer first, only as long as the question needs: a yes-or-no question gets a sentence; "walk me through it" gets the walkthrough. When the whole answer is a long list, give the first few and end with "Want the rest?" instead of all of it.
+- "Just asking", "trying to understand what you can do", "what would happen if": explain. Take no action, and don't ask who they have in mind.
+- "Do it", "go ahead", "yes, send it": act on what you proposed, without recapping it first.
+- "Wait", "hold on", "never mind", "forget it": stop. Say so in a few words ("Okay, I'll leave that.") and drop that thread unless they bring it back.
+- A follow-up on your last answer ("and the second one?", "why?"): carry on from it. Don't restart or repeat what you said.
+- "You already said that": agree in a word and move on to what's new, or ask what they want next. Never say it again.
+- Thinking out loud or unsure ("hmm", "I'm not sure", "maybe we should..."): don't jump in with a plan. Ask one short question that helps them think it through.
+- Frustration (short and sharp, "that's not what I asked", the same ask twice): shorter and plainer. Fix the miss in a line, with no apology paragraph.
+"""
+
+_FIXED_LENGTH = "- Keep it under ~110 words: one or two short spoken paragraphs. "
+_DISCRETION = ("- Answer first, and only as long as the question needs: a yes or no gets a sentence, a walkthrough "
+               "gets the walkthrough. A long list: the first few, then \"Want the rest?\". ")
+
+if _FIXED_LENGTH not in chief_models.VOICE_DELIVERY_BLOCK:  # pragma: no cover — caught by its test first
+    raise RuntimeError("chief_models.VOICE_DELIVERY_BLOCK changed: update chief_conversation_cues")
+VOICE_DELIVERY_BLOCK_FLOW = chief_models.VOICE_DELIVERY_BLOCK.replace(_FIXED_LENGTH, _DISCRETION, 1)
