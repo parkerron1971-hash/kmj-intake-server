@@ -49,6 +49,43 @@ UNVERIFIED_REPLY = ("Your request came through. I couldn't verify the answer "
                     "from the information available.")
 NO_ACTION_REPLY = ("No action ran in this request. I couldn't verify my proposed answer. "
                    "Would you like me to try again?")
+# CHIEF_FLOW (M-9 step 2 E): the same withheld answer, for a turn that asked something rather than asked
+# for work. Kevin's call, 2026-11-28: "I'm just trying to get an understanding of your limits" was
+# answered "No action ran in this request..." after 16 s of silence, and he hung up. Still says plainly
+# that the answer was not given; "couldn't confirm" keeps the wall counts (chief_quality, chief_rail).
+QUESTION_WITHHELD_REPLY = "Sorry, I couldn't confirm that answer, so I won't guess. Ask me again and I'll go through it."
+WITHHELD_REPLIES = (UNVERIFIED_REPLY, NO_ACTION_REPLY, QUESTION_WITHHELD_REPLY)
+# A message that asks for work: an action verb first, after an optional "please" / "can you" / "go ahead
+# and", or a go-ahead. Anything else (a question, "just asking", thinking out loud) asked something.
+_ASKS_FOR_WORK = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|so|and|also|now|then|alright|all right)[,\s]+)*"
+    r"(?:(?:please|pls|can you|could you|would you|will you|go ahead and|i need you to|i want you to|"
+    r"i'?d like you to|let'?s|you can|just)\s+)*"
+    r"(?:send|text|email|e-mail|message|create|add|book|schedule|draft|make|write|update|change|set|remind|post|"
+    r"cancel|move|reschedule|delete|remove|assign|invite|ask|put|record|pay|charge|mark|log|file|fill|approve|"
+    r"publish|turn|start|stop|archive|undo|save|plan|order|refund|void|match|import|share|call|reply|forward)\b"
+    r"|^\W*(?:yes|yep|yeah|go ahead|do it|send it|make it so|confirm|approved?)\b", re.I)
+
+
+def asks_for_work(message):
+    """Does the owner's message ask Chief to do something (rather than ask or think out loud)?"""
+    return bool(_ASKS_FOR_WORK.search((message or '').strip()))
+
+
+def question_withheld_reply(reply, message, taken):
+    """The withheld line in a question's words, when the turn asked rather than asked for work and nothing was
+    written (a write that ran makes "ask me again" a way to do it twice). Otherwise the reply unchanged."""
+    if reply not in (UNVERIFIED_REPLY, NO_ACTION_REPLY) or asks_for_work(message):
+        return reply
+    try:
+        import action_registry
+        for t in taken or []:
+            kind = (action_registry.classification(str((t or {}).get('type') or '')) or {}).get('effect')
+            if kind not in ('read', 'ui'):
+                return reply
+    except Exception:  # noqa: BLE001 — can't tell what ran: today's line
+        return reply
+    return QUESTION_WITHHELD_REPLY
 
 
 def conversation_check_reply(message: str) -> str | None:
@@ -453,7 +490,7 @@ def verification_explanation(message, history):
         role = entry.get('role') if isinstance(entry, dict) else getattr(entry, 'role', None)
         content = entry.get('content', '') if isinstance(entry, dict) else getattr(entry, 'content', '')
         if role == 'assistant':
-            if content not in (UNVERIFIED_REPLY, NO_ACTION_REPLY):
+            if content not in WITHHELD_REPLIES:
                 return None
             return ("I check answers against available records, this conversation, and results from actions that ran. "
                     "My previous answer failed that check; that message did not confirm any work was completed. "
