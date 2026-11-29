@@ -117,6 +117,8 @@ def test_the_table_reads_plainly():
     ({"category": "question", "subject": "Groups", "message": "can the group owner add people"}, None),
     ({"category": "question", "subject": "Events", "message": "how do I cancel the event on Friday"}, None),
     ({"category": "question", "subject": "Giving page", "message": "how do I set up a giving page"}, None),
+    ({"category": "question", "subject": "Thanks", "message": "giving is working great now"}, None),
+    ({"category": "question", "subject": "Giving", "message": "online giving isn't working"}, "money"),
 ])
 def test_topic(ticket, topic):
     assert sh.topic_of(ticket) == topic
