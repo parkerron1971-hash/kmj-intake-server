@@ -607,6 +607,16 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "event_volunteers": {**_r("reads how full one event is: the serving teams' spots (open, asked, yes) and its own "
                               "roles, the ask's state and its note; names only where the picture lets this login "
                               "read them", sensitive=True), "chief_only": True},
+    # The one Sunday hub (chief_sunday_hub, M-7): its summary, Sunday setup's team list and parts, and the
+    # pastor's live-changes mark, as the signed-in login (the hub decides who may), so Chief's alone. A part and
+    # the mark are A: no note goes to anyone, and each undo is the same route back.
+    "this_sunday": {**_r("reads This Sunday, step by step, for one service through the hub's own summary: the plan, songs, screens, who's serving, the stream, what comes after; the offering only where the giving gate lets this login see it", sensitive=True), "chief_only": True},
+    "sunday_roles": {**_r("reads who holds which Sunday role by the hub's own rule (each office login's standing, each Sunday team member's parts, each Sunday team's leaders), for whoever sets Sunday up", sensitive=True),
+                     "chief_only": True},
+    "give_sunday_role": {**_w("A", "gives a Sunday team part (planner, worship leader, booth or media) to someone already on the Sunday team through Sunday setup's own change; no note; take_back_sunday_role is the exact undo"),
+                         "chief_only": True},
+    "take_back_sunday_role": {**_w("A", "takes one Sunday team part off someone through Sunday setup's own change, never their last part; no note; give_sunday_role is the exact undo"), "chief_only": True},
+    "open_sunday_live_changes": {**_w("A", "opens (or closes) one Sunday for live changes through the hub's own route, the owner and Admin seats only: media & tech may change its items and notes until that Sunday is over; no note; the same verb the other way is the undo"), "chief_only": True},
     # Serving spots (chief_serving_spots): the serving page's own board, ask, offer, take back and fill, as the
     # signed-in login (its own gates decide who schedules which team), so Chief's alone. C: an ask reaches a
     # volunteer on the next send (every 15 minutes) and can't be recalled once it has.

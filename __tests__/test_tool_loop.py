@@ -87,6 +87,9 @@ def test_the_toolbox_is_the_mcp_read_surface_minus_display():
                                          # An event's volunteers (chief_event_volunteers): names only as the
                                          # office's own picture lets the signed-in login read them.
                                          "event_volunteers",
+                                         # The Sunday hub (chief_sunday_hub): who serves and who holds which
+                                         # role, behind the hub's own gates for the signed-in login.
+                                         "this_sunday", "sunday_roles",
                                          # Serving spots (chief_serving_spots): volunteers by name, behind the
                                          # serving page's own gates for the signed-in login.
                                          "serving_spot",

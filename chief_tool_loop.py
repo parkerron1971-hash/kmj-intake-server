@@ -236,6 +236,8 @@ def read_tool_definitions() -> List[Dict[str, Any]]:
     out += list(chief_church_schedule.TOOLS)  # who is away, the asks, candidate days, the volunteers' week: the same
     import chief_event_volunteers
     out.append(chief_event_volunteers.TOOL)  # how full one event is: the signed-in login's picture, the same
+    import chief_sunday_hub
+    out += list(chief_sunday_hub.TOOLS)  # This Sunday, who does what on Sunday: the hub's gates, the same
     import chief_serving_spots
     out.append(chief_serving_spots.TOOL)  # one service's spots and who could take one: the page's gates, the same
     import chief_group_leads
