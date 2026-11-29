@@ -37,6 +37,19 @@ def on_for(business_id: Any) -> bool:
         return False
 
 
+async def warm(business_id: Any) -> None:
+    """Read who owns the business ahead of the turn (the mic-open prewarm), so a call's first opener finds
+    the answer kept instead of a cold read. Kevin's second test call, 2026-11-29: the opener's check gave up
+    at 150 ms on a cold owner read, so the first turn got today's long opening and "One second."
+    (kai/reviews/chief-test-call-2.md). Nothing when the switch is off or on; never raises."""
+    if mode() != "owner" or not business_id:
+        return
+    try:
+        await asyncio.to_thread(on_for, business_id)
+    except Exception:  # noqa: BLE001 — a warm-up that fails is one that wasn't worth doing
+        return
+
+
 async def on_for_turn(business_id: Any) -> bool:
     """on_for() from a turn: at once when the switch is off, else off the event loop."""
     if mode() == "off":

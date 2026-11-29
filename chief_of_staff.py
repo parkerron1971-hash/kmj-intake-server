@@ -17592,8 +17592,13 @@ async def chief_prewarm_endpoint(
                 return {"ok": True, "warmed": 0, "style_refreshed": True}
             sources = _context_sources(client, biz)
             names = list(sources.keys())
+            # CHIEF_FLOW: who owns this church, read now so the call's first opener knows the flow
+            # (kai/reviews/chief-test-call-2.md: its 150 ms check missed a cold read on 11-29).
+            import chief_flow as _chief_flow
+            flow = asyncio.ensure_future(_chief_flow.warm(biz.get("id")))
             results = await asyncio.gather(
                 *[_resolve_source({}, n, *sources[n], optional_deadline=False) for n in names])
+            await asyncio.gather(flow, return_exceptions=True)
 
         payload = dict(zip(names, results))
         chief_prewarm.store(user_id, req.business_id, payload)
