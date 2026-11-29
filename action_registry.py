@@ -627,6 +627,18 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                      "free, not away, under their Sundays a month), through the serving page's own "
                                      "fill; taken back with take_back_serving_ask until they go out", bulk=True),
                            "chief_only": True},
+    # A group's leaders (chief_group_leads, M-8): the leaders page's own GET and save and Leaders & roles'
+    # Everyone who leads, as the signed-in login (the page decides who may), so Chief's alone. Naming a lead or a
+    # co-leader is C: the page sends them "You now lead Parking Team" at once, and a note can't be recalled.
+    # Who a group answers to is A: no note, and undo puts back who it was.
+    "everyone_who_leads": {**_r("reads Leaders & roles' Everyone who leads: every role holder and group leader, who each answers to, and the groups with no leader; for a manager seat and up; leaders by name", sensitive=True),
+                           "chief_only": True},
+    "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
+    "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
+                       "chief_only": True},
+    "add_group_co_leader": {**_w("C", "adds a co-leader to a group (at most four) through the leaders page's own save; the page tells them at once by phone or email"), "chief_only": True},
+    "set_group_answers_to": {**_w("A", "sets (or clears) the one person a group answers to, someone holding a role here, through the leaders page's own save; no note goes to anyone, and undo puts back who it was"),
+                             "chief_only": True},
     "serving_week": {**_r("reads one week of a church's volunteers by department (church_week: who is on, open "
                           "places, away; hours and checks only where church_serving lets this login); volunteers by "
                           "name", sensitive=True), "chief_only": True},

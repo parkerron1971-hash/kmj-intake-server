@@ -153,6 +153,8 @@ CHURCH_VERBS: FrozenSet[str] = frozenset({
     "who_is_away", "time_off_asks", "serving_week", "check_dates", "event_volunteers",
     # An open serving spot and who could take it (chief_serving_spots; its handler says where it isn't on).
     "serving_spot",
+    # Who leads what, and one group's leaders (chief_group_leads; its handler says where it isn't on).
+    "everyone_who_leads", "group_leaders",
     "church_email",
 })
 EDITIONS = ("", "church")

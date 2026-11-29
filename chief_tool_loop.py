@@ -238,6 +238,8 @@ def read_tool_definitions() -> List[Dict[str, Any]]:
     out.append(chief_event_volunteers.TOOL)  # how full one event is: the signed-in login's picture, the same
     import chief_serving_spots
     out.append(chief_serving_spots.TOOL)  # one service's spots and who could take one: the page's gates, the same
+    import chief_group_leads
+    out += list(chief_group_leads.TOOLS)  # who leads what, one group's leaders: the page's gates, the same
     import chief_church_jobs
     out += list(chief_church_jobs.TOOLS)  # whose job it is, someone's job, a draft: the same
     import chief_church_sheet
