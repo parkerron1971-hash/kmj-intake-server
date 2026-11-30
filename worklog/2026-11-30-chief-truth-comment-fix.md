@@ -16,4 +16,4 @@ related: [2026-11-30-chief-ability-not-receipt.md, 2026-11-30-chief-no-stopped-t
 commit ae5cfcf8 on (CI red on 5f77b793). The cause was one comment line in `chief_truth.py` from #2180.
 Production was never affected: it is a comment.
 
-Changed: that comment. Tests: the three files of today's fixes pass together on main (99 tests).
+Changed: that comment. Tests: the three files of today's fixes pass together on main (94 tests).
