@@ -1,5 +1,5 @@
 ---
-title: Main's CI is green again: a comment quoted the line a test says no server file may contain
+title: Main's CI is green again, a comment quoted the line a test says no server file may contain
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: 'Nobody asked: I broke it. #2180 added a comment quoting the "couldn''t confirm the rest" line; #2181 added a test that no server file contains that line. Each passed CI on its own base, and main failed once both were in.'
