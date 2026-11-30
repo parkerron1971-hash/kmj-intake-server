@@ -143,8 +143,10 @@ def main() -> int:
             try:
                 blob = download(base, key, name, path)
             except urllib.error.HTTPError as e:
+                # The path goes in the manifest (inside the encrypted copy), not
+                # in the log: the log is public and a path is a church's file name.
                 manifest["errors"].append(f"get {name}/{path}: {e.code}")
-                print(f"  ! {name}/{path}: {e.code}", file=sys.stderr)
+                print(f"  ! {name}: a file could not be read ({e.code})", file=sys.stderr)
                 continue
             dest = os.path.join(args.out, name, path.replace("/", os.sep))
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -174,4 +176,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:  # noqa: BLE001: the log is public; say what kind of failure, no more
+        print(f"FAILED: the storage pass stopped ({type(exc).__name__})", file=sys.stderr)
+        sys.exit(1)

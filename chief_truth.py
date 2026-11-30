@@ -635,6 +635,107 @@ def _sentence_containing(reply, text):
     return text or ''
 
 
+def _sentences_of(text):
+    return [s for s in re.split(r'(?<=[.!?])\s+|\n+', text or '') if s.strip()]
+
+
+def _sentences_covering(draft, text):
+    """The whole sentences of `draft` that carry `text`, in order: the one that holds it, or the run it was
+    quoted across. [] when it can't be found. Kevin's third call (2026-11-29): a claim the reviewer quoted
+    over a sentence break was cut as its bare words, and he heard "For a person's seat, If you'd like to see
+    a change before it happens, ..."."""
+    want = _squash(text).lower()
+    if not want:
+        return []
+    sents = _sentences_of(draft)
+    low = [_squash(s).lower() for s in sents]
+    for s, l in zip(sents, low):
+        if want in l:
+            return [s]
+    for i in range(len(sents)):
+        for j in range(i + 1, min(i + 4, len(sents))):
+            if want in ''.join(low[i:j + 1]):
+                while i < j and want in ''.join(low[i + 1:j + 1]):
+                    i += 1
+                return sents[i:j + 1]
+    return []
+
+
+# A sentence that only announces what follows it: "it splits into reading, changing, and asking",
+# "Here is what's actually open.", anything ending in a colon.
+_LEAD_IN = re.compile(
+    r":\s*$|\b(?:splits?|breaks?|falls?) (?:down )?into\b|\b(?:comes?|boils?) down to\b|\bas follows\b"
+    r"|\bhere(?:'s|’s| is| are) (?:what|how|where|who|the (?:list|rundown|breakdown|summary|options|steps))\b"
+    r"|\b(?:a few|a couple of|two|three|four|five|several) (?:things|parts|ways|pieces|steps|options)\b", re.I)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_LEANS_BACK = re.compile(r"^(\s*)(?:And|But|Plus|Also)\b,?\s+(\S)")
+_ALTERNATIVE = re.compile(r"^\s*(?:Or|Nor)\b")
+
+
+def _mend_after_cuts(original, draft):
+    """`draft` (the reply after whole sentences were cut from `original`) without what the cuts left
+    pointing at nothing: a sentence that only announced the one cut after it, bare list labels whose heading
+    was cut, an "Or ..." whose other half was cut, and the "And" / "But" that leaned on a cut sentence. No model
+    call, and nothing is added.
+    Kevin's third call (2026-11-29): "Quite a bit, and it splits into reading, changing, and asking. Or I can
+    stage it so it waits for your yes first." was what was left of 1,168 characters, and "Here is what's
+    actually open." was followed by nothing."""
+    if not draft or _squash(draft) == _squash(original):
+        return draft
+    orig = _sentences_of(original)
+    left = [_squash(s).lower() for s in _sentences_of(draft)]
+
+    def _same(q, got):
+        # The same sentence; what the aside cut left of it ("..., but those look like test invoices"); or
+        # the sentence an earlier mend took its "And" / "But" from (a trim, then the clean-up).
+        return (got == q or (len(got) > 12 and q.startswith(got.rstrip('.!?')))
+                or got == re.sub(r'^(?:and|but|plus|also),?', '', q))
+
+    kept, at = [], 0
+    for s in orig:
+        q = _squash(s).lower()
+        hit = next((k for k in range(at, len(left)) if _same(q, left[k])), None)
+        kept.append(hit is not None)
+        at = at if hit is None else hit + 1
+    out = draft
+    # Last sentence first, so a lead-in that announced a lead-in goes when that one does.
+    for i in range(len(orig) - 1, -1, -1):
+        s = orig[i]
+        if not kept[i] or s not in out:
+            continue
+        nxt_cut = i + 1 < len(orig) and not kept[i + 1]
+        prev_cut = i > 0 and not kept[i - 1]
+        if _LIST_ITEM.match(s):
+            # A bare label ("- Kids") means nothing without its heading. An item that is a sentence of
+            # its own ("- Is there parking? Yes, in the church lot.") stands, as it always has.
+            head = next((h for h in range(i - 1, -1, -1) if not _LIST_ITEM.match(orig[h])), None)
+            if (head is not None and not kept[head] and orig[head].rstrip().endswith(':')
+                    and not s.rstrip().endswith(('.', '!', '?'))):
+                out, kept[i] = out.replace(s, '', 1), False
+            continue
+        # A heading over a list goes only when every item under it went; any other lead-in, when the
+        # sentence it announced did. Never a sentence that says work was done: that one is the receipt.
+        items = []
+        if s.rstrip().endswith(':'):
+            for nxt in range(i + 1, len(orig)):
+                if not _LIST_ITEM.match(orig[nxt]):
+                    break
+                items.append(nxt)
+        gone = not any(kept[n] for n in items) if items else nxt_cut
+        if gone and _LEAD_IN.search(s) and not has_completion_claim(s):
+            out, kept[i] = out.replace(s, '', 1), False
+            continue
+        if prev_cut and _ALTERNATIVE.match(s) and not has_completion_claim(s):
+            out, kept[i] = out.replace(s, '', 1), False
+            continue
+        m = _LEANS_BACK.match(s) if prev_cut else None
+        if m:
+            out = out.replace(s, m.group(1) + m.group(2).upper() + s[m.end():], 1)
+    out = re.sub(r'[ \t]{2,}', ' ', out)
+    out = re.sub(r'(?m)^[ \t]+|[ \t]+$', '', out)
+    return re.sub(r'\n{3,}', '\n\n', out).strip()
+
+
 def _is_recommendation_text(sentence):
     return (bool(_RECOMMENDATION.search(sentence or '')) and not _RECORD_NOUN.search(sentence)
             and not _STATE_CLAIM.search(sentence) and not _POSSESSIVE_FIGURE.search(sentence))
@@ -1312,7 +1413,7 @@ def _trim_unsupported(raw, reply, sources, reason, max_cuts=3, keep_ratio=0.4, u
                         and c['text'].strip()[:80].strip() == head), None)
             if bad is None:
                 return _no_trim('failed claim not found in the review', reason)
-            sentence = _sentence_containing(draft, bad['text'])
+            parts = _sentences_covering(draft, bad['text'])
             claims = [c for c in claims if c is not bad]
             if undone is not None and (reason or '').startswith(ACTION_WITHOUT_RECEIPT):
                 undone.append(bad['text'].strip())
@@ -1323,12 +1424,16 @@ def _trim_unsupported(raw, reply, sources, reason, max_cuts=3, keep_ratio=0.4, u
             want = {Decimal(x.replace(',', '')).normalize() for x in u.group(1).split(',') if x}
             sentence = next((s for s in re.split(r'(?<=[.!?])\s+|\n+', draft)
                              if _numbers(s) & want), None)
-        if not sentence or sentence not in draft:
+            parts = [sentence] if sentence else []
+        if not parts or any(part not in draft for part in parts):
             return _no_trim('sentence not located', reason)
-        draft = re.sub(r'[ \t]*\n{3,}', '\n\n', draft.replace(sentence, '', 1)).strip()
+        for part in parts:
+            draft = draft.replace(part, '', 1)
+        draft = re.sub(r'[ \t]*\n{3,}', '\n\n', draft).strip()
         # A sentence that led into a list ends in a colon the split left
         # behind ("Yes, it's all there:" cut, ":" opening the reply).
         draft = re.sub(r'(?m)^[ \t]*[:;,][ \t]*$\n?', '', draft).strip()
+        draft = _mend_after_cuts(reply or '', draft)
         cuts += 1
         if len(draft) < keep_ratio * len(reply or ''):
             return _no_trim('too little left after %d cut(s)' % cuts, reason)
@@ -1388,10 +1493,12 @@ def _reference_notice(references, draft):
     return ""
 
 
-def _clean_review_gaps(raw, reply, sources, gaps, references):
+def _clean_review_gaps(raw, reply, sources, gaps, references, original=None):
     """Remove unsupported claims, not just their warning label. No extra model call.
     Keep the review details in metadata; re-check remaining claims against
-    the original evidence before presenting the shorter answer.
+    the original evidence before presenting the shorter answer. `original` is the
+    draft before an earlier trim, when there was one: what the cuts are mended and
+    measured against.
     """
     draft = reply
     cuts = 0
@@ -1403,21 +1510,28 @@ def _clean_review_gaps(raw, reply, sources, gaps, references):
             continue
         if _squash(gap) not in _squash(draft) and _squash(gap) in _squash(reply):
             continue  # a prior cut removed both gaps in the same sentence
-        sentence = _sentence_containing(draft, gap)
-        if not sentence:
+        parts = _sentences_covering(draft, gap)
+        if not parts or any(part not in draft for part in parts):
             # A truncated/ambiguous reviewer excerpt must not clear a claim
             # just because we could not locate it for removal.
+            logger.info('reply review cleanup gave up: a doubted claim is not in one piece in the draft')
             return UNVERIFIED_REPLY, {'status': 'withheld', 'sources': [], 'gaps': gaps}
         # A final aside can be removed without losing its verified main
         # clause: "Invoice X is overdue, but those look like test invoices."
         replacement = ''
-        for join in re.finditer(r',\s+(?:but|and|though|although)\s+', sentence, re.I):
+        sentence = parts[0]
+        for join in re.finditer(r',\s+(?:but|and|though|although)\s+', sentence if len(parts) == 1 else '', re.I):
             tail = sentence[join.end():].strip().rstrip('.!?')
             if _squash(gap).rstrip('.!?') == _squash(tail):
                 replacement = sentence[:join.start()].rstrip() + '.'
                 break
-        draft = draft.replace(sentence, replacement, 1).strip()
+        draft = draft.replace(sentence, replacement, 1)
+        for part in parts[1:]:
+            draft = draft.replace(part, '', 1)
+        draft = draft.strip()
         cuts += 1
+    # What the cuts left pointing at nothing goes too, before the rest is re-checked.
+    draft = _mend_after_cuts(original or reply, draft)
     # Each way the cleanup gives up is logged by name: a cleanup that gives
     # up costs a repair and a second review, and the 2026-11-13 measurement
     # could see THAT it gave up (10 of the week's 26 repairs) but not why.
@@ -1436,6 +1550,8 @@ def _clean_review_gaps(raw, reply, sources, gaps, references):
         logger.info('reply review cleanup gave up: the rest claims work no receipt backs')
         return UNVERIFIED_REPLY, {'status': 'withheld', 'sources': [], 'gaps': gaps}
     draft = re.sub(r'\n{3,}', '\n\n', draft).strip()
+    # How much of the answer went out: the cut count alone hid a reply that kept 215 of 1,168 characters.
+    logger.info('reply review kept %d of %d characters after the cuts', len(draft), len(original or reply))
     notice = _reference_notice(refs, draft)
     if notice:
         draft += "\n\n" + notice
@@ -2591,7 +2707,25 @@ _STREAM_OPENERS = frozenset('''
 step here here's let let's start pick lock set build run keep make try think that's it's
 sounds great okay alright got good perfect absolutely sure honestly quick then once after
 before while since because instead also plus both either each every another same other
+''' '''
+quite partly exactly actually really basically maybe perhaps well oh hmm
+thanks thank please sorry welcome hello hi hey
+whenever whatever whichever wherever however
+tell give ask say show choose check look wait hold
 '''.split())
+# The second block: Kevin's third call (2026-11-29). "Quite a bit, and it splits into reading, changing, and
+# asking." and "Partly, yes." were held as names no record holds, so nothing was said until the whole answer
+# had been checked (12 s and 21 s). Only the words of ordinary talk that open a sentence and are never a
+# person's first name (no "Will", "May", "Mark", "Grace"). Kept out on purpose, because being read as a
+# name is what holds the claim they open for the reviewer: number words ("Eleven of your twelve
+# departments"), how-many words ("Most", "Everyone", "Several") and "We've", "Doesn't" ("We've got six
+# leaders").
+
+
+def _stream_names(sentence):
+    """The capitalised words of a sentence said early that could be names: _fast_lane_names without the
+    ordinary words that open a sentence."""
+    return [n for n in _fast_lane_names(sentence) if n.lower().replace('’', "'") not in _STREAM_OPENERS]
 
 
 _TENS_WORDS = {'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60,
@@ -2792,8 +2926,7 @@ class _SentenceProver:
             keywords = _state_keywords(sentence)
             if not keywords:
                 return False, None
-        names = _record_names([n for n in _fast_lane_names(sentence)
-                               if not (stream and n.lower().replace('’', "'") in _STREAM_OPENERS)])
+        names = _record_names(_stream_names(sentence) if stream else _fast_lane_names(sentence))
         if not figures:
             # Nothing to check it against. "Your busiest day is Tuesday."
             # and "Tasha prefers mornings." are claims with no figure in
@@ -3053,7 +3186,7 @@ def _offer_only(sentence):
     s = sentence or ''
     return bool(_OWN_ABILITY.search(s)) and not (
         _DONE_CLAIM.search(_asserted_text(s)) or has_completion_claim(s) or _STATE_CLAIM.search(s)
-        or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _fast_lane_names(s)
+        or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _stream_names(s)
         or _weather_assertions(s))
 
 
@@ -3192,7 +3325,7 @@ async def _review_stream_prefix(client, prefix, *, sources, message, business_id
         safe = not quote and not (_weather_assertions(sentence) or _ABOUT_THE_BUSINESS.search(sentence)
             or _STATE_CLAIM.search(sentence) or _STANDING_CLAIM.search(sentence)
             or _RECORD_NOUN.search(sentence)
-            or _fast_lane_names(sentence) or _numbers(sentence))
+            or _stream_names(sentence) or _numbers(sentence))
         _prefix_review_diagnostic('accepted' if safe else 'uncited_claim')
         return safe
     if sid not in sources or not quote:
@@ -3222,7 +3355,7 @@ def _names_in_quoted_item(sentence, quote, source):
     invoice INV-2026-013 is for $55" was Demetrio's invoice, quoted for its
     number and total, and Haiku approved it in 4 of 8 live runs (2026-10-22).
     Said early, it could not be taken back."""
-    names = set().union(*(_words(n) for n in _record_names(_fast_lane_names(sentence))))
+    names = set().union(*(_words(n) for n in _record_names(_stream_names(sentence))))
     if not names:
         return True
     text = source.get('text') or ''
@@ -3410,7 +3543,7 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
             t_refs = [r for r in reference_claims(raw, t_reason) if _squash(r) in _squash(t_reply)]
             if (t_gaps or t_refs) and not has_completion_claim(t_reply):
                 logger.info('reply review trimmed %d claim(s); rest caveated', cuts)
-                clean, metadata = _clean_review_gaps(raw, t_reply, sources, t_gaps, t_refs)
+                clean, metadata = _clean_review_gaps(raw, t_reply, sources, t_gaps, t_refs, original=reply)
                 metadata['cuts'] = cuts + metadata.get('cuts', 0)
                 if metadata['status'] != 'withheld':
                     return clean + note, metadata

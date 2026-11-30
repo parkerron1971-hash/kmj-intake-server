@@ -61,6 +61,8 @@ AGENTS: List[Dict[str, Any]] = [
     {"id": "security_steward", "name": "Security steward", "source": "github", "kind": "watcher",
      "workflows": [(BE, "security-steward.yml")], "dispatch": (BE, "security-steward.yml"),
      "job": "Secrets, access rules, keys and backups"},
+    {"id": "backup_watch", "name": "Backup watch", "source": "backend", "kind": "watcher",
+     "job": "Last night's backup ran, and the restore drill passed"},
     {"id": "customer_health", "name": "Customer health", "source": "backend", "kind": "AI · drafts only",
      "job": "Businesses that stalled or went quiet"},
     {"id": "scope_keeper", "name": "Scope keeper", "source": "backend", "kind": "watcher",

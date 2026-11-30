@@ -1145,6 +1145,10 @@ app.include_router(platform_today_router)
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
 app.include_router(platform_money_router)
+# Money → The split (2026-11-30): five accounts, the 10th / 25th move
+# checklist from what Stripe paid out, and the pay goal. Owner-only.
+from platform_money_accounts import router as platform_money_accounts_router
+app.include_router(platform_money_accounts_router)
 # Mission Control → Systems → Database (2026-11-18): the weekly database
 # health check and when to move the database up a size. Owner-only.
 from db_health import router as db_health_router
@@ -2074,6 +2078,17 @@ async def startup():
                           id="db_health", max_instances=1)
     except Exception as e:
         print(f"   [warn] database health check not scheduled: {e}")
+    # The backup watch (backup_watch.py): hourly, asks GitHub whether the
+    # nightly backup and the weekly restore drill ran, and tells the owner
+    # when one failed or went missing. The jobs themselves run on GitHub;
+    # the watch is here so that a job that never started is still noticed.
+    # BACKUP_WATCH=off stops it.
+    try:
+        import backup_watch as _backup_watch
+        scheduler.add_job(g("backup_watch", _backup_watch.tick), "cron", minute=25,
+                          id="backup_watch", max_instances=1)
+    except Exception as e:
+        print(f"   [warn] backup watch not scheduled: {e}")
     # Requests for giving access (church_money_ticks.py): hourly, mark the
     # ones that ran out (seven days) and remind each owner once, 48 hours
     # in. CHURCH_MONEY_TICKS=off: the job reads nothing.
