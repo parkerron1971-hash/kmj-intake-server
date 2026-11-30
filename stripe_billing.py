@@ -1202,6 +1202,8 @@ def _subscription_data(biz, user, skip_trial: bool = False):
 # and the price is shown first: the portal is the card, the invoices and
 # cancelling, which runs to the end of the paid period.
 PORTAL_MARK = "solutionist_billing"
+PORTAL_REASONS = ("too_expensive", "unused", "too_complex", "missing_features",
+                  "switched_service", "low_quality", "customer_service", "other")
 _portal_configuration_id: Optional[str] = None
 
 
@@ -1217,10 +1219,21 @@ def _portal_settings() -> Dict[str, Any]:
             "customer_update": {"enabled": True, "allowed_updates": ["email", "address"]},
             "invoice_history": {"enabled": True},
             "payment_method_update": {"enabled": True},
-            "subscription_cancel": {"enabled": True, "mode": "at_period_end"},
+            # Cancelling asks why (optional): the same reasons the app's own
+            # cancel flow offers (plan_cancel.REASONS), so Mission Control and
+            # the win-back note read one list whichever door was used.
+            "subscription_cancel": {"enabled": True, "mode": "at_period_end",
+                                    "cancellation_reason": {"enabled": True,
+                                                            "options": list(PORTAL_REASONS)}},
             "subscription_update": {"enabled": False},
         },
     }
+
+
+def _asks_why(config: Dict[str, Any]) -> bool:
+    """Whether a portal configuration already asks the cancellation reason."""
+    cancel = ((config.get("features") or {}).get("subscription_cancel") or {})
+    return bool((cancel.get("cancellation_reason") or {}).get("enabled"))
 
 
 async def _portal_configuration() -> Optional[str]:
@@ -1236,6 +1249,14 @@ async def _portal_configuration() -> Optional[str]:
                                 [("active", "true"), ("limit", "100")])
         ours = next((c for c in got.get("data") or []
                      if (c.get("metadata") or {}).get("made_by") == PORTAL_MARK), None)
+        if ours and not _asks_why(ours):
+            # Ours from before the reason was asked: brought up to date once.
+            # A refusal leaves the portal as it was, still usable.
+            try:
+                await _stripe_post(f"/billing_portal/configurations/{ours['id']}",
+                                   {"features": _portal_settings()["features"]})
+            except Exception as e:
+                logger.error(f"portal configuration update failed: {type(e).__name__}: {e}")
         ours = ours or await _stripe_post("/billing_portal/configurations", _portal_settings())
         _portal_configuration_id = ours.get("id")
     except Exception as e:
@@ -2344,9 +2365,16 @@ async def stripe_webhook(request: Request, stripe_signature: Optional[str] = Hea
             # A plan that just turned past due: its owner hears, once per
             # invoice (card_failed.py), whichever event comes first.
             state = (current or obj).get("status")
-            if state in ("past_due", "unpaid") and not await _event_recorded(event.get("id")):
+            fresh = not await _event_recorded(event.get("id"))
+            if state in ("past_due", "unpaid") and fresh:
                 import card_failed
                 card_failed.schedule(card_failed.on_past_due_subscription, current or obj, business_id)
+            # A cancel made in the billing portal, its reason, a cancel taken
+            # back, or the plan ending: recorded, and Kevin told with the
+            # reason (plan_cancel.py). A redelivered event is skipped.
+            if fresh and event_type != "customer.subscription.created":
+                import plan_cancel
+                plan_cancel.schedule(event, current or obj, business_id)
         elif event_type == "invoice.payment_failed":
             await _handle_invoice_payment_failed(obj, business_id)
             # The church is emailed and Kevin alerted (card_failed.py),
