@@ -230,7 +230,7 @@ def tax_dates(today: date, horizon: date) -> List[Dict[str, Any]]:
             if today <= due <= horizon:
                 out.append({"key": f"tax-{y}-{m:02d}", "vendor": "Estimated taxes", "date": due.isoformat(),
                             "amount_cents": None, "source": "tax", "every": "quarter",
-                            "what": f"Federal and state, for {covers}. Paid from TAX."})
+                            "what": f"For {covers}, from TAX"})
     return sorted(out, key=lambda t: t["date"])
 
 
