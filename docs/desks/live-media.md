@@ -28,6 +28,9 @@ Backend (`kmj-intake-server`):
 - Relay server: `stream_relay/` (MediaMTX `mediamtx.yml`, `agent/relay_agent.py`,
   `docker-compose.yml`, `setup/deploy.sh`, `setup/busy_check.py`, `README.md`).
   Runs on its own droplet; a merge does NOT deploy it.
+- Online attendance for a streamed service: `stream_attendance.py` (`LIVE_FLOW`). The live service the relay
+  opens is tied to the one occasion dated that day and named from the plan; `PATCH /live/{sid}` takes
+  `entry_id`, and tying it later counts the "I'm here" taps already made.
 - Live room: `live_router.py` (`/live`, `/live/start`, `/live/{sid}/chat|pin|mute|end`),
   `member_portal_live.py` (`/my/live/*`, the room's HTML/CSS/JS; shared with member-app).
 - LiveKit: `academy_live_router.py` (`/academy-live`, shared with church-office),
@@ -113,7 +116,7 @@ Frontend (`solutionist-studio`):
 
 ## 5. How to check work
 
-- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_attendance.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_service_clips.py __tests__/test_clip_*.py __tests__/test_clipper_service.py __tests__/test_recording_copy.py __tests__/test_church_storage.py __tests__/test_storage_path_confinement.py`
 - `python -m pytest -q __tests__/test_video_studio.py __tests__/test_video_eyes.py __tests__/test_video_plan_repair.py __tests__/test_worship_*.py __tests__/test_member_lumen_watch*.py __tests__/test_sermons_public.py`
 - Real-Postgres migration checks (PGlite): `PGLITE_MODULE=<…/pglite/dist/index.js> node __tests__/recording_small_copy_db.mjs`
