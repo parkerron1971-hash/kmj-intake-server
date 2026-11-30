@@ -260,7 +260,7 @@ def test_summary_shape_with_every_reader_live(env, monkeypatch):
     pmodel = body["plan_model"]
     assert pmodel["founding_price_cents"] == pricing_config.church_founding_price_cents()["church_growing"]
     assert pmodel["regular_price_cents"] == pricing_config.church_price_cents()["church_growing"]
-    assert (pmodel["per_church_cost_cents"], pmodel["card_fee_pct"], pmodel["card_fee_fixed_cents"]) == (1500, 3.6, 30)
+    assert (pmodel["per_church_cost_cents"], pmodel["card_fee_pct"], pmodel["card_fee_fixed_cents"]) == (1850, 3.6, 30)
     assert pmodel["founding_spots"] == church_founding.spots()
     assert pmodel["base_steps"][1:] == [[50, 80000], [100, 150000]]
 
