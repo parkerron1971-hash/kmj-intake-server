@@ -2768,7 +2768,7 @@ _SAID_UNCLEARLY = re.compile(
     r"\b(?:got|was|were|came out)\s+(?:a (?:bit|little)\s+)?(?:muddled|garbled|jumbled|tangled|confused|mixed up)\b",
     re.I)
 # Words that read as work done and are not (Kevin's fifth call, 2026-11-30: four first sentences held, and
-# one whole answer withheld and ended on "I couldn't confirm the rest of that").
+# one whole answer withheld and ended on the "couldn't confirm the rest" line).
 #
 # "I can put people into leadership.", "If you tell me who should lead it, I can set them as the lead": "put",
 # "set" and "let" are their own past tense, so the past-tense reading took an ability for a receipt. After a
