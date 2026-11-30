@@ -1,0 +1,63 @@
+name: Backup self-test
+
+# The second-place copy (scripts/backup_offsite.py) against a real S3 API
+# and real age encryption, with made-up files. The unit tests hand it a
+# dict for a bucket; this hands it MinIO in a container and a freshly made
+# key, stores two nights, runs the ladder, brings a night back and compares
+# the bytes. It touches no real data, no real bucket and no secret.
+#
+# Runs when the backup scripts or this file change, and on demand.
+
+on:
+  pull_request:
+    paths:
+      - scripts/backup_offsite.py
+      - scripts/backup_selftest.py
+      - .github/workflows/backup-selftest.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-selftest-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Start an S3 server (MinIO) and install age
+        run: |
+          docker run -d --name s3 -p 9000:9000 \
+            -e MINIO_ROOT_USER=selftest -e MINIO_ROOT_PASSWORD=selftest-secret \
+            minio/minio server /data
+          for try in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq age; then
+              break
+            fi
+            if [ "$try" = "3" ]; then
+              echo "::error::could not install age after 3 tries"
+              exit 1
+            fi
+            sleep 20
+          done
+          pip install -q boto3
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:9000/minio/health/live >/dev/null && break
+            sleep 1
+          done
+
+      - name: Two nights, the ladder, and a night brought back
+        env:
+          SELFTEST_S3_ENDPOINT: http://localhost:9000
+          SELFTEST_S3_KEY: selftest
+          SELFTEST_S3_SECRET: selftest-secret
+        run: python scripts/backup_selftest.py
