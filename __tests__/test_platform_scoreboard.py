@@ -57,6 +57,7 @@ class DB:
     def __init__(self):
         self.fail = set()
         self.paths = []
+        self.cancels = []          # plan_cancellations: empty, as it is live today
 
     def get_all(self, path, *, key="id", strict=False, redact=False):
         self.paths.append(path)
@@ -66,6 +67,11 @@ class DB:
         if table == "stripe_webhook_events":
             assert "received_at=gte.2026-11-01T04:00:00Z" in path       # Kevin's month, Eastern midnight
             return EVENTS
+        if table == "plan_cancellations":
+            assert "outcome=in.(cancel,ended)" in path and "undone_at=is.null" in path
+            assert "ends_at=gte.2026-11-01T04:00:00Z" in path
+            assert "business_name" not in path                         # no name beside their words
+            return [dict(r) for r in self.cancels]
         if table == "businesses":
             if "cancel_at_period_end" in path:
                 return [dict(BIZ["c1"]), dict(BIZ["own"])]
@@ -138,8 +144,60 @@ def test_reasons_in_words_without_names(db):
     by = {r["why"]: r for r in c["reasons"]}
     assert by["Too expensive"]["comment"] == "Our budget was cut this year." and by["Too expensive"]["chose"] is True
     assert by["The card failed and payment never came"]["chose"] is False
-    assert all(set(r) == {"kind", "when", "why", "feedback", "chose", "comment"} for r in c["reasons"])
+    assert all(set(r) == {"kind", "when", "why", "feedback", "chose", "comment", "status", "ends"} for r in c["reasons"])
+    assert all(r["status"] == "left" for r in c["reasons"])  # nothing in the record: Stripe's words
+    assert c["cancellations_read"] is True
     assert {x["why"] for x in c["reason_counts"]} == set(by)
+
+
+def test_reasons_come_from_the_cancel_flow_record(db):
+    db.cancels = [
+        # c3 cancelled in Billing in October, ended this month: its own pick and words win over Stripe's
+        {"id": "r1", "created_at": "2026-10-28T15:00:00Z", "business_id": "c3", "outcome": "cancel",
+         "ends_at": "2026-11-20T00:00:00Z", "reason": "missing_features", "note": "We need a nursery check-in."},
+        {"id": "r2", "created_at": "2026-11-20T00:00:01Z", "business_id": "c3", "outcome": "ended",
+         "ends_at": "2026-11-20T00:00:00Z", "reason": None, "note": None},
+        # c2's card failed: whatever was picked, Stripe ended it for the card
+        {"id": "r3", "created_at": "2026-11-15T15:00:00Z", "business_id": "c2", "outcome": "cancel",
+         "ends_at": "2026-12-15T00:00:00Z", "reason": "too_expensive", "note": None},
+        # c1 is set to leave at its period end, and said why
+        {"id": "r4", "created_at": "2026-11-25T15:00:00Z", "business_id": "c1", "outcome": "cancel",
+         "ends_at": "2026-12-03T05:00:00Z", "reason": "unused", "note": "  Our volunteer who ran it moved away.  "},
+        # the owner's own church, also set to leave: never on the board
+        {"id": "r5", "created_at": "2026-11-26T15:00:00Z", "business_id": "own", "outcome": "cancel",
+         "ends_at": "2026-12-05T05:00:00Z", "reason": "other", "note": "testing the cancel sheet"},
+    ]
+    c = _client().get("/platform/money/scoreboard").json()["churches"]
+    left = {r["why"]: r for r in c["reasons"] if r["status"] == "left"}
+    assert left["Missing something they needed"]["comment"] == "We need a nursery check-in."
+    assert left["Missing something they needed"]["feedback"] == "missing_features" and left["Missing something they needed"]["chose"]
+    assert "Too expensive" not in left                                     # c3's Stripe feedback is overridden
+    assert left["The card failed and payment never came"]["chose"] is False
+    going = [r for r in c["reasons"] if r["status"] == "leaving"]
+    assert len(going) == 1                                                 # c1 only; the owner's own left out
+    assert going[0] == {"kind": "church", "when": "2026-11-25", "why": "Not using it enough", "feedback": "unused",
+                        "chose": True, "comment": "Our volunteer who ran it moved away.", "status": "leaving",
+                        "ends": "2026-12-03"}
+    assert c["leaving"] == {"church": 1, "business": 0}
+    assert "testing the cancel sheet" not in str(c)
+    assert {x["why"]: x["count"] for x in c["reason_counts"]} == {
+        "Missing something they needed": 1, "The card failed and payment never came": 1, "Not using it enough": 1}
+
+
+def test_a_cancel_taken_back_or_not_leaving_is_not_shown(db):
+    # c2 is not set to leave (not in the cancel_at_period_end read) and didn't end with a reason row
+    # of its own that counts as leaving: a stale cancel row never makes it "leaving".
+    db.cancels = [{"id": "r9", "created_at": "2026-11-29T15:00:00Z", "business_id": "b1", "outcome": "cancel",
+                   "ends_at": "2026-12-11T00:00:00Z", "reason": "too_complex", "note": None}]
+    c = _client().get("/platform/money/scoreboard").json()["churches"]
+    assert not [r for r in c["reasons"] if r["status"] == "leaving"]
+
+
+def test_record_unread_falls_back_to_stripe(db):
+    db.fail.add("plan_cancellations")
+    c = _client().get("/platform/money/scoreboard").json()["churches"]
+    assert c["ok"] is True and c["cancellations_read"] is False
+    assert {r["why"] for r in c["reasons"]} == {"Too expensive", "The card failed and payment never came"}
 
 
 def test_first_wins(db):
