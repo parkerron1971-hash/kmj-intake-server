@@ -93,3 +93,39 @@ def test_a_call_answer_is_sized_by_judgment_with_no_count_and_no_tag_line():
     # The example in it is no church's own facts: the prompt is the same for every business.
     assert "Three of the eight are filled" in flow and "Prayer" not in flow
     assert "110 words" in chief_models.VOICE_DELIVERY_BLOCK, "today's call block (CHIEF_FLOW off) is untouched"
+
+
+def test_a_wide_question_gets_the_short_answer_and_a_caution_is_said_once():
+    """Kevin's sixth call (2026-11-30): with nothing cut any more, "What can you do with the roles and leaders?"
+    ran 207 words and "What's new in the system?" 184, and one caution was raised on three turns. Two judgment
+    lines, measured live on the call's own prompt (numbers beside the text). Still no count and no tag line."""
+    flow = cues.VOICE_DELIVERY_BLOCK_FLOW
+    for kept in ("A wide question", "has a long true answer", "say the short one",
+                 "the rest are behind the bell", "said unasked, they are a speech",
+                 "Something you have already flagged on this call", "a lookup repeating it is not news",
+                 "only if they ask about it or it has changed"):
+        assert kept in flow, kept
+    assert not re.search(r"\b\d+\s+(?:words|sentences|seconds)\b", flow), "no count"
+    assert not re.search(r"\b(?:two|three|four|five)\s+(?:words|sentences)\b", flow), "no count in words either"
+    # The worked answer is no church's own facts, and it ends on a fact, not on a set closing question.
+    example = flow[flow.index("something like"):flow.index("and wait.")]
+    assert "?" not in example and "Two of your teams have no leader right now." in example
+    # Measured and not shipped: a sentence said before a second lookup (it changed nothing in 6 live runs).
+    assert "look again" not in flow and "before a second lookup" not in flow
+    # A walkthrough is still whole.
+    assert "gets the whole thing, start to finish, as long as it takes" in flow
+    # The per-business cached block is untouched, so no church's cache is rewritten by this.
+    assert "A wide question" not in cues.CUES_BLOCK
+    assert "110 words" in chief_models.VOICE_DELIVERY_BLOCK and "A wide question" not in chief_models.VOICE_DELIVERY_BLOCK
+
+
+def test_the_live_call_turn_script_compiles_reads_only_and_names_no_church():
+    """scripts/chief_call_live_turn.py measures the call instructions on the real prompt. It is never run in
+    CI (it bills production); this holds its shape."""
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "chief_call_live_turn.py")
+    src = open(path, encoding="utf-8").read()
+    compile(src, path, "exec")
+    assert "writes_allowed=False" in src and "tool_definitions_for_turn(False)" in src
+    assert "action_registry.effect(name) != action_registry.READ" in src, "a write or a proposal is refused first"
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", src), "no business id in it"
+    assert "BIZ, runs, which = sys.argv[1]" in src

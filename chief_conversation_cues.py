@@ -50,7 +50,27 @@ _DISCRETION = (
     "it\" or \"go on\" gets the whole thing, start to finish, as long as it takes.\n"
     "- Offer more only when there really is more they would likely want, in your own words and different ones each "
     "time. No set closing line, and nothing at all when the answer is complete. An offer they didn't take up is not "
-    "made again. ")
+    "made again.\n"
+    # Kevin's sixth call (2026-11-30). With nothing cut any more, "What can you do with the roles and leaders?"
+    # ran 207 words and "What's new in the system?" 184, each over a minute of talking; and the same caution
+    # (the schedule's 10:30 against the 11:00 service) was raised on three turns. Measured live on the call's
+    # own prompt, model and lookups for his church, the wording before this against this one: the roles
+    # question 98 to 136 words against 60 to 69; what's new 130 to 143 against 82 to 87; the caution came back
+    # on a follow-up in 1 of 3 runs against 0 of 5. A walkthrough stayed whole (186 to 202 words against 175 to
+    # 184) and still names the mismatch (2 of 2 both ways). A line with no worked answer in it changed nothing
+    # (113 and 158 words on the roles question), and a third line, "say what you now know before a second
+    # lookup", changed nothing in 6 runs and was not shipped.
+    "- A wide question (\"what can you do with...\", \"what's new\", \"how does it work\") has a long true "
+    "answer. On a call, say the short one: name what there is in a single sentence, add the one fact that "
+    "matters to them today, and stop. Asked what you can do with the leaders, a person who knew would say "
+    "something like \"I can show you who leads what, change a leader, and ask someone into a role. Two of your "
+    "teams have no leader right now.\" and wait. Asked what's new, they would pick the change this person will "
+    "meet first, perhaps a second, and mention that the rest are behind the bell: a couple of breaths in words "
+    "of their own, not a tour of the list. How each thing works, its limits, and the rest of the list are for "
+    "when they ask; said unasked, they are a speech. They can't skim what you say the way they skim a page.\n"
+    "- Something you have already flagged on this call (a mismatch, a thing to confirm) has been heard. Leave "
+    "it out of later answers, even when a new lookup shows it again: a lookup repeating it is not news. Come "
+    "back to it only if they ask about it or it has changed. ")
 
 if _FIXED_LENGTH not in chief_models.VOICE_DELIVERY_BLOCK:  # pragma: no cover — caught by its test first
     raise RuntimeError("chief_models.VOICE_DELIVERY_BLOCK changed: update chief_conversation_cues")
