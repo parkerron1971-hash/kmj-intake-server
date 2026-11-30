@@ -534,7 +534,7 @@ def income_from_rows(rows: List[Dict[str, Any]],
     annual_ids = _price_ids(annual=True)
     by_plan: Dict[str, Dict[str, Any]] = {}
     owners: Dict[Any, Optional[bool]] = {}
-    mrr = paying = founding = comped = unchecked = 0
+    mrr = paying = founding = comped = unchecked = own_paying = own_cents = 0
     for row in rows or []:
         if str(row.get("comp_tier") or "").strip():
             comped += 1
@@ -552,11 +552,17 @@ def income_from_rows(rows: List[Dict[str, Any]],
         if mine is None:
             unchecked += 1
             continue
-        if mine:
-            continue
         cents, is_founding = monthly_price_cents(plan, price_id, founding_ids=founding_ids,
                                                  founder_ids=founder_ids, annual_ids=annual_ids,
                                                  kept_founding=bool(row.get("founding")))
+        if mine:
+            # Not income on This month. But the owner's own church paying its
+            # own plan (Love City, money-4) is real money reaching the bank:
+            # counted on its own for the split (platform_money_accounts).
+            if plan in feature_gates.CHURCH_PLANS and row.get("subscription_status") == "active":
+                own_paying += 1
+                own_cents += cents
+            continue
         entry = by_plan.setdefault(plan, {"plan": plan, "name": plan_name(plan), "count": 0, "cents": 0})
         entry["count"] += 1
         entry["cents"] += cents
@@ -565,7 +571,7 @@ def income_from_rows(rows: List[Dict[str, Any]],
         founding += 1 if is_founding else 0
     return {"mrr_cents": mrr, "paying": paying, "founding": founding, "comped": comped,
             "by_plan": sorted(by_plan.values(), key=lambda e: (-e["cents"], e["plan"])),
-            "unchecked": unchecked}
+            "unchecked": unchecked, "own_paying": own_paying, "own_cents": own_cents}
 
 
 def read_income() -> Dict[str, Any]:

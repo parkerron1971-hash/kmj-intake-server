@@ -1145,6 +1145,10 @@ app.include_router(platform_today_router)
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
 app.include_router(platform_money_router)
+# Money → The split (2026-11-30): five accounts, the 10th / 25th move
+# checklist from what Stripe paid out, and the pay goal. Owner-only.
+from platform_money_accounts import router as platform_money_accounts_router
+app.include_router(platform_money_accounts_router)
 # Mission Control → Systems → Database (2026-11-18): the weekly database
 # health check and when to move the database up a size. Owner-only.
 from db_health import router as db_health_router
