@@ -216,6 +216,11 @@ from chief_module_actions import (
 # Offerings, the wired-site contract, live site copy, availability
 # (2026-09-04, fourth slice). _site_text_plain is used by _site_text_targets.
 from booking_rehearsal import handle_rehearse_booking_plan
+from chief_sermon_pictures import (
+    handle_set_current_series,
+    handle_set_series_cover,
+    handle_set_sermon_picture,
+)
 from chief_door_actions import (
     handle_publish_course,
     handle_publish_sermon,
@@ -12937,6 +12942,9 @@ ACTION_HANDLERS = {
     "set_member_app":             handle_set_member_app,
     "publish_course":             handle_publish_course,
     "publish_sermon":             handle_publish_sermon,
+    "set_series_cover":           handle_set_series_cover,
+    "set_sermon_picture":         handle_set_sermon_picture,
+    "set_current_series":         handle_set_current_series,
     "set_availability_override":  handle_set_availability_override,
     "add_block_range":            handle_add_block_range,
     "remove_block_range":         handle_remove_block_range,

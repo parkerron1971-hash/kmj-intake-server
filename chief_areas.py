@@ -161,7 +161,8 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         "create_course", "inspect_course", "save_course_content", "save_lesson_slides", "enroll_student",
         "publish_course")},
     # Worship & media.
-    **{v: MEDIA for v in ("create_video", "inspect_video", "revise_video", "render_video", "publish_sermon")},
+    **{v: MEDIA for v in ("create_video", "inspect_video", "revise_video", "render_video", "publish_sermon",
+                           "set_series_cover", "set_sermon_picture", "set_current_series")},
     **{v: MEDIA + SITE for v in ("generate_image", "find_images", "design_flyer")},
     # Website & outreach: the site, its forms, the marketing desk, campaigns.
     **{v: SITE for v in (
