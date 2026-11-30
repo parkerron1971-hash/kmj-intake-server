@@ -15,3 +15,14 @@ owner gate, gained/lost/leaving with the owner's and samples out, reasons
 in words without names, first wins with placeholders / sign-in texts /
 imports out, support with the auto-reply out, revenue, one section down,
 no ids). Made-up rows only.
+
+M-12 review fixes (2026-11-30): gained also counts a trial or unpaid first
+invoice that turned into a paying plan (customer.subscription.updated from
+trialing / incomplete); the events read is live mode only; a customer
+whose owner can't be read is counted as `unchecked` (never silently
+dropped) and the owner lookup is asked once per owner per read (`memo`);
+a board with a section down is cached one minute, not five. The new events
+query was run once against the live database (read-only): it parses.
+Open: once W3's kmj-intake-server#2171 is live (it writes
+cancellation_details and serves /platform/billing/cancellations), pick one
+source for the reasons.

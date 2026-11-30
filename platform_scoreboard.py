@@ -8,7 +8,11 @@ Money desk step 4. On one read, for this calendar month (Kevin's, Eastern):
   churches    gained and lost this month, and those set to leave at the end
               of their period. Gained = a subscription created this month
               and paying (customer.subscription.created, status active or
-              past_due); lost = customer.subscription.deleted this month.
+              past_due), or a trial / unpaid first invoice that turned into a
+              paying plan (customer.subscription.updated from trialing or
+              incomplete); lost = customer.subscription.deleted this month.
+              Live-mode events only. A customer whose owner can't be read
+              is counted as `unchecked`, never dropped.
               Both from stripe_webhook_events (stripe_billing records every
               subscription event there, with the event in `raw`); the
               owner's own businesses and samples are left out. Churches
@@ -60,6 +64,7 @@ COHORT_DAYS = 90
 SUPPORT_DAYS = 30
 ID_CHUNK = 80
 CACHE_SECONDS = 300.0
+FAIL_CACHE_SECONDS = 60.0     # a board with a section down is read again sooner
 SECTION_TIMEOUT = 30.0
 
 FEEDBACK_WORDS = {
@@ -139,13 +144,28 @@ def _businesses(ids: List[str]) -> Dict[str, Dict[str, Any]]:
 
 
 def _counts(biz: Optional[Dict[str, Any]], owner_is_platform: Callable[[Any], Optional[bool]]) -> Optional[str]:
-    """'church' | 'business' for a customer that counts; None for the owner's
-    own, a sample, or a business that can't be read."""
+    """'church' | 'business' for a customer that counts; 'unchecked' when its
+    owner can't be read (counted apart, never silently dropped); None for the
+    owner's own, a sample, or a business that's gone."""
     if biz is None or biz.get("is_sample") is True:
         return None
-    if owner_is_platform(biz.get("owner_id")) is not False:
+    mine = owner_is_platform(biz.get("owner_id"))
+    if mine is None:
+        return "unchecked"
+    if mine:
         return None
     return "church" if _is_church(biz) else "business"
+
+
+def memo(fn: Callable[[Any], Optional[bool]]) -> Callable[[Any], Optional[bool]]:
+    """One owner lookup per owner per read (each is an auth-admin call)."""
+    seen: Dict[Any, Optional[bool]] = {}
+
+    def ask(owner_id: Any) -> Optional[bool]:
+        if owner_id not in seen:
+            seen[owner_id] = fn(owner_id)
+        return seen[owner_id]
+    return ask
 
 
 # ─── Sections (blocking, each on its own) ───────────────────────────────
@@ -153,9 +173,13 @@ def _counts(biz: Optional[Dict[str, Any]], owner_is_platform: Callable[[Any], Op
 def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[bool]]) -> Dict[str, Any]:
     start = month_start(now)
     events = _get_all(
-        "/stripe_webhook_events?type=in.(customer.subscription.created,customer.subscription.deleted)"
-        f"&received_at=gte.{_iso(start)}"
+        # Created and deleted, plus an update that turned a trial (or an
+        # unpaid first invoice) into a paying plan. Live mode only.
+        "/stripe_webhook_events?or=(type.in.(customer.subscription.created,customer.subscription.deleted),"
+        "and(type.eq.customer.subscription.updated,raw->data->previous_attributes->>status.in.(trialing,incomplete)))"
+        f"&livemode=is.true&received_at=gte.{_iso(start)}"
         "&select=id,type,business_id,received_at,status:raw->data->object->>status,"
+        "was:raw->data->previous_attributes->>status,"
         "reason:raw->data->object->cancellation_details->>reason,"
         "feedback:raw->data->object->cancellation_details->>feedback,"
         "comment:raw->data->object->cancellation_details->>comment")
@@ -167,13 +191,21 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
     lost: Dict[str, set] = {"church": set(), "business": set()}
     reasons: List[Dict[str, Any]] = []
     seen_lost = set()
+    unchecked = set()
     for e in sorted(events, key=lambda e: str(e.get("received_at") or "")):
         bid = str(e.get("business_id") or "")
         kind = _counts(biz.get(bid), owner_is_platform) if bid else None
+        if kind == "unchecked":
+            unchecked.add(bid)
+            continue
         if not kind:
             continue
-        if e.get("type") == "customer.subscription.created" and e.get("status") in ("active", "past_due"):
+        paying = e.get("status") in ("active", "past_due")
+        if e.get("type") == "customer.subscription.created" and paying:
             gained[kind].add(bid)
+        elif (e.get("type") == "customer.subscription.updated" and paying
+              and e.get("was") in ("trialing", "incomplete")):
+            gained[kind].add(bid)                       # a trial (or first invoice) that turned into a plan
         elif e.get("type") == "customer.subscription.deleted":
             lost[kind].add(bid)
             if bid in seen_lost:
@@ -191,7 +223,9 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
     leave = {"church": 0, "business": 0}
     for b in leaving:
         kind = _counts(b, owner_is_platform)
-        if kind:
+        if kind == "unchecked":
+            unchecked.add(str(b.get("id")))
+        elif kind:
             leave[kind] += 1
     tally: Dict[str, int] = {}
     for r in reasons:
@@ -200,6 +234,7 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
             "gained": {k: len(v) for k, v in gained.items()},
             "lost": {k: len(v) for k, v in lost.items()},
             "leaving": leave,
+            "unchecked": len(unchecked),
             "reasons": sorted(reasons, key=lambda r: r["when"], reverse=True),
             "reason_counts": sorted(({"why": k, "count": n} for k, n in tally.items()), key=lambda x: (-x["count"], x["why"]))}
 
@@ -285,11 +320,13 @@ async def _section(name: str, fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any
 @router.get("/scoreboard")
 async def scoreboard(refresh: bool = Query(False)):
     at = _cache["at"]
-    if not refresh and at is not None and time.monotonic() - at < CACHE_SECONDS:
-        return _cache["value"]
+    if not refresh and at is not None:
+        whole = all(_cache["value"][k].get("ok") for k in ("revenue", "churches", "wins", "support"))
+        if time.monotonic() - at < (CACHE_SECONDS if whole else FAIL_CACHE_SECONDS):
+            return _cache["value"]
     import church_founding
     now = pm._now()
-    owner = church_founding._owner_is_platform
+    owner = memo(church_founding._owner_is_platform)
     income, churches, wins, support = await asyncio.gather(
         pm.income(refresh),
         _section("churches", lambda: churches_section(now, owner)),

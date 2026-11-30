@@ -176,3 +176,29 @@ def test_no_ids_leak(db):
     text = _client().get("/platform/money/scoreboard").text
     for leak in ('"c1"', '"own"', "kevin", '"e6"', "pi_x"):
         assert leak not in text
+
+
+# ─── M-12 review ────────────────────────────────────────────────────────
+
+def test_a_trial_that_turns_into_a_plan_is_gained(db, monkeypatch):
+    extra = [{"id": "e9", "type": "customer.subscription.updated", "business_id": "b1", "received_at": "2026-11-25T00:00:00Z",
+              "status": "active", "was": "trialing"},
+             {"id": "e10", "type": "customer.subscription.updated", "business_id": "c2", "received_at": "2026-11-13T00:00:00Z",
+              "status": "active", "was": "incomplete"}]
+    monkeypatch.setattr(sys.modules[__name__], "EVENTS", EVENTS + extra)
+    c = _client().get("/platform/money/scoreboard").json()["churches"]
+    assert c["gained"] == {"church": 2, "business": 1}
+    assert any("livemode=is.true" in p and "previous_attributes" in p for p in db.paths)
+
+
+def test_an_owner_that_cant_be_read_is_counted_apart(db, monkeypatch):
+    monkeypatch.setattr(church_founding, "_owner_is_platform", lambda owner: None if owner == "o3" else owner == "kevin")
+    c = _client().get("/platform/money/scoreboard").json()["churches"]
+    assert c["unchecked"] == 1 and c["lost"]["church"] == 1     # c3 no longer counted as lost, nor dropped silently
+
+
+def test_one_owner_lookup_per_owner():
+    calls = []
+    ask = ps.memo(lambda o: calls.append(o) or False)
+    ask("a"); ask("a"); ask("b")
+    assert calls == ["a", "b"]
