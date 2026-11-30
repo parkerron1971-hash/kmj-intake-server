@@ -4,7 +4,7 @@ date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: "Solutionist holds churches' giving records, members and kids' check-in data. Kevin must never lose it."
 status: waiting on Kevin
-prs: [kmj-intake-server#2169]
+prs: [kmj-intake-server#2169, kmj-intake-server#2179]
 migrations: []
 left_undone:
   - "Kevin: confirm he still holds the age private key file. Nobody has opened a stored copy with it; if it is lost, no nightly copy can be read."
