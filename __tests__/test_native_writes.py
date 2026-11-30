@@ -285,8 +285,8 @@ def test_a_tool_turn_skips_the_correction_retry_and_the_recompose():
     src = inspect.getsource(cos.chief_chat)
     retry = src[src.index("_retry_missing_actions(") - 1200: src.index("_retry_missing_actions(")]
     assert "and not tool_taken" in retry, "a tool_use block is the evidence; nothing to correct"
-    recompose = src[src.index("Option D two-pass reply"): src.index("Option D two-pass reply") + 1500]
-    assert "if taken and actions:" in recompose, (
+    recompose = src[src.index("Option D two-pass reply"): src.index("Option D two-pass reply") + 2400]
+    assert "if taken and actions and not _first_pass_stands:" in recompose, (
         "recompose only when a TAG action ran — a tool turn wrote its reply after the results")
 
 

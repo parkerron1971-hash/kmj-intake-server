@@ -38,7 +38,10 @@ Backend (`kmj-intake-server`):
   `audit_log.py`: the action ledger; `sync_action_types()` seeds `action_types`.
   `action_inverse.py`, `chief_undo_actions.py`: undo.
 - The answer check: `chief_truth.py` (`finalize_reply`, `review_reply`, `review_stream_prefix`,
-  `has_completion_claim`); `docs/CHIEF_ANSWER_TRUTH.md`.
+  `has_completion_claim`); `docs/CHIEF_ANSWER_TRUTH.md`. On a voice call with CHIEF_FLOW on it is
+  `chief_call_check.py` instead (`CHIEF_CALL_CHECK` = narrow by default | full): it blocks only a claim
+  of work done with no receipt, and a small judge reads the reply after a request for work. Measure it
+  with `scripts/chief_call_check_eval.py` (`--live` bills production, about 15 cents).
 - Speed: `model_router.py`, `chief_fast_track.py`, `route_ledger.py` (`model_route_log`),
   `chief_headline.py`, `chief_prewarm.py`, `chief_keep_warm.py`. Voice: `chief_voice_bridge.py`,
   `voice_stream.py`, `voice_metrics.py`, `chief_speech_boundary.py`. Docs: `docs/MODEL_ROUTER.md`,
