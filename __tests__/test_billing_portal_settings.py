@@ -58,14 +58,40 @@ def test_made_once_and_remembered(stripe):
 
 def test_a_replica_finds_the_settings_another_one_made(stripe):
     stripe["held"] = [{"id": "bpc_other", "metadata": {}},
-                      {"id": "bpc_ours", "metadata": {"made_by": sb.PORTAL_MARK}}]
+                      {"id": "bpc_ours", "metadata": {"made_by": sb.PORTAL_MARK},
+                       "features": sb._portal_settings()["features"]}]
     assert _config() == "bpc_ours"
     assert stripe["posted"] == []
 
 
+def test_settings_made_before_the_reason_was_asked_are_brought_up_to_date_once(stripe):
+    stripe["held"] = [{"id": "bpc_ours", "metadata": {"made_by": sb.PORTAL_MARK},
+                       "features": {"subscription_cancel": {"enabled": True, "mode": "at_period_end",
+                                                            "cancellation_reason": {"enabled": False}}}}]
+    assert _config() == "bpc_ours"
+    assert _config() == "bpc_ours"
+    (path, data), = stripe["posted"]
+    assert path == "/billing_portal/configurations/bpc_ours"
+    assert data == {"features": sb._portal_settings()["features"]}
+
+
+def test_a_refused_update_still_leaves_the_portal(stripe, monkeypatch):
+    stripe["held"] = [{"id": "bpc_ours", "metadata": {"made_by": sb.PORTAL_MARK}, "features": {}}]
+
+    async def refuse(path, data):
+        raise HTTPException(400, "Stripe error")
+    monkeypatch.setattr(sb, "_stripe_post", refuse)
+    assert _config() == "bpc_ours"
+
+
 def test_what_the_portal_offers():
     f = sb._portal_settings()["features"]
-    assert f["subscription_cancel"] == {"enabled": True, "mode": "at_period_end"}
+    cancel = f["subscription_cancel"]
+    assert cancel["enabled"] is True and cancel["mode"] == "at_period_end"
+    # Cancelling asks why, with the same reasons the app's cancel flow offers.
+    import plan_cancel
+    assert cancel["cancellation_reason"] == {"enabled": True, "options": list(sb.PORTAL_REASONS)}
+    assert set(sb.PORTAL_REASONS) == set(plan_cancel.REASON_LABEL)
     assert f["payment_method_update"]["enabled"] is True
     assert f["invoice_history"]["enabled"] is True
     assert f["subscription_update"]["enabled"] is False

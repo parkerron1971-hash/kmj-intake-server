@@ -855,6 +855,10 @@ def work_once():
         import sample_church
         if sample_church.skip_id(run.get('business_id')):
             raise RunFailed("This is a sample church, so nothing here is made.")
+        # A paused church makes no clips until it resumes (plan_pause.py).
+        import plan_pause
+        if plan_pause.skip(run.get('business_id')):
+            raise RunFailed("This church's plan is paused, so no clips are made until it resumes.")
         drive(run)
         forget_job(run)
     except Cancelled:

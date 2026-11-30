@@ -180,6 +180,9 @@ async def speech_stream(ws: WebSocket):
         user = await asyncio.to_thread(_verify_token, token)
         if not await asyncio.to_thread(tts._owns_business, user.id, biz):
             raise ValueError("business access denied")
+        import plan_pause
+        if await plan_pause.skip_async(biz):       # no spoken voice while paused
+            raise ValueError("this plan is paused")
         if not await asyncio.to_thread(tts._el_allowance_ok, biz):
             raise ValueError("voice allowance reached")
         async with websockets.connect(upstream_url(voice), open_timeout=5,

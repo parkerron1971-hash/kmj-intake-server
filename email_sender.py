@@ -402,10 +402,16 @@ async def send_via_resend(
     # routed reply-to belongs to the business the reply-to names.
     import sample_church
     await sample_church.refuse_send_async("email", business_id, email=to_email)
+    # A paused church sends no email until it resumes (plan_pause.py). A
+    # send with no business (the platform's own billing and account mail to
+    # an owner) is never refused there, and a gift's receipt still goes.
+    import plan_pause
+    await plan_pause.refuse_send_async("email", business_id)
     if not business_id and _routed_reply_biz_prefix(reply_to):
         _routed = await _business_row_for_send(None, reply_to)
         if _routed and _routed.get("id"):
             await sample_church.refuse_send_async("email", _routed["id"])
+            await plan_pause.refuse_send_async("email", _routed["id"])
 
     key = os.environ.get("RESEND_API_KEY")
     if not key:

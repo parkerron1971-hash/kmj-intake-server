@@ -512,6 +512,9 @@ def _step_phrase(atype: str, action: Optional[Dict[str, Any]] = None) -> str:
     ("Designing your thumbnail", "Starting your form"), never by its verb."""
     t = str(atype or "").strip()
     p = _design_step_phrase(t, action) or _ACTION_PHRASES.get(t) or (t.replace("_", " ") if t else "working")
+    # A verb with no phrase of its own is shown by its name ("List client forms"): a church's words.
+    import church_words
+    p = church_words.say_if_church(p)
     return p[:1].upper() + p[1:]
 
 
@@ -587,7 +590,8 @@ def _turn_step_end(step: Optional[Dict[str, Any]], result: Any) -> None:
     if isinstance(result, dict):
         rl = result.get("label")
         if isinstance(rl, str) and rl.strip():
-            label = rl.strip()[:120]
+            import church_words
+            label = church_words.say_if_church(rl.strip())[:120]
     held = failed and "held" in label.lower()
     try:
         sink(STEP_PREFIX + json.dumps({
@@ -822,7 +826,15 @@ def _stitch_after_stream(prefix: str, final: str) -> str:
         return prefix + final[i:]
     if not final.strip() or any(final.strip().startswith(w) for w in _WITHHELD_REPLIES):
         return prefix.rstrip() + "\n\nI couldn't confirm the rest of that from your records, so I stopped there."
-    return prefix.rstrip() + "\n\n" + final
+    # The answer check cut a sentence that was already said (or one before it), so the reply no longer
+    # starts with what streamed. What was said is said once: only the sentences not yet heard follow it.
+    said = {squash(s) for s in re.split(r"(?<=[.!?])\s+|\n+", prefix) if s.strip()}
+    rest = final
+    for s in re.split(r"(?<=[.!?])\s+|\n+", final):
+        if s.strip() and squash(s) in said:
+            rest = rest.replace(s, "", 1)
+    rest = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", rest)).strip()
+    return prefix.rstrip() + "\n\n" + rest if rest else prefix.rstrip()
 
 
 def _stitch_after_headline(headline: str, streamed: str, final: str) -> str:
@@ -13874,11 +13886,13 @@ async def _execute_actions(client, biz, actions: List[Dict],
         if not pending_step:
             return
         produced = results[pending_step["n0"]:]
+        church_words.say_results(biz, produced)
         _turn_step_end(pending_step, produced[-1] if produced else None)
         pending_step = None
 
     from chief_code import worker_scope, turn_scope
     import chief_build_runtime
+    import church_words
     if chief_build_runtime.enabled() and turn_scope.get() and not worker_scope.get():
         actions = chief_build_runtime.route_actions(actions)
     # A church login kept to its lane (chief_areas) acts only there: the
@@ -13891,6 +13905,14 @@ async def _execute_actions(client, biz, actions: List[Dict],
     for action in actions:
         _finish_pending()
         atype = action.get("type")
+        try:
+            import action_registry as _registry
+            import chief_call_turns as _call_turns
+            if _registry.effect(atype or "") != _registry.READ:
+                _call_turns.note_change()
+        except Exception:  # noqa: BLE001 — can't tell what it does: treat it as a change
+            import chief_call_turns as _call_turns
+            _call_turns.note_change()
         if atype == "submit_work_order" and turn_scope.get() and not worker_scope.get():
             # What this reply already did, so a plan's closing check can tell
             # a piece done here from a piece nobody did (2026-09-26, live).
@@ -14082,6 +14104,9 @@ async def _execute_actions(client, biz, actions: List[Dict],
             logger.exception(f"Action {atype} raised: {e}")
             results.append(_fail(atype, str(e)[:200]))
     _finish_pending()
+    # What each action says, in a church's words (church_words): the lines here are written by the server,
+    # so the rule the model reads never reached them ("New client form", "... in my answers to clients").
+    church_words.say_results(biz, results)
     return results
 
 
@@ -16309,6 +16334,8 @@ async def chief_chat(
             import chief_conversation_cues
             import chief_flow as _chief_flow
             _flow_on = await _chief_flow.on_for_turn(biz.get('id'))
+            import church_words as _church_words
+            _church_words.TURN.set(_church_words.on() and _church_words.is_church(biz))
             _skills_turn = await asyncio.to_thread(_church_skills.prepare, biz)
             _church_skills.begin_turn(_skills_turn, chief_areas.TURN.get())
             if not is_coach_mode:
@@ -17057,6 +17084,18 @@ async def chief_chat(
             if _voice_bridge is not None and _voice_bridge.text:
                 response_text = _voice_bridge.stitch(response_text)
             response_text = _speech.final_reply(response_text, req.message)
+            # A church's reply that calls its people clients is counted (never the words themselves), so
+            # the next time Kevin hears it there is a line to find.
+            try:
+                import church_words as _cw
+                if _cw.is_church(biz):
+                    _slips = _cw.slips(response_text, req.message)
+                    if _slips:
+                        logger.info("[chief church words] %s", json.dumps({
+                            "business_id": biz.get("id"), "slips": len(_slips),
+                            "surface": req.client_surface or ""}, separators=(",", ":")))
+            except Exception:  # noqa: BLE001 — a count never costs the reply
+                pass
             # A change held for this person's go-ahead counts only if its words are in the reply they
             # read, whole (chief_said_again.confirm_shown): the cleaner above works on the reply as one.
             if any(isinstance(t, dict) and t.get("said_again") for t in (taken or [])):
@@ -17290,6 +17329,16 @@ async def chief_chat_stream(
         logger.warning(f"[chat/stream] router plan failed, plain stream: {e}")
         track = None
     turn: "Optional[asyncio.Task]" = None
+    # On a call, a new turn from the same login means they are still talking: the one before it is
+    # stopped if it has changed nothing, and never saved (chief_call_turns). None for a typed chat.
+    import chief_call_turns
+    try:
+        call_turn = chief_call_turns.begin(
+            getattr(getattr(user_session, "user", None), "id", None), req.business_id, req.request_id,
+            voice=chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice")
+    except Exception as e:  # pragma: no cover — never cost the turn
+        logger.warning(f"[chat/stream] call turn not noted: {e}")
+        call_turn = None
 
     def _start_turn() -> "asyncio.Task":
         """The full turn. Started at once unless the first track may answer
@@ -17299,6 +17348,7 @@ async def chief_chat_stream(
             return turn
         token = _STREAM_SINK.set(_sink)
         tone_token = chief_tone.TURN.set(tone_turn)
+        call_token = chief_call_turns.TURN.set(call_turn)
         bound = track.bind_turn_context() if track is not None else []
         try:
             # create_task snapshots the current context, so the sink rides
@@ -17307,6 +17357,7 @@ async def chief_chat_stream(
             if track is not None:
                 track.rec.trace.work_started()
             turn = asyncio.create_task(chief_chat(req, user_session))
+            chief_call_turns.attach(call_turn, turn)
             if track is not None:
                 turn.add_done_callback(lambda _task: track.holder.answer_ready.set())
             import chief_stream_replay
@@ -17316,6 +17367,7 @@ async def chief_chat_stream(
         finally:
             for _var, _tok in reversed(bound):
                 _var.reset(_tok)
+            chief_call_turns.TURN.reset(call_token)
             chief_tone.TURN.reset(tone_token)
             _STREAM_SINK.reset(token)
         return turn
@@ -17330,13 +17382,36 @@ async def chief_chat_stream(
         speech = chief_tone.tail_speech(final, start, tone_turn)
         return {**ev, "speech": speech} if speech else ev
 
+    def _dropped() -> str:
+        """The last frame of a call turn the person talked over: an empty reply, marked. The app treats a
+        stream with no final as a failure and sends the same message again as a plain POST; this turn must
+        not come back that way, so it gets a final, and the same answer is kept for that re-send."""
+        payload = {"response": "", "actions_taken": [], "superseded": True,
+                   "grounding": {"status": "superseded", "sources": []}}
+        try:
+            import chief_stream_replay
+            _uid = getattr(getattr(user_session, "user", None), "id", None)
+            if _uid:
+                chief_stream_replay.remember(req, _uid, payload)
+        except Exception:  # noqa: BLE001
+            pass
+        return _evt({"type": "final", "payload": payload})
+
     async def _events():
         try:
             async for frame in _frames():
                 yield frame
+        except asyncio.CancelledError:
+            # A call turn the person talked over was stopped (chief_call_turns). Any other cancellation
+            # is the request's own and goes on up.
+            if not chief_call_turns.superseded(call_turn):
+                raise
+            yield _dropped()
         finally:
+            chief_call_turns.finish(call_turn)
             if track is not None and not track.finished:
-                track.finish(error="stream closed early")
+                track.finish(error="superseded" if chief_call_turns.superseded(call_turn)
+                             else "stream closed early")
 
     async def _frames():
         filt = _ActionTagFilter()
@@ -17355,6 +17430,11 @@ async def chief_chat_stream(
         # first-token budget, or the whole answer when the turn needs no
         # records and no action. The turn's words continue whatever it said.
         lead = ""
+        # "OK." on a call is usually the start of a longer sentence: wait a beat before the first sound.
+        # If the rest arrives, this turn was superseded and says nothing (chief_call_turns).
+        if await chief_call_turns.hold(call_turn, req.message):
+            yield _dropped()
+            return
         if track is not None:
             try:
                 async for ev in track.lead(_start_turn):

@@ -1145,6 +1145,10 @@ app.include_router(platform_today_router)
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
 app.include_router(platform_money_router)
+# Money → The split (2026-11-30): five accounts, the 10th / 25th move
+# checklist from what Stripe paid out, and the pay goal. Owner-only.
+from platform_money_accounts import router as platform_money_accounts_router
+app.include_router(platform_money_accounts_router)
 # Mission Control → Systems → Database (2026-11-18): the weekly database
 # health check and when to move the database up a size. Owner-only.
 from db_health import router as db_health_router
@@ -1166,6 +1170,10 @@ app.include_router(voice_metrics_router)
 # What BILLING_ENFORCE=on would do today, without flipping it (2026-09-04). Owner-only.
 from billing_rehearsal import router as billing_rehearsal_router
 app.include_router(billing_rehearsal_router)
+# The care month (care_month.py): a month on us for a church in a hard season.
+from care_month import router as care_month_router, platform_router as care_month_platform_router
+app.include_router(care_month_router)
+app.include_router(care_month_platform_router)
 # Dev Bridge (2026-08-19) — Mission Control's Dev Desk dispatches dev
 # tasks: the cloud lane fires @claude build issues, the local lane is
 # polled by Solution Space on Kevin's machine. /platform/dev-desk/*
@@ -1203,6 +1211,11 @@ app.include_router(support_calls_router)
 # /billing/webhook (Stripe signature-verified), /billing/status (open).
 from stripe_billing import router as stripe_billing_router
 app.include_router(stripe_billing_router)
+# The cancel flow (plan_cancel.py): why, a pause or a smaller plan first,
+# then cancel at the period end; and Mission Control's list of reasons.
+from plan_cancel import router as plan_cancel_router, platform_router as plan_cancel_platform_router
+app.include_router(plan_cancel_router)
+app.include_router(plan_cancel_platform_router)
 # Church plans' extras (2026-11-03): one more office login, and the move.
 from church_billing import router as church_billing_router
 app.include_router(church_billing_router)
@@ -2077,6 +2090,17 @@ async def startup():
                           id="db_health", max_instances=1)
     except Exception as e:
         print(f"   [warn] database health check not scheduled: {e}")
+    # The backup watch (backup_watch.py): hourly, asks GitHub whether the
+    # nightly backup and the weekly restore drill ran, and tells the owner
+    # when one failed or went missing. The jobs themselves run on GitHub;
+    # the watch is here so that a job that never started is still noticed.
+    # BACKUP_WATCH=off stops it.
+    try:
+        import backup_watch as _backup_watch
+        scheduler.add_job(g("backup_watch", _backup_watch.tick), "cron", minute=25,
+                          id="backup_watch", max_instances=1)
+    except Exception as e:
+        print(f"   [warn] backup watch not scheduled: {e}")
     # Requests for giving access (church_money_ticks.py): hourly, mark the
     # ones that ran out (seven days) and remind each owner once, 48 hours
     # in. CHURCH_MONEY_TICKS=off: the job reads nothing.
@@ -2804,6 +2828,16 @@ async def startup():
                           "interval", hours=1, id="platform_watchdog")
     except Exception as e:
         print(f"   [warn] platform watchdog not scheduled: {e}")
+    # Prepaid balances (prepaid_watch.py): Twilio's balance and this month's
+    # Anthropic spend against a budget, every three hours on the clock (a
+    # cron, so a deploy never resets the wait). Kevin is told on his phone
+    # and by email before either runs dry. PREPAID_WATCH=off stops it.
+    try:
+        import prepaid_watch as _prepaid
+        scheduler.add_job(g("prepaid_watch", _prepaid.tick),
+                          "cron", hour="*/3", minute=35, id="prepaid_watch")
+    except Exception as e:
+        print(f"   [warn] prepaid watch not scheduled: {e}")
     try:
         from rules_router import trusted_sweep_tick as _trusted_tick
         scheduler.add_job(g("trusted_proposals", _trusted_tick),
@@ -2889,6 +2923,14 @@ async def startup():
         import card_failed as _card_failed
         scheduler.add_job(g("card_failed_reminders", _card_failed.reminder_tick),
                           "cron", minute=20, id="card_failed_reminders")
+        # A yearly or three-monthly plan about to renew (renewal_reminder.py):
+        # one email with the day, the amount and where to change or cancel,
+        # about 14 days ahead (yearly) or 7 (every three months). Daily at
+        # 14:40 server time (UTC on Railway); once per renewal.
+        # RENEWAL_REMINDER=off stops it.
+        import renewal_reminder as _renewal
+        scheduler.add_job(g("renewal_reminders", _renewal.tick),
+                          "cron", hour=14, minute=40, id="renewal_reminders")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 

@@ -170,6 +170,9 @@ TICKS = {
     "texting_registration_sweep": "texting_registration:sweep_tick",
     "texting_registration_reminder": "texting_registration:remind_tick",
     "platform_watchdog": "platform_watchdog:watchdog_tick",
+    # Not business-scoped: Twilio's balance and the platform's own AI spend;
+    # only the platform owner is told (prepaid_watch.py).
+    "prepaid_watch": "prepaid_watch:tick",
     "trusted_proposals": "rules_router:trusted_sweep_tick",
     "balance_sweep": "balance_sweep:sweep_tick",
     "ledger_anchor_sweep": "anchor_scheduler:sweep_tick",
@@ -185,6 +188,9 @@ TICKS = {
     # A failed card's first email and one reminder (card_failed.py): a sample
     # church (is_sample) is skipped before Stripe is asked about it.
     "card_failed_reminders": "card_failed:reminder_tick",
+    # The renewal reminder (renewal_reminder.py) reads is_sample=not.is.true
+    # rows only, and skips a sample before Stripe is asked about it.
+    "renewal_reminders": "renewal_reminder:tick",
     "devotional_daily_texts": "devotional_daily:sweep_tick",
     "devotional_daily_morning": "devotional_daily:morning_tick",
     # A member's own plan reminder (member_plan_prefs): a sample church is skipped
@@ -204,9 +210,13 @@ TICKS = {
     # platform-wide update rows (platform_updates); no business is read or told.
     "whats_new_ledger": "whats_new_ledger:sync_tick",
 }
-# Not run here, with the reason. Neither touches a business.
+# Not run here, with the reason. None of them touches a business.
 NOT_RUN = {
     "followup_check": "kmj_intake_automation's in-memory project list (no tenant data)",
+    # backup_watch.py: reads GitHub's runs of the backup and restore-drill
+    # workflows and alerts the platform owner. No business is read or told,
+    # and it would call GitHub from here.
+    "backup_watch": "reads GitHub workflow runs; alerts the platform owner only (no tenant data)",
 }
 
 
@@ -563,6 +573,9 @@ def _outbound_inserts(world: World):
 # The platform owner's own jobs read the repo (ops_desk, unfinished_work):
 # nothing about any business goes there.
 PLATFORM_HOSTS = {"api.github.com"}
+# The platform's own Twilio balance (prepaid_watch): a GET reads, it can't
+# send a text, and it names no business. A POST to Twilio still fails this.
+PLATFORM_READS = {"GET api.twilio.com"}
 
 # A sweep may close its OWN due row for a sample, so it isn't picked up
 # again; it may never write anything new.
@@ -574,7 +587,8 @@ _ALLOWED_PATCHES = {"chief_scheduled_actions", "chief_assignments", "chief_keep_
 def test_nothing_is_ever_sent_spent_or_written_for_a_sample(monkeypatch):
     world, wire, ran, broke, missing = run_every_job(monkeypatch, sample=True)
     assert len(ran) >= len(TICKS) - 3, f"jobs that would not import: {missing}"
-    calls = [c for c in wire.calls if not (c[0] == "network" and c[1].split()[-1] in PLATFORM_HOSTS)]
+    calls = [c for c in wire.calls if not (c[0] == "network" and (
+        c[1].split()[-1] in PLATFORM_HOSTS or c[1] in PLATFORM_READS))]
     assert calls == [], f"a sample church reached a provider: {calls[:10]}"
     inserted = _outbound_inserts(world)
     assert inserted == [], f"rows written for a sample: {[(t, sorted(r)[:6]) for t, r in inserted][:10]}"

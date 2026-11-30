@@ -58,7 +58,8 @@ Backend (kmj-intake-server, trunk `main`, auto-deploys to Railway):
   pytest processes; `test-db` parts 1-2; aggregator `test`, the one required
   check), `pr-review.yml`, `oncall.yml`, `uptime.yml` (every 10
   min), `deploy-check.yml`, `security-steward.yml`, `backup.yml`,
-  `restore-drill.yml`, `chief-eval-weekly.yml`, `claude.yml`.
+  `restore-drill.yml`, `backup-selftest.yml`, `chief-eval-weekly.yml`,
+  `claude.yml`.
   `scripts/shard_tests.py` splits the suite.
 
 Frontend (solutionist-studio, trunk `module-system`, Vercel):

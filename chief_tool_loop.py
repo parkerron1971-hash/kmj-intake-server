@@ -554,6 +554,10 @@ async def execute_tool_use(client, biz: Dict[str, Any],
     step = chief_of_staff._turn_step_start(name)
     try:
         result = chief_areas.trim_result(name, await handler(client, biz, action), chief_areas.current())
+        # What a lookup hands the model at a church says members, not clients (church_words): its label
+        # and its own sentence, never someone else's writing (mail, texts, notes).
+        import church_words
+        church_words.say_results(biz, [result], verb=name)
     except Exception as e:
         logger.warning(f"[tool-loop] {name} raised: {e}")
         chief_of_staff._turn_step_end(step, None)

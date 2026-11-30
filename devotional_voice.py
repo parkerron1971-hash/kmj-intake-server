@@ -341,6 +341,9 @@ async def listen(request: Request):
     if not me and not preview:
         return no("signin", 401)
     biz = church["business"]
+    import plan_pause
+    if await plan_pause.skip_async(biz["id"]):      # reading aloud is paid; the words stay readable
+        return no("paused", 409)
     if not rate_limit.allow("devotional_listen", f"{biz['id']}|{me['id'] if me else 'preview'}"):
         return no("slow", 429)
     if not can_speak():

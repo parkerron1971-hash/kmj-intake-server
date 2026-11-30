@@ -23,7 +23,7 @@ NAV = 'studio:platform-dev-desk:'
 SOURCES = {'worker_needs_you': 'push', 'worker_finished': 'inbox', 'kai': 'push', 'missions': 'push',
            'session_crashed': 'push', 'ci': 'push', 'deploys': 'push', 'sites': 'push',
            'schedules': 'push', 'desktop_offline': 'push', 'customers': 'push', 'database': 'push',
-           'support': 'push'}
+           'support': 'push', 'money': 'push'}
 DEVICE_SOURCES = {'worker_needs_you', 'worker_finished', 'kai', 'missions', 'session_crashed'}
 SERVER_SOURCES = set(SOURCES) - DEVICE_SOURCES
 Level = Literal['info', 'warn', 'urgent']
@@ -32,8 +32,9 @@ Mode = Literal['push', 'inbox', 'off']
 # source "customers") opens Mission Control's Subscriptions; the weekly
 # database check (db_health, source "database") opens Systems → Database. A
 # new support ticket (support_heard, source "support") opens Support Tickets.
+# A prepaid balance running low (prepaid_watch, source "money") opens Money.
 OTHER_NAV = frozenset({'studio:platform-subscriptions', 'studio:platform-database',
-                       'studio:platform-support'})
+                       'studio:platform-support', 'studio:platform-money-month'})
 _COLUMNS = 'id,created_at,source,kind,level,title,body,nav,card_id,delivered,count,read_at'
 
 
