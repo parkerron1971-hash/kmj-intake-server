@@ -3822,6 +3822,11 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
     if arithmetic is not None:
         return arithmetic, {'status': 'calculated', 'sources': []}
     check_in = conversation_check_reply(message) if not receipts else None
+    if check_in and call_check and (reply or '').strip():
+        # On a call the model's own greeting stands and goes through the call-only check like any reply
+        # (a claim of work done in it is still blocked). Kevin's sixth test call, 2026-11-30: "Hey, Chief."
+        # heard the greeting, already spoken, and then this stock line after it.
+        check_in = None
     if check_in:
         return check_in, {'status': 'acknowledged', 'sources': []}
     explanation = verification_explanation(message, conversation_history) if not receipts else None

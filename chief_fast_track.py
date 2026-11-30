@@ -231,6 +231,18 @@ def remember_style(user_id: str, biz: Dict[str, Any]) -> None:
             _STYLES.pop(key, None)
 
 
+def read_allowed(user_id: str, business_id: str) -> bool:
+    """This login was allowed to read this church in the last half hour: by a full turn, or by the mic-open
+    prewarm, which reads the business under the practitioner's own login (RLS decides) and remembers its
+    delivery style. Enough to ask whether CHIEF_FLOW is on for the church; never enough for the fast lane,
+    which still needs `known_good`. Kevin's sixth test call, 2026-11-30: the first turn after a restart was
+    not yet known good, so the flow check was skipped and "Hey, Chief." got the long two-sentence opening."""
+    if known_good(user_id, business_id):
+        return True
+    saved = _STYLES.get(_pair(user_id, business_id))
+    return bool(saved) and time.time() - saved[0] < KNOWN_GOOD_TTL_S
+
+
 def style_for(user_id: str, business_id: str) -> str:
     saved = _STYLES.get(_pair(user_id, business_id))
     if saved and time.time() - saved[0] < KNOWN_GOOD_TTL_S:
@@ -486,6 +498,22 @@ def quiet_turn(message: str) -> bool:
     """A short stop or "you already said that": no opening and no lead on a call (CHIEF_FLOW)."""
     m = (message or "").strip()
     return len(m.split()) <= 8 and bool(_QUIET_TURN.search(m))
+
+
+def greeting_turn(message: str) -> bool:
+    """"Hey, Chief", "are you there", "thanks": the answer IS the greeting, so nothing is said in front of
+    it on a call (CHIEF_FLOW). Kevin's sixth test call, 2026-11-30: "Hey, Chief." got an opening line, then
+    the greeting, then a stock line. The exact set is chief_truth's, so the two never disagree."""
+    try:
+        from chief_truth import conversation_check_reply
+        return conversation_check_reply(message or "") is not None
+    except Exception:  # noqa: BLE001 — can't tell: an ordinary turn
+        return False
+
+
+def says_nothing_first(message: str) -> bool:
+    """On a call with CHIEF_FLOW: the turns that get no opening line and no lead."""
+    return quiet_turn(message) or greeting_turn(message)
 
 
 def opener_request_short(message: str) -> str:
@@ -842,7 +870,8 @@ class TwoTrack:
             return
         deadline = self.rec.arrived + route_ledger.budget_ms() / 1000.0 - _deadline_margin_s()
         self.holder.deadline = deadline
-        if self.voice and self.verified and chief_flow.mode() != "off":
+        if self.voice and chief_flow.mode() != "off" and (
+                self.verified or read_allowed(self.user_id, self.business_id)):
             # The owner answer is usually kept (the mic-open prewarm reads it). A cold read keeps going for
             # up to FLOW_CHECK_MAX_S, and the lead wait for the short line starts when it answers. Kevin's
             # second call, 2026-11-29: at 150 ms it gave up, so the first turn got today's long opening,
@@ -902,7 +931,7 @@ class TwoTrack:
         """This turn's local lead: an interjection on screen, a whole short
         sentence on a call (or none, for thanks and goodbyes)."""
         if self.flow:
-            if self.voice and quiet_turn(self.message):
+            if self.voice and says_nothing_first(self.message):
                 return ""
             return mr.local_lead(kind or self.c.kind, voice=self.voice, rotate=True,
                                  recent=_recent_replies(self.req))
@@ -999,7 +1028,7 @@ class TwoTrack:
         # classifier decides, the local lead holds the budget instead.
         want_opener = (_on("CHIEF_ROUTER_OPENER") and not self.client_opener
                        and self.model_opener and not self.route.ambiguous
-                       and not (self.flow and self.voice and quiet_turn(self.message)))
+                       and not (self.flow and self.voice and says_nothing_first(self.message)))
         if self.client_opener:
             self.rec.mark_first_token("client")
         verdict_task = None
