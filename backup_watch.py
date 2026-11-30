@@ -19,13 +19,23 @@ one that cannot be pushed is emailed instead) when:
     is busy, and this one has started up to 12 hours late;
   * the restore drill failed, or has not passed in 9 days (it is weekly).
 
+A REHEARSAL IS NOT A BACKUP. backup.yml can be run by hand with "do not
+upload" ticked; it then names its run "Backup (rehearsal, nothing
+stored)". Such a run stores nothing, so it is left out entirely: green, it
+does not reset the 38 hours; red, it is not a failed night.
+
 One alert a day for each, while it stays broken. The backup is "urgent"
 (it breaks through quiet hours); the drill is "warn".
 
-It reads GitHub and writes nothing but the alert and its run row
-(platform_agent_runs, agent "backup_watch"). BACKUP_WATCH=off stops it.
-A day of hourly reads that all failed is itself told once: a watch that
-cannot see is not a watch.
+A WATCH THAT CANNOT SEE says so. Every tick writes a run row
+(platform_agent_runs, agent "backup_watch"), `ok` only when GitHub was
+read for both. When a tick cannot read GitHub it looks up the last row
+that could: 24 hours or more ago, and the owner is told, once a day until
+it can see again. The count lives in those rows, not in this process, so
+a deploy or a change of leader does not start it over.
+
+It reads GitHub and writes nothing but the alert and its run row.
+BACKUP_WATCH=off stops it.
 """
 from __future__ import annotations
 
@@ -42,7 +52,11 @@ AGENT = "backup_watch"
 NAV = "studio:platform-database"
 DEFAULT_REPO = "parkerron1971-hash/kmj-intake-server"
 HTTP_TIMEOUT = 20.0
-BLIND_AFTER = 24            # hourly reads that failed in a row
+BLIND_AFTER = timedelta(hours=24)
+# What backup.yml's run-name carries when it was told not to upload
+# (__tests__/test_backup_workflows.py holds the two together).
+REHEARSAL = "rehearsal"
+RUNS = "/platform_agent_runs"
 
 WATCHED: List[Dict[str, Any]] = [
     {"workflow": "backup.yml", "name": "backup", "max_age": timedelta(hours=38), "level": "urgent",
@@ -50,8 +64,6 @@ WATCHED: List[Dict[str, Any]] = [
     {"workflow": "restore-drill.yml", "name": "drill", "max_age": timedelta(days=9), "level": "warn",
      "what": "the weekly restore drill"},
 ]
-
-_state = {"blind": 0}
 
 
 def enabled() -> bool:
@@ -68,21 +80,27 @@ def _now() -> datetime:
 
 def _at(v: Any) -> Optional[datetime]:
     try:
-        return datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _when(dt: Optional[datetime]) -> str:
     return f"{dt:%b} {dt.day}, {dt:%H:%M} UTC" if dt else "never, on record"
 
 
+def is_rehearsal(run: Dict[str, Any]) -> bool:
+    return REHEARSAL in str(run.get("display_title") or run.get("name") or "").lower()
+
+
 def judge(runs: List[Dict[str, Any]], now: datetime, max_age: timedelta) -> Optional[Dict[str, Any]]:
     """None when all is well, else what is wrong. Pure.
 
-    `runs` are GitHub's, newest first: {status, conclusion, created_at}.
-    A run still going is neither good nor bad."""
-    done = [r for r in runs if r.get("status") == "completed" and _at(r.get("created_at"))]
+    `runs` are GitHub's: {status, conclusion, created_at, display_title}.
+    A run still going is neither good nor bad, and neither is a rehearsal."""
+    done = [r for r in runs if r.get("status") == "completed" and _at(r.get("created_at"))
+            and not is_rehearsal(r)]
     done.sort(key=lambda r: _at(r["created_at"]), reverse=True)
     good = next((_at(r["created_at"]) for r in done if r.get("conclusion") == "success"), None)
     newest = done[0] if done else None
@@ -112,7 +130,7 @@ async def read_runs(client: httpx.AsyncClient, workflow: str) -> Optional[List[D
     """The last runs of one workflow on main, or None when GitHub could not
     be read. The repo is public, so a refused token is tried again without."""
     url = f"https://api.github.com/repos/{repo()}/actions/workflows/{workflow}/runs"
-    params = {"branch": "main", "per_page": "15"}
+    params = {"branch": "main", "per_page": "20"}
     token = (os.environ.get("GITHUB_TOKEN") or "").strip()
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "solutionist-backup-watch"}
     tries = [{**headers, "Authorization": f"Bearer {token}"}, headers] if token else [headers]
@@ -122,11 +140,33 @@ async def read_runs(client: httpx.AsyncClient, workflow: str) -> Optional[List[D
         except httpx.HTTPError:
             return None
         if r.status_code == 200:
-            runs = (r.json() or {}).get("workflow_runs")
+            try:
+                runs = (r.json() or {}).get("workflow_runs")
+            except (ValueError, AttributeError):   # a 200 that is not the JSON it should be
+                return None
             return runs if isinstance(runs, list) else None
         if r.status_code not in (401, 403):
             return None
     return None
+
+
+def last_seen() -> Optional[datetime]:
+    """When this watch last read GitHub for everything, from its own run
+    rows: the newest `ok` row, or, if it never has, its first row of any
+    kind (blind since it began). None when there is nothing to go on (no
+    rows yet, or the rows could not be read)."""
+    base = f"{RUNS}?agent=eq.{AGENT}&select=started_at&limit=1"
+    for more in ("&ok=is.true&order=started_at.desc", "&order=started_at.asc"):
+        rows = sb_clients.sb_get_as_service(base + more)
+        if not isinstance(rows, list):
+            return None                       # a failed read is not "never"
+        if rows:
+            return _at(rows[0].get("started_at"))
+    return None
+
+
+def is_blind(since: Optional[datetime], now: datetime) -> bool:
+    return since is not None and now - since >= BLIND_AFTER
 
 
 async def _tell(client: httpx.AsyncClient, *, kind: str, key: str, level: str, title: str, body: str) -> str:
@@ -148,11 +188,15 @@ async def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as c:
             for w in WATCHED:
-                runs = await read_runs(c, w["workflow"])
+                try:
+                    runs = await read_runs(c, w["workflow"])
+                    finding = None if runs is None else judge(runs, now, w["max_age"])
+                except Exception as e:  # noqa: BLE001: one workflow's trouble is "unread", not a lost tick
+                    print(f"[backup_watch] {w['name']} could not be judged: {type(e).__name__}", flush=True)
+                    runs, finding = None, None
                 if runs is None:
                     out["unread"].append(w["name"])
                     continue
-                finding = judge(runs, now, w["max_age"])
                 if not finding:
                     continue
                 say = words(w, finding)
@@ -161,30 +205,41 @@ async def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
                                    title=say["title"], body=say["body"])
                 out["findings"].append({"what": w["name"], "kind": finding["kind"], "told": told,
                                         "last_good": _when(finding.get("last_good"))})
-            _state["blind"] = _state["blind"] + 1 if out["unread"] else 0
-            if _state["blind"] == BLIND_AFTER:
-                out["blind"] = await _tell(
-                    c, kind="watch_blind", key=f"backup-watch:blind:{now:%Y-%m-%d}", level="warn",
-                    title="The backup watch cannot see GitHub",
-                    body="For a day it could not read whether the nightly backup ran. Check GitHub, "
-                         "Actions, Backup by hand, and the GITHUB_TOKEN on Railway.")
-        await asyncio.to_thread(_record, now, out)
+            if out["unread"]:
+                since = await asyncio.to_thread(last_seen)
+                if is_blind(since, now):
+                    out["blind_since"] = _when(since)
+                    out["blind"] = await _tell(
+                        c, kind="watch_blind", key=f"backup-watch:blind:{now:%Y-%m-%d}", level="warn",
+                        title="The backup watch cannot see GitHub",
+                        body=f"Since {_when(since)} it could not read whether the nightly backup ran. "
+                             "Check GitHub, Actions, Backup by hand, and the GITHUB_TOKEN on Railway.")
     except Exception as e:  # noqa: BLE001: a scheduled job never takes the process down
         print(f"[backup_watch] tick failed: {type(e).__name__}", flush=True)
         out["error"] = type(e).__name__
+    # Always, whatever happened above: the row is what "blind since" is read from.
+    try:
+        await asyncio.to_thread(_record, now, out)
+    except Exception as e:  # noqa: BLE001
+        print(f"[backup_watch] run row not written: {type(e).__name__}", flush=True)
     return out
 
 
 def _record(started: datetime, out: Dict[str, Any]) -> None:
-    """One run row a tick (platform_agent_runs), as every watcher keeps."""
+    """One run row a tick (platform_agent_runs), as every watcher keeps.
+    `ok` means GitHub was read for every workflow watched."""
     found = out["findings"]
+    seen = not out["unread"] and not out.get("error")
     if found:
         summary = "; ".join(f"{f['what']} {f['kind']} (last good {f['last_good']})" for f in found)
-    elif out["unread"]:
-        summary = "could not read GitHub for: " + ", ".join(out["unread"])
+    elif not seen:
+        summary = "could not read GitHub for: " + (", ".join(out["unread"]) or "anything")
+        if out.get("blind_since"):
+            summary += f" (not seen since {out['blind_since']})"
     else:
         summary = "the nightly backup and the restore drill are both good"
-    sb_clients.sb_post_as_service("/platform_agent_runs", {
+    sb_clients.sb_post_as_service(RUNS, {
         "agent": AGENT, "started_at": started.isoformat(), "finished_at": _now().isoformat(),
-        "ok": not out["unread"], "findings": len(found), "summary": summary[:500],
-        "details": {"findings": found, "unread": out["unread"]}})
+        "ok": seen, "findings": len(found), "summary": summary[:500],
+        "details": {"findings": found, "unread": out["unread"], "error": out.get("error")}},
+        prefer="return=minimal")

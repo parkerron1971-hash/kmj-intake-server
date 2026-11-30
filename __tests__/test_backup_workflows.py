@@ -98,3 +98,20 @@ def test_the_secrets_the_jobs_name_are_only_read_from_secrets():
             assert name.isupper()
         # No key, token or address is written into a workflow file.
         assert not re.search(r"(AGE-SECRET-KEY-|postgres(ql)?://[^\"\s]*:[^\"\s@]+@(?!localhost))", text)
+
+
+def test_the_repaired_address_and_its_password_are_hidden_from_the_log():
+    """GitHub hides a secret as saved. The address with its whitespace
+    stripped is a different string, and a password can appear on its own."""
+    for path, job, step in ((BACKUP, "backup", "Preflight"), (DRILL, "drill", "Get the dump")):
+        run = _step(path, job, step)["run"]
+        assert 'echo "::add-mask::$CLEAN"' in run and 'echo "::add-mask::$PW"' in run
+        # ...before the repaired address is handed to later steps.
+        assert run.index("::add-mask::$CLEAN") < run.index(">> $GITHUB_ENV")
+
+
+def test_with_a_second_place_no_tarball_is_built():
+    for name in ("Package", "Encrypt"):
+        assert "steps.pre.outputs.s3 != 'yes'" in _step(BACKUP, "backup", name)["if"]
+    summary = _step(BACKUP, "backup", "Summary")["run"]
+    assert "NOT STORED tonight" in summary and "a rehearsal: nothing was stored" in summary

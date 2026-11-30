@@ -64,6 +64,17 @@ def test_only_this_machine_is_a_target():
     assert not rd.is_local("not a url")
 
 
+def test_the_query_string_cannot_move_the_target():
+    """libpq honours ?host= over the host in front of it (review item 7)."""
+    for trick in ("?host=db.ref.supabase.co", "?hostaddr=203.0.113.9", "?service=production",
+                  "?sslmode=disable&HOST=db.ref.supabase.co", "?port=6543", "?host="):
+        assert not rd.is_local("postgresql://postgres:drill@localhost:5432/postgres" + trick), trick
+    assert rd.is_local("postgresql://postgres:drill@localhost:5432/postgres?sslmode=disable")
+    assert not rd.is_local("postgresql://localhost@db.ref.supabase.co/postgres")
+    assert not rd.is_local("postgresql://localhost,db.ref.supabase.co/postgres")
+    assert not rd.is_local("mysql://localhost/postgres")
+
+
 def test_a_remote_target_is_refused_before_anything_runs(tmp_path, capsys):
     called = []
     code = rd.main(["--dump", _dump(tmp_path, GOOD), "--target",
@@ -160,3 +171,59 @@ def test_the_prep_makes_the_roles_the_policies_name():
     for role in ("anon", "authenticated", "service_role"):
         assert f"'{role}'" in rd.PREP_SQL
     assert "vector" in rd.PREP_SQL and "pgcrypto" in rd.PREP_SQL
+
+
+def test_a_quoted_value_never_reaches_the_public_log():
+    assert rd.shown('ERROR:  invalid input syntax for type uuid: "pastor-sam-1971"') == \
+        "ERROR:  invalid input syntax for type uuid: [...]"
+    assert "Sam" not in rd.shown('ERROR:  value "Sam Okafor" is out of range for type integer')
+    # A table's, role's or constraint's name says where to look, and is nobody's data.
+    assert rd.shown('ERROR:  relation "public.contacts" does not exist') == \
+        'ERROR:  relation "public.contacts"' + " [...]"
+    assert rd.shown('ERROR:  role "supabase_admin" does not exist').startswith('ERROR:  role "supabase_admin"')
+    got = rd.shown('ERROR:  duplicate key value violates unique constraint "contacts_pkey"')
+    assert got.endswith('constraint "contacts_pkey"')
+    # ...but only when the name is the FIRST quote.
+    assert "secret" not in rd.shown('ERROR:  value "secret" violates constraint "x"')
+    assert rd.shown("ERROR:  out of memory") == "ERROR:  out of memory"
+    # Run by hand with --show-counts (not a public log), the whole sentence shows.
+    assert "pastor" in rd.shown('ERROR:  bad uuid: "pastor"', private=True)
+
+
+def test_a_timed_out_psql_says_so_without_its_command(monkeypatch):
+    """subprocess.TimeoutExpired's text is the command line: the address and password."""
+    secret = "postgresql://postgres.ref:hunter2@aws-1.pooler.supabase.com:5432/postgres"
+
+    def slow(cmd, **kw):
+        raise rd.subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+
+    monkeypatch.setattr(rd.subprocess, "run", slow)
+    try:
+        rd.psql(secret, "select 1")
+    except RuntimeError as e:
+        assert "hunter2" not in str(e) and "pooler" not in str(e) and e.__cause__ is None
+        assert e.__suppress_context__
+    else:
+        raise AssertionError("no error")
+
+    def missing(cmd, **kw):
+        raise FileNotFoundError(2, "No such file", cmd[0])
+
+    monkeypatch.setattr(rd.subprocess, "run", missing)
+    try:
+        rd.psql(secret, "select 1")
+    except RuntimeError as e:
+        assert "hunter2" not in str(e)
+
+
+def test_a_failed_query_reports_the_error_cut_the_same_way(monkeypatch):
+    class Done:
+        returncode = 1
+        stdout = ""
+        stderr = 'psql: ERROR:  invalid input syntax for type uuid: "a-real-id"\n'
+
+    monkeypatch.setattr(rd.subprocess, "run", lambda *a, **k: Done())
+    try:
+        rd.psql("postgresql://postgres:drill@localhost/postgres", "select 1")
+    except RuntimeError as e:
+        assert "a-real-id" not in str(e) and "invalid input syntax" in str(e)

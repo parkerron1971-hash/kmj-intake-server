@@ -8,8 +8,10 @@ The promises under test:
   - a run still going is neither good nor bad;
   - one alert a day per problem (the day is in the dedupe key), urgent for
     the backup, warn for the drill, in words that fit the alert's limits;
-  - GitHub unreadable is "could not check", never "fine", and a day of it
-    is told once;
+  - a rehearsal (a run told not to upload) is never a backup, green or red;
+  - GitHub unreadable is "could not check", never "fine"; a day of it is
+    told, daily, and the day is counted from the watch's own run rows, so
+    a deploy or a new leader does not start it over;
   - the switch turns it all off; nothing here can raise into the scheduler.
 """
 from __future__ import annotations
@@ -28,9 +30,13 @@ import backup_watch as bw  # noqa: E402
 NOW = datetime(2026, 11, 30, 14, 0, tzinfo=timezone.utc)
 
 
-def run(hours_ago: float, conclusion: str = "success", status: str = "completed"):
+def run(hours_ago: float, conclusion: str = "success", status: str = "completed", title: str = "Backup"):
     return {"status": status, "conclusion": conclusion if status == "completed" else None,
+            "display_title": title,
             "created_at": (NOW - timedelta(hours=hours_ago)).isoformat().replace("+00:00", "Z")}
+
+
+REHEARSAL = "Backup (rehearsal, nothing stored)"
 
 
 NIGHT = timedelta(hours=38)
@@ -69,6 +75,28 @@ def test_a_cancelled_run_is_not_a_backup():
     assert bw.judge([run(2, "cancelled"), run(26)], NOW, NIGHT)["kind"] == "failed"
 
 
+def test_a_green_rehearsal_does_not_reset_the_clock():
+    """Run by hand with "do not upload" ticked: nothing was stored."""
+    got = bw.judge([run(1, title=REHEARSAL), run(40)], NOW, NIGHT)
+    assert got["kind"] == "missing" and got["last_good"] == NOW - timedelta(hours=40)
+    assert bw.judge([run(1, title=REHEARSAL)], NOW, NIGHT) == {"kind": "missing", "last_good": None}
+
+
+def test_a_red_rehearsal_is_not_a_failed_night():
+    assert bw.judge([run(1, "failure", title=REHEARSAL), run(6)], NOW, NIGHT) is None
+
+
+def test_the_workflow_names_a_rehearsal_the_way_the_watch_reads_it():
+    import yaml
+    root = pathlib.Path(__file__).resolve().parent.parent
+    wf = yaml.safe_load((root / ".github" / "workflows" / "backup.yml").read_text(encoding="utf-8"))
+    name = wf["run-name"]
+    assert "inputs.skip_upload" in name and bw.REHEARSAL in name.lower()
+    # A scheduled night has no inputs, so it takes the plain name.
+    plain = name.split("||")[-1]
+    assert bw.REHEARSAL not in plain.lower()
+
+
 def test_the_words_fit_the_alert_and_say_what_to_open():
     for w in bw.WATCHED:
         for finding in ({"kind": "failed", "last_good": NOW - timedelta(hours=25)},
@@ -95,7 +123,8 @@ class Harness:
         monkeypatch.setattr(bw, "read_runs", read_runs)
         monkeypatch.setattr(bw, "_tell", tell)
         monkeypatch.setattr(bw.sb_clients, "sb_post_as_service", lambda path, body, *a, **k: self.rows.append((path, body)))
-        monkeypatch.setitem(bw._state, "blind", 0)
+        self.seen = NOW - timedelta(hours=1)
+        monkeypatch.setattr(bw, "last_seen", lambda: self.seen)
         monkeypatch.delenv("BACKUP_WATCH", raising=False)
 
     def tick(self):
@@ -127,19 +156,76 @@ def test_a_stale_drill_is_a_warning(monkeypatch):
     assert alert["level"] == "warn" and alert["kind"] == "drill_missing"
 
 
-def test_github_unreadable_is_not_fine_and_a_day_of_it_is_told_once(monkeypatch):
+def test_github_unreadable_is_not_fine(monkeypatch):
     h = Harness(monkeypatch, {"backup.yml": None, "restore-drill.yml": None})
     out = h.tick()
-    assert out["unread"] == ["backup", "drill"] and h.alerts == []
+    assert out["unread"] == ["backup", "drill"] and h.alerts == []      # an hour blind is not news
     assert h.rows[0][1]["ok"] is False and "could not read GitHub" in h.rows[0][1]["summary"]
-    for _ in range(bw.BLIND_AFTER + 3):
-        h.tick()
-    blind = [a for a in h.alerts if a["kind"] == "watch_blind"]
-    assert len(blind) == 1 and blind[0]["level"] == "warn"
-    # Seeing again resets the count.
-    h.answers = {"backup.yml": [run(6)], "restore-drill.yml": [run(48)]}
+
+
+def test_a_day_blind_is_told_and_again_the_next_day(monkeypatch):
+    h = Harness(monkeypatch, {"backup.yml": None, "restore-drill.yml": [run(48)]})
+    h.seen = NOW - timedelta(hours=25)
     h.tick()
-    assert bw._state["blind"] == 0
+    (alert,) = h.alerts
+    assert alert["kind"] == "watch_blind" and alert["level"] == "warn"
+    assert alert["key"] == "backup-watch:blind:2026-11-30"              # the day: told again tomorrow
+    assert "Since Nov 29, 13:00 UTC" in alert["body"] and len(alert["body"]) <= 220
+    assert "not seen since" in h.rows[0][1]["summary"]
+    # Nothing here was kept in the process: a fresh one tells the same way.
+    h.alerts.clear()
+    h.tick()
+    assert [a["kind"] for a in h.alerts] == ["watch_blind"]
+
+
+def test_blind_with_nothing_to_go_on_says_nothing(monkeypatch):
+    h = Harness(monkeypatch, {"backup.yml": None, "restore-drill.yml": None})
+    h.seen = None                                # no rows yet, or the rows could not be read
+    h.tick()
+    assert h.alerts == []
+
+
+def test_last_seen_reads_the_watch_s_own_rows(monkeypatch):
+    asked = []
+
+    def rows(answers):
+        it = iter(answers)
+
+        def get(path, **kw):
+            asked.append(path)
+            return next(it)
+        return get
+
+    stamp = "2026-11-29T13:00:00+00:00"
+    # The newest row that saw everything.
+    monkeypatch.setattr(bw.sb_clients, "sb_get_as_service", rows([[{"started_at": stamp}]]))
+    assert bw.last_seen() == NOW - timedelta(hours=25)
+    assert "agent=eq.backup_watch" in asked[0] and "ok=is.true" in asked[0] and "started_at.desc" in asked[0]
+    # Never saw: blind since its first row.
+    monkeypatch.setattr(bw.sb_clients, "sb_get_as_service", rows([[], [{"started_at": stamp}]]))
+    assert bw.last_seen() == NOW - timedelta(hours=25)
+    # No rows at all, and a read that failed (None), are both "nothing to go on".
+    monkeypatch.setattr(bw.sb_clients, "sb_get_as_service", rows([[], []]))
+    assert bw.last_seen() is None
+    monkeypatch.setattr(bw.sb_clients, "sb_get_as_service", rows([None]))
+    assert bw.last_seen() is None
+    assert bw.is_blind(NOW - timedelta(hours=24), NOW) and not bw.is_blind(NOW - timedelta(hours=23), NOW)
+    assert not bw.is_blind(None, NOW)
+
+
+def test_a_reply_that_is_not_json_is_unread_and_still_leaves_a_row(monkeypatch):
+    class Client:
+        async def get(self, url, params=None, headers=None):
+            class R:
+                status_code = 200
+
+                @staticmethod
+                def json():
+                    raise ValueError("<html>")
+            return R()
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    assert asyncio.run(bw.read_runs(Client(), "backup.yml")) is None
 
 
 def test_the_switch_turns_it_off(monkeypatch):
@@ -148,10 +234,20 @@ def test_the_switch_turns_it_off(monkeypatch):
     assert h.tick() == {"skipped": "off"} and not h.alerts and not h.rows
 
 
-def test_a_crash_inside_never_reaches_the_scheduler(monkeypatch):
-    h = Harness(monkeypatch, {})          # read_runs raises KeyError
+def test_a_crash_inside_never_reaches_the_scheduler_and_still_leaves_a_row(monkeypatch):
+    h = Harness(monkeypatch, {})          # read_runs raises KeyError for both
     out = h.tick()
-    assert out["error"] == "KeyError"
+    assert out["unread"] == ["backup", "drill"]
+    (path, row), = h.rows
+    assert row["ok"] is False
+
+    async def boom(client, **kw):
+        raise RuntimeError("alerts are down")
+
+    h2 = Harness(monkeypatch, {"backup.yml": [run(1, "failure")], "restore-drill.yml": [run(48)]})
+    monkeypatch.setattr(bw, "_tell", boom)
+    out = h2.tick()
+    assert out["error"] == "RuntimeError" and len(h2.rows) == 1 and h2.rows[0][1]["ok"] is False
 
 
 def test_only_runs_on_main_count(monkeypatch):

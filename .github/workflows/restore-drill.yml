@@ -120,7 +120,14 @@ jobs:
           fi
           # The same repair the nightly job makes: a pasted secret can
           # carry whitespace, and a URI cannot.
-          DB_URL="$(printf '%s' "$RAW_DB_URL" | tr -d '[:space:]')"
+          CLEAN="$(printf '%s' "$RAW_DB_URL" | tr -d '[:space:]')"
+          # The log is public. GitHub hides the secret as it was saved; the
+          # repaired address below is a different string, and a password
+          # can turn up on its own in an error. Hide both.
+          echo "::add-mask::$CLEAN"
+          PW="$(printf '%s' "$CLEAN" | sed -nE 's#^[a-z]+://[^:/@]+:([^@]+)@.*#\1#p')"
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
+          DB_URL="$CLEAN"
           echo "DB_URL=$DB_URL" >> $GITHUB_ENV
 
           if [ -n "$AGE_IDENTITY" ]; then

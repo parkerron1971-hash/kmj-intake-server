@@ -8,7 +8,10 @@ What they hold the script to:
   * the newest 30 nightly and 12 monthly stay, by COUNT: a job that
     stopped running removes nothing
   * a file leaves only when no kept night lists it, and never when a kept
-    night's list could not be read
+    night's list could not be read, or a kept night has no list at all
+  * a night's list goes up before its database, so a database is never
+    there without it
+  * a kept night hidden by anything but the ladder stops the job
 """
 from __future__ import annotations
 
@@ -31,18 +34,33 @@ class FakeStore:
         self.bucket = "fake"
         self.unreadable = set()
         self.puts = []
+        self.meta = {}
+        self.markers = []            # names hidden in a bucket that keeps versions
+        self.fail_on = None          # a key fragment whose upload fails
 
     def keys(self, prefix):
         return sorted(k for k in self.objects if k.startswith(prefix))
 
-    def put_file(self, key, path):
+    def put_file(self, key, path, sha256=None):
+        if self.fail_on and self.fail_on in key:
+            raise OSError("upload failed")
         with open(path, "rb") as fh:
             self.objects[key] = fh.read()
+        if sha256:
+            self.meta[key] = sha256
         self.puts.append(key)
 
     def put_bytes(self, key, data):
+        if self.fail_on and self.fail_on in key:
+            raise OSError("upload failed")
         self.objects[key] = data
         self.puts.append(key)
+
+    def sha256_of(self, key):
+        return self.meta.get(key)
+
+    def hidden(self, prefix):
+        return [k for k in self.markers if k.startswith(prefix)]
 
     def get_bytes(self, key):
         if key in self.unreadable:
@@ -55,6 +73,8 @@ class FakeStore:
 
     def copy(self, src, dest):
         self.objects[dest] = self.objects[src]
+        if src in self.meta:
+            self.meta[dest] = self.meta[src]
 
     def delete(self, keys):
         for k in keys:
@@ -242,7 +262,7 @@ def test_a_whole_night_comes_back_to_a_folder(tmp_path):
     out = tmp_path / "restored"
     got = bo.fetch_night(dest, "latest", str(out), "key.txt", decrypt=fake_decrypt)
     assert got == {"stamp": "2026-11-30", "files": 2, "bytes": len(b"one, edited") + len(b"movie"),
-                   "mismatched": 0}
+                   "mismatched": 0, "unchecked": 0}
     assert (out / "db.sql").read_bytes() == b"CREATE TABLE t ();\n"
     assert (out / "storage" / "proposals" / "a" / "one.pdf").read_bytes() == b"one, edited"
     assert (out / "recordings" / "live" / "church" / "s1" / "copy.mp4").read_bytes() == b"movie"
@@ -267,3 +287,100 @@ def test_a_damaged_file_is_counted_not_trusted(tmp_path):
 def test_a_manifest_cannot_write_outside_the_folder(tmp_path):
     with pytest.raises(RuntimeError, match="outside"):
         bo._inside(str(tmp_path / "out"), "storage", "bucket", "../../../etc/passwd")
+
+
+def test_a_damaged_recording_is_caught_too(tmp_path):
+    """A recording has no checksum in the manifest (it is not downloaded
+    each night to hash it); the one taken at its first upload rides with it."""
+    src = FakeRecordings({"live/church/s1/copy.mp4": b"movie"})
+    dest = FakeStore()
+    _run(dest, tmp_path / "n", [], "2026-11-30", recordings=src)
+    (key,) = dest.keys("files/")
+    assert dest.meta[key] == hashlib.sha256(b"movie").hexdigest()
+    dest.objects[key] = b"AGE:rotted"
+    got = bo.fetch_night(dest, "latest", str(tmp_path / "out"), "key.txt", decrypt=fake_decrypt)
+    assert got["mismatched"] == 1 and got["unchecked"] == 0
+
+
+def test_the_list_goes_up_before_the_database(tmp_path):
+    """The review's scenario: the database uploaded and its list did not, so
+    the next night's cleanup removed the files only that night used."""
+    dest = FakeStore()
+    _run(dest, tmp_path / "n1", [("proposals", "a.pdf", b"one")], "2026-11-29")
+    order = [k for k in dest.puts if "2026-11-29" in k and k.startswith(("db/daily", "manifests/daily"))]
+    assert order[-1] == "db/daily/2026-11-29.sql.gz.age" and order[0].endswith(".keys")
+    # A night whose list cannot be written never gets a database.
+    dest.fail_on = "2026-11-30.keys"
+    with pytest.raises(OSError):
+        _run(dest, tmp_path / "n2", [("proposals", "b.pdf", b"two")], "2026-11-30")
+    assert "db/daily/2026-11-30.sql.gz.age" not in dest.objects
+
+
+def test_a_database_with_no_list_keeps_every_file():
+    """Should one ever exist (made by an older job, or its list removed by
+    hand), nobody can say which files it needs: nothing is removed, and the
+    night itself is left alone and not counted toward the thirty."""
+    dest = FakeStore()
+    _seed(dest, [f"2026-10-{d:02d}" for d in range(1, 32)])           # 31 complete nights
+    dest.objects["db/daily/2026-11-01.sql.gz.age"] = b"AGE:db"        # a 32nd, with no list
+    got = bo.prune(dest)
+    assert got["unlisted"] == 1 and got["files_removed"] == 0 and not got["files_pruned"]
+    assert "files/s-2026-10-01.age" in dest.objects                   # its night left, the file waits
+    assert "db/daily/2026-11-01.sql.gz.age" in dest.objects           # never removed
+    # Thirty COMPLETE nights are kept beside it, not twenty-nine.
+    complete = [k for k in dest.keys(bo.DB_DAILY) if "2026-10" in k]
+    assert len(complete) == 30 and "db/daily/2026-10-01.sql.gz.age" not in dest.objects
+
+
+def test_a_stray_list_protects_its_files_until_it_is_old(tmp_path):
+    dest = FakeStore()
+    _seed(dest, [f"2026-10-{d:02d}" for d in range(2, 32)])           # 30 complete nights
+    for stamp in ("2026-10-01", "2026-10-15x"):                       # lists whose database never arrived
+        dest.objects[f"manifests/daily/{stamp}.keys"] = f"files/s-stray-{stamp}.age".encode()
+        dest.objects[f"files/s-stray-{stamp}.age"] = b"AGE:f"
+    bo.prune(dest)
+    assert "manifests/daily/2026-10-01.keys" not in dest.objects      # older than every kept night
+    assert "files/s-stray-2026-10-01.age" not in dest.objects
+    assert "files/s-stray-2026-10-15x.age" in dest.objects            # inside the window: kept
+
+
+def test_a_kept_night_hidden_by_anything_but_the_ladder_stops_the_job(tmp_path):
+    dest = FakeStore()
+    nights = [f"2026-11-{d:02d}" for d in range(1, 31)]                # a full ladder: 30 showing
+    _seed(dest, nights)
+    assert bo.tampered(dest) == 0
+    # What the ladder itself hides is older than everything still showing.
+    dest.markers = ["db/daily/2026-10-31.sql.gz.age"]
+    assert bo.tampered(dest) == 0
+    # A night inside the kept window, gone: a hole.
+    del dest.objects["db/daily/2026-11-28.sql.gz.age"]
+    dest.markers.append("db/daily/2026-11-28.sql.gz.age")
+    assert bo.tampered(dest) == 2          # 29 show now, so the ladder would not have hidden the old one either
+    before = set(dest.objects)
+    with pytest.raises(RuntimeError, match="hidden by something other than this job"):
+        _run(dest, tmp_path, [("proposals", "a.pdf", b"a")], "2026-12-01")
+    # Tonight's copy was stored first, and nothing was removed.
+    assert "db/daily/2026-12-01.sql.gz.age" in dest.objects and before <= set(dest.objects)
+
+
+def test_hiding_from_the_old_end_is_noticed_too():
+    """Everything but the newest night hidden looks like a ladder, except
+    that the ladder never hides while fewer than thirty show."""
+    dest = FakeStore()
+    _seed(dest, ["2026-11-30"])
+    dest.markers = [f"db/daily/2026-11-{d:02d}.sql.gz.age" for d in range(1, 30)]
+    assert bo.tampered(dest) == 29
+    # Every night hidden, nightly and monthly:
+    gone = FakeStore()
+    gone.markers = ["db/daily/2026-11-28.sql.gz.age", "db/monthly/2026-11.sql.gz.age"]
+    assert bo.tampered(gone) == 2
+
+
+def test_a_bucket_that_keeps_no_versions_cannot_say():
+    class NoVersions(FakeStore):
+        def hidden(self, prefix):
+            raise NotImplementedError
+
+    dest = NoVersions()
+    _seed(dest, ["2026-11-29"])
+    assert bo.tampered(dest) is None

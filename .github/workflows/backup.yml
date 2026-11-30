@@ -1,5 +1,9 @@
 name: Backup
 
+# A run told not to upload stores nothing, and says so in its name:
+# backup_watch.py reads the name and never counts a rehearsal as a backup.
+run-name: ${{ inputs.skip_upload && 'Backup (rehearsal, nothing stored)' || 'Backup' }}
+
 # A copy of the data that does not live in the account holding the data.
 #
 # Supabase already takes a daily physical backup and keeps 7. Those are
@@ -46,7 +50,7 @@ name: Backup
 
 on:
   schedule:
-    - cron: "40 7 * * *"       # 07:40 UTC, just after Supabase's own ~07:10
+    - cron: "40 7 * * *"       # 07:40 UTC, after Supabase's own (about 06:49)
   workflow_dispatch:
     inputs:
       skip_upload:
@@ -189,6 +193,12 @@ jobs:
           # was copied out of a wrapped display. The previous version of
           # this line trimmed only the ends and sailed straight past it.
           CLEAN="$(printf '%s' "$DB_URL" | tr -d '[:space:]')"
+          # The log is public. GitHub hides the secret as it was saved; the
+          # repaired address below is a different string, and a password
+          # can turn up on its own in an error. Hide both.
+          echo "::add-mask::$CLEAN"
+          PW="$(printf '%s' "$CLEAN" | sed -nE 's#^[a-z]+://[^:/@]+:([^@]+)@.*#\1#p')"
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
           if [ "$CLEAN" != "$DB_URL" ]; then
             echo "::warning::SUPABASE_DB_URL contained whitespace; stripped. Re-save the secret cleanly to silence this."
             DB_URL="$CLEAN"
@@ -295,11 +305,15 @@ jobs:
         run: |
           set -o pipefail
           pip install -q boto3
-          python scripts/backup_offsite.py --dump backup/db.sql --storage backup/storage | tee offsite.txt
+          python scripts/backup_offsite.py --dump backup/db.sql --storage backup/storage 2>&1 | tee offsite.txt
           echo "uploaded=yes" >> $GITHUB_OUTPUT
 
+      # The tarball is what the artifact holds. With a second place there is
+      # no artifact, so it is not built (it was 1.1 GB packed and encrypted
+      # for nothing).
       - name: Package
         id: pack
+        if: ${{ steps.pre.outputs.s3 != 'yes' }}
         run: |
           STAMP=$(date -u +%Y-%m-%d)
           tar -czf "solutionist-$STAMP.tar.gz" -C backup .
@@ -309,6 +323,7 @@ jobs:
 
       - name: Encrypt
         id: encrypt
+        if: ${{ steps.pre.outputs.s3 != 'yes' }}
         env:
           AGE_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
         run: |
@@ -343,16 +358,26 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Backup ${{ steps.pack.outputs.stamp }}"
+            echo "### Backup $(date -u +%Y-%m-%d)"
             echo ""
-            echo "- encrypted: **${{ steps.encrypt.outputs.encrypted || 'n/a' }}**"
-            if [ "${{ steps.s3.outputs.uploaded }}" = "yes" ]; then
-              echo "- second place: **stored**"
-              echo ""
-              echo '```'
-              cat offsite.txt 2>/dev/null
-              echo '```'
+            if [ "${{ inputs.skip_upload }}" = "true" ]; then
+              echo "- **a rehearsal: nothing was stored**"
+            elif [ "${{ steps.pre.outputs.s3 }}" = "yes" ]; then
+              if [ "${{ steps.s3.outputs.uploaded }}" = "yes" ]; then
+                echo "- second place: **stored** (every object encrypted before it left)"
+                echo ""
+                echo '```'
+                cat offsite.txt 2>/dev/null
+                echo '```'
+              else
+                echo "- second place: **NOT STORED tonight**. There is no copy of tonight outside Supabase."
+                echo ""
+                echo '```'
+                cat offsite.txt 2>/dev/null || echo "(the step did not get as far as writing anything)"
+                echo '```'
+              fi
             else
+              echo "- encrypted: **${{ steps.encrypt.outputs.encrypted || 'no: nothing was uploaded' }}**"
               echo "- second place: **not set up**"
               echo "- github artifact: 90 days"
               echo ""

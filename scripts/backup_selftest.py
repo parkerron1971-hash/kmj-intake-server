@@ -8,7 +8,10 @@ with a freshly made age key, with made-up files:
 
   two nights -> the ladder -> bring a night back -> the bytes are the same
 
-and checks that nothing stored is readable without the key. Run by
+and checks that nothing stored is readable without the key, that what the
+job "removes" is hidden and not destroyed (the bucket keeps versions, as
+the Backblaze one is set up to), and that a kept night hidden by anything
+else is noticed. Run by
 .github/workflows/backup-selftest.yml whenever the backup scripts change.
 It touches no real data and no real bucket.
 
@@ -52,6 +55,8 @@ def main() -> int:
     client = bo._client(endpoint, key, secret, "us-east-1")
     for name in ("selftest-backups", "selftest-recordings"):
         client.create_bucket(Bucket=name)
+    # Like the Backblaze bucket: a delete by name hides, the version stays.
+    client.put_bucket_versioning(Bucket="selftest-backups", VersioningConfiguration={"Status": "Enabled"})
     dest, recordings = bo.Store(client, "selftest-backups"), bo.Store(client, "selftest-recordings")
     movie = os.urandom(6 * 1024 * 1024)                # big enough for a multipart upload
     recordings.put_bytes("live/church/session/copy.mp4", movie)
@@ -90,11 +95,15 @@ def main() -> int:
         assert dest.keys(bo.DB_DAILY) == ["db/daily/2026-11-30.sql.gz.age"], dest.keys(bo.DB_DAILY)
         # The monthly rung (made on the 29th) still lists the first version, so it stays.
         assert pruned["files_removed"] == 0 and len(dest.keys(bo.FILES)) == before
+        # What the ladder removed is hidden, not destroyed, and is not "tampering".
+        old = client.list_object_versions(Bucket="selftest-backups", Prefix="db/daily/2026-11-29")
+        assert old.get("Versions") and old.get("DeleteMarkers"), "the old night should be hidden, with its version kept"
+        assert bo.tampered(dest, keep_daily=1) == 0
 
         # Bring the newest night back with the private key, and compare bytes.
         back = root / "restored"
         got = bo.fetch_night(dest, "latest", str(back), str(root / "key.txt"))
-        assert got["mismatched"] == 0 and got["files"] == 3, got
+        assert got["mismatched"] == 0 and got["files"] == 3 and got["unchecked"] == 0, got
         assert (back / "storage" / "proposals" / "family" / "offer.pdf").read_bytes() == two
         assert (back / "recordings" / "live" / "church" / "session" / "copy.mp4").read_bytes() == movie
         assert (back / "db.sql").read_bytes() == b"CREATE TABLE made_up (id int);\n" * 2000
@@ -103,7 +112,25 @@ def main() -> int:
         bo.fetch_night(dest, "2026-11", str(month), str(root / "key.txt"))
         assert (month / "storage" / "proposals" / "family" / "offer.pdf").read_bytes() == one
 
-    print("\nself-test passed: stored encrypted, kept by count, and brought back byte for byte")
+        # Someone with the job's key hides a kept night (a delete by name is
+        # all that key can do). The job notices, and the copy is still there.
+        dest.delete(["db/monthly/2026-11.sql.gz.age"])
+        assert dest.keys(bo.DB_MONTHLY) == [] and bo.tampered(dest, keep_daily=1) == 1
+        still = client.list_object_versions(Bucket="selftest-backups", Prefix="db/monthly/2026-11")
+        assert still.get("Versions"), "a hidden night must still have its version"
+        (root / "n3").mkdir()
+        dump, storage = night(root / "n3", {("proposals", "family/offer.pdf"): two})
+        try:
+            bo.run(dest, dump=dump, storage_dir=storage, recipient=public, stamp="2026-12-01",
+                   recordings=recordings, workdir=tmp)
+        except RuntimeError as e:
+            assert "hidden by something other than this job" in str(e)
+        else:
+            raise AssertionError("a hidden kept night did not stop the job")
+        assert "db/daily/2026-12-01.sql.gz.age" in dest.keys(bo.DB_DAILY), "tonight's copy is stored first"
+
+    print("\nself-test passed: stored encrypted, kept by count, hidden not destroyed, tampering noticed,")
+    print("and a night brought back byte for byte")
     return 0
 
 

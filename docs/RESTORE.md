@@ -41,6 +41,29 @@ unreadable and only Supabase's own 7 days remain. Keep it in two places.
 Most recoveries start here: put a night's copy somewhere that is not
 production, then take from it what you need.
 
+You need three things on the machine first:
+
+- **Python with boto3**: `pip install boto3`
+- **age**, to decrypt (https://github.com/FiloSottile/age/releases, or
+  `winget install FiloSottile.age` on Windows, `brew install age` on a Mac,
+  `apt install age` on Linux), and the private key file (`key.txt` below).
+- **The bucket's address and a key that can read it**, as environment
+  variables. The values are the GitHub secrets of the same names; GitHub
+  never shows a secret back, so if they are not saved anywhere else, make a
+  new read-only key on Backblaze's Application Keys page (that bucket only,
+  Read Only) and use it here:
+
+```bash
+export BACKUP_S3_BUCKET=solutionist-backups-...
+export BACKUP_S3_ENDPOINT=https://s3.us-east-005.backblazeb2.com   # the bucket page shows it
+export BACKUP_S3_REGION=us-east-005                                 # the middle of the endpoint
+export BACKUP_S3_ACCESS_KEY_ID=...                                  # the key's keyID
+export BACKUP_S3_SECRET_ACCESS_KEY=...                              # the key's applicationKey
+# (PowerShell:  $env:BACKUP_S3_BUCKET = "solutionist-backups-..."  and so on)
+```
+
+Then:
+
 ```bash
 # 1. Bring a night back, decrypted (from the second place):
 python scripts/backup_offsite.py --fetch-night latest --out restored --identity key.txt
@@ -139,7 +162,7 @@ project and is the owner's call.
 
 1. Bring back the last night that had it (above, step 1).
 2. It is under `restored/storage/<bucket>/<path>`, checked against the
-   checksum taken when it was backed up.
+   checksum taken when it was backed up (recordings too).
 3. Upload it to the same bucket and path (dashboard, or `supabase storage cp`).
 
 ### F. A service recording is gone from R2
@@ -156,18 +179,50 @@ not backed up.
 ### G. Railway is gone
 
 The code is in GitHub and redeploys. What is **only** in Railway is its 221
-variables. Eleven of them are keys that data in the database is locked
+variables. Twelve are keys that data in the database is, or can be, locked
 with; without the same key, a perfect database restore still cannot read
 those columns:
 
 `TIN_ENCRYPTION_KEY`, `PLAID_ENCRYPTION_KEY`, `STREAM_DEST_ENCRYPTION_KEY`,
 `SQUARE_TOKEN_ENCRYPTION_KEY`, `VAULT_ENCRYPTION_KEY`,
-`LANE_WALLET_ENCRYPTION_KEY`, `CARD_CONNECTION_ENCRYPTION_KEY`,
-`AGENTCARD_ENCRYPTION_KEY`, `CHIEF_LINK_PILOT_ENCRYPTION_KEY`,
-`VAPID_PRIVATE_KEY`, `SUPABASE_JWT_SECRET`.
+`LANE_WALLET_ENCRYPTION_KEY`, `LINK_WALLET_ENCRYPTION_KEY`,
+`CARD_CONNECTION_ENCRYPTION_KEY`, `AGENTCARD_ENCRYPTION_KEY`,
+`CHIEF_LINK_PILOT_ENCRYPTION_KEY`, `VAPID_PRIVATE_KEY`,
+`SUPABASE_JWT_SECRET`.
+
+(On 2026-11-30 eleven of the twelve were set on Railway.
+`LINK_WALLET_ENCRYPTION_KEY` was not, so nothing was locked with it yet;
+the day it is set, it joins the list of keys to keep.)
 
 Keep an export of the variables in a password manager, and refresh it when
 a key is added. Nothing does this for you yet.
+
+### H. If the second place was tampered with
+
+The nightly job failed saying nights "were hidden by something other than
+this job", or copies you expect are not listed in the bucket.
+
+The job's own key cannot destroy anything: it can only hide a file, and
+the bucket keeps a hidden file for 90 days. So nothing is lost yet, and
+there are 90 days to act.
+
+1. Treat the job's key as leaked. Backblaze → Application Keys → delete
+   `solutionist-backup-job`. Run `python scripts/b2_setup.py <bucket>`
+   again; it makes a fresh key and puts it in GitHub.
+2. Find out how it leaked before trusting GitHub's secrets again (who can
+   change workflows in the repo; recent changes to `.github/workflows/`).
+3. Put the hidden copies back. A hidden file still has its real version;
+   on top of it sits a zero-byte "hide" marker, which is the newest
+   version. Remove only that marker and the file shows again: in
+   Backblaze's file browser open the file's versions and delete the hide
+   marker, or use Backblaze's `b2` command line (`b2 file unhide`). This
+   needs the website or the master key; the job's key cannot do it, on
+   purpose. I have not done this on a real bucket: check Backblaze's help
+   for "unhide" before deleting anything.
+4. Run the Backup workflow by hand. It passes once no kept night is hidden.
+
+The same message can appear, harmlessly, if someone lowered the number of
+nights kept and raised it again. Step 3 clears it.
 
 ## After any restore
 

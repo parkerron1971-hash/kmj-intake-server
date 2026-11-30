@@ -26,8 +26,12 @@ backup, and proved only that a table can be copied.
 
 THE LOG IS PUBLIC (the repo is). Row counts are a church's business, so
 they are printed only with --show-counts; without it a line says "every
-row came back" and no number. Error lines are cut to psql's own ERROR
-sentence: its DETAIL and CONTEXT lines can quote a row.
+row came back" and no number. Of what psql complains about, only its own
+ERROR sentence is kept (DETAIL and CONTEXT can quote a row), and that is
+cut at the first quoted value unless the quote is a table's, role's or
+constraint's name (`invalid input syntax for type uuid: "..."` quotes the
+value). Nothing that goes wrong here prints a traceback: a traceback from
+a timed-out psql call carries the database's address.
 
 Usage (the drill workflow):
   python scripts/restore_drill.py --dump db.sql \
@@ -44,7 +48,7 @@ import subprocess
 import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 SCHEMAS = ("public", "auth", "storage")
 
@@ -155,19 +159,60 @@ def dump_facts(path: str) -> Dict[str, Any]:
 
 # --- the databases ------------------------------------------------------
 
+# libpq lets the query string move the connection somewhere else:
+# postgresql://x@localhost/db?host=db.example.com connects to db.example.com.
+_REDIRECTS = {"host", "hostaddr", "service", "port", "servicefile"}
+
+
 def is_local(url: str) -> bool:
+    """Only a plain postgres:// address whose host is this machine, with
+    nothing in its query string that could send the connection elsewhere."""
     try:
-        return (urlparse(url).hostname or "") in ("localhost", "127.0.0.1", "::1")
+        u = urlparse(url)
+        if u.scheme not in ("postgres", "postgresql"):
+            return False
+        if (u.hostname or "") not in ("localhost", "127.0.0.1", "::1"):
+            return False
+        asked = {k.strip().lower() for k in parse_qs(u.query, keep_blank_values=True)}
+        return not (asked & _REDIRECTS)
     except ValueError:
         return False
 
 
+def _run(cmd: List[str], timeout: int) -> "subprocess.CompletedProcess[str]":
+    """subprocess.run, with the failures that would print the command (and
+    so the database's address) turned into a sentence."""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"psql did not finish in {timeout} seconds") from None
+    except OSError as e:
+        raise RuntimeError(f"psql could not be started ({type(e).__name__})") from None
+
+
 def psql(url: str, sql: str, *, timeout: int = 300) -> str:
-    out = subprocess.run(["psql", url, "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql],
-                         capture_output=True, text=True, timeout=timeout)
+    out = _run(["psql", url, "-X", "-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql], timeout)
     if out.returncode != 0:
-        raise RuntimeError("a query failed: " + "; ".join(error_lines(out.stderr)[:1] or ["psql could not run it"]))
+        said = [shown(e) for e in error_lines(out.stderr)[:1]] or ["psql could not run it"]
+        raise RuntimeError("a query failed: " + said[0])
     return out.stdout.strip()
+
+
+# A quoted NAME is safe to print and says where to look; a quoted VALUE is a row's.
+_NAMED = re.compile(r'\b(schema|relation|role|table|column|constraint|function|type|extension|index|'
+                    r'policy|trigger|language|sequence|view) "[A-Za-z0-9_.$-]{1,63}"')
+
+
+def shown(error: str, private: bool = False) -> str:
+    """An ERROR sentence as it may appear in a public log: cut at its first
+    quote, unless that quote is the name of a table, role, constraint..."""
+    q = error.find('"')
+    if private or q < 0:
+        return error
+    m = _NAMED.search(error)
+    if m and m.start() < q < m.end():
+        return error[:m.end()] + (" [...]" if len(error) > m.end() else "")
+    return error[:q].rstrip() + " [...]"
 
 
 def error_lines(stderr: str) -> List[str]:
@@ -199,8 +244,7 @@ def restore(target: str, dump: str) -> Tuple[List[str], float]:
     of them in one run."""
     psql(target, PREP_SQL)
     started = time.time()
-    out = subprocess.run(["psql", target, "-X", "-q", "-f", dump],
-                         capture_output=True, text=True, timeout=3000)
+    out = _run(["psql", target, "-X", "-q", "-f", dump], 3000)
     return error_lines(out.stderr), time.time() - started
 
 
@@ -318,7 +362,7 @@ def main(argv: Optional[List[str]] = None, *, run_restore: Callable[..., Any] = 
     if bad:
         print(f"\n  {len(bad)} error(s) the drill does not understand (first 15):")
         for e in bad[:15]:
-            print(f"    {e}")
+            print(f"    {shown(e, private=args.show_counts)}")
     summary.update({"seconds": round(seconds), "expected_errors": sum(fine.values())})
     if args.summary:
         with open(args.summary, "w", encoding="utf-8") as fh:
@@ -329,7 +373,11 @@ def main(argv: Optional[List[str]] = None, *, run_restore: Callable[..., Any] = 
 
 if __name__ == "__main__":
     try:
-        raise SystemExit(main())
-    except RuntimeError as exc:
+        code = main()
+    except RuntimeError as exc:          # ours: already a sentence with no address in it
         print(f"RESTORE NOT PROVEN: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        code = 1
+    except Exception as exc:  # noqa: BLE001: anything else prints its kind and nothing more
+        print(f"RESTORE NOT PROVEN: {type(exc).__name__}", file=sys.stderr)
+        code = 1
+    raise SystemExit(code)

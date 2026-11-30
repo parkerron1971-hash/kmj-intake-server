@@ -38,6 +38,21 @@ RECORDINGS: only the lasting copy of a service (copy.mp4, recording_copy.
 py) is kept. The full-quality segments live 14 days by design and the
 stream also went to YouTube / Facebook.
 
+THE JOB CANNOT ERASE WHAT IT STORED. Its bucket key may list, read and
+write, and nothing else (scripts/b2_setup.py makes it that way). "Remove"
+here is a delete BY NAME, which on Backblaze only hides the file; the
+bucket keeps a hidden version for 90 days before it is gone. So a leaked
+key, or a workflow someone tampered with, can hide every copy and cannot
+destroy one, and there are 90 days to put them back. And it would be
+noticed: each night, after storing its own copy, the job looks for kept
+nights that something other than its own ladder has hidden, and fails
+loudly if it finds one (tampered()).
+
+A NIGHT IS WRITTEN IN THIS ORDER: its files, then its list of files, then
+its manifest, then its database. The database is the last thing in, so a
+night that has a database always has its list; the ladder only removes
+files when every database beside it has a list it could read.
+
 EVERYTHING IS ENCRYPTED before it leaves the runner (age, to the public
 key in BACKUP_AGE_PUBLIC_KEY). No key, no upload: this refuses to run.
 The .keys lists are plain on purpose and hold nothing but hashes: the job
@@ -108,8 +123,31 @@ class Store:
             if not page.get("IsTruncated") or not token:
                 return out
 
-    def put_file(self, key: str, path: str) -> None:
-        self.client.upload_file(path, self.bucket, key)
+    def put_file(self, key: str, path: str, sha256: Optional[str] = None) -> None:
+        """`sha256` (of the file BEFORE encryption) rides along as metadata,
+        so a restore can check a file whose manifest entry has none."""
+        extra = {"ExtraArgs": {"Metadata": {"sha256": sha256}}} if sha256 else {}
+        self.client.upload_file(path, self.bucket, key, **extra)
+
+    def sha256_of(self, key: str) -> Optional[str]:
+        try:
+            return (self.client.head_object(Bucket=self.bucket, Key=key).get("Metadata") or {}).get("sha256")
+        except Exception:  # noqa: BLE001: no checksum on record is not a failed restore
+            return None
+
+    def hidden(self, prefix: str) -> List[str]:
+        """Names under `prefix` that exist only as a hidden version (their
+        newest version is a delete marker). Empty where the bucket keeps
+        no versions."""
+        out: List[str] = []
+        kw: Dict[str, Any] = {"Bucket": self.bucket, "Prefix": prefix}
+        while True:
+            page = self.client.list_object_versions(**kw)
+            out.extend(m["Key"] for m in page.get("DeleteMarkers") or [] if m.get("IsLatest"))
+            if not page.get("IsTruncated"):
+                return out
+            kw["KeyMarker"] = page.get("NextKeyMarker") or ""
+            kw["VersionIdMarker"] = page.get("NextVersionIdMarker") or ""
 
     def put_bytes(self, key: str, data: bytes) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
@@ -124,6 +162,9 @@ class Store:
         self.client.copy({"Bucket": self.bucket, "Key": src}, self.bucket, dest)
 
     def delete(self, keys: Iterable[str]) -> None:
+        """By NAME, never by version: where the bucket keeps versions this
+        hides the file and the bucket's own rule removes it later. The job's
+        key is not allowed to do more."""
         for k in keys:
             self.client.delete_object(Bucket=self.bucket, Key=k)
 
@@ -244,19 +285,30 @@ def rung(keys: List[str], prefix: str, keep: int) -> Tuple[Set[str], List[str]]:
 
 def prune(dest: Store, *, keep_daily: int = KEEP_DAILY, keep_monthly: int = KEEP_MONTHLY) -> Dict[str, Any]:
     """Remove what has left the ladder, then the files no kept night lists.
-    A file is only removed when every kept night's list could be read."""
+
+    Only a COMPLETE night (a database and its list of files) counts toward
+    the ladder or is ever removed. A database with no list beside it is
+    left alone, and while one exists no file is removed at all: nobody can
+    say which files it needs. The same when a list cannot be read."""
     gone: List[str] = []
     wanted: Set[str] = set()
-    unreadable = nights = 0
+    unreadable = unlisted = nights = 0
     for db_prefix, man_prefix, keep in ((DB_DAILY, MAN_DAILY, keep_daily),
                                        (DB_MONTHLY, MAN_MONTHLY, keep_monthly)):
         dbs, mans = dest.keys(db_prefix), dest.keys(man_prefix)
-        kept, old = rung(dbs, db_prefix, keep)
-        old += [k for k in mans if _stamp(k, man_prefix) not in kept]
+        with_db = {_stamp(k, db_prefix) for k in dbs}
+        with_list = {_stamp(k, man_prefix) for k in mans if k.endswith(".keys")}
+        complete = sorted(with_db & with_list, reverse=True)
+        kept, leaving = set(complete[:keep]), set(complete[keep:])
+        unlisted += len(with_db - with_list)
+        # A list with no database (a night that died before its database)
+        # only protects files; it goes once it is older than every kept night.
+        strays = {_stamp(k, man_prefix) for k in mans} - with_db
+        leaving |= {x for x in strays if kept and x < min(kept)}
+        old = ([k for k in dbs if _stamp(k, db_prefix) in leaving]
+               + [k for k in mans if _stamp(k, man_prefix) in leaving])
         dest.delete(old)
         gone += old
-        # Every kept night's list is read: a file stays while any of them
-        # names it.
         for k in mans:
             if k in old or not k.endswith(".keys"):
                 continue
@@ -266,12 +318,35 @@ def prune(dest: Store, *, keep_daily: int = KEEP_DAILY, keep_monthly: int = KEEP
             except Exception:  # noqa: BLE001: one unread list means no file is removed tonight
                 unreadable += 1
     files_removed = 0
-    if nights and not unreadable and wanted:
+    safe = bool(nights and not unreadable and not unlisted and wanted)
+    if safe:
         orphans = [k for k in dest.keys(FILES) if k not in wanted]
         dest.delete(orphans)
         files_removed = len(orphans)
     return {"removed": len(gone), "files_removed": files_removed, "nights_read": nights,
-            "unreadable": unreadable, "files_pruned": bool(nights and not unreadable and wanted)}
+            "unreadable": unreadable, "unlisted": unlisted, "files_pruned": safe}
+
+
+def tampered(dest: Store, *, keep_daily: int = KEEP_DAILY, keep_monthly: int = KEEP_MONTHLY) -> Optional[int]:
+    """How many nights have been hidden by something other than the ladder.
+
+    The ladder hides only from the old end, and only once more than `keep`
+    nights show. So a hidden database is somebody else's doing when it is
+    newer than the oldest one still showing (a hole), or when fewer than
+    `keep` show at all (the ladder would not have hidden anything yet).
+    None when the bucket cannot say (it keeps no versions)."""
+    count = 0
+    try:
+        for prefix, keep in ((DB_DAILY, keep_daily), (DB_MONTHLY, keep_monthly)):
+            showing = {_stamp(k, prefix) for k in dest.keys(prefix)}
+            hidden = {_stamp(k, prefix) for k in dest.hidden(prefix)} - showing
+            if len(showing) < keep:
+                count += len(hidden)
+            else:
+                count += len([x for x in hidden if x > min(showing)])
+    except Exception:  # noqa: BLE001: a bucket with no version listing (R2) has nothing to report
+        return None
+    return count
 
 
 # --- the night ----------------------------------------------------------
@@ -290,19 +365,22 @@ def run(dest: Store, *, dump: str, storage_dir: str, recipient: str, stamp: str,
     out: Dict[str, Any] = {"stamp": stamp, "files": len(files), "uploaded": 0, "uploaded_bytes": 0,
                            "recordings": len(recs), "recordings_checked": recordings is not None}
 
+    db_key = f"{DB_DAILY}{stamp}{DB_SUFFIX}"
     with tempfile.TemporaryDirectory(dir=workdir) as tmp:
-        # Files first: a manifest must never name a file that is not there.
+        # Files first: a list must never name a file that is not there.
         for f in files:
             if f["stored_as"] in have:
                 continue
             enc = os.path.join(tmp, "file.age")
             if f["source"] == "storage":
                 src = os.path.join(storage_dir, f["bucket"], f["path"].replace("/", os.sep))
+                sha = f["sha256"]
             else:
                 src = os.path.join(tmp, "recording")
                 recordings.get_file(f["path"], src)  # type: ignore[union-attr]
+                sha = _sha256(src)
             encrypt(src, enc, recipient)
-            dest.put_file(f["stored_as"], enc)
+            dest.put_file(f["stored_as"], enc, sha256=sha)
             have.add(f["stored_as"])
             out["uploaded"] += 1
             out["uploaded_bytes"] += int(f["bytes"])
@@ -310,28 +388,33 @@ def run(dest: Store, *, dump: str, storage_dir: str, recipient: str, stamp: str,
             if f["source"] != "storage":
                 os.remove(src)
 
+        # Then the night's list and manifest, and the database LAST. A night
+        # with a database therefore always has its list: the ladder keeps a
+        # night by its database and protects its files by its list, and a
+        # database that arrived without one would lose its files to the
+        # next night's cleanup.
+        manifest = {"stamp": stamp, "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "database": db_key, "buckets": storage_manifest.get("buckets") or [], "files": files}
+        keys_list = "\n".join(sorted({f["stored_as"] for f in files})).encode("utf-8")
+        dest.put_bytes(f"{MAN_DAILY}{stamp}.keys", keys_list)
+        dest.put_bytes(f"{MAN_DAILY}{stamp}.json.age",
+                       encrypt_bytes(json.dumps(manifest).encode("utf-8"), recipient, encrypt))
+
         gz, enc = os.path.join(tmp, "db.sql.gz"), os.path.join(tmp, "db.age")
         with open(dump, "rb") as raw, gzip.open(gz, "wb", compresslevel=6) as packed:
             shutil.copyfileobj(raw, packed, 1 << 20)
         encrypt(gz, enc, recipient)
         out["db_bytes"] = os.path.getsize(enc)
-        db_key = f"{DB_DAILY}{stamp}{DB_SUFFIX}"
         dest.put_file(db_key, enc)
-
-    manifest = {"stamp": stamp, "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                "database": db_key, "buckets": storage_manifest.get("buckets") or [], "files": files}
-    keys_list = "\n".join(sorted({f["stored_as"] for f in files})).encode("utf-8")
-    dest.put_bytes(f"{MAN_DAILY}{stamp}.json.age",
-                   encrypt_bytes(json.dumps(manifest).encode("utf-8"), recipient, encrypt))
-    dest.put_bytes(f"{MAN_DAILY}{stamp}.keys", keys_list)
 
     # The monthly rung is the first good night of a month, not "the 1st":
     # a job that failed on the 1st would otherwise leave the month empty.
+    # Same order: list, manifest, database.
     monthly_db = f"{DB_MONTHLY}{month}{DB_SUFFIX}"
     out["monthly"] = monthly_db not in dest.keys(DB_MONTHLY)
     if out["monthly"]:
-        dest.copy(f"{MAN_DAILY}{stamp}.json.age", f"{MAN_MONTHLY}{month}.json.age")
         dest.copy(f"{MAN_DAILY}{stamp}.keys", f"{MAN_MONTHLY}{month}.keys")
+        dest.copy(f"{MAN_DAILY}{stamp}.json.age", f"{MAN_MONTHLY}{month}.json.age")
         dest.copy(db_key, monthly_db)
 
     # Read it back before believing it.
@@ -340,10 +423,28 @@ def run(dest: Store, *, dump: str, storage_dir: str, recipient: str, stamp: str,
     if missing or db_key not in dest.keys(DB_DAILY):
         raise RuntimeError(f"the second place is missing {len(missing)} file(s) or tonight's database")
 
+    # Tonight's copy is in. Before anything is removed: has something other
+    # than this job's ladder hidden a kept night? Then stop, loudly, and
+    # remove nothing.
+    out["tampered"] = tampered(dest)
+    if out["tampered"]:
+        raise RuntimeError(
+            f"{out['tampered']} night(s) in the second place were hidden by something other than "
+            "this job. Tonight's copy is stored; nothing was removed. See docs/RESTORE.md, "
+            "\"If the second place was tampered with\".")
+
     out["pruned"] = prune(dest)
     out["nightly_kept"] = len(dest.keys(DB_DAILY))
     out["monthly_kept"] = len(dest.keys(DB_MONTHLY))
     return out
+
+
+def _sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def latest_db_key(dest: Store) -> Optional[str]:
@@ -365,8 +466,8 @@ def fetch_night(dest: Store, stamp: str, out_dir: str, identity: str,
                 decrypt: Callable[[str, str, str], None] = decrypt_file) -> Dict[str, Any]:
     """Bring one kept night back to a folder, decrypted:
     out/db.sql, out/storage/<bucket>/<path>, out/recordings/<key>, and
-    out/manifest.json. Each Storage file is checked against the sha256 the
-    backup recorded for it."""
+    out/manifest.json. Each file is checked against the sha256 the backup
+    recorded for it."""
     if stamp == "latest":
         key = latest_db_key(dest)
         if not key:
@@ -374,7 +475,7 @@ def fetch_night(dest: Store, stamp: str, out_dir: str, identity: str,
         stamp = _stamp(key, DB_DAILY)
     db_prefix, man_prefix = (DB_MONTHLY, MAN_MONTHLY) if len(stamp) == 7 else (DB_DAILY, MAN_DAILY)
     os.makedirs(out_dir, exist_ok=True)
-    got = {"stamp": stamp, "files": 0, "bytes": 0, "mismatched": 0}
+    got = {"stamp": stamp, "files": 0, "bytes": 0, "mismatched": 0, "unchecked": 0}
     with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
         enc, plain = os.path.join(tmp, "in.age"), os.path.join(tmp, "plain")
 
@@ -397,12 +498,13 @@ def fetch_night(dest: Store, stamp: str, out_dir: str, identity: str,
             bring(f["stored_as"], target)
             got["files"] += 1
             got["bytes"] += os.path.getsize(target)
-            if f.get("sha256"):
-                h = hashlib.sha256()
-                with open(target, "rb") as fh:
-                    for chunk in iter(lambda: fh.read(1 << 20), b""):
-                        h.update(chunk)
-                got["mismatched"] += h.hexdigest() != f["sha256"]
+            # A Storage file's checksum is in the manifest; a recording's was
+            # stored with the file when it was first uploaded.
+            expected = f.get("sha256") or dest.sha256_of(f["stored_as"])
+            if expected:
+                got["mismatched"] += _sha256(target) != expected
+            else:
+                got["unchecked"] += 1
     return got
 
 
@@ -416,8 +518,10 @@ def words(out: Dict[str, Any]) -> List[str]:
              f"{out['monthly_kept']} monthly (newest {KEEP_MONTHLY} kept)"]
     p = out["pruned"]
     lines.append(f"  removed: {p['removed']} old night object(s), {p['files_removed']} file(s) no kept night lists")
-    if not p["files_pruned"] and p["unreadable"]:
-        lines.append("  NOTE: a kept night's list could not be read, so no file was removed tonight")
+    if not p["files_pruned"] and (p["unreadable"] or p.get("unlisted")):
+        lines.append("  NOTE: a kept night has no readable list of its files, so no file was removed tonight")
+    if out.get("tampered") is None:
+        lines.append("  tamper check: this bucket keeps no versions, so hidden nights cannot be looked for")
     return lines
 
 
@@ -453,6 +557,8 @@ def main() -> int:
             ap.error("--fetch-night needs --out and --identity")
         got = fetch_night(dest, args.fetch_night, args.out, args.identity)
         print(f"night {got['stamp']}: db.sql and {got['files']} file(s), {got['bytes']} bytes, in {args.out}")
+        if got["unchecked"]:
+            print(f"note: {got['unchecked']} file(s) had no checksum on record and were not checked")
         if got["mismatched"]:
             print(f"FAILED: {got['mismatched']} file(s) do not match the checksum the backup recorded",
                   file=sys.stderr)
@@ -473,10 +579,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    restoring = any(a.startswith("--fetch") for a in sys.argv[1:])
     try:
         sys.exit(main())
     except Exception as exc:  # noqa: BLE001: an exception must never read as a stored backup
         # The log is public and an OSError's text carries a file's path.
         why = str(exc) if isinstance(exc, RuntimeError) else ""
-        print(f"SECOND PLACE NOT WRITTEN: {type(exc).__name__}{': ' + why if why else ''}", file=sys.stderr)
+        what = "NOTHING WAS BROUGHT BACK" if restoring else "SECOND PLACE NOT WRITTEN"
+        print(f"{what}: {type(exc).__name__}{': ' + why if why else ''}", file=sys.stderr)
         sys.exit(1)

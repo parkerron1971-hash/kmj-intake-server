@@ -55,8 +55,22 @@ the artifact stops the night the second place starts. The logs print no
 file names and no row counts.
 
 The ladder is kept by **count, not age**: a job that stopped running
-removes nothing. Do not add lifecycle rules that delete by age on the
-bucket; they would empty it a month after a silent failure.
+removes nothing.
+
+**The job cannot destroy what it stored.** Its key may list, read and
+write in that one bucket, and may not delete a version. What the ladder
+"removes" is only hidden; the bucket keeps a hidden or replaced file for
+90 days and then lets it go. So a leaked key, or a tampered workflow, can
+hide copies and cannot erase them, and each night the job checks for
+nights hidden by anything but its own ladder and fails loudly if it finds
+one (`docs/RESTORE.md`, case H). Two rules follow:
+
+- Never give the job a key made on Backblaze's website. "Read and Write"
+  there includes delete. `scripts/b2_setup.py` makes the right one.
+- The bucket's one lifecycle rule is "keep prior versions for 90 days".
+  Do not change it to "keep only the last version" (a leaked key could
+  then erase everything within a day), and do not add a rule that hides
+  files by age (it would empty the bucket after a silent failure).
 
 ### 3. The restore drill (`.github/workflows/restore-drill.yml`, Mondays)
 
@@ -87,34 +101,50 @@ Not set yet (the second place and the recordings):
 | Secret | What it is |
 |---|---|
 | `BACKUP_S3_BUCKET` | The bucket's name. |
-| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | A key limited to that one bucket: read, write, list, delete. |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | A key limited to that one bucket: list, read and write files. **Not delete.** Made by `scripts/b2_setup.py`. |
 | `BACKUP_S3_ENDPOINT` | Backblaze: `https://s3.<region>.backblazeb2.com`. R2: `https://<account id>.r2.cloudflarestorage.com`. |
 | `BACKUP_S3_REGION` | Backblaze: the region in the endpoint (`us-east-005`). R2: `auto`. |
 | `STREAM_R2_ENDPOINT`, `STREAM_R2_BUCKET`, `STREAM_R2_ACCESS_KEY_ID`, `STREAM_R2_SECRET_ACCESS_KEY` | The same four values Railway already has (the READ token for the recordings bucket). Without them the job still runs and says "recordings: NOT COPIED". |
 | `BACKUP_AGE_IDENTITY` (optional) | The private key, if the owner chooses to keep a copy here so the weekly drill opens last night's **stored** file. Without it the drill restores a fresh dump. |
 
-## Setting up the second place (about ten minutes)
+## Setting up the second place
 
 Backblaze B2 is the recommendation: a different company from Supabase,
 Cloudflare and GitHub, $6.95 per TB a month with the first 10 GB free.
 
-1. backblaze.com → sign up → **B2 Cloud Storage** → **Create a Bucket**:
-   name `solutionist-backups-<something>`, **Private**, encryption on,
-   Object Lock off.
-2. On the bucket → **Lifecycle Settings** → **Keep only the last version**.
-   (The job replaces nothing and removes old nights itself.)
-3. **Application Keys** → **Add a New Application Key**: allow access to
-   that bucket only, **Read and Write**, tick "Allow List All Bucket
-   Names" off. Copy the keyID and applicationKey (shown once).
-4. GitHub → the backend repo → Settings → Secrets and variables → Actions →
-   add the five `BACKUP_S3_*` secrets from the table above (the endpoint is
-   on the bucket's page).
-5. Add the four `STREAM_R2_*` secrets (copy the values from Railway).
-6. GitHub → Actions → **Backup** → **Run workflow**. The summary should say
-   "second place: stored" with a files and a recordings line.
+One command does the parts that matter, because two of them cannot be done
+on Backblaze's website (a key that cannot delete) or are easy to get wrong
+there (the 90-day rule):
+
+1. backblaze.com → sign up for **B2 Cloud Storage**.
+2. **Application Keys** → **Generate New Master Application Key**. Leave
+   the page open; press **Copy to Clipboard**.
+3. In a terminal in this repo, signed in to `gh`:
+
+   ```bash
+   python scripts/b2_setup.py --create solutionist-backups-<something> --from-clipboard
+   ```
+
+   It makes the bucket (private, encrypted at rest), sets it to keep a
+   hidden or replaced file for 90 days, makes the job's key (list, read
+   and write in that bucket; no delete), and puts the five `BACKUP_S3_*`
+   values straight into this repo's GitHub secrets. The new key is never
+   shown. It empties the clipboard when it has read it. Without
+   `--from-clipboard` it asks for the master key at a hidden prompt.
+4. Add the four `STREAM_R2_*` secrets (the values Railway already has).
+5. GitHub → Actions → **Backup** → **Run workflow**. The summary should say
+   "second place: stored".
+
+The master key is the one thing that can erase the bucket. It is not
+needed again: do not put it in GitHub or on Railway. Generating a new one
+later (step 2) cancels the old one.
 
 The first night uploads everything (about 1.8 GB today); after that, only
 what changed.
+
+**If you would rather use R2 in a second Cloudflare account:** R2 keeps no
+versions, so the "hide, don't erase" protection does not exist there and a
+leaked key could wipe the copies. Use Backblaze.
 
 ## Two traps this job was built around
 
