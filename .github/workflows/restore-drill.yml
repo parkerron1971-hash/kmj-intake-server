@@ -156,7 +156,7 @@ jobs:
             echo "source=a fresh dump taken the way the nightly job takes it" >> $GITHUB_OUTPUT
             echo "stored=no" >> $GITHUB_OUTPUT
           fi
-          ls -lh db.sql
+          test -s db.sql && echo "dump ready"
 
       - name: Restore it into the throwaway database, and count
         run: |

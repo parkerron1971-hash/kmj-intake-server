@@ -137,7 +137,9 @@ def main() -> int:
             print(f"  ! {name}: list failed {e.code}", file=sys.stderr)
             continue
 
-        print(f"  {name}: {len(objects)} object(s)")
+        # No counts or sizes here: the log is public. They are in the manifest,
+        # inside the encrypted copy.
+        print(f"  {name}: read")
         for o in objects:
             path = o["_path"]
             try:
@@ -165,8 +167,7 @@ def main() -> int:
     with open(os.path.join(args.out, "manifest.json"), "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1)
 
-    print(f"\n{manifest['total_objects']} object(s), {total} bytes, "
-          f"{len(manifest['errors'])} error(s)")
+    print(f"\nstorage pass finished, {len(manifest['errors'])} error(s)")
 
     # A partial backup that exits 0 is how you find out at restore time.
     if manifest["errors"]:
