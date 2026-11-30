@@ -521,7 +521,15 @@ async def execute_tool_use(client, biz: Dict[str, Any],
                                               "draft_church_job", "draft_church_structure",
                                               "church_structure_status", "who_is_away", "time_off_asks",
                                               "check_dates", "serving_week", "event_volunteers",
-                                              "serving_spot")):
+                                              "serving_spot",
+                                              # Offered since #2140 and #2141 (2026-11-29) and refused here until
+                                              # 2026-11-30: Chief was shown these four lookups and told "not a
+                                              # mid-turn lookup" when it called one. Kevin's sixth test call: it
+                                              # could not read This Sunday or say who leads the greeters.
+                                              # __tests__/test_chief_offered_lookups_run.py holds the two lists
+                                              # together now.
+                                              "this_sunday", "sunday_roles", "everyone_who_leads",
+                                              "group_leaders")):
         return True, (f"'{name}' is not a mid-turn lookup. Reads only here; "
                       f"operations go through [ACTION:] tags in your reply.")
     if effect != action_registry.READ:
