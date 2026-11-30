@@ -247,6 +247,17 @@ def test_the_log_never_names_a_file(tmp_path, capsys):
     assert "smith" not in text and "offer.pdf" not in text and "proposals" not in text
 
 
+def test_the_log_never_says_how_many_files_or_how_large(tmp_path):
+    """The log is public. Counts and sizes stay in the encrypted manifest."""
+    files = [("proposals", f"a/{i}.pdf", b"x" * 37) for i in range(7)]
+    out = _run(FakeStore(), tmp_path, files, "2026-11-30")
+    assert out["files"] == 7
+    said = [line for line in bo.words(out) if "ladder" not in line]
+    text = "\n".join(said).replace("2026-11-30", "")
+    assert not any(ch.isdigit() for ch in text.replace("STREAM_R2_", "")), text
+    assert "second place: night 2026-11-30 stored" in bo.words(out)[0]
+
+
 def fake_decrypt(src, dest, identity):
     with open(src, "rb") as a, open(dest, "wb") as b:
         body = a.read()

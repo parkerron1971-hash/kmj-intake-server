@@ -272,7 +272,8 @@ jobs:
             --no-owner \
             --quote-all-identifiers \
             --file=backup/db.sql
-          ls -lh backup/db.sql
+          # No size in the log: it is public.
+          test -s backup/db.sql && echo "dump written"
 
       - name: Back up every storage object
         env:
@@ -319,7 +320,7 @@ jobs:
           tar -czf "solutionist-$STAMP.tar.gz" -C backup .
           echo "stamp=$STAMP" >> $GITHUB_OUTPUT
           echo "file=solutionist-$STAMP.tar.gz" >> $GITHUB_OUTPUT
-          ls -lh "solutionist-$STAMP.tar.gz"
+          test -s "solutionist-$STAMP.tar.gz" && echo "packaged"
 
       - name: Encrypt
         id: encrypt

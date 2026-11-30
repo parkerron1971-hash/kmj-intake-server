@@ -509,15 +509,18 @@ def fetch_night(dest: Store, stamp: str, out_dir: str, identity: str,
 
 
 def words(out: Dict[str, Any]) -> List[str]:
+    # This log is public (the repo is). It says what was stored, never how
+    # many files or how large: those are in the night's encrypted manifest.
     lines = [f"second place: night {out['stamp']} stored",
-             f"  database: {out['db_bytes']} bytes (encrypted)",
-             f"  files: {out['files']} listed, {out['uploaded']} new tonight ({out['uploaded_bytes']} bytes)",
-             f"  recordings: {out['recordings']} kept" if out["recordings_checked"]
+             "  database: stored (encrypted)",
+             "  files: stored (encrypted)",
+             "  recordings: stored (encrypted)" if out["recordings_checked"]
              else "  recordings: NOT COPIED (STREAM_R2_* is not set for the job)",
              f"  ladder: {out['nightly_kept']} nightly (newest {KEEP_DAILY} kept), "
              f"{out['monthly_kept']} monthly (newest {KEEP_MONTHLY} kept)"]
     p = out["pruned"]
-    lines.append(f"  removed: {p['removed']} old night object(s), {p['files_removed']} file(s) no kept night lists")
+    if p["removed"] or p["files_removed"]:
+        lines.append("  removed: nights past the ladder, and the files no kept night lists")
     if not p["files_pruned"] and (p["unreadable"] or p.get("unlisted")):
         lines.append("  NOTE: a kept night has no readable list of its files, so no file was removed tonight")
     if out.get("tampered") is None:
