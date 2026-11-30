@@ -17,12 +17,19 @@ Money desk step 4. On one read, for this calendar month (Kevin's, Eastern):
               subscription event there, with the event in `raw`); the
               owner's own businesses and samples are left out. Churches
               and businesses are counted apart.
-  reasons     why the ones who left left: Stripe's cancellation_details on
-              the deleted subscription (the Billing portal asks; feedback
-              is one of Stripe's codes, comment is the church's own words).
-              A cancel because the card failed is said as such. No table
-              stores a reason today; when the keep-churches cancel flow
-              stores its own, this reads it too.
+  reasons     why the ones who left left, and why the ones set to leave
+              are going: what the church picked and wrote when it cancelled,
+              from the cancel flow's own record (plan_cancellations,
+              plan_cancel.py: Billing, Stripe's billing portal or Kevin;
+              the reason keys are Stripe's feedback codes, the note is the
+              church's own words). A church that left with no row there
+              falls back to Stripe's cancellation_details on the deleted
+              subscription. A plan Stripe ended because the card failed is
+              said as such (that is Stripe's own `reason`, never a pick). A
+              cancel taken back (undone_at) is left out; "set to leave" is
+              only a business still set to end at its period end. If the
+              record can't be read, `cancellations_read` is false and the
+              reasons are Stripe's alone.
   first wins  for churches that signed up in the last 90 days: how many
               reached each first win and the median days from signup:
               first Sunday planned (worship_services, not a template, not
@@ -82,6 +89,10 @@ REASON_WORDS = {
     "payment_disputed": "The payment was disputed",
     "cancellation_requested": None,     # they chose to leave: the feedback says why
 }
+
+# The cancel flow's record (plan_cancel.py). Only what the reasons need:
+# no business_name (the board never puts a name beside a church's words).
+CANCEL_FIELDS = "id,created_at,business_id,outcome,ends_at,reason,note"
 
 WINS = (
     ("sunday", "First Sunday planned"),
@@ -157,6 +168,35 @@ def _counts(biz: Optional[Dict[str, Any]], owner_is_platform: Callable[[Any], Op
     return "church" if _is_church(biz) else "business"
 
 
+def _cancellations(start: datetime) -> Optional[List[Dict[str, Any]]]:
+    """Cancels and endings from this month on (a cancel made earlier that
+    ends this month or later included), not taken back. None when the
+    record can't be read: the reasons then say so and use Stripe's."""
+    try:
+        return _get_all(f"/plan_cancellations?outcome=in.(cancel,ended)&undone_at=is.null"
+                        f"&ends_at=gte.{_iso(start)}&select={CANCEL_FIELDS}")
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"[scoreboard] plan_cancellations not read: {type(e).__name__}")
+        return None
+
+
+def _said(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Per business, the latest row where the church picked a reason or
+    wrote a note (the app's own words land on its cancel row; an ending
+    copies what Stripe holds)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in sorted(rows, key=lambda r: str(r.get("created_at") or ""), reverse=True):
+        bid = str(r.get("business_id") or "")
+        if bid and bid not in out and (r.get("reason") or (r.get("note") or "").strip()):
+            out[bid] = r
+    return out
+
+
+def _why(feedback: Optional[str], stripe_reason: Optional[str]) -> str:
+    words = REASON_WORDS.get(stripe_reason) if stripe_reason else None
+    return words or FEEDBACK_WORDS.get(feedback or "", None) or "They didn't say"
+
+
 def memo(fn: Callable[[Any], Optional[bool]]) -> Callable[[Any], Optional[bool]]:
     """One owner lookup per owner per read (each is an auth-admin call)."""
     seen: Dict[Any, Optional[bool]] = {}
@@ -185,6 +225,8 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
         "comment:raw->data->object->cancellation_details->>comment")
     leaving = _get_all("/businesses?cancel_at_period_end=is.true&subscription_status=in.(active,past_due)"
                        "&is_sample=not.is.true&select=id,type,owner_id,is_sample")
+    record = _cancellations(start)
+    said = _said(record or [])
     ids = sorted({str(e["business_id"]) for e in events if e.get("business_id")})
     biz = _businesses(ids)
     gained: Dict[str, set] = {"church": set(), "business": set()}
@@ -211,15 +253,17 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
             if bid in seen_lost:
                 continue
             seen_lost.add(bid)
-            reason = e.get("reason") or None
-            feedback = e.get("feedback") or None
-            words = REASON_WORDS.get(reason) if reason else None
-            if not words:
-                words = FEEDBACK_WORDS.get(feedback or "", None) or "They didn't say"
-            comment = (e.get("comment") or "").strip()[:500] or None
+            reason = e.get("reason") or None             # Stripe's: why it ended
+            row = said.get(bid)
+            if row:                                       # what the church picked and wrote
+                feedback, comment = row.get("reason") or None, row.get("note")
+            else:
+                feedback, comment = e.get("feedback") or None, e.get("comment")
             reasons.append({"kind": kind, "when": (_ts(e.get("received_at")) or now).date().isoformat(),
-                            "why": words, "feedback": feedback, "chose": reason != "payment_failed",
-                            "comment": comment})
+                            "why": _why(feedback, reason), "feedback": feedback,
+                            "chose": reason != "payment_failed",
+                            "comment": (comment or "").strip()[:500] or None,
+                            "status": "left", "ends": None})
     leave = {"church": 0, "business": 0}
     for b in leaving:
         kind = _counts(b, owner_is_platform)
@@ -227,6 +271,14 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
             unchecked.add(str(b.get("id")))
         elif kind:
             leave[kind] += 1
+            bid = str(b.get("id") or "")
+            row = said.get(bid)
+            if row and bid not in seen_lost:              # set to leave, and said why
+                ends = _ts(row.get("ends_at"))
+                reasons.append({"kind": kind, "when": (_ts(row.get("created_at")) or now).date().isoformat(),
+                                "why": _why(row.get("reason"), None), "feedback": row.get("reason") or None,
+                                "chose": True, "comment": (row.get("note") or "").strip()[:500] or None,
+                                "status": "leaving", "ends": ends.date().isoformat() if ends else None})
     tally: Dict[str, int] = {}
     for r in reasons:
         tally[r["why"]] = tally.get(r["why"], 0) + 1
@@ -235,6 +287,7 @@ def churches_section(now: datetime, owner_is_platform: Callable[[Any], Optional[
             "lost": {k: len(v) for k, v in lost.items()},
             "leaving": leave,
             "unchecked": len(unchecked),
+            "cancellations_read": record is not None,
             "reasons": sorted(reasons, key=lambda r: r["when"], reverse=True),
             "reason_counts": sorted(({"why": k, "count": n} for k, n in tally.items()), key=lambda x: (-x["count"], x["why"]))}
 
