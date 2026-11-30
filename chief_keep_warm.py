@@ -305,6 +305,10 @@ def remember(business_id: Optional[str], payload: Dict[str, Any],
     import sample_church
     if sample_church.skip_id(business_id):
         return False
+    # Nor does a paused church: it has no Chief until it resumes.
+    import plan_pause
+    if plan_pause.skip(business_id):
+        return False
     ping = ping_payload(payload)
     if ping is None:
         return False

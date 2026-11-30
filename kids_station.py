@@ -254,6 +254,9 @@ def station_from_token(x_station_token: Optional[str]) -> Dict[str, Any]:
     import sample_church
     if sample_church.skip_id(st.get("business_id")):
         raise HTTPException(401, "This station isn't paired. Ask a manager for a pairing code.")
+    # A paused church has no kids check-in until it resumes (plan_pause.py).
+    import plan_pause
+    plan_pause.refuse(st.get("business_id"), "kids_checkin")
     seen = str(st.get("last_seen_at") or "")
     if not seen or seen < (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat():
         sb_clients.sb_patch_as_service(f"/checkin_stations?id=eq.{st['id']}", {"last_seen_at": _now()})

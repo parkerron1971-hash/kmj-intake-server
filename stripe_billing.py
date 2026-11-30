@@ -407,6 +407,10 @@ async def billing_access(business_id: str, user: AuthedUser = Depends(require_us
             "enforce": feature_gates.enforcement_on(),
             **no_card_trial.describe(business),
         }
+        # A paused (or about to pause) plan, for the banner (plan_pause.py).
+        import asyncio as _asyncio
+        import plan_pause
+        out["pause"] = await _asyncio.to_thread(plan_pause.describe, business.get("id"))
         if state.get("state") == "sample":
             out["sample"] = await _sample_block(
                 business, church_sample,

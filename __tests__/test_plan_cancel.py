@@ -53,7 +53,8 @@ def world(monkeypatch):
     email, all fake. Stripe applies each change to the one subscription,
     the way it does."""
     w = {"sub": _sub(), "biz": _biz(), "posts": [], "rows": [], "patches": [], "alerts": [],
-         "sent": {}, "applied": [], "later": [], "switched": [], "table": True, "stripe_ok": True}
+         "sent": {}, "applied": [], "later": [], "switched": [], "table": True, "stripe_ok": True,
+         "post_status": None, "pause_row": None, "ended": [], "order": []}
 
     async def stripe_get(path, params):
         assert path == "/subscriptions/sub_1"
@@ -65,6 +66,9 @@ def world(monkeypatch):
         assert path == "/subscriptions/sub_1"
         if not w["stripe_ok"]:
             raise HTTPException(500, "Stripe error")
+        if w["post_status"]:
+            raise HTTPException(w["post_status"], "Stripe error")
+        w["order"].append("stripe")
         w["posts"].append(form)
         s = w["sub"]
         if "cancel_at_period_end" in form:
@@ -140,6 +144,26 @@ def world(monkeypatch):
     monkeypatch.setattr(member_asks, "platform_church", lambda business_id: False)
     monkeypatch.setattr(pc, "_later", lambda coro: w["later"].append(coro))
     monkeypatch.setattr(pc, "_now", lambda: NOW)
+
+    # The read-only window (plan_pause.py), faked as the one row it keeps.
+    import plan_pause
+
+    def pause_start(business_id, **k):
+        if not w["table"]:
+            return False
+        w["order"].append("pause_row")
+        w["pause_row"] = {"business_id": business_id, "starts_at": k["starts_at"].isoformat(),
+                          "until": k["until"].isoformat(), "months": k["months"], "by": k["by"]}
+        return True
+
+    def pause_end(business_id, why):
+        w["ended"].append(why)
+        w["pause_row"] = None
+        return True
+    monkeypatch.setattr(plan_pause, "start", pause_start)
+    monkeypatch.setattr(plan_pause, "end", pause_end)
+    monkeypatch.setattr(plan_pause, "window", lambda business_id: w["pause_row"])
+    monkeypatch.setattr(plan_pause, "_now", lambda: NOW)
     monkeypatch.setenv("CANCEL_FLOW", "on")
     monkeypatch.setenv("STRIPE_PRICE_ID_CHURCH_SMALL", "price_small")
     for env in ("PLAN_CANCEL_NOTICE", "PLAN_PAUSE_MAX_MONTHS", "LIFECYCLE_EMAILS"):
@@ -175,6 +199,8 @@ def test_the_screen_gets_the_day_the_reasons_the_pause_and_the_plan_below(world)
     assert out["smaller"] == {"plan": "church_small", "name": "Small Church"}
     pause = out["pause"]
     assert pause["offered"] is True and [m["months"] for m in pause["months"]] == [1, 2, 3]
+    # The pause begins when the paid period ends, never before.
+    assert pause["starts_at"] == "2026-12-15T17:00:00Z" and out["pause_now"] is None
     two = pause["months"][1]
     # Two months: the Dec 15 and Jan 15 bills are skipped, Feb 15 is charged.
     assert two["skips"] == ["2026-12-15T17:00:00Z", "2027-01-15T17:00:00Z"]
@@ -290,12 +316,17 @@ def test_the_table_not_applied_yet_still_cancels_and_still_tells_kevin(world):
 
 # ─── Pause ───────────────────────────────────────────────────────────
 
-def test_a_pause_voids_the_bills_inside_it_and_billing_starts_again_after(world):
+def test_a_pause_is_recorded_first_then_stripe_stops_the_bills(world):
     out = _go(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=2, reason="too_expensive"), OWNER))
     resumes = datetime(2027, 1, 16, 17, 0, tzinfo=timezone.utc)
-    assert out == {"ok": True, "state": "paused", "paused_until": "2027-01-16T17:00:00Z",
-                   "next_bill": "2027-02-15T17:00:00Z",
+    # Paid to Dec 15, so everything works until then: the pause is "scheduled".
+    assert out == {"ok": True, "state": "scheduled", "starts_at": "2026-12-15T17:00:00Z",
+                   "paused_until": "2027-02-15T17:00:00Z", "next_bill": "2027-02-15T17:00:00Z",
                    "skips": ["2026-12-15T17:00:00Z", "2027-01-15T17:00:00Z"]}
+    assert world["order"] == ["pause_row", "stripe"], "a pause nobody recorded would be free months"
+    # The read-only window is exactly the two unpaid months.
+    assert world["pause_row"] == {"business_id": BIZ, "starts_at": "2026-12-15T17:00:00+00:00",
+                                  "until": "2027-02-15T17:00:00+00:00", "months": 2, "by": "owner"}
     (form,) = world["posts"]
     assert form["pause_collection"] == {"behavior": "void", "resumes_at": int(resumes.timestamp())}
     assert form["cancel_at_period_end"] is False
@@ -303,19 +334,41 @@ def test_a_pause_voids_the_bills_inside_it_and_billing_starts_again_after(world)
     row = world["rows"][0][1]
     assert row["outcome"] == "pause" and row["months"] == 2 and row["ends_at"] == "2027-02-15T17:00:00Z"
     (alert,) = world["alerts"]
-    assert alert["title"] == "First Light Church paused payments for 2 months"
-    assert "Offered instead of cancelling" in alert["body"] and "Feb 15" in alert["body"]
+    assert alert["title"] == "First Light Church paused for 2 months"
+    assert "Read-only until billing starts again Feb 15; giving stays on." in alert["body"]
     assert alert["level"] == "info"
     mail = world["sent"][f"business/{BIZ}/plan_pause/2027-02-15"]
-    assert mail["subject"] == "First Light Church's payments are paused"
-    assert "paused for 2 months" in mail["body"] and "the next bill is on Monday, February 15" in mail["body"]
-    assert "Everything keeps working for your church team" in mail["body"]
+    assert mail["subject"] == "First Light Church's plan is paused until Monday, February 15"
+    body = mail["body"]
+    assert "paused for 2 months from Tuesday, December 15" in body
+    assert "starts again by itself on Monday, February 15" in body
+    # What still works, and what waits, said plainly.
+    assert "giving keeps working" in body and "your website stays up" in body
+    assert "your church team can still look at everything and download it" in body
+    assert "Chief, texts and emails, adding or changing anything, kids check-in" in body
+    assert "Resume any time" in body and "?settings=billing" in body
+
+
+def test_a_pause_that_cannot_be_recorded_is_not_started(world):
+    world["table"] = False
+    err = _refused(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=1), OWNER))
+    assert err.status_code == 503 and "being switched on" in err.detail
+    assert world["posts"] == [] and world["alerts"] == [], "Stripe was never asked"
+
+
+def test_stripe_refusing_the_pause_takes_the_record_back(world):
+    world["post_status"] = 500
+    err = _refused(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=1), OWNER))
+    assert err.status_code == 502 and "nothing has changed" in err.detail
+    assert world["pause_row"] is None and world["ended"] == ["not_started"]
+    assert world["alerts"] == [] and world["sent"] == {}
 
 
 def test_a_pause_is_only_for_a_paid_up_monthly_plan_once_a_year(world, monkeypatch):
     def offer(sub):
         return pc.pause_offer(sub, NOW)
-    assert offer(_sub("price_growing_year")) == {"offered": False, "why_not": "not_monthly", "months": []}
+    assert offer(_sub("price_growing_year")) == {"offered": False, "why_not": "not_monthly",
+                                                 "starts_at": None, "months": []}
     assert offer(_sub(status="past_due"))["why_not"] == "not_paid_up"
     assert offer(_sub(pause_collection={"behavior": "void"}))["why_not"] == "already_paused"
     recent = str(int((NOW - timedelta(days=200)).timestamp()))
@@ -376,9 +429,10 @@ def test_keeping_the_plan_takes_a_cancel_or_a_pause_back(world, monkeypatch):
     # Staying is never refused, whatever the switch says.
     monkeypatch.setenv("CANCEL_FLOW", "off")
     out = _go(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
-    assert out == {"ok": True, "state": "active", "changed": True}
+    assert out == {"ok": True, "state": "active", "changed": True, "charged_today": False}
     form = world["posts"][-1]
     assert form["cancel_at_period_end"] is False and form["metadata"]["cancel_via"] == ""
+    assert "billing_cycle_anchor" not in form, "a cancel taken back charges nothing"
     (path, body), = world["patches"]
     assert "outcome=in.(cancel,pause)" in path and "undone_at=is.null" in path and body["undone_at"]
     assert world["alerts"][0]["title"] == "First Light Church is staying"
@@ -394,6 +448,76 @@ def test_keeping_the_plan_takes_a_cancel_or_a_pause_back(world, monkeypatch):
     flat = {}
     sb._flatten(flat, "pause_collection", "")
     assert flat == {"pause_collection": ""}
+
+
+def _paused_row(starts, until, months=2, by="owner"):
+    return {"business_id": BIZ, "starts_at": starts.isoformat(), "until": until.isoformat(),
+            "months": months, "by": by}
+
+
+def test_resume_now_inside_the_pause_bills_at_once_and_only_if_the_card_takes_it(world):
+    world["sub"] = _sub(pause_collection={"behavior": "void", "resumes_at": 1})
+    world["pause_row"] = _paused_row(NOW - timedelta(days=10), NOW + timedelta(days=50))
+    # The card refuses: nothing changes, and the church is told why.
+    world["post_status"] = 402
+    err = _refused(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert err.status_code == 402 and "still paused" in err.detail
+    assert world["pause_row"] is not None and world["ended"] == []
+    # The card takes it: the pause comes off, billing restarts today.
+    world["post_status"] = None
+    out = _go(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert out == {"ok": True, "state": "active", "changed": True, "charged_today": True}
+    form = world["posts"][-1]
+    assert form["pause_collection"] == "" and form["billing_cycle_anchor"] == "now"
+    assert form["proration_behavior"] == "none" and form["payment_behavior"] == "error_if_incomplete"
+    assert world["pause_row"] is None and world["ended"] == ["resumed"]
+    assert world["alerts"][-1]["title"] == "First Light Church is staying"
+
+
+def test_the_window_still_holds_after_stripe_lifts_its_own_pause(world):
+    """Stripe's pause ends a day after the last skipped bill; the church is
+    read-only until the next bill is due. Resuming in between still bills."""
+    world["sub"] = _sub()                                             # pause_collection already gone
+    world["pause_row"] = _paused_row(NOW - timedelta(days=40), NOW + timedelta(days=5))
+    out = _go(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert out["charged_today"] is True and world["posts"][-1]["billing_cycle_anchor"] == "now"
+
+
+def test_a_pause_taken_back_before_it_starts_charges_nothing(world):
+    _go(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=1), OWNER))
+    out = _go(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert out == {"ok": True, "state": "active", "changed": True, "charged_today": False}
+    form = world["posts"][-1]
+    assert form["pause_collection"] == "" and "billing_cycle_anchor" not in form
+    assert world["ended"] == ["taken_back"]
+
+
+def test_the_screen_is_told_where_a_pause_stands(world):
+    world["pause_row"] = _paused_row(NOW - timedelta(days=1), datetime(2027, 2, 15, 17, 0, tzinfo=timezone.utc))
+    now = _go(world, pc.cancel_options(BIZ, OWNER))["pause_now"]
+    assert now["state"] == "paused" and now["until"] == "2027-02-15T17:00:00Z"
+    assert now["message"] == ("Your plan is paused until Monday, February 15. "
+                              "Resume now to turn everything back on.")
+
+
+# ─── Kevin's own pause and resume, in Mission Control ────────────────
+
+def test_kevin_can_pause_and_resume_a_church_from_mission_control(world, monkeypatch):
+    monkeypatch.setenv("CANCEL_FLOW", "off")                          # his door isn't the church's switch
+    recent = str(int((NOW - timedelta(days=30)).timestamp()))
+    world["sub"] = _sub(metadata={"last_pause_at": recent})           # nor the once-a-year limit
+    out = _go(world, pc.platform_pause(pc.PlatformPauseBody(business_id=BIZ, months=3), owner=OWNER))
+    assert out["state"] == "scheduled" and out["paused_until"] == "2027-03-15T17:00:00Z"
+    assert world["pause_row"]["by"] == "platform" and world["pause_row"]["months"] == 3
+    assert world["rows"][0][1]["source"] == "stripe", "not the church's own act"
+    out = _go(world, pc.platform_resume(pc.KeepBody(business_id=BIZ), owner=OWNER))
+    assert out["changed"] is True and world["pause_row"] is None
+    # A yearly plan still can't be paused: one voided bill would be a whole year.
+    world["sub"] = _sub("price_growing_year")
+    err = _refused(world, pc.platform_pause(pc.PlatformPauseBody(business_id=BIZ), owner=OWNER))
+    assert err.status_code == 409 and "paid monthly" in err.detail
+    from lead_admin import require_owner
+    assert any(d.dependency is require_owner for d in pc.platform_router.dependencies)
 
 
 # ─── Every other door: the webhook ───────────────────────────────────
@@ -460,6 +584,7 @@ def test_the_plan_ending_tells_kevin_why_it_ended(world):
     assert alert["title"] == "First Light Church's plan ended" and alert["key"] == "plan_ended:sub_1"
     assert "The card kept failing and Stripe ended it." in alert["body"]
     assert world["sent"] == {}, "no email here: the failed-card and win-back notes own those"
+    assert world["ended"] == ["plan_ended"], "a plan that ends closes its pause"
 
 
 def test_ordinary_subscription_events_a_sample_and_the_switch_do_nothing(world, monkeypatch):
@@ -524,7 +649,8 @@ def test_the_list_is_the_platform_owners_only_and_the_table_is_server_only():
     assert "enable row level security" in sql and "create policy" not in sql
     assert "revoke all on public.plan_cancellations from public, anon, authenticated" in sql
     statements = "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
-    assert "references" not in statements, "the reason outlives the church's row"
+    reasons_table = statements[statements.index("public.plan_cancellations ("):statements.index("plan_cancellations_once")]
+    assert "references" not in reasons_table, "the reason outlives the church's row"
     assert "plan_cancellations (subscription_id, outcome, ends_at)" in sql
     for outcome in ("cancel", "pause", "smaller", "ended"):
         assert f"'{outcome}'" in sql
@@ -552,6 +678,8 @@ def test_the_routes_are_mounted():
     paths = {r.path for r in pc.router.routes}
     assert paths == {"/billing/cancel/options", "/billing/cancel", "/billing/cancel/pause",
                      "/billing/cancel/smaller", "/billing/cancel/keep"}
+    assert {r.path for r in pc.platform_router.routes} == {
+        "/platform/billing/cancellations", "/platform/billing/pause", "/platform/billing/resume"}
 
 
 def test_a_write_that_lands_is_a_yes_and_an_empty_answer_is_a_no(world):

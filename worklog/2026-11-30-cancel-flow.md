@@ -1,35 +1,43 @@
 ---
-title: "A cancel flow: asked why, offered a pause or a smaller plan, Kevin told on every cancel (server half)"
+title: "A cancel flow: asked why, offered a pause or a smaller plan, Kevin told on every cancel; a paused church is read-only (server half)"
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
-asked: "A CANCEL FLOW. When a church cancels from Billing: ask why (a short list plus a note, optional); offer a PAUSE (for example 1-3 months at no charge, with the data kept, if Stripe's pause_collection fits) or a smaller plan; then cancel at the period end. Record the reason, so Mission Control shows the reasons. Alert Kevin on every cancel, with the reason. The win-back email (#2149) still goes 30 days later."
-status: waiting on Kevin
+asked: "A CANCEL FLOW. When a church cancels from Billing: ask why (a short list plus a note, optional); offer a PAUSE (1-3 months) or a smaller plan; then cancel at the period end. Record the reason, so Mission Control shows the reasons. Alert Kevin on every cancel, with the reason. Then, the same day: Kevin decided PAUSE WITH LIMITS, a paused church is essentially read-only, enforced on the server with one central check, with a banner and Resume now; Kevin can pause or unpause from Mission Control."
+status: in progress
 prs: [kmj-intake-server#2171]
 migrations: [supabase/APPLY-2026-11-30-plan-cancellations.sql (not applied)]
-left_undone: ["THE SCREEN: the Billing page's cancel sheet and Mission Control's reasons card are not built. Money screens are mock first (the owner's rule); the mock is at https://claude.ai/artifact/4o6uYt36oQQLPnqvF9QPVV for Kevin's go-ahead, and the frontend PR follows it", "Kevin decides what a pause means: built as Stripe's pause_collection (no charge, the church keeps working, billing starts again by itself). The other reading, locked until it resumes, needs the access gate and a paused screen", "apply supabase/APPLY-2026-11-30-plan-cancellations.sql (until then the reasons reach Kevin's alerts and Stripe, but Mission Control's list is empty)", "CANCEL_FLOW=on on both services on a Thursday, with the What's New entry and the Help Center card, once the screen ships (default owner)", "teach Chief where to cancel or pause (a Help Center card Chief reads) in the screen's PR: until the button exists the sentence would be untrue", "account-2 cross-review before merge", "not proved live: no real subscription was cancelled or paused, and Stripe accepting cancellation_details on update was not tried against the live API (it is written in a second call, so a refusal there can't stop a cancel)"]
-decisions: ["the reasons are Stripe's own eight feedback values, in church words: one list for the app, the portal and Stripe's cancellation_details", "a pause is offered only on a plan paid monthly (on a yearly or three-monthly plan one voided bill is a whole year or quarter free), only while paid up, once in twelve months; PLAN_PAUSE_MAX_MONTHS (3) is the longest, 0 takes it away", "pause = pause_collection behavior void with resumes_at a day after the last skipped bill, so N months skips exactly N bills", "a smaller plan goes through stripe_billing.create_checkout, the same switch the plan cards make, and only when that plan's price is set for the same term", "every cancel is recorded and alerted whichever door: the routes at once, the Stripe portal and a plan Stripe ended from the webhook; a cancel made in the app marks the subscription (metadata cancel_via) so its own webhook isn't a second alert", "the portal now asks the same reasons (its configuration is brought up to date once, on the next portal session)", "the owner gets one email per cancel or pause saying what was set and how to take it back; it doubles as the notice if someone else did it", "Chief never cancels, pauses or changes the plan: the four routes are in chief_impact.json not_for_chief", "plan_cancellations.business_id has no foreign key: the reason has to outlive the church's row", "keeping the plan (/billing/cancel/keep) works whatever the switch says"]
+left_undone: ["THE APP: the Billing cancel sheet, the paused banner with Resume now on every page, read-only screens, and Mission Control's reasons card and pause/unpause buttons (solutionist-studio; Kevin approved the mock https://claude.ai/artifact/4o6uYt36oQQLPnqvF9QPVV, whose pause words predate his decision)", "writes the app makes straight to Supabase (not through this server) are not stopped by the server check: the app's read-only mode has to hold them, or a database trigger on the tenant tables (a migration nobody has written)", "a write whose request names no business (the id only on the row it edits) passes the write wall, the same gap the sample church's wall has", "apply supabase/APPLY-2026-11-30-plan-cancellations.sql: until then a pause answers 503 and Mission Control's list is empty", "CANCEL_FLOW=on on both services on a Thursday, with the What's New entry and the Help Center card, once the screen ships (default owner)", "account-2 cross-review before merge", "not proved live: no real subscription was cancelled, paused or resumed; Resume now's charge (billing_cycle_anchor now, error_if_incomplete) and writing cancellation_details were not tried against the live Stripe API"]
+decisions: ["Kevin 2026-11-30: a paused church is read-only. Still works: giving (the give page, checkout, recorded gifts, statements), the public website as it stands, reading and exporting everything, Billing. Stops: Chief and all AI, outgoing texts and emails (the platform's own billing and account mail still goes), adding or editing anything, inviting office logins, clips and live streaming, website edits, the bank-feed sync, kids check-in", "one central check, plan_pause.py, over one server-only row a church (plan_pauses): every stopped thing asks it", "the read-only window is the unpaid months: it starts the day the paid period ends and ends the day the next bill is due, by time, with nothing to run; a church that pauses mid-period keeps everything until its period ends", "the pause row is written before Stripe is asked, and a pause that can't be recorded is refused (503): a pause nobody recorded would be free months", "Resume now inside the window turns the pause off, moves the billing day to today and charges the card for a new period; nothing changes unless the card takes it (402 with plain words)", "the write wall is the sample church's ASGI layer (sample_church_guard), now asking both; a paused church's kept write paths are a short list in plan_pause.KEPT", "giving is never broken: its paths are kept, and a receipt or statement sent while handling a gift goes out (plan_pause.keep_for_this_task)", "the refusal is 409 plan_paused with the banner's own sentence and the resume link, never a 402 (the app's 402 sells credits)", "PLAN_PAUSE_LIMITS=off turns every refusal off (the rollback)", "a pause is offered only on a plan paid monthly, paid up, once in twelve months; Kevin's own pause from Mission Control skips the once-a-year limit and the CANCEL_FLOW switch", "the reasons are Stripe's own eight feedback values, in church words: one list for the app, the portal and Stripe's cancellation_details", "every cancel is recorded and alerted whichever door: the routes at once, the Stripe portal and a plan Stripe ended from the webhook", "plan_cancellations.business_id has no foreign key: the reason has to outlive the church's row (excluded from the export with that reason); plan_pauses cascades with the business", "Chief never cancels, pauses or changes the plan: the routes are in chief_impact.json not_for_chief"]
 related: [2026-11-28-church-win-back.md, 2026-11-28-card-failed-notice.md, 2026-11-28-cancel-on-delete.md, 2026-11-30-renewal-reminders.md]
 ---
-`plan_cancel.py`. Routes under `/billing/cancel` (owner only, like the
-portal): `GET /options` (the plan, the day it would end, the reasons, what
-each pause length skips, the next plan down), `POST` (cancel at the period
-end with the reason), `POST /pause`, `POST /smaller`, `POST /keep`. Behind
-`CANCEL_FLOW=off|owner|on`, default `owner`.
+`plan_cancel.py`: routes under `/billing/cancel` (owner only): `GET
+/options`, `POST` (cancel at the period end with the reason), `POST /pause`,
+`POST /smaller`, `POST /keep` (take a cancel or pause back; inside a pause
+it is Resume now). Behind `CANCEL_FLOW=off|owner|on`, default `owner`.
+Kevin's own doors: `POST /platform/billing/pause` and `/resume`, and `GET
+/platform/billing/cancellations` (the reasons).
+
+`plan_pause.py` is the one check behind "a paused church is read-only".
+Where it is asked:
+
+- the write wall (`sample_church_guard.py`): any write that names a paused
+  church, outside the kept paths, answers 409 `plan_paused`;
+- AI: `billing_limits.require_units` and `chief_can_send`, `ai_proxy`,
+  `chief_keep_warm`;
+- sends: `twilio_sms.send_sms`, `email_sender.send_via_resend`,
+  `church_mail`;
+- `clip_finder`, `video_studio_worker`, the stream relay's key check,
+  Plaid's `_sync_transactions_for_item`, `kids_station.station_from_token`.
+
+`/billing/access` carries `pause` (state, dates, the banner's sentence) so
+the app can show it on every page.
 
 Every cancel, pause and smaller plan is a row in `plan_cancellations`, and
-Kevin gets one alert on the owner channel (source `customers`) with the
-plan, the day and the reason. `stripe_billing.stripe_webhook` hands each
-subscription event to `plan_cancel.on_subscription_event`, which covers
-the doors that aren't these routes: a cancel in Stripe's portal, its
-reason arriving a moment later (a second short alert), a cancel taken
-back, and the plan ending (with why: cancelled, the card kept failing, a
-dispute). `GET /platform/billing/cancellations` (owner only) gives Mission
-Control the latest rows and a count by reason.
+Kevin gets one alert with the plan, the day and the reason. The webhook
+covers the Stripe portal, a late reason, a cancel taken back and a plan
+ending (which also closes its pause). The win-back note (#2149) is
+untouched.
 
-The win-back note (#2149) is untouched and still goes 30 days after the
-plan ends: a plan cancelled here ends as `cancellation_requested`, and the
-reason written to Stripe's `cancellation_details` is what stops the note
-asking again.
-
-Before building more here: the screen is the missing half. Nothing in the
-app calls these routes yet.
+Before building more here: read `plan_pause.KEPT` before adding a route a
+paused church must still reach, and call `plan_pause.skip` or `refuse`
+from any new thing that sends, spends or streams.

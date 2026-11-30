@@ -460,6 +460,8 @@ async def _send_refusal(business_id: Any, to: Any) -> Optional[str]:
     import sample_church
     try:
         await sample_church.refuse_send_async("email", business_id, email=to)
+        import plan_pause
+        await plan_pause.refuse_send_async("email", business_id)
     except sample_church.SendRefused as e:
         return e.why
     return None

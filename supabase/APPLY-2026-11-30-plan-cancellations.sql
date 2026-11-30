@@ -23,10 +23,12 @@
 -- business erases everything that references it), so the name is kept
 -- beside it.
 --
--- New table only, nothing existing touched, one transaction, safe twice.
--- The backend works before it: the cancel, the pause, Kevin's alert and
--- Stripe's own cancellation_details all still happen; only this record and
--- Mission Control's list wait (the route answers applied: false).
+-- New tables only, nothing existing touched, one transaction, safe twice.
+-- The backend works before it: the cancel, Kevin's alert and Stripe's own
+-- cancellation_details all still happen; only this record and Mission
+-- Control's list wait (the route answers applied: false). A PAUSE does wait
+-- for it: with no plan_pauses table the pause routes answer 503 "Pausing is
+-- being switched on", because a pause nobody recorded would be free months.
 
 begin;
 set local lock_timeout = '5s';
@@ -64,6 +66,32 @@ alter table public.plan_cancellations enable row level security;
 revoke all on public.plan_cancellations from public, anon, authenticated;
 grant all on public.plan_cancellations to service_role;
 
+-- A paused church is read-only (plan_pause.py; Kevin 2026-11-30, "pause with
+-- limits"). One row a church: the window it is read-only for, from the day
+-- its paid period ends (starts_at) to the day billing starts again (until).
+-- Every stopped thing asks this table through plan_pause, and time decides:
+-- nothing has to run when a pause ends. Server only, so a church can't lift
+-- its own pause by writing to its own row; it goes with the business.
+create table if not exists public.plan_pauses (
+  business_id     uuid primary key references public.businesses(id) on delete cascade,
+  created_at      timestamptz not null default now(),
+  subscription_id text not null check (char_length(subscription_id) between 1 and 120),
+  starts_at       timestamptz not null,
+  until           timestamptz not null,
+  months          integer not null check (months between 1 and 12),
+  -- owner: from the cancel flow. platform: Kevin, from Mission Control.
+  by              text not null default 'owner' check (by in ('owner', 'platform')),
+  by_user         uuid,
+  -- Closed early: resumed, taken_back, plan_ended, not_started.
+  ended_at        timestamptz,
+  ended_why       text check (ended_why is null or char_length(ended_why) <= 40),
+  check (until > starts_at)
+);
+
+alter table public.plan_pauses enable row level security;
+revoke all on public.plan_pauses from public, anon, authenticated;
+grant all on public.plan_pauses to service_role;
+
 commit;
 
 notify pgrst, 'reload schema';
@@ -76,5 +104,8 @@ notify pgrst, 'reload schema';
 --   from pg_class c where c.oid = 'public.plan_cancellations'::regclass;
 --   expect: rls true, policies 0, browser_reads false, server_writes true
 --
--- ROLLBACK (loses the recorded reasons):
+--   and the same four for 'plan_pauses' (expect the same answers).
+--
+-- ROLLBACK (loses the recorded reasons; a paused church is whole again at once):
 --   drop table if exists public.plan_cancellations;
+--   drop table if exists public.plan_pauses;

@@ -18,14 +18,25 @@ THE FLOW (the routes under /billing/cancel; the owner only, like the portal):
                   Billing page's plan cards make).
   POST /keep      take a cancel or a pause back.
 
-A PAUSE is Stripe's pause_collection with behavior "void": the bills that
-fall in the pause are voided, nothing is charged, and billing starts again
-on the next billing day after it. The plan stays active, so the church
-keeps working and nothing is deleted. It is offered only on a plan paid
-MONTHLY (on a yearly or three-monthly plan one voided bill would be a whole
-year or quarter free), only while the plan is paid up, and once in twelve
-months. PLAN_PAUSE_MAX_MONTHS (default 3) is the longest pause; 0 takes the
-offer away.
+A PAUSE (Kevin, 2026-11-30, "pause with limits") is two things at once:
+  * Stripe's pause_collection with behavior "void": the bills that fall in
+    the pause are voided and nothing is charged;
+  * a row in plan_pauses (plan_pause.py) for the same months, and while it
+    runs the church is READ-ONLY: it can look at everything, take gifts,
+    keep its public site and export its data, and nothing else. plan_pause
+    is the one check every stopped thing asks.
+The pause starts the day the paid period ends, never before: a church that
+pauses on the 1st and is paid to the 15th keeps everything until the 15th.
+It ends by itself the day the next bill is due. "Resume now" (POST /keep)
+inside the pause turns billing back on at once: the pause comes off, the
+billing day moves to today and the card is charged for a new period, and
+only if the card takes it does anything change.
+It is offered only on a plan paid MONTHLY (on a yearly or three-monthly
+plan one voided bill would be a whole year or quarter), only while the plan
+is paid up, and once in twelve months. PLAN_PAUSE_MAX_MONTHS (default 3) is
+the longest pause; 0 takes the offer away. Kevin can pause or resume a
+church himself from Mission Control (POST /platform/billing/pause and
+/resume): the same pause, without the once-a-year limit.
 
 EVERY CANCEL IS RECORDED AND KEVIN IS TOLD, with the reason, whichever door
 it came through:
@@ -247,10 +258,12 @@ def state_of(sub: Dict[str, Any]) -> str:
 
 # ─── The pause, worked out ───────────────────────────────────────────
 
-def pause_offer(sub: Dict[str, Any], now: datetime) -> Dict[str, Any]:
+def pause_offer(sub: Dict[str, Any], now: datetime, *, once_a_year: bool = True) -> Dict[str, Any]:
     """Whether a pause is offered on this subscription, and for each
-    length what it skips: {"offered", "why_not", "months": [{"months",
-    "skips": [iso], "next_bill": iso, "resumes_at": iso}]}."""
+    length what it skips: {"offered", "why_not", "starts_at", "months":
+    [{"months", "skips": [iso], "next_bill": iso, "resumes_at": iso}]}.
+    The read-only window is starts_at (the paid period's end) to that
+    length's next_bill. `once_a_year` off is Kevin's own pause."""
     most = pause_max_months()
     plan, term = _plan_of(sub)
     end = _period_end(sub)
@@ -263,12 +276,12 @@ def pause_offer(sub: Dict[str, Any], now: datetime) -> Dict[str, Any]:
         why = "already_paused"
     elif term != "monthly":
         why = "not_monthly"
-    else:
+    elif once_a_year:
         last = _at((sub.get("metadata") or {}).get("last_pause_at"))
         if last and now - last < timedelta(days=PAUSE_EVERY_DAYS):
             why = "paused_this_year"
     if why:
-        return {"offered": False, "why_not": why, "months": []}
+        return {"offered": False, "why_not": why, "starts_at": None, "months": []}
     options = []
     for n in range(1, most + 1):
         skips = [add_months(end, k) for k in range(n)]
@@ -277,7 +290,7 @@ def pause_offer(sub: Dict[str, Any], now: datetime) -> Dict[str, Any]:
                         # A day after the last skipped bill: that bill is
                         # voided, and the one after it is charged.
                         "resumes_at": _iso(skips[-1] + timedelta(days=1))})
-    return {"offered": True, "why_not": None, "months": options}
+    return {"offered": True, "why_not": None, "starts_at": _iso(end), "months": options}
 
 
 # ─── Who may, and the subscription ───────────────────────────────────
@@ -316,12 +329,18 @@ def _require_open(business_id: str) -> None:
                                  "on the Billing page.")
 
 
+CARD_REFUSED = ("Your card didn't take the charge, so the plan is still paused and nothing has "
+                "changed. Update your card under Manage Subscription and try again, or write to us.")
+
+
 async def _change(sub_id: str, form: Dict[str, Any]) -> Dict[str, Any]:
     import stripe_billing as sb
     try:
         return await sb._stripe_post(f"/subscriptions/{quote(sub_id, safe='')}", form)
     except HTTPException as e:
         logger.warning(f"[cancel] stripe refused a change to {sub_id}: {e.status_code}")
+        if e.status_code == 402:
+            raise HTTPException(402, CARD_REFUSED)
         raise HTTPException(502, "The billing service didn't take that, so nothing has "
                                  "changed. Try again in a minute, or write to us.")
 
@@ -433,8 +452,8 @@ def alert_words(kind: str, *, name: str, church: bool, plan: str, term: Optional
         return (f"Why {name} is cancelling", f"{why}.", "info")
     if kind == "pause":
         n = months or 1
-        return (f"{name} paused payments for {n} month{'' if n == 1 else 's'}",
-                f"{lead}Offered instead of cancelling. Billing starts again {day}.{reason}", "info")
+        return (f"{name} paused for {n} month{'' if n == 1 else 's'}",
+                f"{lead}Read-only until billing starts again {day}; giving stays on.{reason}", "info")
     if kind == "smaller":
         return (f"{name} moved to a smaller plan",
                 f"Now on the {plan} plan, taken instead of cancelling.{reason}", "info")
@@ -480,19 +499,23 @@ def _support() -> str:
 
 
 def owner_words(kind: str, *, name: str, church: bool, when: datetime,
-                months: Optional[int] = None) -> tuple:
+                months: Optional[int] = None, starts: Optional[datetime] = None) -> tuple:
     """(subject, body) of the owner's one email. Plain text."""
     team = "your church team" if church else "your team"
     day = _day(when)
     if kind == "pause":
         n = months or 1
         span = "one month" if n == 1 else f"{n} months"
-        subject = f"{name}'s payments are paused"
+        begins = f" from {_day(starts)}" if starts else ""
+        subject = f"{name}'s plan is paused until {day}"
         body = (f"Hi there,\n\n"
-                f"{name}'s Solutionist plan is paused for {span}. Nothing is charged during the "
-                f"pause, and the next bill is on {day}.\n\n"
-                f"Everything keeps working for {team} in the meantime, and nothing is deleted.\n\n"
-                f"To start paying again sooner, or to change anything, sign in and open Billing:\n"
+                f"{name}'s Solutionist plan is paused for {span}{begins}. Nothing is charged "
+                f"during the pause, and it starts again by itself on {day}.\n\n"
+                f"While it is paused, {team} can still look at everything and download it, giving "
+                f"keeps working (your give page, gifts and statements), and your website stays "
+                f"up. Everything else waits: Chief, texts and emails, adding or changing "
+                f"anything, kids check-in, clips and live streaming.\n\n"
+                f"Resume any time and it all comes back at once. Sign in and open Billing:\n"
                 f"   {_billing_link()}\n\n"
                 f"If this wasn't you, reply to this email and we'll sort it out. A person reads it.\n\n"
                 f"The Solutionist System\n{_support()}")
@@ -512,7 +535,7 @@ def owner_words(kind: str, *, name: str, church: bool, when: datetime,
 
 
 async def tell_owner(kind: str, biz: Dict[str, Any], when: Optional[datetime],
-                     months: Optional[int] = None) -> str:
+                     months: Optional[int] = None, starts: Optional[datetime] = None) -> str:
     """The owner's email, once per cancel or pause. Never raises."""
     import lifecycle_emails
     if not (notice_on() and lifecycle_emails.enabled()) or not when:
@@ -525,7 +548,8 @@ async def tell_owner(kind: str, biz: Dict[str, Any], when: Optional[datetime],
             return "no_email"
         church = lifecycle_emails._is_church(biz)
         name = (biz.get("name") or ("Your church" if church else "Your business")).strip()
-        subject, body = owner_words(kind, name=name, church=church, when=when, months=months)
+        subject, body = owner_words(kind, name=name, church=church, when=when, months=months,
+                                    starts=starts)
         from lifecycle_delivery import send_once
         sent = await send_once(f"business/{biz['id']}/plan_{kind}/{when.date().isoformat()}", dict(
             to_email=to, to_name=None,
@@ -555,7 +579,7 @@ def _later(coro) -> None:
 async def _noted(kind: str, biz: Dict[str, Any], sub: Dict[str, Any], *, when: Optional[datetime],
                  reason: Optional[str], note: Optional[str], source: str,
                  months: Optional[int] = None, by_user: Optional[str] = None,
-                 email: bool = True) -> None:
+                 email: bool = True, starts: Optional[datetime] = None) -> None:
     """Record it, tell Kevin, tell the owner. Each step on its own: a
     failed record never costs Kevin the alert."""
     import lifecycle_emails
@@ -572,7 +596,7 @@ async def _noted(kind: str, biz: Dict[str, Any], sub: Dict[str, Any], *, when: O
                      term=term, when=when, why=why_words(clean_reason(reason), clean_note(note)),
                      months=months)
     if email and kind in ("cancel", "pause"):
-        await tell_owner(kind, biz, when, months)
+        await tell_owner(kind, biz, when, months, starts)
 
 
 # ─── The routes ──────────────────────────────────────────────────────
@@ -600,12 +624,15 @@ async def cancel_options(business_id: str, user: AuthedUser = Depends(require_us
     sub = await _held(biz)
     plan, term = _plan_of(sub)
     down = smaller_plan(plan)
+    import plan_pause
     return {
         "ok": True, "open": True,
         "state": state_of(sub),
         "plan": {"key": plan, "name": _plan_name(plan), "term": term},
         "ends_on": _iso(ends_at(sub)),
         "paused_until": _iso(paused_until(sub)),
+        # The read-only window, as the banner says it (plan_pause.describe).
+        "pause_now": await asyncio.to_thread(plan_pause.describe, business_id),
         "reasons": [{"key": k, "label": label} for k, label in REASONS],
         "pause": pause_offer(sub, _now()),
         "smaller": {"plan": down, "name": _plan_name(down)} if down else None,
@@ -637,39 +664,100 @@ async def cancel_plan(body: CancelBody, user: AuthedUser = Depends(require_user)
     return {"ok": True, "state": "ending", "ends_on": _iso(when)}
 
 
+NOT_OFFERED = {
+    "not_monthly": "A pause is for plans paid monthly. Write to us and we'll work "
+                   "something out for yours.",
+    "paused_this_year": "This plan was already paused in the last twelve months.",
+    "already_paused": "This plan is already paused.",
+    "not_paid_up": "A pause needs the last bill paid first. Fix the card under "
+                   "Manage Subscription, then try again.",
+}
+
+
+async def start_pause(biz: Dict[str, Any], sub: Dict[str, Any], months: int, *, by: str,
+                      by_user: Optional[str], reason: Optional[str] = None,
+                      note: Optional[str] = None, once_a_year: bool = True) -> Dict[str, Any]:
+    """Pause this subscription for `months`: the read-only window is
+    recorded FIRST (a pause nobody recorded would be free months), then
+    Stripe stops the bills. If Stripe refuses, the record is taken back."""
+    import plan_pause
+    now = _now()
+    offer = pause_offer(sub, now, once_a_year=once_a_year)
+    choice = next((m for m in offer["months"] if m["months"] == months), None)
+    if not choice:
+        raise HTTPException(409, NOT_OFFERED.get(offer["why_not"] or "",
+                                                 "A pause that long isn't offered."))
+    starts = datetime.fromisoformat(offer["starts_at"].replace("Z", "+00:00"))
+    resumes = datetime.fromisoformat(choice["resumes_at"].replace("Z", "+00:00"))
+    next_bill = datetime.fromisoformat(choice["next_bill"].replace("Z", "+00:00"))
+    business_id = str(biz["id"])
+    recorded = await asyncio.to_thread(
+        plan_pause.start, business_id, subscription_id=str(sub["id"]), starts_at=starts,
+        until=next_bill, months=months, by=by, by_user=by_user)
+    if not recorded:
+        raise HTTPException(503, "Pausing is being switched on. Try again shortly.")
+    try:
+        sub = await _change(str(sub["id"]), {
+            "pause_collection": {"behavior": "void", "resumes_at": int(resumes.timestamp())},
+            "cancel_at_period_end": False,
+            "metadata": {"last_pause_at": str(int(now.timestamp())), "pause_months": str(months),
+                         "cancel_via": "", "cancel_reason": reason or ""}})
+    except HTTPException:
+        await asyncio.to_thread(plan_pause.end, business_id, "not_started")
+        raise
+    await _applied(biz, sub)
+    _later(_noted("pause", biz, sub, when=next_bill, reason=reason, note=note,
+                  source="app" if by == "owner" else "stripe", months=months, by_user=by_user,
+                  starts=starts))
+    return {"ok": True, "state": "scheduled" if now < starts else "paused",
+            "starts_at": _iso(starts), "paused_until": _iso(next_bill),
+            "next_bill": _iso(next_bill), "skips": choice["skips"]}
+
+
+async def resume(biz: Dict[str, Any], sub: Dict[str, Any], *, by_user: Optional[str],
+                 source: str = "app") -> Dict[str, Any]:
+    """Take a cancel or a pause back. Inside the read-only window this is
+    "Resume now": the pause comes off, the billing day moves to today and
+    the card is charged for a new period, and nothing changes unless the
+    card takes it. Before the window opens (or for a cancel) nothing is
+    charged: the plan simply carries on."""
+    import plan_pause
+    business_id = str(biz["id"])
+    row = await asyncio.to_thread(plan_pause.window, business_id)
+    pause_state = plan_pause.state_of(row)
+    if state_of(sub) == "active" and not pause_state:
+        return {"ok": True, "state": "active", "changed": False}
+    form: Dict[str, Any] = {"metadata": {"cancel_via": "", "cancel_reason": ""}}
+    if sub.get("cancel_at_period_end"):
+        form["cancel_at_period_end"] = False
+    elif sub.get("cancel_at"):
+        form["cancel_at"] = ""
+    if sub.get("pause_collection"):
+        form["pause_collection"] = ""
+    charged = pause_state == "paused"
+    if charged:
+        form.update({"pause_collection": "", "billing_cycle_anchor": "now",
+                     "proration_behavior": "none", "payment_behavior": "error_if_incomplete"})
+    updated = await _change(str(sub["id"]), form)
+    if pause_state:
+        await asyncio.to_thread(plan_pause.end, business_id, "resumed" if charged else "taken_back")
+    await _applied(biz, updated)
+    await asyncio.to_thread(mark_undone, str(sub["id"]))
+    _later(_noted("keep", biz, updated, when=_period_end(updated), reason=None, note=None,
+                  source=source, by_user=by_user, email=False))
+    return {"ok": True, "state": "active", "changed": True, "charged_today": charged}
+
+
 @router.post("/pause")
 async def pause_plan(body: PauseBody, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
-    """Pause payments for 1 to 3 months instead of cancelling."""
+    """Pause for 1 to 3 months instead of cancelling."""
     biz = await _owned(body.business_id, user)
     _require_open(body.business_id)
     import sample_church
     await sample_church.refuse_async(biz, "pause")
     sub = await _held(biz)
-    now = _now()
-    offer = pause_offer(sub, now)
-    choice = next((m for m in offer["months"] if m["months"] == body.months), None)
-    if not choice:
-        raise HTTPException(409, {
-            "not_monthly": "A pause is for plans paid monthly. Write to us and we'll work "
-                           "something out for yours.",
-            "paused_this_year": "This plan was already paused in the last twelve months.",
-            "already_paused": "This plan is already paused.",
-            "not_paid_up": "A pause needs the last bill paid first. Fix the card under "
-                           "Manage Subscription, then try again.",
-        }.get(offer["why_not"] or "", "A pause that long isn't offered."))
-    reason, note = clean_reason(body.reason), clean_note(body.note)
-    resumes = datetime.fromisoformat(choice["resumes_at"].replace("Z", "+00:00"))
-    next_bill = datetime.fromisoformat(choice["next_bill"].replace("Z", "+00:00"))
-    sub = await _change(str(sub["id"]), {
-        "pause_collection": {"behavior": "void", "resumes_at": int(resumes.timestamp())},
-        "cancel_at_period_end": False,
-        "metadata": {"last_pause_at": str(int(now.timestamp())), "pause_months": str(body.months),
-                     "cancel_via": "", "cancel_reason": reason or ""}})
-    await _applied(biz, sub)
-    _later(_noted("pause", biz, sub, when=next_bill, reason=reason, note=note, source="app",
-                  months=body.months, by_user=str(user.id)))
-    return {"ok": True, "state": "paused", "paused_until": _iso(resumes),
-            "next_bill": _iso(next_bill), "skips": choice["skips"]}
+    return await start_pause(biz, sub, body.months, by="owner", by_user=str(user.id),
+                             reason=clean_reason(body.reason), note=clean_note(body.note))
 
 
 @router.post("/smaller")
@@ -705,25 +793,12 @@ async def smaller_instead(body: CancelBody, user: AuthedUser = Depends(require_u
 
 @router.post("/keep")
 async def keep_plan(body: KeepBody, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
-    """Take a cancel or a pause back. Open whenever there is one to take
-    back, whatever the switch says: staying is never refused."""
+    """Take a cancel or a pause back ("Resume now" on the banner). Open
+    whenever there is one to take back, whatever the switch says: staying
+    is never refused."""
     biz = await _owned(body.business_id, user)
     sub = await _held(biz)
-    if state_of(sub) == "active":
-        return {"ok": True, "state": "active", "changed": False}
-    form: Dict[str, Any] = {"metadata": {"cancel_via": "", "cancel_reason": ""}}
-    if sub.get("cancel_at_period_end"):
-        form["cancel_at_period_end"] = False
-    elif sub.get("cancel_at"):
-        form["cancel_at"] = ""
-    if sub.get("pause_collection"):
-        form["pause_collection"] = ""
-    updated = await _change(str(sub["id"]), form)
-    await _applied(biz, updated)
-    await asyncio.to_thread(mark_undone, str(sub["id"]))
-    _later(_noted("keep", biz, updated, when=_period_end(updated), reason=None, note=None,
-                  source="app", by_user=str(user.id), email=False))
-    return {"ok": True, "state": "active", "changed": True}
+    return await resume(biz, sub, by_user=str(user.id))
 
 
 # ─── Every other door: the webhook ───────────────────────────────────
@@ -765,6 +840,9 @@ async def on_subscription_event(event: Dict[str, Any], sub: Dict[str, Any],
         if biz.get("is_sample") is True:
             return "sample"
         if etype == "customer.subscription.deleted":
+            if biz.get("id"):
+                import plan_pause
+                await asyncio.to_thread(plan_pause.end, str(biz["id"]), "plan_ended")
             when = _at(sub.get("ended_at") or sub.get("canceled_at")) or _now()
             await asyncio.to_thread(
                 record, "ended", business_id=str(biz.get("id") or ""), business_name=biz.get("name"),
@@ -816,6 +894,35 @@ def schedule(event: Dict[str, Any], sub: Dict[str, Any], business_id: Optional[s
 
 
 # ─── Mission Control ─────────────────────────────────────────────────
+
+class PlatformPauseBody(BaseModel):
+    business_id: str
+    months: int = Field(default=1, ge=1, le=PAUSE_MAX_MONTHS)
+    note: Optional[str] = Field(default=None, max_length=NOTE_MAX)
+
+
+@platform_router.post("/pause")
+async def platform_pause(body: PlatformPauseBody, owner=Depends(require_owner)) -> Dict[str, Any]:
+    """Kevin pauses a church from Mission Control: the same pause, without
+    the cancel-flow switch or the once-a-year limit. Owner only."""
+    import stripe_billing as sb
+    biz = await sb._load_business(body.business_id)
+    sub = await _held(biz)
+    return await start_pause(biz, sub, body.months, by="platform",
+                             by_user=str(getattr(owner, "id", "") or "") or None,
+                             note=clean_note(body.note), once_a_year=False)
+
+
+@platform_router.post("/resume")
+async def platform_resume(body: KeepBody, owner=Depends(require_owner)) -> Dict[str, Any]:
+    """Kevin resumes a church from Mission Control. Inside the pause this
+    charges the church's card for a new period, like its own Resume now."""
+    import stripe_billing as sb
+    biz = await sb._load_business(body.business_id)
+    sub = await _held(biz)
+    return await resume(biz, sub, by_user=str(getattr(owner, "id", "") or "") or None,
+                        source="stripe")
+
 
 @platform_router.get("/cancellations")
 async def cancellations(limit: int = 100) -> Dict[str, Any]:

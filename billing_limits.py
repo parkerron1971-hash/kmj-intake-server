@@ -84,6 +84,9 @@ def require_units(business_id: str) -> None:
     says (its own ten questions are BE-4's lane, not this gate)."""
     import sample_church
     sample_church.refuse(business_id, "ai")
+    # A paused church has no Chief and no AI until it resumes (plan_pause.py).
+    import plan_pause
+    plan_pause.refuse(business_id, "ai")
     if chief_can_send(business_id):
         return
     message = ("You're out of AI actions for this month. Top up "
@@ -344,7 +347,11 @@ def chief_usage(business_id: str, biz_row: Optional[Dict[str, Any]] = None) -> D
 
 def chief_can_send(business_id: str) -> bool:
     """Phase B: delegates to the WEIGHTED metering gate (allotment + the
-    2x-bill cap + practitioner hard cap + grandfather bypass)."""
+    2x-bill cap + practitioner hard cap + grandfather bypass). A paused
+    church can't (plan_pause.py): the answer every background AI job reads."""
+    import plan_pause
+    if plan_pause.skip(business_id):
+        return False
     import usage_metering
     return usage_metering.can_interact(business_id)
 
