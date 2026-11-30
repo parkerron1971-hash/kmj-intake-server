@@ -194,6 +194,12 @@ def over_budget(business_id: Optional[str] = None) -> bool:
             return False
         if business_id is None:
             business_id = billing_context.current()
+        # A paused church spends nothing until it resumes (plan_pause.py):
+        # every paid call that asks this guard, whoever makes it.
+        if business_id:
+            import plan_pause
+            if plan_pause.skip(business_id):
+                return True
 
         total, by_biz = _refresh()
         cap = _cap_cents()

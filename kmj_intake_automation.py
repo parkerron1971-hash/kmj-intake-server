@@ -1204,6 +1204,11 @@ app.include_router(support_calls_router)
 # /billing/webhook (Stripe signature-verified), /billing/status (open).
 from stripe_billing import router as stripe_billing_router
 app.include_router(stripe_billing_router)
+# The cancel flow (plan_cancel.py): why, a pause or a smaller plan first,
+# then cancel at the period end; and Mission Control's list of reasons.
+from plan_cancel import router as plan_cancel_router, platform_router as plan_cancel_platform_router
+app.include_router(plan_cancel_router)
+app.include_router(plan_cancel_platform_router)
 # Church plans' extras (2026-11-03): one more office login, and the move.
 from church_billing import router as church_billing_router
 app.include_router(church_billing_router)

@@ -928,6 +928,9 @@ async def send_gift_receipt(business_id: str, *, giver_email: str,
     per-gift receipt and the January statement can never disagree.
     Best-effort: errors log and return."""
     try:
+        # Giving is never broken by a paused plan (plan_pause.py).
+        import plan_pause
+        plan_pause.keep_for_this_task()
         import giving_statements as gs
         from email_sender import send_via_resend
         import os

@@ -219,6 +219,12 @@ async def voice_stream(ws: WebSocket) -> None:
         await _close(ws, 4401, "sign in to use voice")
         return
     biz = hello["business_id"]
+    # A paused church has no voice until it resumes (plan_pause.py); the
+    # write wall is HTTP only, so the socket asks for itself.
+    import plan_pause
+    if biz and await plan_pause.skip_async(biz):
+        await _close(ws, 4409, "this plan is paused")
+        return
     metered_biz = biz if (biz and _owns_business(user.id, biz)) else None
 
     sent_bytes = 0

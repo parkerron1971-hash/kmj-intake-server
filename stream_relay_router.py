@@ -1048,6 +1048,10 @@ def church_from_stream_key(stream_id: str, key: str) -> Dict[str, Any]:
         raise HTTPException(503, "read failed")
     if not rows or not _admits(rows[0], stream_id):
         raise HTTPException(403, "unknown stream key")
+    # A paused church doesn't stream until it resumes (plan_pause.py).
+    import plan_pause
+    if plan_pause.skip(rows[0].get("business_id")):
+        raise HTTPException(403, "this church's plan is paused")
     return rows[0]
 
 

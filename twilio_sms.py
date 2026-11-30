@@ -252,6 +252,10 @@ def send_sms(to: str, body: str, *, from_number: Optional[str] = None,
     # as a failed send, and no cost row is written.
     import sample_church
     sample_church.refuse_send("sms", business_id, phone=to)
+    # A paused church sends no texts until it resumes (plan_pause.py); a
+    # text with no business (the platform's own) is never refused there.
+    import plan_pause
+    plan_pause.refuse_send("sms", business_id)
     text = gsm_safe(body)
     sender = (from_number or "").strip() or platform_number()
     route = own_account_route(sender) if sender and sender != platform_number() else None

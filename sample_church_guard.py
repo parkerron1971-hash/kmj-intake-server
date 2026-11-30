@@ -176,9 +176,9 @@ def _header(scope, name: bytes) -> str:
     return ""
 
 
-async def _refuse(send) -> None:
+async def _refuse(send, detail: Optional[dict] = None) -> None:
     import sample_church
-    body = json.dumps({"detail": sample_church.detail("write")}).encode("utf-8")
+    body = json.dumps({"detail": detail or sample_church.detail("write")}).encode("utf-8")
     await send({"type": "http.response.start", "status": 409,
                 "headers": [(b"content-type", b"application/json"),
                             (b"content-length", str(len(body)).encode("ascii")),
@@ -203,7 +203,13 @@ class SampleChurchGuard:
             if method == "GET" and "pv=" in query and _PREVIEW.match(path):
                 return await self.app(scope, receive, _noindex(send))
             return await self.app(scope, receive, send)
-        if allowed(method, path):
+        # Two walls share this layer: a sample church saves nothing, and a
+        # paused church (plan_pause.py) is read-only apart from its kept
+        # paths. A write both let through goes straight on.
+        import plan_pause
+        sample_ok = allowed(method, path)
+        pause_ok = plan_pause.write_kept(method, path) or not plan_pause.enabled()
+        if sample_ok and pause_ok:
             return await self.app(scope, receive, send)
 
         # Read a small JSON body once, to look for its business, and hand
@@ -235,13 +241,18 @@ class SampleChurchGuard:
                     body = b"".join(chunks)
 
         ids = ids_named(path, query, body)
-        if ids:
+        if ids and not sample_ok:
             sample = _known_sample(ids)
             if sample is False:
                 sample = await asyncio.to_thread(first_sample, ids)
             if sample:
                 logger.info(f"[sample-guard] {method} {path[:80]} refused for a sample")
                 return await _refuse(send)
+        if ids and not pause_ok:
+            paused = await asyncio.to_thread(plan_pause.guard, ids, method, path)
+            if paused:
+                logger.info(f"[pause-guard] {method} {path[:80]} refused: the plan is paused")
+                return await _refuse(send, paused)
 
         if not buffered:
             return await self.app(scope, receive, send)
