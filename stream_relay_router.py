@@ -1283,6 +1283,7 @@ def finalize(s: Dict[str, Any], duration_s: int, size: int) -> Optional[str]:
         raise HTTPException(503, "session didn't close")
     done = fin.get("session") if isinstance(fin.get("session"), dict) else {}
     _after_recording(biz, sid)
+    _name_draft(biz, done.get("sermon_id"), {**cur, **done})
     return done.get("sermon_id")
 
 
@@ -1326,8 +1327,36 @@ def _sermon_draft(biz: str, s: Dict[str, Any]) -> Dict[str, str]:
     from Sermons. stream_relay_finish saves it, under the church's lock,
     in the same step that marks the session ended."""
     when = (_parse_ts(s.get("started_at")) or datetime.now(timezone.utc)).astimezone(_church_tz(biz))
-    return {"title": service_title(when), "preached_on": when.date().isoformat(),
-            "video_url": watch_url(str(s["id"]))}
+    return {"title": _plan_names(biz, when).get("title") or service_title(when),
+            "preached_on": when.date().isoformat(), "video_url": watch_url(str(s["id"]))}
+
+
+def _plan_names(biz: str, when: datetime) -> Dict[str, str]:
+    """What Sunday's plan says was preached (sermon_draft_names, mission
+    M-13): the message's title, who preached and the passage, so the draft
+    arrives named. {} with that switched off, with no plan that day, or on
+    any failure: a recording is never held up by a plan, and the draft is
+    then named for the day as it always was."""
+    try:
+        import sermon_draft_names
+        return sermon_draft_names.from_plan(biz, when) or {}
+    except Exception as e:  # noqa: BLE001
+        print(f"[stream_relay] plan names skipped: {type(e).__name__}", flush=True)
+        return {}
+
+
+def _name_draft(biz: str, sermon_id: Any, s: Dict[str, Any]) -> None:
+    """Once the draft is made: the speaker and the passage from Sunday's
+    plan, and the church's current series, each only where the draft is
+    still blank (sermon_draft_names.fill). Never raises."""
+    try:
+        import sermon_draft_names
+        if not sermon_id or not sermon_draft_names.church_open(biz):
+            return
+        when = (_parse_ts(s.get("started_at")) or datetime.now(timezone.utc)).astimezone(_church_tz(biz))
+        sermon_draft_names.fill(biz, sermon_id, sermon_draft_names.from_plan(biz, when))
+    except Exception as e:  # noqa: BLE001
+        print(f"[stream_relay] draft names skipped: {type(e).__name__}", flush=True)
 
 
 def sweep_stale(business_id: Optional[str] = None) -> int:
