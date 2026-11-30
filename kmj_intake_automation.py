@@ -2886,6 +2886,14 @@ async def startup():
         import card_failed as _card_failed
         scheduler.add_job(g("card_failed_reminders", _card_failed.reminder_tick),
                           "cron", minute=20, id="card_failed_reminders")
+        # A yearly or three-monthly plan about to renew (renewal_reminder.py):
+        # one email with the day, the amount and where to change or cancel,
+        # about 14 days ahead (yearly) or 7 (every three months). Daily at
+        # 14:40 server time (UTC on Railway); once per renewal.
+        # RENEWAL_REMINDER=off stops it.
+        import renewal_reminder as _renewal
+        scheduler.add_job(g("renewal_reminders", _renewal.tick),
+                          "cron", hour=14, minute=40, id="renewal_reminders")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 

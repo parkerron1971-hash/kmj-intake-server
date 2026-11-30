@@ -185,6 +185,9 @@ TICKS = {
     # A failed card's first email and one reminder (card_failed.py): a sample
     # church (is_sample) is skipped before Stripe is asked about it.
     "card_failed_reminders": "card_failed:reminder_tick",
+    # The renewal reminder (renewal_reminder.py) reads is_sample=not.is.true
+    # rows only, and skips a sample before Stripe is asked about it.
+    "renewal_reminders": "renewal_reminder:tick",
     "devotional_daily_texts": "devotional_daily:sweep_tick",
     "devotional_daily_morning": "devotional_daily:morning_tick",
     # A member's own plan reminder (member_plan_prefs): a sample church is skipped
