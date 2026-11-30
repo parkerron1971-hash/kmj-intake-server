@@ -11,6 +11,7 @@ left_undone:
   - "Chief has no READ of sermons. Its three verbs place what is asked, and each result names the published messages still showing the church colour only, but 'which messages have no picture?' asked cold has no verb to answer it. A read tool is on the outside-agent surface too (mcp_server.TOOL_SCHEMAS, pinned at 39), so it is the chief desk's call."
   - "Chief places only what the church already has (a library photo, the video's own picture). It cannot take a picture attached in chat."
   - "'A moment from the video' is YouTube's own picture today. A chosen moment of a service streamed through us needs the clip service and is a later step, as is 'have one designed'."
+  - "Two uploads at the same moment can lose one of the two library entries (the picture itself still saves): the gallery list is rewritten whole, as the member app's picture spots do. Left as it is."
   - "A replaced picture's old files stay in storage (an upload is also in the library, by design). Nothing sweeps them."
   - "Kevin applies the SQL file, then SERMON_PICTURES is owner by default (his own churches); on for every church is a Thursday with a What's New entry, after the app PR."
 decisions:
@@ -23,6 +24,8 @@ decisions:
   - "Chief impact: three verbs, set_series_cover, set_sermon_picture, set_current_series (tags, class A), taught in the prompt beside publish_sermon, in action_registry, chief_areas (Media) and chief_impact.json. They hold to the signed-in person's seat and refuse an outside or background turn."
   - "Words: 'cover' for a series, 'picture' for a message, never 'thumbnail' (Kevin's yes on the review's question 4)."
   - "What's New knows the switch: platform_updates.SWITCHES gains sermon_pictures and church_library (both read sermon_pictures.mode), the two keys the app's entries wait on (solutionist-studio#1758, #1759), so a church is told only where it is on."
+  - "After the cross-review (kai/reviews/M-13-review.md), must-fix 1: a picture write no longer stamps updated_at. The office's page saves a message only where updated_at is what it opened with, and the design has people place the picture first and publish after, so the stamp made that save match nothing and lose what they had typed."
+  - "From the same review's smaller points: the too-small words match the number checked (640 wide); every message's video picture is listed, not the first 60, so the office agrees with the site, the app and Chief; GET .../pictures?probe=1 answers only {on, can} for the menu and the Library; a team part passes the same ChurchSavvy plan check as /worship/sermons; the SQL file's rollback says to switch off first."
 related: [2026-11-21-watch-video-pictures.md, 2026-11-20-lumen-watch.md, 2026-11-24-service-clips.md]
 ---
 `sermon_pictures.py` (new): `GET /sermons/{business_id}/pictures` (what is set, what each message would
@@ -32,7 +35,7 @@ library photo or the video's own picture, for a series or a sermon), `POST …/p
 Behind `SERMON_PICTURES` (off | owner | on, default owner); before the SQL file is applied everything answers
 as if off.
 
-Checked: `__tests__/test_sermon_pictures.py` (59) and the PGlite check `__tests__/sermon_pictures_db.mjs`
+Checked: `__tests__/test_sermon_pictures.py` (65) and the PGlite check `__tests__/sermon_pictures_db.mjs`
 (61 checks on a real Postgres: the app's logins still save everything the Sermons page sends and can never
 set a picture column; the server can; one current series a church; the file runs twice). The Chief ledger,
 registry, areas, prompt-shape and access-ratchet tests pass with the new routes and verbs.

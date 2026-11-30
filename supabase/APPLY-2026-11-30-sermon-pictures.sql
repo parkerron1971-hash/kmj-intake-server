@@ -61,7 +61,10 @@
 -- to owner or on; until then nothing reads or writes these columns
 -- (sermon_pictures.ready asks first).
 --
--- ROLLBACK (the pictures themselves stay in storage):
+-- ROLLBACK (the pictures themselves stay in storage). FIRST set
+-- SERMON_PICTURES=off on both Railway services and let them restart: a
+-- running server that has seen these columns keeps asking for them until it
+-- restarts, and the member app's sermon library would fail to load.
 --   begin;
 --   drop trigger if exists sermons_guard_pictures on public.sermons;
 --   drop trigger if exists sermon_series_guard_pictures on public.sermon_series;

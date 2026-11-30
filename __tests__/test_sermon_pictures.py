@@ -313,7 +313,7 @@ def test_not_a_picture_is_said_in_words(raw, why):
 def test_too_small_is_said_in_words():
     with pytest.raises(sp.PictureError) as e:
         sp.prepare(picture(500, 400))
-    assert e.value.key == "small" and "at least 1280" in sp.ERRORS["small"]
+    assert e.value.key == "small" and "at least 640" in sp.ERRORS["small"]
 
 
 def test_a_gif_is_not_taken():
@@ -342,6 +342,75 @@ def test_an_upload_is_checked_kept_twice_and_joins_the_library(api):
     added = put["gallery"][-1]
     assert added["url"] == row["cover_url"] and added["show_on_website"] is False and added["caption"] == "Series cover"
     assert added["alt"] == "Light Has Come" and len(put["gallery"]) == 4, "the photos already there are kept"
+
+
+def test_placing_a_picture_never_moves_the_rows_updated_at(api, monkeypatch):
+    """The office's page saves a message only where updated_at is what it
+    opened with. Picture first, then publish, is the design's own order: a
+    picture write that stamped updated_at made that save match nothing and
+    lose what was typed (the M-13 cross-review's must-fix 1)."""
+    db, as_ = api
+    monkeypatch.setattr("member_yt_pictures.get", lambda vid, wide: picture(1280, 720))
+    opened = "2026-11-29T18:00:00+00:00"
+    for row in db.t["sermons"] + db.t["sermon_series"]:
+        row["updated_at"] = opened
+    assert _post(as_("owner"), kind="sermon", id=SERMON, photo=picture()).status_code == 200
+    assert _post(as_("owner"), kind="sermon", id=SERMON, pick="video").status_code == 200
+    assert as_("owner").post(f"/sermons/{BIZ}/picture/remove", json={"kind": "sermon", "id": SERMON}).status_code == 200
+    assert _post(as_("owner"), kind="series", id=SERIES, pick=CANDLE).status_code == 200
+    assert as_("owner").put(f"/sermons/{BIZ}/series/{SERIES}/current", json={"on": True}).status_code == 200
+    assert _sermon(db)["updated_at"] == opened and _series(db)["updated_at"] == opened
+    assert all("updated_at" not in body for verb, table, body in db.writes if verb == "PATCH")
+    # ... so the page's own guarded save still finds the row it opened.
+    saved = db.patch(f"/sermons?id=eq.{SERMON}&business_id=eq.{BIZ}&updated_at=eq.{opened}", {"summary": "Typed after the picture."})
+    assert len(saved) == 1 and _sermon(db)["summary"] == "Typed after the picture."
+
+
+def test_a_probe_answers_only_whether_it_is_on_and_reads_no_library(api, monkeypatch):
+    db, as_ = api
+    assert as_("owner").get(f"/sermons/{BIZ}/pictures?probe=1").json() == {"on": True, "can": True}   # the columns answer once
+    asked = []
+    real = sb_clients.sb_get_as_service
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: asked.append(path) or real(path, **k))
+    assert as_("owner").get(f"/sermons/{BIZ}/pictures?probe=1").json() == {"on": True, "can": True}
+    assert as_("viewer").get(f"/sermons/{BIZ}/pictures?probe=1").json() == {"on": True, "can": False}
+    assert not any(p.startswith(("/sermons?", "/sermon_series?", "/business_sites")) for p in asked), asked
+    assert as_("stranger").get(f"/sermons/{BIZ}/pictures?probe=1").status_code == 404
+    monkeypatch.setenv("SERMON_PICTURES", "off")
+    assert as_("owner").get(f"/sermons/{BIZ}/pictures?probe=1").json() == {"on": False}
+
+
+def test_every_messages_video_picture_is_listed_however_many_there_are(api, monkeypatch):
+    db, as_ = api
+    monkeypatch.setattr("member_yt_pictures.picture_url", lambda url, wide=False: "/my/yt/x-w.jpg?k=s" if "youtu" in str(url or "") else "")
+    for i in range(130):
+        db.t["sermons"].append({"id": f"eeeeeeee-eeee-4eee-8eee-{i:012d}", "business_id": BIZ, "series_id": None, "title": f"Week {i}",
+                                "published": True, "preached_on": "2025-01-05", "video_url": "https://youtu.be/abcdefghijk",
+                                "picture_url": "", "picture_square_url": "", "picture_has_title": True})
+    got = as_("owner").get(f"/sermons/{BIZ}/pictures").json()["sermons"]
+    assert sum(1 for p in got.values() if p["video"]) == 131
+
+
+def test_a_team_part_is_held_to_the_same_plan_check_as_the_teams_own_sermons(api, monkeypatch):
+    from fastapi import HTTPException
+    db, as_ = api
+    asked = []
+
+    def need(biz_id, part, user=None):
+        asked.append((biz_id, part))
+        raise HTTPException(402, {"code": "churchsavvy_plan", "part": part})
+    monkeypatch.setattr("churchsavvy_billing.require_part", need)
+    assert _post(as_("mo"), kind="series", id=SERIES, photo=picture()).status_code == 402
+    assert asked == [(BIZ, "screens")] and not db.seen.stored
+    # a seat is the office's, never asked for a ChurchSavvy plan
+    assert _post(as_("member"), kind="series", id=SERIES, photo=picture()).status_code == 200
+
+
+def test_the_too_small_words_match_the_number_checked():
+    assert str(sp.MIN_WIDE) in sp.ERRORS["small"]
+    assert sp.prepare(picture(sp.MIN_WIDE, 360))["wide"]
+    with pytest.raises(sp.PictureError):
+        sp.prepare(picture(sp.MIN_WIDE - 2, 360))
 
 
 def test_the_page_can_say_a_plain_photo_was_uploaded(api):

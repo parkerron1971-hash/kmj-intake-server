@@ -17,7 +17,9 @@ page, from the Media volunteer's Sermons in ChurchSavvy, and from Chief.
     GET  /sermons/{biz}/pictures            what is set, what each message
                                             would fall back to, the photos to
                                             pick from, and whether this login
-                                            may change them
+                                            may change them. ?probe=1 answers
+                                            only {on, can}: the menu and the
+                                            Library ask it on every load
     POST /sermons/{biz}/picture             place one (multipart: kind =
                                             series | sermon, id, has_title,
                                             wide and square = "x,y,w,h" of the
@@ -95,7 +97,6 @@ MIN_SQUARE = 360
 MAX_BYTES = 12 * 1024 * 1024
 MAX_PIXELS = 40_000_000
 LIBRARY_MAX = 200
-STILLS_MAX = 60
 
 DONE = {"series": "Saved. The cover shows on the series and on every message in it without its own picture.",
         "sermon": "Saved. This message has its own picture now."}
@@ -104,7 +105,7 @@ GONE = {"series": "The cover is off. Its messages show what they showed before."
 ERRORS = {
     "error": "That didn't save. Please try again.",
     "bad": "That file isn't a picture we can use. Choose a JPG, PNG or WebP under 12 MB.",
-    "small": "That picture is too small to look sharp. Choose one at least 1280 pixels wide.",
+    "small": "That picture is too small to look sharp. Choose one at least 640 pixels wide (1920 × 1080 is best).",
     "no": "That picture can't go on your sermons. Choose another.",
     "busy": "Pictures can't be checked just now, so nothing was saved. Please try again in a minute.",
     "pick": "Choose a photo from your library, upload one, or use the video's picture.",
@@ -197,6 +198,11 @@ def standing(business_id: str, user: AuthedUser) -> Tuple[Dict[str, Any], str]:
         if e.status_code != 404:
             raise
     if worship_team.team_can(business_id, user, "sermons"):
+        # A team part opens what /worship/sermons opens, under the same plan
+        # check (402 for a church on ChurchSavvy alone without the screens in
+        # its plan; nothing while CHURCHSAVVY_BILLING is off).
+        import churchsavvy_billing
+        churchsavvy_billing.require_part(business_id, "screens", user)
         return biz, "write"
     try:
         seat = role_of(business_id, str(user.id))
@@ -383,7 +389,12 @@ def _row(business_id: str, kind: str, row_id: str) -> Dict[str, Any]:
 
 def _save(business_id: str, kind: str, row_id: str, change: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     cols = "id,title," + (SERIES_COLS if kind == "series" else SERMON_COLS)
-    change = {**change, "updated_at": datetime.now(timezone.utc).isoformat()}
+    # updated_at is NOT touched. The office's page saves a message's words
+    # only where updated_at is still what it opened with ("someone else just
+    # changed this"), and the design has people place the picture first and
+    # publish after: stamping it here made that save match nothing and lose
+    # what they had typed (the M-13 cross-review's must-fix 1). The picture
+    # columns never overlap the words the page writes, so nothing is hidden.
     rows = sb_clients.sb_patch_as_service(
         f"/{TABLE[kind]}?id=eq.{_q(row_id)}&business_id=eq.{_q(business_id)}&select={cols}", change)
     return rows[0] if isinstance(rows, list) and rows else None
@@ -566,12 +577,10 @@ def listing(biz: Dict[str, Any], site, may: str) -> Dict[str, Any]:
             "named": photos.by_name(pool, title) if title and pool else "",
         }
     pictures: Dict[str, Any] = {}
-    stills = 0
     for s in sermons:
-        still = ""
-        if stills < STILLS_MAX:
-            still = myp.picture_url(s.get("video_url"), wide=True)
-            stills += 1 if still else 0
+        # Signed for every message (a cheap HMAC, nothing read): the office
+        # then agrees with the site, the app and Chief about which have one.
+        still = myp.picture_url(s.get("video_url"), wide=True)
         pictures[str(s["id"])] = {
             "wide": s.get("picture_url") if ours(s.get("picture_url"), business_id) else "",
             "square": s.get("picture_square_url") if ours(s.get("picture_square_url"), business_id) else "",
@@ -589,10 +598,14 @@ def listing(biz: Dict[str, Any], site, may: str) -> Dict[str, Any]:
 
 
 @router.get("/sermons/{business_id}/pictures")
-async def get_pictures(business_id: str, seen: Tuple[Dict[str, Any], str] = Depends(_require_business_reader)):
+async def get_pictures(business_id: str, probe: bool = False,
+                       seen: Tuple[Dict[str, Any], str] = Depends(_require_business_reader)):
     biz, may = seen
     if not await asyncio.to_thread(open_for, business_id):
         return {"on": False}
+    if probe:
+        # Only "is it on, and may I": no sermons, series, photos or site read.
+        return {"on": True, "can": may == "write" and biz.get("is_sample") is not True}
     site = await asyncio.to_thread(_site, business_id)
     return await asyncio.to_thread(listing, biz, site, may)
 
