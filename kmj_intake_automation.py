@@ -1141,6 +1141,9 @@ app.include_router(platform_console_router)
 # "needs you" queue + pulse + overnight in one owner-only read.
 from platform_today import router as platform_today_router
 app.include_router(platform_today_router)
+# Money → Taxes (2026-11-30): the sales-tax check and the estimated-tax dates. Owner-only.
+from platform_money_taxes import router as platform_money_taxes_router
+app.include_router(platform_money_taxes_router)
 # Mission Control → Money (2026-11-14): bills, when they're due, live usage,
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
