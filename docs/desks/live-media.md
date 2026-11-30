@@ -28,6 +28,9 @@ Backend (`kmj-intake-server`):
 - Relay server: `stream_relay/` (MediaMTX `mediamtx.yml`, `agent/relay_agent.py`,
   `docker-compose.yml`, `setup/deploy.sh`, `setup/busy_check.py`, `README.md`).
   Runs on its own droplet; a merge does NOT deploy it.
+- What a stream looks like: `stream_health.py` (`LIVE_FLOW`). The relay reports speed, picture and sound,
+  the recording and each copy on its heartbeat and every ten seconds (`POST /stream-relay/relay/pulse`); the
+  last report is `stream_sessions.health` and `live.health` on the overview.
 - Live room: `live_router.py` (`/live`, `/live/start`, `/live/{sid}/chat|pin|mute|end`),
   `member_portal_live.py` (`/my/live/*`, the room's HTML/CSS/JS; shared with member-app).
 - LiveKit: `academy_live_router.py` (`/academy-live`, shared with church-office),
@@ -78,6 +81,8 @@ Frontend (`solutionist-studio`):
 - The media bucket is never public. Playback is live, a PUBLISHED sermon, or a
   manager's signed link; anything else 404s.
 - A stream key is shown once; store only its hash.
+- A health report is facts for a screen: nothing reads it to decide anything about a stream. On the relay, only a
+  403 on a pulse acts (as a heartbeat's refusal); a 404 from a backend that doesn't know the call must never cut a stream.
 - Never pull video from YouTube (its rules, datacenter blocks, rights): sermons
   on YouTube get the download-then-upload steps.
 - Class messages reach the LiveKit room from the backend only (`send_data`),
@@ -113,7 +118,7 @@ Frontend (`solutionist-studio`):
 
 ## 5. How to check work
 
-- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_health.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_service_clips.py __tests__/test_clip_*.py __tests__/test_clipper_service.py __tests__/test_recording_copy.py __tests__/test_church_storage.py __tests__/test_storage_path_confinement.py`
 - `python -m pytest -q __tests__/test_video_studio.py __tests__/test_video_eyes.py __tests__/test_video_plan_repair.py __tests__/test_worship_*.py __tests__/test_member_lumen_watch*.py __tests__/test_sermons_public.py`
 - Real-Postgres migration checks (PGlite): `PGLITE_MODULE=<…/pglite/dist/index.js> node __tests__/recording_small_copy_db.mjs`
