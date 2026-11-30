@@ -256,7 +256,7 @@ async def window_values(start: datetime, end: datetime, refresh: bool) -> Tuple[
 
 
 def move_out(move: date, today: date, state: str, values: Optional[Dict[str, Any]],
-             pct: Dict[str, int]) -> Dict[str, Any]:
+             pct: Optional[Dict[str, int]]) -> Dict[str, Any]:
     start = previous_move(move)
     v = values or {}
     landed = int(v.get("landed_cents") or 0)
@@ -269,8 +269,10 @@ def move_out(move: date, today: date, state: str, values: Optional[Dict[str, Any
             "refunded_cents": v.get("refunded_cents") if state == "ok" else None,
             "card_fee_cents": v.get("card_fee_cents") if state == "ok" else None,
             "billing_fee_cents": v.get("billing_fee_cents") if state == "ok" else None,
+            # No shares without the church count (subscriptions unread): what
+            # landed is still said, the split of it isn't guessed.
             "moves": ([{"key": k, "cents": c} for k, c in split_cents(landed, pct).items()]
-                      if state == "ok" else [])}
+                      if state == "ok" and pct is not None else [])}
 
 
 # ─── The whole read (pure, given what was read) ─────────────────────────
@@ -279,40 +281,53 @@ def assemble(summary: Dict[str, Any], income_full: Optional[Dict[str, Any]],
              nxt: Tuple[str, Optional[Dict[str, Any]]], last: Tuple[str, Optional[Dict[str, Any]]],
              now: datetime) -> Dict[str, Any]:
     import church_founding
+    import feature_gates
     import pricing_config
     today = pm._today(now)
+    move = next_move(today)
+    out_base = {"ok": True, "as_of": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                "stages": stages_out(), "per_church_cents": PER_CHURCH_TYPICAL_CENTS,
+                "card_fee_pct": pm.CARD_FEE_PCT, "card_fee_fixed_cents": pm.CARD_FEE_FIXED_CENTS}
+    if summary["income"].get("live_error"):
+        # Subscriptions unread: the count is unknown, so no stage, no month,
+        # no goal and no shares; never "before the plan, $0 to move"
+        # (M-12 review). What landed is read from Stripe on its own.
+        return {**out_base, "income_read": False, "churches": None, "own_paying": None,
+                "accounts": [{**a, "pct": None, "stage_pct": None} for a in ACCOUNTS],
+                "stage": None, "month": None, "goal": None,
+                "next_move": move_out(move, today, nxt[0], nxt[1], None),
+                "last_move": move_out(previous_move(move), today, last[0], last[1], None)}
     inc = income_full or {}
     own_paying = int(inc.get("own_paying") or 0)
     own_cents = int(inc.get("own_cents") or 0)
-    paying = int(summary["income"]["paying"]) + own_paying
+    # The stages count paying CHURCHES (M-10's table is by church); every
+    # paying customer's money still lands, and each is a charge for the fee.
+    churches = own_paying + sum(int(p.get("count") or 0) for p in summary["income"].get("by_plan") or []
+                                if p.get("plan") in feature_gates.CHURCH_PLANS)
+    charges = int(summary["income"]["paying"]) + own_paying
     mrr = int(summary["income"]["mrr_cents"]) + own_cents
     bills = int(summary["totals"]["on_pace_cents"])
-    stage_i = stage_index(paying)
+    stage_i = stage_index(churches)
     stage = STAGES[stage_i]
-    landed_month = landed_of(mrr, paying)
+    landed_month = landed_of(mrr, charges)
     pct, raised = shares(stage["pct"], landed_month, bills)
     short = max(0, bills - int(math.floor(landed_month * pct["bills"] / 100)))
-    base = {"churches": paying, "mrr_cents": mrr, "costs_cents": bills,
+    base = {"churches": churches, "mrr_cents": mrr, "costs_cents": bills,
             "founding_open": max(0, church_founding.spots() - int(summary["income"]["founding"])),
             "founding_avg": mix_price(pricing_config.church_founding_price_cents()),
             "regular_avg": mix_price(pricing_config.church_price_cents())}
-    move = next_move(today)
     return {
-        "ok": True,
-        "as_of": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "churches": paying, "own_paying": own_paying,
-        "income_read": not summary["income"].get("live_error"),
+        **out_base,
+        "churches": churches, "customers": charges, "own_paying": own_paying,
+        "income_read": True,
         "accounts": [{**a, "pct": pct[a["key"]], "stage_pct": stage["pct"][a["key"]]} for a in ACCOUNTS],
         "stage": {**stages_out()[stage_i], "bills_raised": raised},
-        "stages": stages_out(),
         "month": {"mrr_cents": mrr, "landed_cents": landed_month, "bills_cents": bills,
                   "bills_short_cents": short,
                   "moves": [{"key": k, "cents": c} for k, c in split_cents(landed_month, pct).items()]},
         "next_move": move_out(move, today, nxt[0], nxt[1], pct),
         "last_move": move_out(previous_move(move), today, last[0], last[1], pct),
         "goal": goal_for(base),
-        "per_church_cents": PER_CHURCH_TYPICAL_CENTS,
-        "card_fee_pct": pm.CARD_FEE_PCT, "card_fee_fixed_cents": pm.CARD_FEE_FIXED_CENTS,
     }
 
 

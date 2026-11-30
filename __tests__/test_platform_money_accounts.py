@@ -237,8 +237,12 @@ def test_owners_own_church_counts_apart_and_stays_off_income(monkeypatch):
 
 # ─── The route ──────────────────────────────────────────────────────────
 
-def _summary(paying=2, mrr=27_800, bills=60_000, founding=1, live_error=False):
-    return {"income": {"paying": paying, "mrr_cents": mrr, "founding": founding, "live_error": live_error},
+def _summary(paying=2, mrr=27_800, bills=60_000, founding=1, live_error=False, coaches=0):
+    by_plan = [{"plan": "church_growing", "count": paying, "cents": mrr}]
+    if coaches:
+        by_plan.append({"plan": "solo", "count": coaches, "cents": 4900 * coaches})
+    return {"income": {"paying": paying + coaches, "mrr_cents": mrr, "founding": founding, "live_error": live_error,
+                       "by_plan": by_plan},
             "totals": {"on_pace_cents": bills}}
 
 
@@ -318,3 +322,22 @@ def test_route_leaks_no_ids(route, monkeypatch):
     fake_stripe(monkeypatch, {**PAYOUTS, **BALANCE})
     text = _client().get("/platform/money/accounts").text
     assert "po_" not in text and "tx_" not in text and "sk_test" not in text
+
+
+# ─── M-12 review ────────────────────────────────────────────────────────
+
+def test_unread_income_shows_no_goal_or_stage(route, monkeypatch):
+    fake_stripe(monkeypatch, {**PAYOUTS, **BALANCE})
+    route["summary"] = _summary(live_error=True)
+    body = _client().get("/platform/money/accounts").json()
+    assert body["income_read"] is False
+    assert body["goal"] is None and body["stage"] is None and body["month"] is None and body["churches"] is None
+    assert body["next_move"]["landed_cents"] == 26_500 and body["next_move"]["moves"] == []
+    assert all(a["pct"] is None for a in body["accounts"])
+
+
+def test_stages_count_churches_not_coaches(route, monkeypatch):
+    fake_stripe(monkeypatch, {**PAYOUTS, **BALANCE})
+    route["summary"] = _summary(paying=2, coaches=5)
+    body = _client().get("/platform/money/accounts").json()
+    assert body["churches"] == 2 and body["customers"] == 7 and body["stage"]["index"] == 0

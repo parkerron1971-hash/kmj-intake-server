@@ -121,7 +121,10 @@ BILL_FIELDS = ("key", "vendor", "what", "kind", "amount_cents", "billing_day", "
                "note", "watch", "active", "sort")
 
 # The plan model behind the screen's "what if" slider (Kevin's numbers).
-PER_CHURCH_COST_CENTS = 1500       # about $10 of AI and $5 of texts a church
+# A church at typical use (AI, texts, storage, its number): M-10's measured
+# $18.50, the same as platform_money_accounts.PER_CHURCH_TYPICAL_CENTS, so the
+# Pay-yourself slider and The split agree (M-12 review).
+PER_CHURCH_COST_CENTS = 1850
 # What Stripe keeps of a plan payment: the card fee (2.9% + 30¢) plus
 # Stripe Billing's 0.7% on every subscription charge. November measured
 # $10.00 kept of $278 (3.6%), M-10.

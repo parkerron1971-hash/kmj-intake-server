@@ -25,3 +25,14 @@ Tests: `__tests__/test_platform_money_accounts.py` (shares always 100, moves
 add to the cent, BILLS guard, move windows over the year, the goal's first
 count, Stripe paging/fees/failure/no key, owner gate, no ids leak) and
 `test_platform_money.py` unchanged and green.
+
+M-12 review fixes (2026-11-30): when subscriptions can't be read the route
+answers `stage`, `month`, `goal` and `churches` as null and the accounts'
+shares as null, and a move window says what landed with no split (never
+"before the plan, 58 more churches, $0 to move"). The stages count paying
+CHURCHES (church plans from `by_plan`, plus the owner's own church paying)
+while every paying customer's money lands and pays the 30-cent fee
+(`customers`). The Pay-yourself slider's per-church cost is M-10's $18.50
+too (`platform_money.PER_CHURCH_COST_CENTS` 1500 → 1850). Left for Kevin:
+the 3 / 18 / 38 stage boundaries are my reading of M-10 and want his OK;
+the slider's base steps (25/50/100) are still its own model.
