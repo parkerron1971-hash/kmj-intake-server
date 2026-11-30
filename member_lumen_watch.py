@@ -451,13 +451,14 @@ class _Page:
         self.who = who(who_me)
         self.today = date.today()
 
-    def art(self, s: Dict[str, Any], used: bool = False, wide: bool = False) -> str:
+    def art(self, s: Dict[str, Any], used: bool = False, wide: bool = False, series_tile: bool = False) -> str:
         """The message's picture (member_portal_sermons._art), its own video
         picture before the colour wash; `wide` where it's drawn across the
-        phone."""
+        phone; `series_tile` where it stands for its whole series (the
+        series' cover, not this one message's own picture)."""
         import member_portal_sermons as mps
         return mps._art(self.lib, s, self.pal, self.site, self.pool, self.used if used else None,
-                        yt="wide" if wide else "small")
+                        yt="wide" if wide else "small", series_tile=series_tile)
 
     def part(self, s: Dict[str, Any]) -> Optional[Tuple[int, int, str, str]]:
         return self.ar["part"].get(_sid(s))
@@ -759,7 +760,7 @@ def _series_grid(pg: _Page) -> str:
     tiles = []
     for sid in pg.ar["order"]:
         msgs = pg.ar["series"][sid]
-        art = pg.art(msgs[-1], used=True)
+        art = pg.art(msgs[-1], used=True, series_tile=True)
         own = "mb-keep" in art                      # the church's own art carries its own title
         n = len(msgs)
         cap = _meta(span(msgs), f"{n} message{'' if n == 1 else 's'}")
@@ -825,7 +826,7 @@ def series_page(biz: Dict[str, Any], site, who_me: Dict[str, Any], lib: Dict[str
     title = pg.ar["titles"].get(series_id) or "Series"
     about = next((x.get("description") for x in lib["series"] if str(x["id"]) == series_id), "") or ""
     import member_app_ui as ui
-    art = pg.art(msgs[-1], used=True, wide=True) if msgs else ui.poster(series_id, pg.pal, title)
+    art = pg.art(msgs[-1], used=True, wide=True, series_tile=True) if msgs else ui.poster(series_id, pg.pal, title)
     when = span(msgs)
     first, word = next_part(pg, msgs)
     play = ""

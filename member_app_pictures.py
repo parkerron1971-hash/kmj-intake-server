@@ -53,7 +53,7 @@ MAX_BYTES = 12 * 1024 * 1024
 LONGEST = 1600
 EDITORS_MAX = 25
 PICTURES_MAX = 300
-KEY_RE = re.compile(r"(home|signin|give|live|watch|groups|youth|prayer|pastor)|(tile|event):[a-z0-9-]{1,60}|(group|devotional):[0-9a-f-]{36}")
+KEY_RE = re.compile(r"(home|signin|give|live|watch|messages|groups|youth|prayer|pastor)|(tile|event):[a-z0-9-]{1,60}|(group|devotional):[0-9a-f-]{36}")
 
 # Photo names that suit the prayer picture on Home (member_lumen_home).
 PRAYER_WORDS = ("pray", "prayer", "worship")
@@ -73,6 +73,15 @@ LUMEN_FIXED: Tuple[Tuple[str, str, str, str], ...] = (
     ("prayer", "Prayer on Home", "The prayer picture under Also for you on Home", "prayer"),
     ("pastor", "Meet the pastor", "The pastor's picture: their page, Connect, and Home for someone new. "
      "Until you choose one, their own profile photo, or their initials", "welcome"),
+)
+
+# With sermon pictures on (sermon_art, mission M-13): the church's own
+# picture for a message that has none of its own, no series cover and no
+# video to take one from. Listed only where sermon pictures are on.
+SERMON_FIXED: Tuple[Tuple[str, str, str, str], ...] = (
+    ("messages", "Messages with no picture",
+     "A message with no picture of its own, no series cover and no video. Until you choose one, your colour shows",
+     "messages"),
 )
 
 POLICY = """You check a picture that a church's media team is putting on its own members' app: on Home, a tile, an event or group card. Members of every age, children too, will see it. Reply with ONLY a JSON object: {"verdict": "ok"} or {"verdict": "no"}.
@@ -163,8 +172,10 @@ def spots(biz: Dict[str, Any], occasions: Optional[List[Dict[str, Any]]],
     import member_portal_church as mpc
     from member_portal import portal_settings
     import member_lumen
+    import sermon_art
     out = [{"key": k, "label": label, "where": where, "kind": kind, "group": "Across the app"}
-           for k, label, where, kind in FIXED + (LUMEN_FIXED if member_lumen.page() else ())]
+           for k, label, where, kind in FIXED + (LUMEN_FIXED if member_lumen.page() else ())
+           + (SERMON_FIXED if sermon_art.on(biz.get("id")) else ())]
     saved = mpc.clean_tiles(portal_settings(biz.get("settings")).get("tiles")) or []
     tiles = saved or [{"title": "Ministries", "href": "/my/groups"}, {"title": "Church calendar", "href": "/my/events"},
                       {"title": "Prayer", "href": "/my/prayer"},

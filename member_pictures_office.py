@@ -149,22 +149,35 @@ def automatic(lib: Optional[Dict[str, Any]], site) -> List[Dict[str, str]]:
     titles = {str(x.get("id")): str(x.get("title") or "") for x in lib.get("series") or []}
     out: List[Dict[str, str]] = []
     sermons = lib.get("sermons") or []
+    # With sermon pictures on (sermon_art, mission M-13), the library carries
+    # what the church placed in Sermons: that comes first, and says so.
+    import sermon_art
+    biz_id = lib.get("business_id")
+    rows = {str(x.get("id")): x for x in lib.get("series") or []}
     if sermons:
         s = sermons[0]
         series = titles.get(str(s.get("series_id") or ""), "")
-        art = photos.series_art(site, series) if series else ""
-        still = "" if art else myp.picture_url(s.get("video_url"), wide=True)
+        placed = sermon_art.placed(s, rows.get(str(s.get("series_id") or "")), biz_id) if biz_id else None
+        art = "" if placed else (photos.series_art(site, series) if series else "")
+        still = "" if placed or art else myp.picture_url(s.get("video_url"), wide=True)
         out.append({"key": "message", "label": "Latest message", "group": "Home",
-                    "where": str(s.get("title") or "Your newest message"), "url": art or still,
-                    "source": ("Its series artwork, automatic" if art else
+                    "where": str(s.get("title") or "Your newest message"),
+                    "url": (placed.url if placed else "") or art or still,
+                    "source": (("Its own picture, placed in Sermons" if placed.source == "own"
+                                else "Its series cover, placed in Sermons") if placed else
+                               "Its series artwork, automatic" if art else
                                "Its YouTube still, automatic" if still else "No picture: your colour shows")})
     used = {str(s.get("series_id")) for s in sermons if s.get("series_id")}
     for sid, title in titles.items():
         if sid not in used or not title:
             continue
-        art = photos.series_art(site, title)
+        cover = sermon_art.cover(rows.get(sid), biz_id) if biz_id else None
+        art = cover.url if cover else photos.series_art(site, title)
         out.append({"key": f"series:{sid}", "label": title, "group": "Series", "where": "Its messages on Watch",
-                    "url": art, "source": "Series artwork from your website" if art else "No artwork yet: your colour shows"})
+                    "url": art, "source": ("Its cover, placed in Sermons" if cover else
+                                           "Series artwork from your website" if art else
+                                           ("No cover yet: place one in Sermons" if biz_id
+                                            else "No artwork yet: your colour shows"))})
         if len(out) > SERIES_MAX:
             break
     return out

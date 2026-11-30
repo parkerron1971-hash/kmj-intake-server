@@ -213,11 +213,17 @@ def message_art(lib: Mapping[str, Any], s: Mapping[str, Any], site, pool) -> str
     import member_portal_sermons as mps
     import member_yt_pictures as myp
     series = mps._titles(dict(lib)).get(str(s.get("series_id") or ""), "")
+    if lib.get("business_id"):
+        # Sermon pictures on (sermon_art's order): its own picture, then its series' cover.
+        import sermon_art
+        got = sermon_art.placed(s, sermon_art.series_row(lib.get("series"), s), lib["business_id"])
+        if got:
+            return got.url
     own = photos.series_art(site, series) if series else ""
     if own:
         return own
     named = photos.by_name(pool or [], series or s.get("title") or "") if pool else ""
-    return named or myp.picture_url(s.get("video_url"))
+    return named or myp.picture_url(s.get("video_url")) or str(lib.get("church_picture") or "")
 
 
 def message_link(lib: Mapping[str, Any], s: Mapping[str, Any], site, pool, inner: str, *, cls: str = "",
@@ -528,16 +534,20 @@ def _message(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]
     """A published message of this church."""
     import member_app_photos as photos
     b = _q(biz["id"])
+    import sermon_art
     rows = _rows(f"/sermons?id=eq.{_q(sid)}&business_id=eq.{b}&published=eq.true"
-                 f"&select=id,series_id,title,speaker,scripture,video_url,published&limit=1")
+                 f"&select=id,series_id,title,speaker,scripture,video_url,published{sermon_art.sermon_cols(biz['id'])}&limit=1")
     if not rows or rows[0].get("published") is not True:
         return None
     s = rows[0]
-    series = ""
+    series, series_row = "", None
     if s.get("series_id"):
-        got = _rows(f"/sermon_series?id=eq.{_q(s['series_id'])}&business_id=eq.{b}&select=id,title&limit=1")
+        got = _rows(f"/sermon_series?id=eq.{_q(s['series_id'])}&business_id=eq.{b}"
+                    f"&select=id,title{sermon_art.series_cols(biz['id'])}&limit=1")
+        series_row = got[0] if got else None
         series = (got[0].get("title") or "").strip() if got else ""
-    pic, look = (photos.series_art(site, series) if series else ""), "colour"
+    placed = sermon_art.placed(s, series_row, biz["id"])
+    pic, look = (placed.url if placed else photos.series_art(site, series) if series else ""), "colour"
     if not pic:
         pic, look = photos.by_name(photos.photos(dict(biz), site), series or s.get("title") or ""), "bw"
     if not pic:
@@ -554,7 +564,8 @@ def _series(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]:
     public library shows no other)."""
     import member_app_photos as photos
     b = _q(biz["id"])
-    rows = _rows(f"/sermon_series?id=eq.{_q(sid)}&business_id=eq.{b}&select=id,title&limit=1")
+    import sermon_art
+    rows = _rows(f"/sermon_series?id=eq.{_q(sid)}&business_id=eq.{b}&select=id,title{sermon_art.series_cols(biz['id'])}&limit=1")
     if not rows:
         return None
     msgs = _rows(f"/sermons?series_id=eq.{_q(sid)}&business_id=eq.{b}&published=eq.true&select=id,published&limit=200")
@@ -562,7 +573,8 @@ def _series(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]:
     if not n:
         return None
     title = (rows[0].get("title") or "").strip() or "Series"
-    pic, look = photos.series_art(site, title), "colour"
+    cover = sermon_art.cover(rows[0], biz["id"])
+    pic, look = (cover.url if cover else photos.series_art(site, title)), "colour"
     if not pic:
         pic, look = photos.by_name(photos.photos(dict(biz), site), title), "bw"
     return {"kind": "series", "kicker": f"A series · {n} message{'' if n == 1 else 's'}", "title": title, "sub": "",
