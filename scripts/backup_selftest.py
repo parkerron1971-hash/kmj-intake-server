@@ -2,9 +2,9 @@
 """backup_selftest.py: the second-place copy against a real S3 API and real age.
 
 The unit tests give backup_offsite.py a dict for a bucket and a marker for
-encryption. That holds its rules, and proves nothing about boto3, an S3
-server, or age. This runs the same code against MinIO (an S3 server in a
-container) with a freshly made age key, with made-up files:
+encryption. That holds its rules, and proves nothing about boto3, the S3
+API over HTTP, or age. This runs the same code against moto's S3 server
+with a freshly made age key, with made-up files:
 
   two nights -> the ladder -> bring a night back -> the bytes are the same
 

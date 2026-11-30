@@ -2,7 +2,7 @@ name: Backup self-test
 
 # The second-place copy (scripts/backup_offsite.py) against a real S3 API
 # and real age encryption, with made-up files. The unit tests hand it a
-# dict for a bucket; this hands it MinIO in a container and a freshly made
+# dict for a bucket; this hands it an S3 server (moto) and a freshly made
 # key, stores two nights, runs the ladder, brings a night back and compares
 # the bytes. It touches no real data, no real bucket and no secret.
 #
@@ -34,11 +34,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Start an S3 server (MinIO) and install age
+      # moto's server: the S3 API over HTTP, from pip. (MinIO's image is no
+      # longer published on Docker Hub; the first run of this job found out.)
+      - name: Start an S3 server (moto) and install age
         run: |
-          docker run -d --name s3 -p 9000:9000 \
-            -e MINIO_ROOT_USER=selftest -e MINIO_ROOT_PASSWORD=selftest-secret \
-            minio/minio server /data
           for try in 1 2 3; do
             if sudo apt-get update -qq && sudo apt-get install -y -qq age; then
               break
@@ -49,15 +48,16 @@ jobs:
             fi
             sleep 20
           done
-          pip install -q boto3
+          pip install -q boto3 "moto[server]"
+          nohup moto_server -H 127.0.0.1 -p 9000 > moto.log 2>&1 &
           for i in $(seq 1 30); do
-            curl -fsS http://localhost:9000/minio/health/live >/dev/null && break
+            curl -fsS http://127.0.0.1:9000/moto-api/ >/dev/null && break
             sleep 1
           done
 
       - name: Two nights, the ladder, and a night brought back
         env:
-          SELFTEST_S3_ENDPOINT: http://localhost:9000
+          SELFTEST_S3_ENDPOINT: http://127.0.0.1:9000
           SELFTEST_S3_KEY: selftest
           SELFTEST_S3_SECRET: selftest-secret
         run: python scripts/backup_selftest.py
