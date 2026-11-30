@@ -42,8 +42,11 @@ A read that fails is no block (Chief as before), never a guess. The answer
 check sees the block as context (chief_truth 'context:whats_new'), so a
 "new this week" sentence is checked against it.
 
-SWITCH: CHIEF_WHATS_NEW = owner (the default: the platform owner's own
-businesses, Love City and KMJ) | on (everyone) | off.
+SWITCH: CHIEF_WHATS_NEW = on (the default since 2026-11-30, Kevin's yes:
+everyone) | owner (the platform owner's own businesses, Love City and KMJ) |
+off. An update for a feature still switched off at a business is left out
+there (`needs`, #2159), so on-for-everyone never tells a church about what
+it doesn't have.
 CHIEF_WHATS_NEW_TOKENS moves the size cap (default TOKENS).
 """
 from __future__ import annotations
@@ -79,7 +82,8 @@ _ON: Dict[Tuple[Any, ...], Tuple[str, ...]] = {}      # (hour, business id) → 
 
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_WHATS_NEW") or "owner").strip().lower()
+    # Unset: on. A value that is none of the three is a typo, and a typo is never "everyone".
+    m = (os.environ.get("CHIEF_WHATS_NEW") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "owner"
 
 

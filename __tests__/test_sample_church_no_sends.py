@@ -207,9 +207,13 @@ TICKS = {
     # platform-wide update rows (platform_updates); no business is read or told.
     "whats_new_ledger": "whats_new_ledger:sync_tick",
 }
-# Not run here, with the reason. Neither touches a business.
+# Not run here, with the reason. None of them touches a business.
 NOT_RUN = {
     "followup_check": "kmj_intake_automation's in-memory project list (no tenant data)",
+    # backup_watch.py: reads GitHub's runs of the backup and restore-drill
+    # workflows and alerts the platform owner. No business is read or told,
+    # and it would call GitHub from here.
+    "backup_watch": "reads GitHub workflow runs; alerts the platform owner only (no tenant data)",
 }
 
 

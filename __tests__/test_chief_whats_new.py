@@ -184,9 +184,12 @@ def test_the_switch(monkeypatch):
     assert "A change" in W.block_for(CHURCH, now=NOW)
     assert W.block_for(COACH, now=NOW) == ""          # not the platform owner's
     monkeypatch.delenv("CHIEF_WHATS_NEW")
-    assert W.mode() == "owner"                         # the default until a Thursday flip
+    assert W.mode() == "on"                            # the default since 2026-11-30 (Kevin's yes)
+    assert "A change" in W.block_for(COACH, now=NOW)
     monkeypatch.setenv("CHIEF_WHATS_NEW", "on")
     assert "A change" in W.block_for(COACH, now=NOW)
+    monkeypatch.setenv("CHIEF_WHATS_NEW", "onn")       # a typo is never "everyone"
+    assert W.mode() == "owner" and W.block_for(COACH, now=NOW) == ""
 
 
 # ─── Only what is switched on here (the M-9 review) ───────────────────────

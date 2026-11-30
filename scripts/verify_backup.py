@@ -179,9 +179,10 @@ def main() -> int:
         with io.open(manifest_path, encoding="utf-8") as fh:
             manifest = json.load(fh)
 
+        # A count, not the entries: each names a file, and the log is public.
         check("the storage pass recorded no errors",
               not manifest.get("errors"),
-              "; ".join(manifest.get("errors", [])[:3]))
+              f"{len(manifest.get('errors') or [])} file(s) could not be read")
 
         live_objects = live_query(
             "select count(*)::int as n from storage.objects")[0]["n"]
@@ -219,6 +220,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except Exception as exc:                       # noqa: BLE001
         # An exception here must not read as success.
-        print(f"BACKUP NOT VERIFIED — verifier itself failed: {exc}",
+        print(f"BACKUP NOT VERIFIED — verifier itself failed: {type(exc).__name__}",
               file=sys.stderr)
         sys.exit(2)
