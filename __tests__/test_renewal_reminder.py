@@ -92,7 +92,7 @@ def world(monkeypatch):
     monkeypatch.setattr(lifecycle_emails, "_owner_email", owner_email)
     monkeypatch.setattr(lifecycle_emails, "_is_church", lambda b: b.get("type") == "church")
     monkeypatch.setattr(lifecycle_delivery, "send_once", send_once)
-    monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
+    monkeypatch.setattr(sb_clients, "sb_get_all_as_service", get)
     for env in ("RENEWAL_REMINDER", "LIFECYCLE_EMAILS", "RENEWAL_REMIND_YEARLY_DAYS",
                 "RENEWAL_REMIND_QUARTERLY_DAYS"):
         monkeypatch.delenv(env, raising=False)
@@ -269,8 +269,13 @@ def test_a_suppressed_address_is_not_mailed_and_a_failed_read_says_so(world, mon
     monkeypatch.setattr(lifecycle_delivery, "send_once", refused)
     out = _run()
     assert out["due"] == 1 and out["sent"] == 0
-    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: None)
+    monkeypatch.setattr(sb_clients, "sb_get_all_as_service", lambda path, **k: None)
     assert _run() == {"ok": False, "scanned": 0, "due": 0, "sent": 0, "reason": "read_failed"}
+
+    def partial(path, **k):
+        raise sb_clients.PartialRead("a later page failed")
+    monkeypatch.setattr(sb_clients, "sb_get_all_as_service", partial)
+    assert _run()["reason"].startswith("read_failed"), "a short read is never 'nobody renews'"
 
 
 def test_the_words_keep_the_house_voice():
@@ -291,3 +296,20 @@ def test_the_job_runs_once_a_day():
     src = (ROOT / "kmj_intake_automation.py").read_text(encoding="utf-8")
     at = src.index('g("renewal_reminders", _renewal.tick)')
     assert '"cron", hour=14, minute=40, id="renewal_reminders"' in src[at:at + 200]
+
+
+def test_a_renewal_that_comes_to_nothing_never_says_the_card_is_charged(world):
+    """M-12 review: a 100%-off or fully credited renewal."""
+    world["preview"] = {"amount_due": 0}
+    _run()
+    body = next(iter(world["sent"].values()))["body"]
+    assert "Nothing will be charged that day" in body and "another year" in body
+    assert "will be charged $" not in body and "card on file" not in body
+    assert "the card isn't charged" not in body and "the plan ends that day" in body
+
+
+def test_every_page_is_read_strictly(world):
+    _run()
+    assert "limit=" not in world["paths"][-1] and "order=" not in world["paths"][-1]
+    import inspect
+    assert 'key="id", strict=True' in inspect.getsource(rr.tick)

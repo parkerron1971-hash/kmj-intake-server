@@ -224,15 +224,21 @@ def _term_phrases(term: tuple) -> tuple:
 
 
 def words(*, name: str, church: bool, plan_label: str, term: tuple, day: str,
-          amount: str, used: List[str]) -> tuple:
-    """(subject, body). Plain text, like every billing email."""
+          amount: str, used: List[str], free: bool = False) -> tuple:
+    """(subject, body). Plain text, like every billing email. `free`: the
+    renewal comes to nothing (a full discount, or credit that covers it),
+    and the email must never say the card is charged."""
     paid, another = _term_phrases(term)
     team = "your church team" if church else "your team"
     plan = f" ({plan_label}, {paid})" if plan_label else f" ({paid})"
-    charge = (f"The card on file will be charged {amount} that day, and the plan runs for {another}."
-              if amount else
-              f"The card on file is charged that day, and the plan runs for {another}. "
-              f"The amount is on your Billing page.")
+    if free:
+        charge = (f"Nothing will be charged that day: a discount or credit on your account covers "
+                  f"it, and the plan runs for {another}.")
+    elif amount:
+        charge = f"The card on file will be charged {amount} that day, and the plan runs for {another}."
+    else:
+        charge = (f"The card on file is charged that day, and the plan runs for {another}. "
+                  f"The amount is on your Billing page.")
     parts = [
         "Hi there,",
         f"{name}'s Solutionist plan{plan} renews on {day}. {charge}",
@@ -245,8 +251,9 @@ def words(*, name: str, church: bool, plan_label: str, term: tuple, day: str,
         f"Manage Subscription opens Stripe's secure page:\n"
         f"   {_billing_link()}")
     parts.append(
-        f"If you cancel before {day}, the card isn't charged. {team[0].upper() + team[1:]} "
-        f"keeps the plan until that day, and nothing is deleted.")
+        (f"If you cancel before {day}, the plan ends that day. " if free else
+         f"If you cancel before {day}, the card isn't charged. ")
+        + f"{team[0].upper() + team[1:]} keeps the plan until that day, and nothing is deleted.")
     parts.append("Questions? Reply to this email. A person reads it.")
     parts.append(f"The Solutionist System\n{_support()}")
     return f"{name}'s plan renews on {day}", "\n\n".join(parts)
@@ -263,11 +270,13 @@ async def _send_one(biz: Dict[str, Any], sub: Dict[str, Any], due: Dict[str, Any
     church = lifecycle_emails._is_church(biz)
     name = (biz.get("name") or ("Your church" if church else "Your business")).strip()
     plan = due.get("plan")
-    amount = _dollars(await renewal_cents(sub))
+    cents = await renewal_cents(sub)
+    amount = _dollars(cents)
     used = await asyncio.to_thread(used_this_month, biz, plan)
     subject, body = words(name=name, church=church,
                           plan_label=billing_limits.PLAN_DISPLAY.get(plan or "", ""),
-                          term=due["term"], day=_day(due["at"]), amount=amount, used=used)
+                          term=due["term"], day=_day(due["at"]), amount=amount, used=used,
+                          free=(cents is not None and cents <= 0))
     key = f"business/{biz['id']}/renewal/{due['at'].date().isoformat()}"
     try:
         from lifecycle_delivery import send_once
@@ -296,12 +305,15 @@ async def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
                _days("RENEWAL_REMIND_QUARTERLY_DAYS", QUARTERLY_DAYS))
     try:
         import sb_clients
-        rows = sb_clients.sb_get_as_service(
+        # Every page (PostgREST stops a read at 1,000 rows, and a short read
+        # must never be read as "nobody renews"): strict, so a failed page
+        # fails the run instead of skipping churches.
+        rows = sb_clients.sb_get_all_as_service(
             "/businesses?subscription_status=eq.active&stripe_subscription_id=not.is.null"
             "&is_sample=not.is.true&cancel_at_period_end=not.is.true"
             f"&or=(current_period_end.is.null,and(current_period_end.gte.{_iso(now)},"
             f"current_period_end.lte.{_iso(now + timedelta(days=most + 1))}))"
-            f"&select={_SELECT}&order=id&limit=500")
+            f"&select={_SELECT}", key="id", strict=True)
     except Exception as e:  # noqa: BLE001
         return {**out, "ok": False, "reason": f"read_failed: {type(e).__name__}"}
     if rows is None:
