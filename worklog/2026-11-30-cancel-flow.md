@@ -1,5 +1,5 @@
 ---
-title: A cancel flow: asked why, offered a pause or a smaller plan, Kevin told on every cancel (server half)
+title: "A cancel flow: asked why, offered a pause or a smaller plan, Kevin told on every cancel (server half)"
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: "A CANCEL FLOW. When a church cancels from Billing: ask why (a short list plus a note, optional); offer a PAUSE (for example 1-3 months at no charge, with the data kept, if Stripe's pause_collection fits) or a smaller plan; then cancel at the period end. Record the reason, so Mission Control shows the reasons. Alert Kevin on every cancel, with the reason. The win-back email (#2149) still goes 30 days later."
