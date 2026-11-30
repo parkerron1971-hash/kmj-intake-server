@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""backup_offsite.py: last night's copy, kept in a second place.
+
+The nightly job (.github/workflows/backup.yml) dumps the database and
+downloads every Supabase Storage file. Until this script, the only place
+that copy went was a GitHub artifact: 90 days at most, and (the repo is
+public) a file any signed-in GitHub user can download, encrypted or not.
+Service recordings in Cloudflare R2 were in no copy at all.
+
+This puts the night's copy in a private bucket somewhere else (Backblaze
+B2, or R2 in a different Cloudflare account: anything that speaks S3).
+
+WHAT IS KEPT, AND FOR HOW LONG
+
+  db/daily/2026-11-30.sql.gz.age       the database, one a night, newest 30
+  db/monthly/2026-11.sql.gz.age        the first good night of a month, newest 12
+  manifests/daily/2026-11-30.json.age  what files existed that night, and where
+  manifests/daily/2026-11-30.keys      only the files/ names that night needs
+  manifests/monthly/2026-11.*          the same, for the monthly rung
+  files/<id>.age                       each file once, however many nights list it
+
+A file is uploaded the first night it is seen and never again: a Storage
+file is named by its sha256, a recording by its bucket key + ETag + size
+(a 1.4 GB recording is not downloaded again each night to hash it). So a
+night costs the database plus what changed, not another full copy.
+
+Any kept night can be put back whole: its database, and every file its
+manifest lists. A file deleted in the app stays here until the last night
+that listed it leaves the ladder.
+
+THE LADDER IS BY COUNT, NOT BY AGE. The job keeps the newest 30 nightly
+and the newest 12 monthly and removes the rest. Bucket lifecycle rules
+would delete by age whether or not new copies were arriving, so a job
+that died quietly would be followed, a month later, by every copy it ever
+made. Here a dead job removes nothing.
+
+RECORDINGS: only the lasting copy of a service (copy.mp4, recording_copy.
+py) is kept. The full-quality segments live 14 days by design and the
+stream also went to YouTube / Facebook.
+
+EVERYTHING IS ENCRYPTED before it leaves the runner (age, to the public
+key in BACKUP_AGE_PUBLIC_KEY). No key, no upload: this refuses to run.
+The .keys lists are plain on purpose and hold nothing but hashes: the job
+has only the PUBLIC key, so it cannot read its own manifests, and pruning
+needs to know which files a kept night still wants.
+
+Nothing here prints a file name or a path. The job's log is public.
+
+Usage (the nightly job):
+  python scripts/backup_offsite.py --dump backup/db.sql --storage backup/storage
+Usage (the restore drill, and a person restoring):
+  python scripts/backup_offsite.py --fetch-latest-db out.sql.gz.age
+
+Env: BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY,
+BACKUP_S3_ENDPOINT, BACKUP_S3_REGION, BACKUP_AGE_PUBLIC_KEY. Optional, for
+recordings: STREAM_R2_ENDPOINT, STREAM_R2_BUCKET, STREAM_R2_ACCESS_KEY_ID,
+STREAM_R2_SECRET_ACCESS_KEY (the READ token).
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+
+KEEP_DAILY = 30
+KEEP_MONTHLY = 12
+RECORDING_NAME = "copy.mp4"
+
+DB_DAILY = "db/daily/"
+DB_MONTHLY = "db/monthly/"
+MAN_DAILY = "manifests/daily/"
+MAN_MONTHLY = "manifests/monthly/"
+FILES = "files/"
+DB_SUFFIX = ".sql.gz.age"
+
+
+# --- the bucket ---------------------------------------------------------
+
+class Store:
+    """The few things this needs from an S3 bucket (boto3 underneath).
+    The tests swap in a dict."""
+
+    def __init__(self, client: Any, bucket: str):
+        self.client, self.bucket = client, bucket
+
+    def keys(self, prefix: str) -> List[str]:
+        out: List[str] = []
+        token: Optional[str] = None
+        while True:
+            kw = {"Bucket": self.bucket, "Prefix": prefix}
+            if token:
+                kw["ContinuationToken"] = token
+            page = self.client.list_objects_v2(**kw)
+            out.extend(o["Key"] for o in page.get("Contents") or [])
+            token = page.get("NextContinuationToken")
+            if not page.get("IsTruncated") or not token:
+                return out
+
+    def put_file(self, key: str, path: str) -> None:
+        self.client.upload_file(path, self.bucket, key)
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
+
+    def get_bytes(self, key: str) -> bytes:
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def get_file(self, key: str, path: str) -> None:
+        self.client.download_file(self.bucket, key, path)
+
+    def copy(self, src: str, dest: str) -> None:
+        self.client.copy({"Bucket": self.bucket, "Key": src}, self.bucket, dest)
+
+    def delete(self, keys: Iterable[str]) -> None:
+        for k in keys:
+            self.client.delete_object(Bucket=self.bucket, Key=k)
+
+
+def _client(endpoint: str, key_id: str, secret: str, region: str) -> Any:
+    import boto3  # installed by the job; not a backend dependency
+    return boto3.client("s3", endpoint_url=endpoint or None, aws_access_key_id=key_id,
+                        aws_secret_access_key=secret, region_name=region or "us-east-1")
+
+
+def destination() -> Optional[Store]:
+    e = os.environ.get
+    bucket = (e("BACKUP_S3_BUCKET") or "").strip()
+    key_id, secret = (e("BACKUP_S3_ACCESS_KEY_ID") or "").strip(), (e("BACKUP_S3_SECRET_ACCESS_KEY") or "").strip()
+    if not (bucket and key_id and secret):
+        return None
+    return Store(_client((e("BACKUP_S3_ENDPOINT") or "").strip(), key_id, secret,
+                         (e("BACKUP_S3_REGION") or "").strip()), bucket)
+
+
+def recordings_source() -> Optional[Store]:
+    e = os.environ.get
+    endpoint, bucket = (e("STREAM_R2_ENDPOINT") or "").strip(), (e("STREAM_R2_BUCKET") or "").strip()
+    key_id, secret = (e("STREAM_R2_ACCESS_KEY_ID") or "").strip(), (e("STREAM_R2_SECRET_ACCESS_KEY") or "").strip()
+    if not (endpoint and bucket and key_id and secret):
+        return None
+    return Store(_client(endpoint, key_id, secret, "auto"), bucket)
+
+
+# --- encryption ---------------------------------------------------------
+
+def encrypt_file(src: str, dest: str, recipient: str) -> None:
+    subprocess.run(["age", "-r", recipient, "-o", dest, src], check=True)
+
+
+def encrypt_bytes(data: bytes, recipient: str, encrypt: Callable[[str, str, str], None]) -> bytes:
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dest = os.path.join(tmp, "in"), os.path.join(tmp, "out")
+        with open(src, "wb") as fh:
+            fh.write(data)
+        encrypt(src, dest, recipient)
+        with open(dest, "rb") as fh:
+            return fh.read()
+
+
+# --- what a night holds -------------------------------------------------
+
+def storage_id(sha256: str) -> str:
+    return f"s-{sha256}"
+
+
+def recording_id(key: str, etag: str, size: int) -> str:
+    return "r-" + hashlib.sha256(f"{key}\n{etag}\n{size}".encode("utf-8")).hexdigest()
+
+
+def file_key(file_id: str) -> str:
+    return f"{FILES}{file_id}.age"
+
+
+def list_recordings(src: Store) -> List[Dict[str, Any]]:
+    """The lasting copy of each recording: key, ETag, size."""
+    out: List[Dict[str, Any]] = []
+    token: Optional[str] = None
+    while True:
+        kw = {"Bucket": src.bucket}
+        if token:
+            kw["ContinuationToken"] = token
+        page = src.client.list_objects_v2(**kw)
+        for o in page.get("Contents") or []:
+            if o["Key"].rsplit("/", 1)[-1] == RECORDING_NAME:
+                out.append({"key": o["Key"], "etag": str(o.get("ETag") or "").strip('"'),
+                            "bytes": int(o.get("Size") or 0)})
+        token = page.get("NextContinuationToken")
+        if not page.get("IsTruncated") or not token:
+            return out
+
+
+def night_files(storage_manifest: Dict[str, Any], recordings: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every file this night should be able to put back, with the name it is
+    kept under."""
+    out: List[Dict[str, Any]] = []
+    for o in storage_manifest.get("objects") or []:
+        out.append({"source": "storage", "bucket": o["bucket"], "path": o["path"], "bytes": o["bytes"],
+                    "sha256": o["sha256"], "stored_as": file_key(storage_id(o["sha256"]))})
+    for r in recordings:
+        out.append({"source": "recordings", "path": r["key"], "bytes": r["bytes"], "etag": r["etag"],
+                    "stored_as": file_key(recording_id(r["key"], r["etag"], r["bytes"]))})
+    return out
+
+
+# --- the ladder ---------------------------------------------------------
+
+def _stamp(key: str, prefix: str) -> str:
+    """'db/daily/2026-11-30.sql.gz.age' -> '2026-11-30'."""
+    return key[len(prefix):].split(".", 1)[0]
+
+
+def rung(keys: List[str], prefix: str, keep: int) -> Tuple[Set[str], List[str]]:
+    """(the stamps kept, the keys to remove) for one rung: the newest `keep`
+    stamps stay, whatever their age."""
+    stamps = sorted({_stamp(k, prefix) for k in keys}, reverse=True)
+    kept = set(stamps[:keep])
+    return kept, [k for k in keys if _stamp(k, prefix) not in kept]
+
+
+def prune(dest: Store, *, keep_daily: int = KEEP_DAILY, keep_monthly: int = KEEP_MONTHLY) -> Dict[str, Any]:
+    """Remove what has left the ladder, then the files no kept night lists.
+    A file is only removed when every kept night's list could be read."""
+    gone: List[str] = []
+    wanted: Set[str] = set()
+    unreadable = nights = 0
+    for db_prefix, man_prefix, keep in ((DB_DAILY, MAN_DAILY, keep_daily),
+                                       (DB_MONTHLY, MAN_MONTHLY, keep_monthly)):
+        dbs, mans = dest.keys(db_prefix), dest.keys(man_prefix)
+        kept, old = rung(dbs, db_prefix, keep)
+        old += [k for k in mans if _stamp(k, man_prefix) not in kept]
+        dest.delete(old)
+        gone += old
+        # Every kept night's list is read: a file stays while any of them
+        # names it.
+        for k in mans:
+            if k in old or not k.endswith(".keys"):
+                continue
+            nights += 1
+            try:
+                wanted.update(line for line in dest.get_bytes(k).decode("utf-8").split("\n") if line)
+            except Exception:  # noqa: BLE001: one unread list means no file is removed tonight
+                unreadable += 1
+    files_removed = 0
+    if nights and not unreadable and wanted:
+        orphans = [k for k in dest.keys(FILES) if k not in wanted]
+        dest.delete(orphans)
+        files_removed = len(orphans)
+    return {"removed": len(gone), "files_removed": files_removed, "nights_read": nights,
+            "unreadable": unreadable, "files_pruned": bool(nights and not unreadable and wanted)}
+
+
+# --- the night ----------------------------------------------------------
+
+def run(dest: Store, *, dump: str, storage_dir: str, recipient: str, stamp: str,
+        recordings: Optional[Store] = None, encrypt: Callable[[str, str, str], None] = encrypt_file,
+        workdir: Optional[str] = None) -> Dict[str, Any]:
+    if not recipient:
+        raise RuntimeError("BACKUP_AGE_PUBLIC_KEY is not set: nothing leaves the runner unencrypted")
+    with open(os.path.join(storage_dir, "manifest.json"), encoding="utf-8") as fh:
+        storage_manifest = json.load(fh)
+    recs = list_recordings(recordings) if recordings is not None else []
+    files = night_files(storage_manifest, recs)
+    have = set(dest.keys(FILES))
+    month = stamp[:7]
+    out: Dict[str, Any] = {"stamp": stamp, "files": len(files), "uploaded": 0, "uploaded_bytes": 0,
+                           "recordings": len(recs), "recordings_checked": recordings is not None}
+
+    with tempfile.TemporaryDirectory(dir=workdir) as tmp:
+        # Files first: a manifest must never name a file that is not there.
+        for f in files:
+            if f["stored_as"] in have:
+                continue
+            enc = os.path.join(tmp, "file.age")
+            if f["source"] == "storage":
+                src = os.path.join(storage_dir, f["bucket"], f["path"].replace("/", os.sep))
+            else:
+                src = os.path.join(tmp, "recording")
+                recordings.get_file(f["path"], src)  # type: ignore[union-attr]
+            encrypt(src, enc, recipient)
+            dest.put_file(f["stored_as"], enc)
+            have.add(f["stored_as"])
+            out["uploaded"] += 1
+            out["uploaded_bytes"] += int(f["bytes"])
+            os.remove(enc)
+            if f["source"] != "storage":
+                os.remove(src)
+
+        gz, enc = os.path.join(tmp, "db.sql.gz"), os.path.join(tmp, "db.age")
+        with open(dump, "rb") as raw, gzip.open(gz, "wb", compresslevel=6) as packed:
+            shutil.copyfileobj(raw, packed, 1 << 20)
+        encrypt(gz, enc, recipient)
+        out["db_bytes"] = os.path.getsize(enc)
+        db_key = f"{DB_DAILY}{stamp}{DB_SUFFIX}"
+        dest.put_file(db_key, enc)
+
+    manifest = {"stamp": stamp, "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "database": db_key, "buckets": storage_manifest.get("buckets") or [], "files": files}
+    keys_list = "\n".join(sorted({f["stored_as"] for f in files})).encode("utf-8")
+    dest.put_bytes(f"{MAN_DAILY}{stamp}.json.age",
+                   encrypt_bytes(json.dumps(manifest).encode("utf-8"), recipient, encrypt))
+    dest.put_bytes(f"{MAN_DAILY}{stamp}.keys", keys_list)
+
+    # The monthly rung is the first good night of a month, not "the 1st":
+    # a job that failed on the 1st would otherwise leave the month empty.
+    monthly_db = f"{DB_MONTHLY}{month}{DB_SUFFIX}"
+    out["monthly"] = monthly_db not in dest.keys(DB_MONTHLY)
+    if out["monthly"]:
+        dest.copy(f"{MAN_DAILY}{stamp}.json.age", f"{MAN_MONTHLY}{month}.json.age")
+        dest.copy(f"{MAN_DAILY}{stamp}.keys", f"{MAN_MONTHLY}{month}.keys")
+        dest.copy(db_key, monthly_db)
+
+    # Read it back before believing it.
+    there = set(dest.keys(FILES))
+    missing = [f for f in files if f["stored_as"] not in there]
+    if missing or db_key not in dest.keys(DB_DAILY):
+        raise RuntimeError(f"the second place is missing {len(missing)} file(s) or tonight's database")
+
+    out["pruned"] = prune(dest)
+    out["nightly_kept"] = len(dest.keys(DB_DAILY))
+    out["monthly_kept"] = len(dest.keys(DB_MONTHLY))
+    return out
+
+
+def latest_db_key(dest: Store) -> Optional[str]:
+    keys = sorted(dest.keys(DB_DAILY))
+    return keys[-1] if keys else None
+
+
+def words(out: Dict[str, Any]) -> List[str]:
+    lines = [f"second place: night {out['stamp']} stored",
+             f"  database: {out['db_bytes']} bytes (encrypted)",
+             f"  files: {out['files']} listed, {out['uploaded']} new tonight ({out['uploaded_bytes']} bytes)",
+             f"  recordings: {out['recordings']} kept" if out["recordings_checked"]
+             else "  recordings: NOT COPIED (STREAM_R2_* is not set for the job)",
+             f"  ladder: {out['nightly_kept']} nightly (newest {KEEP_DAILY} kept), "
+             f"{out['monthly_kept']} monthly (newest {KEEP_MONTHLY} kept)"]
+    p = out["pruned"]
+    lines.append(f"  removed: {p['removed']} old night object(s), {p['files_removed']} file(s) no kept night lists")
+    if not p["files_pruned"] and p["unreadable"]:
+        lines.append("  NOTE: a kept night's list could not be read, so no file was removed tonight")
+    return lines
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dump")
+    ap.add_argument("--storage")
+    ap.add_argument("--stamp", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
+    ap.add_argument("--fetch-latest-db", metavar="OUT")
+    ap.add_argument("--summary", metavar="JSON_OUT")
+    args = ap.parse_args()
+
+    dest = destination()
+    if dest is None:
+        print("FATAL: BACKUP_S3_BUCKET / BACKUP_S3_ACCESS_KEY_ID / BACKUP_S3_SECRET_ACCESS_KEY are required",
+              file=sys.stderr)
+        return 2
+
+    if args.fetch_latest_db:
+        key = latest_db_key(dest)
+        if not key:
+            print("FATAL: the second place holds no nightly database", file=sys.stderr)
+            return 1
+        dest.get_file(key, args.fetch_latest_db)
+        print(f"fetched {key}")
+        return 0
+
+    if not (args.dump and args.storage):
+        ap.error("--dump and --storage are required")
+    out = run(dest, dump=args.dump, storage_dir=args.storage,
+              recipient=(os.environ.get("BACKUP_AGE_PUBLIC_KEY") or "").strip(), stamp=args.stamp,
+              recordings=recordings_source())
+    for line in words(out):
+        print(line)
+    if args.summary:
+        with open(args.summary, "w", encoding="utf-8") as fh:
+            json.dump(out, fh)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:  # noqa: BLE001: an exception must never read as a stored backup
+        # The log is public and an OSError's text carries a file's path.
+        why = str(exc) if isinstance(exc, RuntimeError) else ""
+        print(f"SECOND PLACE NOT WRITTEN: {type(exc).__name__}{': ' + why if why else ''}", file=sys.stderr)
+        sys.exit(1)
