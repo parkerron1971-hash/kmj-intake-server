@@ -240,6 +240,8 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "dev_kai_notify": (6, 3600),
     "dev_alert_digest": (1, 900),
     "dev_alert_email": (1, 1800),
+    # "Tell us what's happening" (care_month.py): a note to the team, per business.
+    "care_tell": (5, 3600),
     "dev_watch_run": (6, 60),
     # Chief's notes from a group leader to people who've been missing
     # (group_care), per leader. Strict.

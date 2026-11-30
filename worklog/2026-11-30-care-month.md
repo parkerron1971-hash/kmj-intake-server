@@ -23,3 +23,29 @@ the team's grant works either way.
 Before building more here: `tier_for` is the whole rule in one function.
 The scoreboard should import `care_month.summary`, which returns None
 (never zero) when the log can't be read.
+
+M-12 review, Part 2 (W5), fixed in this PR:
+
+- Must-fix 1: a church that had ever paused could never get a care month,
+  because the pause row stays open after a pause runs out. Good standing
+  now asks the row's state (`plan_pause.state_of(row) is None`), so only a
+  church paused now, or about to be, is turned away.
+- Must-fix 2: a Stripe timeout could put the coupon on and erase the
+  record. The change now carries an `Idempotency-Key`
+  (`care-month:<business>:<bill date>`); on a timeout or a 5xx the
+  subscription is re-read and the claim is kept unless Stripe gave a
+  definite no. A claim kept on a doubt is finished by trying again: the
+  same key, and it only re-sends when Stripe doesn't show the care month.
+- Must-fix 3: a staff grant cleared the church's own "end my plan". The
+  team's grant is now refused (409, "ask them first") when the plan is set
+  to end, and only the church's own tap carries the plan on.
+- Should-fixes done: paid months are the months each bill covered (a
+  yearly bill is 12), read page by page; the coupon is checked to be 100%
+  off, once, every time; "Tell us what's happening" follows the switch and
+  is limited to 5 an hour per church (`rate_limit` bucket `care_tell`).
+
+Still open: a same-day invoice (extra logins, extra storage, an upgrade)
+may use up a waiting "once" coupon, so the real next bill is charged in
+full; and a pause started after a grant may spend it on a voided bill.
+Suspected by the review, not tried on Stripe. Try both in Stripe's test
+mode before `CARE_MONTH=on`.

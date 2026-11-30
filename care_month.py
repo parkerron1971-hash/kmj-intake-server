@@ -154,15 +154,59 @@ def clean_note(note: Optional[str]) -> Optional[str]:
 
 # ─── Who is offered what ─────────────────────────────────────────────
 
+MONTH_SECONDS = 30.44 * 86400
+
+
+def _months_covered(invoice: Dict[str, Any]) -> int:
+    """How many months this plan bill paid for: a monthly bill is 1, a
+    three-monthly 3, a yearly 12, read from the period on its own lines. A
+    bill whose lines say nothing counts as one month."""
+    spans = []
+    for line in ((invoice.get("lines") or {}).get("data")) or []:
+        period = line.get("period") or {}
+        try:
+            start, end = int(period.get("start") or 0), int(period.get("end") or 0)
+        except (TypeError, ValueError):
+            continue
+        if end > start and int(line.get("amount") or 0) > 0:
+            spans.append(end - start)
+    if not spans:
+        return 1
+    return max(1, round(max(spans) / MONTH_SECONDS))
+
+
 def paid_months(invoices: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """From a customer's paid invoices: how many plan bills it has paid
-    (a bill with money on it that started or renewed the plan), and the
-    first one's day. Upgrades, credit packs and $0 bills don't count."""
+    """From a customer's paid invoices: how many MONTHS of plan it has paid
+    for (a bill with money on it that started or renewed the plan, counted
+    by the months it covers, so two years paid yearly is 24, not 2), and
+    the first one's day. Upgrades, credit packs and $0 bills don't count."""
     paid = [i for i in invoices or []
             if int(i.get("amount_paid") or 0) > 0
             and (i.get("billing_reason") in ("subscription_create", "subscription_cycle"))]
     first = min((int(i.get("created") or 0) for i in paid), default=0)
-    return {"months": len(paid), "since": _at(first)}
+    return {"months": sum(_months_covered(i) for i in paid), "since": _at(first)}
+
+
+async def paid_invoices(customer: str) -> List[Dict[str, Any]]:
+    """Every paid invoice of this customer, page by page (Stripe gives 100 a
+    page). Raises when a page can't be read: eligibility never works from
+    part of the history."""
+    import stripe_billing as sb
+    out: List[Dict[str, Any]] = []
+    after: Optional[str] = None
+    for _ in range(20):                               # 2,000 bills is far past any church
+        params = [("customer", customer), ("status", "paid"), ("limit", "100")]
+        if after:
+            params.append(("starting_after", after))
+        got = await sb._stripe_get("/invoices", params)
+        page = got.get("data") or []
+        out.extend(page)
+        if not got.get("has_more") or not page:
+            break
+        after = str(page[-1].get("id") or "")
+        if not after:
+            break
+    return out
 
 
 def tier_for(*, months: int, monthly: bool, good_standing: bool, used_recently: bool) -> str:
@@ -227,21 +271,27 @@ async def standing(biz: Dict[str, Any], sub: Dict[str, Any], now: datetime) -> D
     monthly = sb._term_of(price) == ("month", 1)
     good = (sub.get("status") == "active" and not sub.get("pause_collection"))
     try:
-        import plan_pause                       # a paused church is not in good standing
-        good = good and not await asyncio.to_thread(plan_pause.window, biz.get("id"))
+        # A church that is paused now, or about to be, is not in good
+        # standing. One whose pause RAN OUT is: the pause row stays open by
+        # design (time decides, plan_pause.state_of), so the row existing
+        # says nothing; only its state does (M-12 review, must-fix 1).
+        import plan_pause
+        row = await asyncio.to_thread(plan_pause.window, biz.get("id"))
+        good = good and plan_pause.state_of(row) is None
     except ImportError:
         pass
     customer = str(sub.get("customer") or biz.get("stripe_customer_id") or "")
-    got = await sb._stripe_get("/invoices", [("customer", customer), ("status", "paid"),
-                                             ("limit", "100")])
-    paid = paid_months(got.get("data") or [])
+    paid = paid_months(await paid_invoices(customer))
     last = await asyncio.to_thread(last_care, str(biz["id"]))
     last_at = _parse((last or {}).get("granted_at"))
     used = bool(last_at and now - last_at < timedelta(days=EVERY_DAYS))
     return {"tier": tier_for(months=paid["months"], monthly=monthly, good_standing=good,
                              used_recently=used),
             "months": paid["months"], "since": paid["since"], "monthly": monthly,
-            "good_standing": good, "last": last_at, "bill_at": _at(sb._period_end(sub))}
+            "good_standing": good, "last": last_at, "bill_at": _at(sb._period_end(sub)),
+            # The church has asked to end its plan (in the app or the portal).
+            "ending": bool(sub.get("cancel_at_period_end") or sub.get("cancel_at")),
+            "last_bill_date": (last or {}).get("bill_date")}
 
 
 # ─── Granting ────────────────────────────────────────────────────────
@@ -296,16 +346,52 @@ def unclaim(business_id: str, bill_date: str) -> None:
         print(f"[care] claim for {business_id[:8]} not taken back: {type(e).__name__}", flush=True)
 
 
+class CouponWrong(RuntimeError):
+    """The coupon under our id isn't 100% off, once."""
+
+
 async def _ensure_coupon() -> str:
-    """Our one care coupon: 100% off, once. Made the first time it's needed."""
+    """Our one care coupon: 100% off, once. Made the first time it's needed,
+    and CHECKED every time: a mistyped CARE_MONTH_COUPON_ID naming some other
+    coupon must never hand out a forever discount."""
     import stripe_billing as sb
     cid = coupon_id()
     try:
-        await sb._stripe_get(f"/coupons/{quote(cid, safe='')}", [])
-    except HTTPException:
+        held = await sb._stripe_get(f"/coupons/{quote(cid, safe='')}", [])
+    except HTTPException as e:
+        if e.status_code != 404:
+            raise
         await sb._stripe_post("/coupons", {"id": cid, "percent_off": 100, "duration": "once",
                                            "name": "Care month"})
+        return cid
+    try:
+        full = float(held.get("percent_off") or 0) == 100.0
+    except (TypeError, ValueError):
+        full = False
+    if not (full and held.get("duration") == "once" and held.get("valid", True) is not False):
+        print(f"[care] coupon {cid} is not 100% off once; no care month can be given until "
+              f"CARE_MONTH_COUPON_ID names one that is", flush=True)
+        raise CouponWrong(cid)
     return cid
+
+
+async def _post_once(path: str, form: Dict[str, Any], key: str) -> httpx.Response:
+    """One Stripe POST with an Idempotency-Key: a retry of the same care
+    month (a second tap, or ours after a timeout) can never apply twice."""
+    import stripe_billing as sb
+    flat: Dict[str, str] = {}
+    for k, v in form.items():
+        sb._flatten(flat, k, v)
+    async with httpx.AsyncClient(timeout=sb.HTTP_TIMEOUT) as c:
+        return await c.post(
+            f"{sb.STRIPE_API_BASE}{path}", auth=(sb._stripe_key(), ""), data=flat,
+            headers=sb._stripe_headers({"Content-Type": "application/x-www-form-urlencoded",
+                                        "Idempotency-Key": key}))
+
+
+def _has_care(sub: Optional[Dict[str, Any]], bill_date: str) -> bool:
+    """Whether Stripe already holds this care month on the subscription."""
+    return bool(sub) and str(((sub or {}).get("metadata") or {}).get("care_month") or "") == bill_date
 
 
 def _kept_discounts(sub: Dict[str, Any]) -> List[Dict[str, str]]:
@@ -320,19 +406,32 @@ def _kept_discounts(sub: Dict[str, Any]) -> List[Dict[str, str]]:
 
 
 async def grant(biz: Dict[str, Any], sub: Dict[str, Any], st: Dict[str, Any], *, by: str,
-                by_user: Optional[str], note: Optional[str] = None) -> Dict[str, Any]:
-    """Put the care month on the next bill. Claims the log row first;
-    answers already=True when it was claimed before."""
-    import stripe_billing as sb
+                by_user: Optional[str], note: Optional[str] = None,
+                carry_on: bool = False) -> Dict[str, Any]:
+    """Put the care month on the next bill.
+
+    The log row is claimed first, and it is NEVER taken back on a doubt:
+    only when Stripe gives a definite no. A timeout or a 5xx can mean the
+    coupon went on, so the subscription is read again; if that can't settle
+    it either, the claim stays (the once-a-year record must not be erased
+    while a coupon may be sitting on the plan) and the church is asked to
+    try again. Trying again is safe: the same Idempotency-Key, and a claim
+    that already exists only re-sends when Stripe doesn't show the care
+    month yet (M-12 review, must-fix 2).
+
+    `carry_on` is the church's own yes: only then is a plan that was set to
+    end set to carry on (M-12 review, must-fix 3)."""
     bill_at = st.get("bill_at")
     if not bill_at:
         raise HTTPException(409, "This plan has no next bill to cover. Write to us and we'll help.")
+    import stripe_billing as sb
     business_id, bill_date = str(biz["id"]), bill_at.date().isoformat()
+    sub_id = str(sub["id"])
     plan, _price = sb._plan_item(sub)
     cost = await next_bill_cents(sub)
     owned = await asyncio.to_thread(claim, {
         "business_id": business_id, "business_name": biz.get("name") or None,
-        "subscription_id": str(sub["id"]), "bill_date": bill_date, "granted_at": _iso(_now()),
+        "subscription_id": sub_id, "bill_date": bill_date, "granted_at": _iso(_now()),
         "granted_by": by, "granted_by_user": by_user, "note": clean_note(note),
         "cost_cents": cost, "plan": plan, "paid_months": int(st.get("months") or 0)})
     if owned is None:
@@ -340,22 +439,54 @@ async def grant(biz: Dict[str, Any], sub: Dict[str, Any], st: Dict[str, Any], *,
     out = {"ok": True, "applied": True, "already": not owned, "bill_date": _iso(bill_at),
            "message": (f"Your next month is on us. Nothing is charged on {_day(bill_at)}, and "
                        f"everything keeps working.")}
-    if not owned:
-        return out
+    if not owned and _has_care(sub, bill_date):
+        return out                                    # claimed and applied before: nothing to do
+    form: Dict[str, Any] = {"discounts": _kept_discounts(sub) + [{"coupon": coupon_id()}],
+                            "proration_behavior": "none", "metadata": {"care_month": bill_date}}
+    if carry_on:
+        form["cancel_at_period_end"] = False
+    settled: Optional[bool] = None                    # True applied, False a definite no, None unknown
     try:
-        cid = await _ensure_coupon()
-        await sb._stripe_post(f"/subscriptions/{quote(str(sub['id']), safe='')}", {
-            "discounts": _kept_discounts(sub) + [{"coupon": cid}],
-            "cancel_at_period_end": False, "proration_behavior": "none",
-            "metadata": {"care_month": bill_date}})
-    except Exception as e:  # noqa: BLE001
-        await asyncio.to_thread(unclaim, business_id, bill_date)
-        logger.warning(f"[care] stripe refused the coupon for {business_id[:8]}: {type(e).__name__}")
+        await _ensure_coupon()
+        r = await _post_once(f"/subscriptions/{quote(sub_id, safe='')}", form,
+                             key=f"care-month:{business_id}:{bill_date}")
+        if r.status_code < 400:
+            settled = True
+        elif r.status_code < 500 and r.status_code not in (409, 429):
+            settled = False                           # Stripe said no, and did nothing
+    except (CouponWrong, HTTPException):
+        settled = False                               # stopped before the plan was touched
+    except Exception as e:  # noqa: BLE001 — a timeout: Stripe may or may not have done it
+        logger.warning(f"[care] stripe did not answer for {business_id[:8]}: {type(e).__name__}")
+    if settled is None:
+        try:
+            really = await sb._stripe_get(f"/subscriptions/{quote(sub_id, safe='')}", [])
+        except Exception:  # noqa: BLE001
+            really = None
+        if _has_care(really, bill_date):
+            settled = True
+    if settled is False:
+        if owned:
+            await asyncio.to_thread(unclaim, business_id, bill_date)
         raise HTTPException(502, "The billing service didn't take that, so nothing has changed. "
                                  "Try again in a minute, or write to us.")
+    if settled is None:
+        print(f"[care] {business_id[:8]} care month on the {bill_date} bill is unconfirmed; "
+              f"the claim is kept", flush=True)
+        raise HTTPException(502, "We couldn't confirm that with the billing service. Try again "
+                                 "in a minute: nothing is given twice.")
     _later(_told(biz, bill_at, cost=cost, by=by, months=int(st.get("months") or 0), note=note))
     print(f"[care] {business_id[:8]} care month on the {bill_date} bill ({by})", flush=True)
-    return out
+    return {**out, "already": False}
+
+
+def unfinished(st: Dict[str, Any], sub: Dict[str, Any]) -> bool:
+    """A care month that was claimed for THIS bill but isn't on the plan yet
+    (the first try timed out). Trying again finishes it; it is not a second
+    care month."""
+    bill_at = st.get("bill_at")
+    return bool(st.get("tier") == "used" and bill_at
+                and st.get("last_bill_date") == bill_at.date().isoformat())
 
 
 # ─── Telling Kevin and the owner ─────────────────────────────────────
@@ -484,17 +615,15 @@ async def care_accept(body: CareBody, user: AuthedUser = Depends(require_user)) 
     except Exception:  # noqa: BLE001 — eligibility never guesses
         raise HTTPException(503, "We couldn't check that just now, so nothing has changed. "
                                  "Try again in a minute.")
-    if st["tier"] == "used" and st["last"] and st["bill_at"]:
-        # A second tap on the same care month: say yes again, change nothing.
-        last = await asyncio.to_thread(last_care, str(biz["id"]))
-        if (last or {}).get("bill_date") == st["bill_at"].date().isoformat():
-            return {"ok": True, "applied": True, "already": True, "bill_date": _iso(st["bill_at"]),
-                    "message": (f"Your next month is on us. Nothing is charged on "
-                                f"{_day(st['bill_at'])}, and everything keeps working.")}
+    if unfinished(st, sub):
+        # A second tap on the same care month: confirm it, or finish one a
+        # timeout left half done. Never a second one.
+        return await grant(biz, sub, st, by="auto", by_user=str(user.id), carry_on=True)
     if st["tier"] != "auto":
         raise HTTPException(409, {"error": "care_month_not_automatic", "tier": st["tier"],
                                   "message": words_for(st["tier"], st["since"], st["last"])})
-    return await grant(biz, sub, st, by="auto", by_user=str(user.id))
+    # The church's own tap: a plan it had set to end carries on.
+    return await grant(biz, sub, st, by="auto", by_user=str(user.id), carry_on=True)
 
 
 @router.post("/tell")
@@ -503,8 +632,13 @@ async def care_tell(body: TellBody, user: AuthedUser = Depends(require_user)) ->
     team, who can grant a care month (6 or more paid months) or offer a
     pause."""
     biz = await _owned(body.business_id, user)
+    if not open_for(body.business_id):
+        raise HTTPException(409, f"That isn't open here yet. Write to us at {_support()}.")
     import sample_church
     await sample_church.refuse_async(biz, "care_month")
+    import rate_limit
+    if not rate_limit.allow("care_tell", str(biz["id"])):
+        raise HTTPException(429, "We have your note. A person on our team will write back.")
     note = clean_note(body.note)
     if not note:
         raise HTTPException(422, "Tell us a little about what's happening.")
@@ -565,6 +699,14 @@ async def care_grant(body: GrantBody, who: SupportUser = Depends(require_support
     biz = await sb._load_business(body.business_id)
     sub = await _subscription(biz)
     st = await standing(biz, sub, _now())
+    if st["ending"]:
+        # Only the church's own yes may carry its plan on. A grant here would
+        # charge it the month after, with no tap of its own (M-12 review).
+        raise HTTPException(409, "This church has asked to end its plan. Ask them first: if "
+                                 "they want to stay, they can take the care month themselves, "
+                                 "or keep their plan and you can give it then.")
+    if unfinished(st, sub):
+        return await grant(biz, sub, st, by="person", by_user=str(who.id), note=body.note)
     if st["tier"] not in ("auto", "ask"):
         why = {"used": "This church had a care month in the last twelve months.",
                "tell": ("A care month is for a monthly plan in good standing with 6 or more paid "

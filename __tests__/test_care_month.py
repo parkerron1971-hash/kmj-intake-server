@@ -33,7 +33,10 @@ FIRST = datetime(2025, 3, 15, 17, 0, tzinfo=timezone.utc)
 def _invoices(n, first=FIRST):
     """n paid monthly plan bills, plus the things that don't count."""
     out = [{"id": f"in_{i}", "amount_paid": 12300, "created": int((first + timedelta(days=30 * i)).timestamp()),
-            "billing_reason": "subscription_create" if i == 0 else "subscription_cycle"} for i in range(n)]
+            "billing_reason": "subscription_create" if i == 0 else "subscription_cycle",
+            "lines": {"data": [{"amount": 12300, "period": {
+                "start": int((first + timedelta(days=30 * i)).timestamp()),
+                "end": int((first + timedelta(days=30 * (i + 1))).timestamp())}}]}} for i in range(n)]
     out.append({"id": "in_upgrade", "amount_paid": 4000, "created": int(NOW.timestamp()),
                 "billing_reason": "subscription_update"})
     out.append({"id": "in_free", "amount_paid": 0, "created": int(NOW.timestamp()),
@@ -61,18 +64,47 @@ def _biz(**k):
 def world(monkeypatch):
     w = {"sub": _sub(), "biz": _biz(), "invoices": _invoices(14), "log": [], "posts": [], "tickets": [],
          "alerts": [], "sent": {}, "later": [], "coupon": False, "table": True, "preview": {"amount_due": 21400},
-         "stripe_refuses": False}
+         "stripe_refuses": False, "timeout": None, "status": None, "keys": [], "coupon_pct": 100,
+         "pages": None, "gets_fail": False}
+
+    class Answer:
+        def __init__(self, status_code):
+            self.status_code = status_code
+
+    async def post_once(path, form, key):
+        """The subscription change, the way Stripe would take it."""
+        assert path == "/subscriptions/sub_1"
+        w["keys"].append(key)
+        if w["timeout"] == "before":
+            raise TimeoutError("timed out before Stripe did anything")
+        if w["stripe_refuses"]:
+            return Answer(400)
+        if w["status"]:
+            return Answer(w["status"])
+        w["posts"].append((path, form))
+        w["sub"]["metadata"]["care_month"] = form["metadata"]["care_month"]
+        if "cancel_at_period_end" in form:
+            w["sub"]["cancel_at_period_end"] = form["cancel_at_period_end"]
+        if w["timeout"] == "after":
+            raise TimeoutError("Stripe did it, and the answer never came back")
+        return Answer(200)
 
     async def stripe_get(path, params):
         if path == "/subscriptions/sub_1":
+            if w["gets_fail"]:
+                raise HTTPException(500, "Stripe error")
             return w["sub"]
         if path == "/invoices":
             assert ("customer", "cus_1") in params and ("status", "paid") in params
-            return {"data": w["invoices"]}
+            if w["pages"]:
+                after = dict(params).get("starting_after")
+                i = 0 if not after else next(n for n, pg in enumerate(w["pages"]) if pg[-1]["id"] == after) + 1
+                return {"data": w["pages"][i], "has_more": i + 1 < len(w["pages"])}
+            return {"data": w["invoices"], "has_more": False}
         if path.startswith("/coupons/"):
             if not w["coupon"]:
                 raise HTTPException(404, "no such coupon")
-            return {"id": path.rsplit("/", 1)[1]}
+            return {"id": path.rsplit("/", 1)[1], "percent_off": w["coupon_pct"], "duration": "once", "valid": True}
         raise AssertionError(path)
 
     async def stripe_post(path, form):
@@ -142,6 +174,9 @@ def world(monkeypatch):
     import support_staff
     monkeypatch.setattr(sb, "_stripe_get", stripe_get)
     monkeypatch.setattr(sb, "_stripe_post", stripe_post)
+    monkeypatch.setattr(cm, "_post_once", post_once)
+    import rate_limit
+    monkeypatch.setattr(rate_limit, "allow", lambda bucket, key: True)
     monkeypatch.setattr(sb, "_load_business", load)
     monkeypatch.setattr(feature_gates, "price_to_plan",
                         lambda: {"price_growing": "church_growing", "price_growing_year": "church_growing"})
@@ -390,9 +425,14 @@ def test_a_person_grants_the_same_care_month_with_a_note(world):
     assert row["note"] == "Roof repair; a faithful church." and row["paid_months"] == 8
     assert world["posts"][-1][1]["discounts"] == [{"coupon": "care-month"}]
     assert "granted by a person" in world["alerts"][0]["body"]
-    # Once: a second click changes nothing more.
-    again = _refused(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF))
-    assert again.status_code == 409 and "last twelve months" in again.detail
+    # Once: a second click on the same care month says yes again and changes nothing.
+    posts = len(world["posts"])
+    again = _go(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF))
+    assert again["already"] is True and len(world["posts"]) == posts and len(world["log"]) == 1
+    # A month later it is a different bill: one in twelve months.
+    world["sub"]["items"]["data"][0]["current_period_end"] = int((BILL + timedelta(days=31)).timestamp())
+    later = _refused(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF))
+    assert later.status_code == 409 and "last twelve months" in later.detail
 
 
 def test_the_team_cannot_grant_under_six_months_or_on_a_yearly_plan(world):
@@ -465,3 +505,134 @@ def test_the_words_keep_the_house_voice_and_the_routes_are_mounted():
     src = (ROOT / "kmj_intake_automation.py").read_text(encoding="utf-8")
     assert "app.include_router(care_month_router)" in src and "app.include_router(care_month_platform_router)" in src
     assert {r.path for r in cm.router.routes} == {"/billing/care/options", "/billing/care/accept", "/billing/care/tell"}
+
+
+# ─── M-12 review: must-fixes ─────────────────────────────────────────
+
+def _pause_module(monkeypatch, state):
+    """#2171's plan_pause, as far as care_month asks it: an open row, and
+    what state that row is in now."""
+    import sys
+    import types
+    fake = types.ModuleType("plan_pause")
+    fake.window = lambda business_id: {"business_id": business_id, "until": "2026-10-01T00:00:00Z"}
+    fake.state_of = lambda row, now=None: state
+    monkeypatch.setitem(sys.modules, "plan_pause", fake)
+
+
+def test_a_church_whose_pause_ran_out_can_still_have_a_care_month(world, monkeypatch):
+    """The pause row stays open after a pause runs out (time decides), so
+    the row existing must not count as paused. These are the churches most
+    likely to need one."""
+    _pause_module(monkeypatch, None)                                  # the pause ran out
+    assert _go(world, cm.care_options(BIZ, OWNER))["tier"] == "auto"
+    assert _accept(world)["applied"] is True
+    world["invoices"] = _invoices(8)
+    world["log"].clear()
+    world["sub"]["metadata"].clear()
+    assert _go(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF))["applied"] is True
+    for state in ("paused", "scheduled"):                             # paused now, or about to be
+        _pause_module(monkeypatch, state)
+        assert _go(world, cm.care_options(BIZ, OWNER))["tier"] in ("tell", "used")
+
+
+def test_a_timeout_after_the_coupon_went_on_keeps_the_record(world):
+    world["timeout"] = "after"
+    out = _accept(world)
+    assert out["applied"] is True and len(world["log"]) == 1, "the once-a-year record is never erased"
+    assert world["sub"]["metadata"]["care_month"] == "2026-12-15"
+    assert world["keys"] == [f"care-month:{BIZ}:2026-12-15"]
+    assert len(world["alerts"]) == 1
+
+
+def test_a_timeout_that_cannot_be_settled_keeps_the_claim_and_a_retry_finishes_it(world):
+    world["coupon"] = True
+    world["timeout"] = "before"
+    err = _refused(world, cm.care_accept(cm.CareBody(business_id=BIZ), OWNER))
+    assert err.status_code == 502 and "nothing is given twice" in err.detail
+    assert len(world["log"]) == 1, "kept: a coupon may be sitting on the plan"
+    assert world["alerts"] == [] and world["sent"] == {}
+    # Trying again is the same care month, finished: the same key, one row.
+    world["timeout"] = None
+    out = _accept(world)
+    assert out["applied"] is True and out["already"] is False
+    assert len(world["log"]) == 1 and len(world["posts"]) == 1 and len(world["alerts"]) == 1
+    assert world["keys"] == [f"care-month:{BIZ}:2026-12-15"] * 2
+    # And a third tap changes nothing.
+    assert _accept(world)["already"] is True and len(world["posts"]) == 1
+
+
+def test_a_server_error_or_an_unreadable_plan_never_erases_the_record(world):
+    world["coupon"] = True
+    world["status"] = 500
+    assert _refused(world, cm.care_accept(cm.CareBody(business_id=BIZ), OWNER)).status_code == 502
+    assert len(world["log"]) == 1
+    # Only a definite no takes the claim back.
+    world["log"].clear()
+    world["status"] = 400
+    err = _refused(world, cm.care_accept(cm.CareBody(business_id=BIZ), OWNER))
+    assert err.status_code == 502 and "nothing has changed" in err.detail and world["log"] == []
+
+
+def test_the_teams_grant_never_undoes_a_churchs_own_end_my_plan(world):
+    world["invoices"] = _invoices(8)
+    world["sub"] = _sub(cancel_at_period_end=True)
+    err = _refused(world, cm.care_grant(cm.GrantBody(business_id=BIZ, note="A kind thought"), who=STAFF))
+    assert err.status_code == 409 and "asked to end its plan" in err.detail and "Ask them first" in err.detail
+    world["sub"] = _sub(cancel_at=int(BILL.timestamp()))
+    assert _refused(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF)).status_code == 409
+    assert world["posts"] == [] and world["log"] == []
+    # A grant on a plan that is carrying on never touches cancel_at_period_end.
+    world["sub"] = _sub()
+    _go(world, cm.care_grant(cm.GrantBody(business_id=BIZ), who=STAFF))
+    assert "cancel_at_period_end" not in world["posts"][-1][1]
+
+
+def test_the_churchs_own_yes_carries_its_plan_on(world):
+    world["sub"] = _sub(cancel_at_period_end=True)
+    _accept(world)
+    assert world["posts"][-1][1]["cancel_at_period_end"] is False
+    assert world["sub"]["cancel_at_period_end"] is False
+
+
+# ─── M-12 review: should-fixes ───────────────────────────────────────
+
+def test_a_coupon_that_is_not_full_and_once_gives_nothing(world):
+    """A mistyped CARE_MONTH_COUPON_ID naming another coupon must never hand
+    out a forever discount."""
+    world["coupon"] = True
+    world["coupon_pct"] = 20
+    err = _refused(world, cm.care_accept(cm.CareBody(business_id=BIZ), OWNER))
+    assert err.status_code == 502 and world["posts"] == [] and world["log"] == []
+
+
+def test_months_paid_are_the_months_each_bill_covered(world):
+    year = 365 * 86400
+    yearly = [{"id": f"y{i}", "amount_paid": 199000, "created": int(FIRST.timestamp()) + i * year,
+               "billing_reason": "subscription_create" if i == 0 else "subscription_cycle",
+               "lines": {"data": [{"amount": 199000, "period": {
+                   "start": int(FIRST.timestamp()) + i * year, "end": int(FIRST.timestamp()) + (i + 1) * year}}]}}
+              for i in range(2)]
+    assert cm.paid_months(yearly)["months"] == 24, "two years paid yearly is 24 months, not 2"
+    quarter = [{"id": "q", "amount_paid": 29700, "created": 1, "billing_reason": "subscription_cycle",
+                "lines": {"data": [{"amount": 29700, "period": {"start": 0, "end": 91 * 86400}}]}}]
+    assert cm.paid_months(quarter)["months"] == 3
+    assert cm.paid_months([{"id": "x", "amount_paid": 100, "created": 1,
+                            "billing_reason": "subscription_cycle"}])["months"] == 1
+
+
+def test_every_page_of_the_bills_is_read(world):
+    bills = _invoices(14)[:14]
+    world["pages"] = [bills[:5], bills[5:10], bills[10:]]
+    assert _go(world, cm.care_options(BIZ, OWNER))["paid_months"] == 14
+
+
+def test_tell_us_follows_the_switch_and_has_a_limit(world, monkeypatch):
+    import rate_limit
+    monkeypatch.setattr(rate_limit, "allow", lambda bucket, key: bucket != "care_tell")
+    err = _refused(world, cm.care_tell(cm.TellBody(business_id=BIZ, note="A hard month."), OWNER))
+    assert err.status_code == 429 and world["tickets"] == []
+    assert rate_limit._LIMITS["care_tell"] == (5, 3600)
+    monkeypatch.setattr(rate_limit, "allow", lambda bucket, key: True)
+    monkeypatch.setenv("CARE_MONTH", "off")
+    assert _refused(world, cm.care_tell(cm.TellBody(business_id=BIZ, note="A hard month."), OWNER)).status_code == 409
