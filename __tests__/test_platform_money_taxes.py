@@ -180,3 +180,42 @@ def test_route_stripe_down(route, monkeypatch):
     assert body["stripe_tax"]["read"] == "failed"
     assert body["upcoming"][0]["suggested_cents"] is None          # the started quarter can't be said
     assert body["upcoming"][1]["read"] == "projected" and body["upcoming"][1]["suggested_cents"] == 0
+
+
+# ─── M-12 review: the answer follows the read ───────────────────────────
+
+def test_answer_clear_only_when_stripe_says_so():
+    out = pt.sales_tax_answer("ok", {"status": "active", "registrations": [], "subs_total": 2, "subs_auto_tax": 0})
+    assert out["verdict"] == "clear" and "no sales tax is charged" in out["answer"][0]
+
+
+@pytest.mark.parametrize("read", ["failed", "unset"])
+def test_answer_unread_says_couldnt_check(read):
+    out = pt.sales_tax_answer(read, None)
+    assert out["verdict"] == "unknown" and out["answer"][0].startswith("Couldn't check Stripe")
+    assert not any("no sales tax is charged" in line for line in out["answer"])
+
+
+def test_answer_names_a_registration():
+    out = pt.sales_tax_answer("ok", {"registrations": [{"country": "US", "state": "TX", "status": "active"},
+                                                       {"country": "US", "state": "NY", "status": "active"}],
+                                     "subs_total": 9, "subs_auto_tax": 9})
+    assert out["verdict"] == "registered" and "registered in TX and NY" in out["answer"][0]
+
+
+def test_answer_automatic_tax_without_a_registration():
+    out = pt.sales_tax_answer("ok", {"registrations": [], "subs_total": 4, "subs_auto_tax": 1})
+    assert out["verdict"] == "collecting" and "1 of 4" in out["answer"][0]
+
+
+def test_route_stripe_down_never_says_all_clear(route, monkeypatch):
+    fake_stripe(monkeypatch, fail=True)
+    sales = _client().get("/platform/money/taxes").json()["sales_tax"]
+    assert sales["verdict"] == "unknown" and sales["answer"][0].startswith("Couldn't check Stripe")
+
+
+def test_unread_income_leaves_projections_unsaid():
+    q = pt.quarter_out(date(2027, 6, 15), TODAY, "projected", None, 0, 20_000, 30, income_read=False)
+    assert q["landed_cents"] is None and q["suggested_cents"] is None
+    closed = pt.quarter_out(date(2026, 9, 15), TODAY, "ok", 50_000, 0, 10_000, 30, income_read=False)
+    assert closed["suggested_cents"] is not None              # a past period is all read: it still answers

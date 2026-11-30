@@ -20,3 +20,12 @@ Tests: `__tests__/test_platform_money_taxes.py` (months per date, next and
 last dates, part months, the suggestion's rounding and loss, in-progress /
 not begun / unread periods, owner gate, the route with Stripe up and down,
 no ids, no writes) + `test_platform_money.py`: 47 passed. Made-up numbers.
+
+M-12 review fixes (2026-11-30): the sales-tax answer's first line is built
+from this read (`sales_tax_answer`, verdict clear / registered /
+collecting / unknown): "Couldn't check Stripe" when the read failed or no
+key is set, the states when a registration exists, never a fixed all-clear
+(must-fix 2). The law lines stay as words. A period still to come answers
+null (not "$0 suggested") when subscriptions couldn't be read
+(`income_read`). The 30%-of-profit vs the split's 20%-of-what-lands
+labels are on the app page.

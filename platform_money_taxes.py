@@ -8,7 +8,8 @@ single-member LLC and Stripe pays into a business account. Two questions:
      subscription sold to a church? Read live from the platform's Stripe
      account (GETs only: tax settings, registrations, how many plan
      subscriptions collect tax), plus a short, plain answer in the code
-     (SALES_TAX) that docs/SALES_TAX_CHECK.md says at length. Nothing is
+     (SALES_TAX + sales_tax_answer, whose first line comes from this read)
+     that docs/SALES_TAX_CHECK.md says at length. Nothing is
      switched on here: registering in a state and turning on automatic tax
      are Kevin's calls, with his accountant.
 
@@ -61,26 +62,66 @@ MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "
 
 # The short answer for Kevin (2026-11-30). docs/SALES_TAX_CHECK.md has the
 # long one and the sources. Kept as words, not rules: nothing here charges
-# tax, and which states tax what changes every year.
+# tax, and which states tax what changes every year. The answer's first
+# line is built from what Stripe said on THIS read (sales_tax_answer): it is
+# never a fixed all-clear (M-12 review, must-fix 2).
 SALES_TAX: Dict[str, Any] = {
-    "answer": [
-        "Today you don't owe sales tax anywhere. Michigan, where the business is, doesn't tax software "
-        "sold as a subscription, and you're far below every other state's line for having to register "
-        "(most states: $100,000 of sales into that state in a year).",
-        "Stripe Tax is set up on the account but isn't doing anything: no state registrations, and no "
-        "plan subscription collects tax. Leave it that way until a state's line is in sight.",
+    "law": [
+        "Michigan, where the business is, doesn't tax software sold as a subscription, and today's sales "
+        "are far below every other state's line for having to register (most states: $100,000 of sales "
+        "into that state in a year).",
         "When it matters: about 24 states and DC tax software subscriptions in some way (Texas, New York, "
         "Pennsylvania, Ohio, Washington, Tennessee and others). California and Colorado start on "
         "January 1, 2027. A church buying for itself is often exempt in those states, but only with the "
         "state's exemption certificate on file, and some states (Washington, Hawaii, New Mexico, Arizona) "
         "give churches no general exemption.",
-        "What to do: nothing to switch on now. Ask your accountant two things: whether the LLC should "
-        "collect a church's exemption certificate at signup, and which state to watch first.",
+        "Ask your accountant two things: whether the LLC should collect a church's exemption certificate "
+        "at signup, and which state to watch first.",
     ],
     "watch_states": ["TX", "NY", "PA", "OH", "WA", "TN", "CA", "CO"],
     "threshold_cents": 10_000_000,
     "as_of": "2026-11-30",
 }
+
+
+def _states(regs: List[Dict[str, Any]]) -> str:
+    names = [str(r.get("state") or r.get("country") or "?") for r in regs]
+    return ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else (names[0] if names else "")
+
+
+def sales_tax_answer(read: str, value: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """{verdict, answer}: what this read of Stripe says, then the law.
+
+    verdict  clear       read, no registration, no plan collects tax
+             registered  read, at least one state registration
+             collecting  read, no registration, yet a plan has automatic tax on
+             unknown     Stripe couldn't be read (failed) or isn't connected (unset)
+    """
+    v = value or {}
+    regs = [r for r in (v.get("registrations") or []) if str(r.get("status") or "active") != "expired"]
+    auto, total = int(v.get("subs_auto_tax") or 0), v.get("subs_total")
+    of = f"{auto} of {total}" if total is not None else str(auto)
+    if read == "unset":
+        verdict, first = "unknown", ("Couldn't check Stripe: this server has no Stripe key, so whether any state "
+                                     "is registered or any plan collects tax isn't known.")
+    elif read != "ok":
+        verdict, first = "unknown", ("Couldn't check Stripe just now (it didn't answer), so whether any state is "
+                                     "registered or any plan collects tax isn't known. Refresh in a minute.")
+    elif regs:
+        verdict = "registered"
+        first = (f"Stripe Tax is registered in {_states(regs)}, so tax is worked out for customers there; "
+                 f"{of} plan subscriptions have automatic tax on. That state's returns are due on its own "
+                 "schedule: check them with your accountant.")
+    elif auto:
+        verdict = "collecting"
+        first = (f"No state registrations, yet {of} plan subscriptions have automatic tax on. Without a "
+                 "registration Stripe charges no tax, so nothing is collected; turn it off or register on purpose.")
+    else:
+        verdict = "clear"
+        first = ("Stripe Tax " + ("is set up on the account but " if v.get("status") == "active" else "")
+                 + "has no state registrations, and no plan subscription collects tax: no sales tax is charged. "
+                 "Nothing to switch on until a state's line is in sight.")
+    return {"verdict": verdict, "answer": [first, *SALES_TAX["law"]]}
 
 
 # ─── Stripe Tax (GETs only) ─────────────────────────────────────────────
@@ -177,13 +218,16 @@ def suggest(landed_cents: int, bills_cents: int, tax_pct: float) -> Tuple[int, i
 
 
 def quarter_out(due: date, today: date, read: str, landed_so_far: Optional[int],
-                landed_month: int, bills_month: int, tax_pct: float) -> Dict[str, Any]:
+                landed_month: int, bills_month: int, tax_pct: float,
+                income_read: bool = True) -> Dict[str, Any]:
     start, end = quarter_for(due)
     elapsed = months_between(start, min(max(today, start), end))
     ahead = months_between(max(today, start), end) if today < end else 0.0
     projected = ahead > 0
     landed: Optional[int]
-    if start >= today:
+    if projected and not income_read:
+        landed = None                                       # the rest can't be projected: never "$0"
+    elif start >= today:
         landed = int(round(landed_month * ahead))           # not begun: all projected
     elif read == "ok" and landed_so_far is not None:
         landed = landed_so_far + int(round(landed_month * ahead))
@@ -238,6 +282,7 @@ async def taxes(refresh: bool = Query(False)):
     today = pm._today(now)
     summary = await pm.summary(refresh=refresh)
     income_full = await pm.income() or {}
+    income_read = not summary["income"].get("live_error")
     mrr = int(summary["income"]["mrr_cents"]) + int(income_full.get("own_cents") or 0)
     churches = int(summary["income"]["paying"]) + int(income_full.get("own_paying") or 0)
     landed_month = max(0, mrr - int(round(mrr * pm.CARD_FEE_PCT / 100)) - churches * pm.CARD_FEE_FIXED_CENTS)
@@ -259,9 +304,11 @@ async def taxes(refresh: bool = Query(False)):
     quarters = []
     for d in dues:
         state, so_far = reads.get(d, ("projected", None))
-        quarters.append(quarter_out(d, today, state, so_far, landed_month, bills_month, tax_pct))
+        quarters.append(quarter_out(d, today, state, so_far, landed_month, bills_month, tax_pct, income_read))
     return {"ok": True, "as_of": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "stripe_tax": {"read": tax_state, **(tax_value or {})},
-            "sales_tax": SALES_TAX,
+            "sales_tax": {**{k: SALES_TAX[k] for k in ("watch_states", "threshold_cents", "as_of")},
+                          **sales_tax_answer(tax_state, tax_value)},
+            "income_read": income_read,
             "last": quarters[0], "upcoming": quarters[1:],
             "month": {"landed_cents": landed_month, "bills_cents": bills_month, "tax_pct": tax_pct}}

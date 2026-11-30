@@ -4,7 +4,12 @@ The short answer for Kevin. Mission Control → Money → Taxes shows the same
 answer next to what Stripe says live. Not tax advice: take it to the
 accountant.
 
-## What Stripe says (read 2026-11-30, GETs only)
+## What Stripe said (read 2026-11-30, GETs only)
+
+Mission Control reads this again on every visit and builds its first line
+from that read: "couldn't check" when Stripe doesn't answer, the states
+when a registration exists. What follows is the 2026-11-30 read.
+
 
 - **Stripe Tax settings: active.** Head office: Michigan. Default product
   tax code: `txcd_10000000` (electronically supplied services).
