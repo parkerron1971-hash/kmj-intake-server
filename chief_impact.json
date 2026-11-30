@@ -136,6 +136,8 @@
   "POST /planning/fill": "fill_serving_spots",
   "POST /planning/offer": "offer_serving_spot",
   "POST /planning/unfill": "take_back_serving_ask",
+  "POST /sermons/{business_id}/picture": "set_sermon_picture",
+  "POST /sermons/{business_id}/picture/remove": "set_sermon_picture",
   "POST /sms/send": "send_sms",
   "POST /sms/session-reminder": [
    "send_invoice",
@@ -175,6 +177,7 @@
   "PUT /church/map/settings": "apply_map_change",
   "PUT /church/sheet": "move_duty",
   "PUT /offers/{business_id}/referral": "set_refer_a_friend",
+  "PUT /sermons/{business_id}/series/{series_id}/current": "set_current_series",
   "PUT /worship/services/{service_id}/live-ok": "open_sunday_live_changes",
   "PUT /worship/team/{member_id}": [
    "give_sunday_role",

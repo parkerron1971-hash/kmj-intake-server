@@ -36,6 +36,9 @@ Backend (`kmj-intake-server`):
 - Storage + copies: `church_storage.py`, `church_storage_router.py`
   (`/church/storage`, `DELETE /church/storage/recordings/{session_id}`),
   `recording_copy.py` (scheduler `copy_tick`, every 2 min).
+- Sermon pictures: `sermon_pictures.py` (`/sermons/{business_id}/pictures`, `/picture`,
+  `/picture/remove`, `/series/{id}/current`; a series' cover, a sermon's own picture, the current
+  series), `chief_sermon_pictures.py` (Chief's three verbs). `SERMON_PICTURES` off | owner | on.
 - Clips: `service_clips.py`, `clip_finder.py`, `clip_covers.py` and
   `clip_posting.py` (both under `/media-library`), `media_library.py`,
   `media_library_router.py`, `clipper_worker/` (separate Railway service;

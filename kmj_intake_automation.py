@@ -517,6 +517,11 @@ app.include_router(church_money_ticks_router)
 # Sermons from ChurchSavvy, for the team's Media part (no seat needed).
 from worship_sermons import router as worship_sermons_router
 app.include_router(worship_sermons_router)
+# A cover for a series, a picture for a sermon (mission M-13): /sermons/{business_id}/pictures and the
+# three writes, for a signed-in login. SERMON_PICTURES=off|owner|on (default owner). BEFORE
+# public_site_router, whose /sermons pages are served by host, never under a business id.
+from sermon_pictures import router as sermon_pictures_router
+app.include_router(sermon_pictures_router)
 # ChurchSavvy Planning: Sunday teams and who serves when.
 # SUNDAY_PLANNING=off|owner|on (default owner) until Kevin turns it on.
 from sunday_planning import router as sunday_planning_router
