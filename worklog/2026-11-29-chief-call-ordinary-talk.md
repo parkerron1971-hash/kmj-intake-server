@@ -10,13 +10,13 @@ left_undone:
   - "Check each sentence as it is written, past the first two, and skip one that fails instead of holding the rest (the 5-6 s wait at the end of every turn). The big one; needs its own design."
   - "Give the writer the same list of actions the checker uses, so it stops offering what will be cut."
   - "A phrase quoted back from the caller ('\"Rows and alleys\" could be a few different things') is still held: the early check has no way to know the capital is the caller's own word."
-  - "Not measured live (no paid run): draft length and time to first words are read from Kevin's next call (`reply review input ... draft_chars=`, `reply review kept N of M characters`, `[voice flow] first_answer_text_ms`)."
+  - "Time to first words on a real call is still to be read from Kevin's next call (`reply review kept N of M characters`, `[voice flow] first_answer_text_ms`); the offline replay of the three failed calls is in kai/reviews/chief-progress.md."
   - "Chief's drafts are not stored, so a cut can only be read from the log lines; the call-3 cases here are rebuilt from the saved replies."
 decisions:
   - "No 40% floor on the clean-up and no added line. A floor turns a short true answer into 'couldn't confirm'; Kevin wants neither. What goes out is whole sentences with nothing left pointing at a cut one, however short."
   - "The opener list is narrow on purpose: words of ordinary talk only. Number words, how-many words ('Most', 'Everyone') and 'We've' stay read as names, because that is what holds the claim they open for the reviewer. Only what is said early skips them; the whole-reply fast lane is untouched."
   - "A bare list label goes with its cut heading; a list item that is a sentence of its own stays (test_business_faq)."
-  - "The length check is the same discretion rule (M-9 step 2, not a fixed cap), repeated as the last line of the call's block under CHIEF_FLOW. Off, the block is byte-identical."
+  - "No length line. I built one (the discretion rule again, as the last line of the call's block) and measured it live on 2026-11-30, 15 cases on a fictional church: 819 words in all without it, 890 with it; replies over four sentences 6 without, 5 with. Not clearly better, so it was taken out before the merge. Short answers on a call are still unsolved."
 related: [2026-11-29-chief-cut-not-withhold.md, 2026-11-29-chief-log-refused-sentence.md, 2026-11-29-chief-call-what-can-you-do.md, 2026-11-28-chief-flow-conversation-cues.md]
 ---
 Kevin's third test call (2026-11-29, 10:10-10:14 UTC, four turns, on the code with #2153-#2156 and before
@@ -50,10 +50,8 @@ What changed:
 4. `reply review kept N of M characters after the cuts` is logged, because the cut count alone hid 215 of 1,168.
 5. `_stitch_after_stream`: when the check cut a sentence before one that was already said, the reply on file
    no longer repeats what was said.
-6. `chief_conversation_cues._LAST_CHECK`: the call's block under CHIEF_FLOW ends with the length check.
 
-Checks: `__tests__/test_chief_call_ordinary_talk.py` (29, the call's sentences rebuilt), one line of
-`test_chief_conversation_cues.py` updated for the new last line, and the 107 test files that touch the answer
+Checks: `__tests__/test_chief_call_ordinary_talk.py` (28, the call's sentences rebuilt), and the 107 test files that touch the answer
 check (2,398 passed, two workers).
 
-Chief impact: prompt updated (the call's delivery block under CHIEF_FLOW) and the answer check; no new verb.
+Chief impact: the answer check only; no prompt change and no new verb.

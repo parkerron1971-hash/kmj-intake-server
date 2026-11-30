@@ -19,7 +19,6 @@ Pins:
   * what a cut leaves pointing at nothing goes with it: the lead-in, the list under a cut heading, the "Or";
     an "And"/"But" loses only that word; a sentence that says work was done is never dropped this way
   * the reply on file never repeats a sentence that was already said
-  * the call's delivery block under CHIEF_FLOW ends with the length check; off, the block is today's
 """
 from __future__ import annotations
 
@@ -33,8 +32,6 @@ if ROOT not in sys.path:
 
 import pytest  # noqa: E402
 
-import chief_conversation_cues as cues  # noqa: E402
-import chief_models  # noqa: E402
 import chief_of_staff as chief  # noqa: E402
 import chief_truth as truth  # noqa: E402
 
@@ -246,15 +243,3 @@ def test_a_reply_that_continues_what_was_said_is_untouched():
     assert chief._stitch_after_stream(said, final) == final
     assert chief._stitch_after_stream(said, "A different answer altogether.") \
         == "Partly, yes.\n\nA different answer altogether."
-
-
-# ── the call's length check ──────────────────────────────────────────────────────────────────────────
-
-def test_the_flow_block_ends_with_the_length_check_and_today_s_block_is_untouched():
-    flow = cues.VOICE_DELIVERY_BLOCK_FLOW
-    assert flow.endswith(cues._LAST_CHECK) and flow.count(cues._LAST_CHECK) == 1
-    assert "more than four sentences" in cues._LAST_CHECK and "Want the rest?" in cues._LAST_CHECK
-    # Discretion, not a cap (M-9 step 2): a walkthrough they asked for still runs.
-    assert "walkthrough they asked for" in cues._LAST_CHECK
-    assert cues._LAST_CHECK not in chief_models.VOICE_DELIVERY_BLOCK
-    assert "Keep it under ~110 words" in chief_models.VOICE_DELIVERY_BLOCK

@@ -66,9 +66,7 @@ def test_the_call_trades_its_fixed_length_for_discretion_and_nothing_else():
     assert "110 words" in chief_models.VOICE_DELIVERY_BLOCK and "110 words" not in flow
     assert "a yes or no gets a sentence" in flow and "Want the rest?" in flow
     rest_today = chief_models.VOICE_DELIVERY_BLOCK.replace(cues._FIXED_LENGTH, "")
-    # Discretion in place of the fixed length, and the same rule once more as the block's last line
-    # (Kevin's third call, 2026-11-29: test_chief_call_ordinary_talk). Nothing else differs.
-    assert flow.replace(cues._DISCRETION, "") == rest_today + cues._LAST_CHECK
+    assert flow.replace(cues._DISCRETION, "") == rest_today
     assert "No markdown, no bullet lists" in flow
 
 
