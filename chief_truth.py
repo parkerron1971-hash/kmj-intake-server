@@ -370,7 +370,7 @@ def _reads_as_ability(text_, reply):
             at = flat.find(want)
             if at < 0:
                 continue
-            if _DONE_CLAIM.search(_asserted_text(sentence)) or has_completion_claim(sentence):
+            if _DONE_CLAIM.search(_work_text(_asserted_text(sentence))) or has_completion_claim(sentence):
                 return False
             for m in _OWN_ABILITY.finditer(flat):
                 if m.end() <= at and not re.search(r'[;—–]| - ', flat[m.end():at]):
@@ -383,7 +383,7 @@ def _reads_as_ability(text_, reply):
         while j >= 0 and (_LIST_ITEM.match(lines[j]) or not lines[j].strip()):
             j -= 1
         lead = lines[j].strip() if j >= 0 else ''
-        if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_asserted_text(lead)):
+        if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_work_text(_asserted_text(lead))):
             return True
     return _follows_an_offer(want, reply)
 
@@ -413,13 +413,13 @@ def _follows_an_offer(want, reply):
         body = _LIST_ITEM.sub('', sentence).strip()
         words = body.split()
         rest = ' '.join(words[1:]) if words and words[0].lower().strip(",'’") in _FOLLOW_ON_OPENERS else body
-        if (_DONE_CLAIM.search(_asserted_text(body)) or has_completion_claim(body) or _FOLLOW_ON_PAST.search(body)
+        if (_DONE_CLAIM.search(_work_text(_asserted_text(body))) or has_completion_claim(body) or _FOLLOW_ON_PAST.search(body)
                 or _STATE_CLAIM.search(body) or _STANDING_CLAIM.search(body) or _ABSENCE.search(body)
                 or _numbers(body) or _FOLLOW_ON_COUNT.search(body) or _fast_lane_names(rest)
                 or _weather_assertions(body)
                 or _OWN_ABILITY.search(body)):
             return False    # Chief's own "I can" in it is read by the sentence rule above, never here
-        return any(_OWN_ABILITY.search(s) and not _DONE_CLAIM.search(_asserted_text(s)) for s in sentences[:i])
+        return any(_OWN_ABILITY.search(s) and not _DONE_CLAIM.search(_work_text(_asserted_text(s))) for s in sentences[:i])
     return False
 
 
@@ -1131,6 +1131,15 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
                 continue
             if claim['kind'] == 'action' and (is_owner_instruction(text_) or is_invitation(text_)):
                 continue
+            # "If you tell me who should lead it, I can set them as the lead": an offer, filed as an action.
+            # With no write receipt it withheld the whole greeters answer (Kevin's fifth call, 2026-11-30).
+            # An ability or an offer that states nothing done is a claim about what Chief CAN do: held to
+            # the list of actions like any other, never to a receipt.
+            # Only when the reviewer itself pointed at the list of actions for it; "Now I can actually see it"
+            # and "Which invoice should I text?" with no such citation keep the action rule.
+            if claim['kind'] == 'action' and sid == 'system:chief_actions' and not _says_done(text_) \
+                    and _reads_as_ability(text_, reply):
+                claim = {**claim, 'kind': 'fact'}
             if (isinstance(gap, str) and gap.strip()) or not (isinstance(sid, str) and sid.strip()) \
                     or not (isinstance(quote, str) and quote.strip()):
                 why = gap.strip()[:120] if isinstance(gap, str) and gap.strip() else 'no source'
@@ -2573,8 +2582,13 @@ def _says_done(text):
     t = text or ''
     if has_completion_claim(t):
         return True
-    return any(_DONE_CLAIM.search(_SAID_UNCLEARLY.sub(' ', _asserted_text(c))) and not is_non_execution_claim(c)
-               for c in _CLAUSE.split(t) if c and c.strip())
+    for sentence in re.split(r'(?<=[.!?])\s+|\n+', t):
+        history = _dated_history(sentence)
+        for c in _CLAUSE.split(sentence):
+            if c and c.strip() and _DONE_CLAIM.search(_work_text(_asserted_text(c), history=history)) \
+                    and not is_non_execution_claim(c):
+                return True
+    return False
 
 
 # "... than what I said earlier, which got muddled.": how an earlier answer came out, not a change to
@@ -2583,6 +2597,57 @@ def _says_done(text):
 _SAID_UNCLEARLY = re.compile(
     r"\b(?:got|was|were|came out)\s+(?:a (?:bit|little)\s+)?(?:muddled|garbled|jumbled|tangled|confused|mixed up)\b",
     re.I)
+# Words that read as work done and are not (Kevin's fifth call, 2026-11-30: four first sentences held, and
+# one whole answer withheld and ended on "I couldn't confirm the rest of that").
+#
+# "I can put people into leadership.", "If you tell me who should lead it, I can set them as the lead": "put",
+# "set" and "let" are their own past tense, so the past-tense reading took an ability for a receipt. After a
+# modal, "to", "I'll" or a habit word the verb is its base form. "I set it" and "I just put her on" still count.
+_BASE_FORM = re.compile(
+    r"\b((?:can|could|will|would|shall|should|may|might|must|to|do|does|don['’]t|doesn['’]t|won['’]t|can['’]t|"
+    r"cannot|couldn['’]t|wouldn['’]t|shouldn['’]t|(?:i|we|you|they|she|he|it)['’](?:ll|d)|let me|let['’]s|"
+    r"always|usually|normally|typically|never)\s+(?:(?:also|then|just|only|still|even|simply|\w+ly)\s+)?)"
+    r"(?:put|set up|set|let)\b", re.I)
+# "Here's what I did get.": "did" before a verb of seeing, hearing or saying is emphasis, not work.
+# "I did send it" and a bare "I did." still count.
+_DID_NOTICE = re.compile(
+    r"\b((?:i|we)\s+)did(\s+(?:get|see|find|notice|say|mention|hear|catch|check|look|read|mean|think|want|"
+    r"have|know|learn|miss)\b)", re.I)
+# "Until they do, I'll say they were asked, never that they lead it.": what Chief WILL say, not what happened.
+_WILL_SAY = re.compile(
+    r"\b((?:i|we)(?:['’]ll|['’]d|\s+will|\s+would|\s+always|\s+only|\s+never)\s+(?:(?:just|only|always)\s+)?"
+    r"(?:say|tell you|report|call (?:it|them|that)))\b[^,;:.!?]*", re.I)
+# "On November 28th, the This Sunday page got rebuilt to read top to bottom": a dated change to the system,
+# read from the What's New list. A date that is not now and no first person make it history to check as a
+# fact, never Chief's own work. "The invoice was sent" with no date, and anything "I" did, still count.
+_PAST_DATE = re.compile(
+    r"\b(?:on\s+(?:the\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}"
+    r"|\d{1,2}(?:st|nd|rd|th))"
+    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?"
+    r"|last\s+(?:week|month|year)|earlier this (?:week|month|year)"
+    r"|(?:a few|a couple of|several|two|three|four|five|six|\d+)\s+(?:days|weeks|months)\s+ago)\b", re.I)
+_PASSIVE_DONE = re.compile(
+    r"\b(?:was|were|got|has been|have been|had been)\s+(?:\w+ly\s+)?"
+    r"(?:\w+ed|sent|made|set|paid|built|rebuilt|done)\b(?:\s+up\b)?", re.I)
+
+
+def _dated_history(sentence):
+    """Is this sentence a dated, third-person account of something that happened before now?"""
+    s = sentence or ''
+    return bool(_PAST_DATE.search(s)) and not _FIRST_PERSON.search(s)
+
+
+def _work_text(text, *, history=False):
+    """`text` with the words that only LOOK like work done set aside, for _DONE_CLAIM to read."""
+    t = _SAID_UNCLEARLY.sub(' ', text or '')
+    t = _BASE_FORM.sub(r'\1arrange', t)
+    t = _DID_NOTICE.sub(r'\1do\2', t)
+    t = _WILL_SAY.sub(r'\1 so', t)
+    if history:
+        t = _PASSIVE_DONE.sub(' ', t)
+    return t
+
+
 # Capitalised words that are not names: sentence openers, days, months,
 # the assistant's own title. Any other capitalised word is treated as a
 # name and must be in the same record as the sentence's figures.
@@ -2924,7 +2989,8 @@ class _SentenceProver:
         if re.search(r'\[\s*ACTION', sentence, re.I) or not self.link_ok(sentence):
             return False, None
         if has_completion_claim(sentence) or _DONE_CLAIM.search(
-                _SAID_UNCLEARLY.sub(' ', _asserted_text(sentence)) if stream else _asserted_text(sentence)):
+                _work_text(_asserted_text(sentence), history=_dated_history(sentence)) if stream
+                else _asserted_text(sentence)):
             return False, None
         if _weather_assertions(sentence):
             return False, None  # external current state needs the citation reviewer
