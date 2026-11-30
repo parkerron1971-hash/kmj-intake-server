@@ -39,12 +39,14 @@ Handlers return `result` AND `label` per the house contract.
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any, Dict, List, Optional
 
 import church_reads
 
 SECTIONS = ("overview", "first_time", "groups", "attendance", "care", "leaders", "shepherding")
 _CARE_ROLES = {"owner", "admin", "manager"}
+LEADERS_RESULT_BUDGET = 5400    # the leaders read's JSON stays under chief_tool_loop.MAX_RESULT_CHARS (6000)
 
 
 def _fail(action_type: str, msg: str) -> Dict[str, Any]:
@@ -145,11 +147,21 @@ async def handle_church_people(client, biz, action) -> Dict[str, Any]:
                               "Say so plainly; do not guess who leads what.",
                     "label": "Leaders & roles are owner or manager only", "nav": None}
         import church_roles
-        got = await asyncio.to_thread(church_roles.chief_lines, biz)
-        if got is None:
-            return _fail("church_people", "the church's roles couldn't be read right now")
-        return {"type": "church_people", "section": "leaders", "result": "\n".join(got),
-                "label": "Leaders & roles"}
+        # One lookup's result is cut in half past chief_tool_loop.MAX_RESULT_CHARS (6,000), and the half
+        # that went was the end. Kevin's sixth test call, 2026-11-30: this read was 7,013 characters at
+        # his church, so Chief said "the leaders lookup came back cut off" and could not say whether the
+        # greeters had a leader. It fits itself now: whole, then with each definition's first sentence,
+        # then with none, and it says which.
+        out: Dict[str, Any] = {}
+        for definitions in ("full", "first", "none"):
+            got = await asyncio.to_thread(lambda d=definitions: church_roles.chief_lines(biz, definitions=d))
+            if got is None:
+                return _fail("church_people", "the church's roles couldn't be read right now")
+            out = {"type": "church_people", "section": "leaders", "result": "\n".join(got),
+                   "label": "Leaders & roles"}
+            if len(json.dumps(out, default=str)) <= LEADERS_RESULT_BUDGET:
+                break
+        return out
 
     if section == "shepherding":
         role = await asyncio.to_thread(_caller_role, business_id)

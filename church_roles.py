@@ -1171,10 +1171,23 @@ def library(business: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 # ─── What Chief reads ─────────────────────────────────────────────────
 
-def chief_lines(business: Dict[str, Any]) -> Optional[List[str]]:
-    """The roles as Chief reads them: each title, its job, who holds it,
-    who it answers to, what it is handed, and its definition. Names of
-    leaders only; never a prayer request, a card's answers or giving."""
+def _first_sentence(text: str) -> str:
+    text = " ".join(str(text or "").split())
+    cut = re.search(r"(?<=[.!?])\s", text)
+    return text[:cut.start()] if cut else text
+
+
+def chief_lines(business: Dict[str, Any], *, definitions: str = "full") -> Optional[List[str]]:
+    """The roles as Chief reads them: which teams have a leader, then each
+    title, its job, who holds it, who it answers to, what it is handed, and
+    its definition. Names of leaders only; never a prayer request, a card's
+    answers or giving.
+
+    `definitions`: "full", "first" (each definition's first sentence) or
+    "none". The caller (chief_church_actions) steps down until the whole
+    read fits one lookup's limit; a read cut in half by that limit lost the
+    teams line, and Chief could not say whether the greeters had a leader
+    (Kevin's sixth test call, 2026-11-30)."""
     import church_follow_up as cfu
     biz = str(business["id"])
     # A read: it never fills the library (that happens when the office
@@ -1201,8 +1214,14 @@ def chief_lines(business: Dict[str, Any]) -> Optional[List[str]]:
     tkey = st.get("church_type") or "nondenom"
     ids = {d["id"]: d for d in all_defs}
     lines = [f"Church type: {TYPES.get(tkey, TYPES['nondenom'])['label']}"
-             + (" (Chief's guess; the owner hasn't confirmed it)" if st.get("set_by") != "owner" else "") + ".",
-             "Roles (each is the church's title on a job; a late step goes to the role it answers to, then one more step up):"]
+             + (" (Chief's guess; the owner hasn't confirmed it)" if st.get("set_by") != "owner" else "") + "."]
+    # Who leads which team comes first: it is the answer most often asked for, and the first thing a
+    # short read must still carry.
+    led = {h["scope"].casefold() for h in holders if h["role"] == "team_leader" and h["status"] == "active" and h.get("scope")}
+    if team_names:
+        lines.append("Teams (from the Serve with us card): " + "; ".join(
+            f"{t} ({'has a leader' if t.casefold() in led else 'no leader: sign-ups go up the chain'})" for t in team_names))
+    lines.append("Roles (each is the church's title on a job; a late step goes to the role it answers to, then one more step up):")
     for d in all_defs:
         mine = [h for h in holders if h["role"] == d["key"]]
         lead = [h["name"] + (f" ({h['scope']})" if h.get("scope") else "") for h in mine if h["status"] == "active"]
@@ -1215,11 +1234,13 @@ def chief_lines(business: Dict[str, Any]) -> Optional[List[str]]:
                      + (f"; answers to {up['title']}" if up else "")
                      + (f"; teams under it: {', '.join(d['oversees_teams'])}" if d.get("oversees_teams") else "")
                      + f". Handed: {gets}." + (f" {church_map.says(m, d)}." if m else "")
-                     + f" Definition: {d.get('definition') or ''}")
-    led = {h["scope"].casefold() for h in holders if h["role"] == "team_leader" and h["status"] == "active" and h.get("scope")}
-    if team_names:
-        lines.append("Teams (from the Serve with us card): " + "; ".join(
-            f"{t} ({'has a leader' if t.casefold() in led else 'no leader: sign-ups go up the chain'})" for t in team_names))
+                     + (f" Definition: {d.get('definition') or ''}" if definitions == "full" else
+                        f" Definition, in short: {_first_sentence(d.get('definition'))}"
+                        if definitions == "first" and d.get("definition") else ""))
+    if definitions != "full":
+        lines.append("The roles' definitions are " + ("shortened to their first sentence" if definitions == "first"
+                                                       else "left out") + " here so the whole list fits one read; "
+                     "the full wording is on Operate → Leaders & roles.")
     lines.append("Prayer requests reach a member who leads only when the person agreed to share them with the "
                  "prayer team; requests kept for the pastors, and anything about someone in danger, abuse or a "
                  "death, stay with the pastor. Never repeat a prayer request's words.")
