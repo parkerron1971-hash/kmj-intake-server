@@ -2536,13 +2536,28 @@ def _invoice_summary_lines(rows: List[Dict[str, Any]]) -> List[str]:
 
 
 async def _gather_context(client: httpx.AsyncClient, biz_id: str,
-                          query_text: Optional[str] = None) -> Dict[str, Any]:
+                          query_text: Optional[str] = None, *, on_a_call: bool = False) -> Dict[str, Any]:
     """Pull a fresh snapshot of the business state in parallel.
 
     query_text (the incoming message) enables SEMANTIC memory recall:
     the memories most related in MEANING to what was just said are
     unioned into the candidate pool before the importance/recency blend,
-    so an old low-importance-but-relevant memory still surfaces."""
+    so an old low-importance-but-relevant memory still surfaces.
+
+    on_a_call (chief_context_keep): the prose blocks that depend only on
+    which business is asking are kept for 90 s on this replica and dropped
+    on any change, and the memory recall by meaning gets 0.8 s to answer.
+    Every record (people, schedule, queue, invoices, messages) is still
+    read fresh."""
+    import chief_context_keep as _keep
+    _keep_on = bool(on_a_call) and _keep.on()
+    _keep_tally: Dict[str, int] = {}
+
+    def _block(name, fn, *args):
+        """A block read in a worker thread; on a call, kept."""
+        if not _keep_on:
+            return asyncio.to_thread(fn, *args)
+        return _keep.kept(biz_id, name, lambda: asyncio.to_thread(fn, *args), tally=_keep_tally)
     now = datetime.now(timezone.utc)
     in_7d = _ts(now + timedelta(days=7))
     # Insight rows go stale and STAY stale. Until 2026-08-23 the GROW →
@@ -2742,37 +2757,49 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
     # was already prewarmed. Everything below needs only biz_id, so it
     # starts NOW and overlaps wave 1; only the owner-keyed blocks wait
     # for the business row. Each keeps its fail-open fallback.
+    def _business_profile_raw():
+        return business_profile_agent.get_profile(biz_id, empty_if_missing=True)
+
+    def _semantic():
+        # The memory recall by meaning: an embedding and a search on every message. On a call it gets
+        # SEMANTIC_WAIT_S; late, the turn goes on without the meaning-matched extras (the memories by
+        # importance and recency are in the primary reads, as always).
+        if not query_text:
+            return _const([])
+        read = lambda: _soft(asyncio.to_thread(_lazy_sync, "chief_memory_semantic",  # noqa: E731
+                                               "match", biz_id, query_text), [])
+        return _keep.within(read, _keep.SEMANTIC_WAIT_S, [], tally=_keep_tally) if _keep_on else read()
+
     early = [asyncio.ensure_future(a) for a in (
-        _soft(foundation_agent.chief_context_block(biz_id), ""),
-        _soft(asyncio.to_thread(bp_chief_context_block, biz_id), ""),
+        _soft(_keep.kept(biz_id, "foundation", lambda: foundation_agent.chief_context_block(biz_id),
+                         tally=_keep_tally)
+              if _keep_on else foundation_agent.chief_context_block(biz_id), ""),
+        _soft(_block("business_profile_block", bp_chief_context_block, biz_id), ""),
         # LGS Phase 2/4 — maturity + growth objectives fold into the
         # business-profile block after the wave (single carrier).
-        _soft(asyncio.to_thread(_lazy_sync, "maturity_engine",
-                                "maturity_context_block", biz_id), ""),
-        _soft(asyncio.to_thread(_lazy_sync, "growth_objective_agent",
-                                "growth_context_block", biz_id), ""),
+        _soft(_block("maturity", _lazy_sync, "maturity_engine",
+                     "maturity_context_block", biz_id), ""),
+        _soft(_block("growth", _lazy_sync, "growth_objective_agent",
+                     "growth_context_block", biz_id), ""),
         # Raw profile row — the JIT capture detector reads
         # proactive_capture_enabled and brand_voice from it. No row yet is
         # {}, an answer; only a failed read is None, and "unavailable".
-        _soft(asyncio.to_thread(business_profile_agent.get_profile, biz_id,
-                                empty_if_missing=True), {}),
-        _soft(asyncio.to_thread(brand_engine_chief_context_block, biz_id), ""),
+        _soft(_block("business_profile_raw", _business_profile_raw), {}),
+        _soft(_block("brand", brand_engine_chief_context_block, biz_id), ""),
         # Standing playbook (2026-07-13) — the distilled per-business brief.
-        _soft(asyncio.to_thread(_lazy_sync, "chief_playbook",
-                                "context_block", biz_id), ""),
-        _soft(asyncio.to_thread(_lazy_sync, "chief_memory_semantic",
-                                "match", biz_id, query_text)
-              if query_text else _const([]), []),
+        _soft(_block("playbook", _lazy_sync, "chief_playbook",
+                     "context_block", biz_id), ""),
+        _semantic(),
         # The map behind a business built from an idea (2026-09-06) —
         # forms still to create + the site brief, for the turns after
         # the practitioner accepts the module cards.
-        _soft(asyncio.to_thread(_lazy_sync, "business_blueprint",
-                                "context_block", biz_id), ""),
+        _soft(_block("blueprint", _lazy_sync, "business_blueprint",
+                     "context_block", biz_id), ""),
         # Counts use PostgREST's exact aggregate, independently of sampled rows.
         _sb_count(client, f'/contacts?business_id=eq.{biz_id}&select=id'),
         # Every door the site can open, live or not, and what each needs
         # (site_doors, 2026-10-04): Chief connects them to the site.
-        _soft(asyncio.to_thread(_lazy_sync, "site_doors", "site_doors", biz_id), []),
+        _soft(_block("site_doors", _lazy_sync, "site_doors", "site_doors", biz_id), []),
         # Every draft waiting in Approvals (welcome note aside), and what
         # kind each is. The queue read stops at 10 rows: a salon with 40
         # check-ins waiting was told "the 10 check-in drafts", the answer
@@ -2794,14 +2821,16 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         owner_id = (scoped_business[0] if scoped_business else {}).get("owner_id")
         if not owner_id:
             return "", {}, ""
+        def _practitioner_profile_raw():
+            return practitioner_profile_agent.get_profile(owner_id, empty_if_missing=True)
+
         return await asyncio.gather(
-            _soft(asyncio.to_thread(pp_chief_context_block, owner_id), ""),
+            _soft(_block(("owner", owner_id, "practitioner_block"), pp_chief_context_block, owner_id), ""),
             # A practitioner who signed up today has no profile row: {}, not a
             # failed read (2026-09-26: every day-one prompt said a context
             # source was unavailable).
-            _soft(asyncio.to_thread(practitioner_profile_agent.get_profile, owner_id,
-                                    empty_if_missing=True), {}),
-            _soft(asyncio.to_thread(voice_chief_context_block, owner_id), ""),
+            _soft(_block(("owner", owner_id, "practitioner_raw"), _practitioner_profile_raw), {}),
+            _soft(_block(("owner", owner_id, "voice_block"), voice_chief_context_block, owner_id), ""),
         )
 
     async def _module_counts():
@@ -3039,6 +3068,13 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
     _ctx["invoice_summary"] = _invoice_summary_lines(_ctx["open_invoices"])
     # Named where Chief and the answer check both read data quality.
     _ctx["context_quality"]["complete_lists"] = complete_lists(_ctx)
+    if _keep_on:
+        # One line a call turn, so the next call shows how often a block was kept and whether the recall
+        # by meaning made its deadline (and how long it takes in production).
+        logger.info("[chief context keep] kept=%d read=%d recall=%s",
+                    _keep_tally.get("kept", 0), _keep_tally.get("read", 0),
+                    "late" if _keep_tally.get("recall_late") else
+                    ("%dms" % _keep_tally["recall_ms"] if "recall_ms" in _keep_tally else "none"))
     return _ctx
 
 
@@ -13872,6 +13908,16 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
     }
 
 
+def _drop_kept_context(biz) -> None:
+    """Something is about to change for this business: a call's kept context blocks are read again next
+    turn (chief_context_keep). Before the action runs, and whatever comes of it."""
+    try:
+        import chief_context_keep
+        chief_context_keep.drop((biz or {}).get("id"))
+    except Exception:  # noqa: BLE001 - never costs the action
+        pass
+
+
 async def _execute_actions(client, biz, actions: List[Dict],
                            user_id: Optional[str] = None,
                            prior_results: Optional[List[Dict]] = None,
@@ -13936,9 +13982,11 @@ async def _execute_actions(client, biz, actions: List[Dict],
             import chief_call_turns as _call_turns
             if _registry.effect(atype or "") != _registry.READ:
                 _call_turns.note_change()
+                _drop_kept_context(biz)
         except Exception:  # noqa: BLE001 — can't tell what it does: treat it as a change
             import chief_call_turns as _call_turns
             _call_turns.note_change()
+            _drop_kept_context(biz)
         if atype == "submit_work_order" and turn_scope.get() and not worker_scope.get():
             # What this reply already did, so a plan's closing check can tell
             # a piece done here from a piece nobody did (2026-09-26, live).
@@ -16012,7 +16060,17 @@ async def chief_chat(
 
             # Gather global context + view-specific detail in parallel
             _turn_status("reading your business")
-            ctx_task = preparation.start(_gather_context(client, req.business_id, query_text=req.message))
+            # On a call with CHIEF_FLOW on, the context that does not depend on the message is not read
+            # again on every turn (chief_context_keep). Cannot tell: read everything, as before.
+            _on_a_call = False
+            try:
+                if chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice":
+                    import chief_flow as _flow_for_context
+                    _on_a_call = bool(await _flow_for_context.on_for_turn(req.business_id))
+            except Exception:  # noqa: BLE001
+                _on_a_call = False
+            ctx_task = preparation.start(_gather_context(client, req.business_id, query_text=req.message,
+                                                         on_a_call=_on_a_call))
             view_task = preparation.start(_fetch_view_detail(client, req.business_id, req.current_context))
             # Is this right? (church_map_asks): this login's lines, read alongside the context and done with it,
             # so their time is the context stage's (a church's only).
