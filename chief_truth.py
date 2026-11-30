@@ -14,7 +14,7 @@ import logging
 import os
 import asyncio
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from dataclasses import dataclass, field
 from typing import Any
@@ -271,6 +271,8 @@ A record saying 0 updates, no updates or no changes supports "nothing changed" a
 Counts, totals, sums, and oldest/newest/largest over the records of a cited source are
 arithmetic, kind fact, not estimates: cite that source and quote one of the figures; the
 check verifies the arithmetic against the whole cited source.
+system:calendar states today's date and the days ahead. Cite it for a date or a weekday
+worked out from today ("the Sunday after this one is December 13"), quoting its line.
 An invoice record with days_overdue above zero is past due / overdue. A record list that
 contains N entries supports "N <things>" for what the list is.
 A claim you cannot support is still listed: give it source_id "" and quote "" and a
@@ -1067,6 +1069,7 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
     # checked, so nothing can be cleared.
     model_says_unsupported = review['verdict'] != 'supported'
     prover = None   # built on first need: corroborates a figure a quote lacks
+    today = calendar_today(sources)
     if model_says_unsupported and not claims:
         return 'unsupported', [], 'reviewer verdict unsupported, nothing cited'
     try:
@@ -1088,6 +1091,17 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
                 return 'invalid', [], 'claim text is not in the draft'
             if claim['kind'] not in ('fact', 'action', 'estimate', 'reference'):
                 return 'invalid', [], 'unknown claim kind'
+            # A day named with its date is held to the calendar itself, whatever the reviewer cited or
+            # could not find (date_verdict). A wrong one fails; a right one that says nothing else needs
+            # no record ("The Sunday after this one is December 13." was cut twice on Kevin's fifth call).
+            if today is not None and claim['kind'] != 'action':
+                said_on = date_verdict(_sentence_containing(reply, text_) or text_, today)
+                if said_on is False:
+                    return 'unsupported', [], _claim_fail('date does not match the calendar', text_)
+                if said_on and _only_a_date(text_):
+                    if CALENDAR_SOURCE in sources:
+                        cited.append(CALENDAR_SOURCE)
+                    continue
             # A public rule with nothing to cite ("the 990-N is for gross
             # receipts of $50,000 or less") is delivered labeled as general
             # knowledge. Held to the same bar as a business figure, every
@@ -1391,7 +1405,7 @@ ACTION_WITHOUT_RECEIPT = 'action claim without a write receipt'
 # A sentence the list of actions can't back is cut the same way, never the whole answer: Kevin's second call
 # (2026-11-29) lost "what can you do with roles" twice, 20 s each, over one sentence ("a capability supports
 # only what Chief can do" was not cuttable).
-_TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|"
+_TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|date does not match the calendar|"
                         r"cited source does not exist|a capability supports only what Chief can do|"
                         + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
                         re.S)
@@ -2168,6 +2182,158 @@ _ABSENCE = re.compile(
     re.I)
 
 
+CALENDAR_SOURCE = 'system:calendar'
+
+
+def _long_date(d):
+    return d.strftime('%A, %B ') + str(d.day) + d.strftime(', %Y')
+
+
+def calendar_facts(ctx, today=None):
+    """Today's date and the days ahead, in the business's own timezone, as lines the check can quote.
+
+    Kevin's fifth call (2026-11-30): "When is the Sunday after this one?" was asked twice, Chief wrote
+    "December 13" both times, and both checks cut it both times, because no record says "December 13". The
+    author is told today's date; the check was shown the same clock but nothing that says which date a
+    Sunday falls on, and a figure that is in no quote fails. A calendar is not a record of the business,
+    but it is a fact, and the server can state it without a model. One line a day, so a date and its
+    weekday are quoted together."""
+    try:
+        if today is None:
+            if not (ctx or {}).get('business'):
+                return ''               # not a turn of a business: no clock to read
+            import mailbox_policy
+            clock = mailbox_policy.email_clock(ctx or {})
+            today = date.fromisoformat(clock['date']) if clock.get('date') else datetime.now(clock['timezone']).date()
+    except Exception:  # noqa: BLE001 - no clock, no calendar; the check runs as before
+        return ''
+    day = lambda n: today + timedelta(days=n)
+    to_sunday = (6 - today.weekday()) % 7           # Monday is 0, Sunday is 6
+    lines = ['Today is %s.' % _long_date(today),
+             'Tomorrow is %s.' % _long_date(day(1)),
+             'Yesterday was %s.' % _long_date(day(-1))]
+    if to_sunday == 0:
+        lines.append('Today is a Sunday: this Sunday is today, %s.' % _long_date(today))
+        lines.append('Last Sunday, the Sunday before today, was %s.' % _long_date(day(-7)))
+    else:
+        lines.append('This Sunday, the coming Sunday, is %s.' % _long_date(day(to_sunday)))
+        lines.append('Last Sunday, the most recent Sunday, was %s.' % _long_date(day(to_sunday - 7)))
+    lines.append('The Sunday after this one, the following Sunday, is %s.' % _long_date(day(to_sunday + 7)))
+    lines.append('The Sunday after that is %s.' % _long_date(day(to_sunday + 14)))
+    lines.append('The Sunday after that one is %s.' % _long_date(day(to_sunday + 21)))
+    lines.append('The next 21 days, in order:')
+    lines.extend('%s.' % _long_date(day(n)) for n in range(2, 22))
+    return '\n'.join(lines)
+
+
+_CALENDAR_TODAY = re.compile(r"^Today is \w+, (\w+) (\d{1,2}), (\d{4})\.")
+_WEEKDAY_NUMBER = {'mon': 0, 'tue': 1, 'wed': 2, 'thu': 3, 'fri': 4, 'sat': 5, 'sun': 6}
+# One pass, left to right: a way of naming a day ("this Sunday", "tomorrow") or a written date
+# ("Sunday, December 13th", "the 13th"). The longer names come first: "the Sunday after this Sunday"
+# holds "this Sunday".
+_DAY_TOKEN = re.compile(
+    r"\b(?P<after_this>the sunday after (?:this one|this sunday|this coming sunday|this)|the following sunday)\b"
+    r"|\b(?P<after_that>the (?:sunday|one) after that(?: one)?)\b"
+    r"|\b(?P<this>(?:this|this coming|the coming|this upcoming|the upcoming)\s+sunday)\b"
+    r"|\b(?P<last>(?:last|this past|the past)\s+sunday)\b"
+    r"|\b(?P<today>today)\b|\b(?P<tomorrow>tomorrow)\b|\b(?P<yesterday>yesterday)\b"
+    r"|(?:\b(?P<wd>mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
+    r"(?:(?:the\s+)?(?P<mon>jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+"
+    r"(?P<day>\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(?P<year>\d{4}))?"
+    r"|the\s+(?P<dayonly>\d{1,2})(?:st|nd|rd|th)\b)", re.I)
+# What may sit between a day's name and its date for the two to be one statement: "is", "falls on", a comma.
+_DAY_LINK = re.compile(
+    r"^[\s,:(–—-]*(?:(?:which\s+)?(?:is|was|will be|would be|falls on|lands on|being)\s+)?(?:on\s+)?[\s,(]*$", re.I)
+
+
+def calendar_today(sources):
+    """The date the calendar source says today is, or None."""
+    m = _CALENDAR_TODAY.match(((sources or {}).get(CALENDAR_SOURCE) or {}).get('text') or '')
+    if not m:
+        return None
+    try:
+        return date(int(m.group(3)), _MONTHS[m.group(1)[:3].lower()], int(m.group(2)))
+    except (KeyError, ValueError):
+        return None
+
+
+def date_verdict(sentence, today):
+    """Does the sentence name a day and give its date, and do the two agree with the calendar?
+
+    True: at least one ("this Sunday is December 6", "tomorrow, December 1") and every one agrees.
+    False: one disagrees ("the Sunday after this one is December 14", "tomorrow is Wednesday, December
+    1"). None: nothing here to hold to a calendar; a date on its own ("Wednesday, September 24") may be
+    from any year. A calendar holds every number from 1 to 31, so a date is never proved by finding its
+    number: only by this."""
+    if today is None or not sentence:
+        return None
+    to_sunday = (6 - today.weekday()) % 7
+    expected = {'today': today, 'tomorrow': today + timedelta(days=1), 'yesterday': today - timedelta(days=1),
+                'this': today + timedelta(days=to_sunday), 'last': today + timedelta(days=to_sunday - 7),
+                'after_this': today + timedelta(days=to_sunday + 7)}
+    tokens, last = [], None
+    for m in _DAY_TOKEN.finditer(sentence):
+        kind = next((k for k in ('after_this', 'after_that', 'this', 'last', 'today', 'tomorrow', 'yesterday')
+                     if m.group(k)), None)
+        if kind == 'after_that':
+            when = None if last is None else last + timedelta(days=((6 - last.weekday()) % 7) or 7)
+        elif kind:
+            when = expected[kind]
+        else:
+            when = None
+            if m.group('mon'):
+                month, day = _MONTHS[m.group('mon')[:3].lower()], int(m.group('day'))
+                years = [int(m.group('year'))] if m.group('year') else [today.year - 1, today.year, today.year + 1]
+            else:
+                month, day, years = None, int(m.group('dayonly')), []
+            candidates = []
+            for year in years:
+                try:
+                    candidates.append(date(year, month, day))
+                except ValueError:
+                    pass
+            if month is None:           # "the 13th": the next day with that number
+                for n in range(0, 62):
+                    if (today + timedelta(days=n)).day == day:
+                        candidates.append(today + timedelta(days=n))
+                        break
+            if not candidates:
+                continue                # February 30: not a date this can place
+            when = min(candidates, key=lambda d: abs((d - today).days))
+        tokens.append((kind or 'date', when, m.start(), m.end(), m.group('wd')))
+        if when is not None:
+            last = when
+    agreed = 0
+    for (k1, d1, _s1, e1, wd1), (k2, d2, s2, _e2, wd2) in zip(tokens, tokens[1:]):
+        if (k1 == 'date') == (k2 == 'date') or d1 is None or d2 is None:
+            continue                    # two names or two dates side by side: not a statement of one
+        if not _DAY_LINK.match(sentence[e1:s2]):
+            continue
+        if d1 != d2:
+            return False
+        # The weekday is held only here, where the date is known to be this year's: a record from another
+        # year ("Wednesday, September 24") has its own weekday, and no year to work it out from.
+        wd = wd1 or wd2
+        if wd and _WEEKDAY_NUMBER[wd[:3].lower()] != d1.weekday():
+            return False
+        agreed += 1
+    return True if agreed else None
+
+
+_DATE_GLUE = frozenset("""
+a an and are as be but by date day days falls for from in is it its it's lands makes means of on one so that
+that's the then this to was week weeks which will would yes right okay ok sure well
+""".split())
+
+
+def _only_a_date(text):
+    """Is this text nothing but a day and its date ("so this Sunday is December 6, and the Sunday after that
+    is December 13")? Anything else in it ("nobody is serving this Sunday, December 6") is a claim about the
+    records, and the calendar proves none of that."""
+    rest = _DAY_TOKEN.sub(' ', text or '')
+    return not _numbers(rest) and not (_words(rest) - _DATE_GLUE)
+
+
 def evidence_for_review(ctx, view_detail, taken):
     turn = _turn.get()
     # Filled in rank order, lowest first, because the budget below keeps
@@ -2329,6 +2495,10 @@ def evidence_for_review(ctx, view_detail, taken):
                                      'complete': kind == 'receipt' and len(text) <= MAX_SOURCE_CHARS
                                                  and not (displayed and item.get('limit_reached')),
                                      **({'display_only': True} if displayed or plan_evidence is not None else {})}
+    # Today's date and the Sundays ahead, as a fact (see calendar_facts). Last, so the budget keeps it.
+    calendar = calendar_facts(ctx)
+    if calendar:
+        sources[CALENDAR_SOURCE] = {'kind': 'record', 'text': calendar, 'complete': True}
     # Latest results first, then context, then earlier reads. Excluded evidence
     # is unavailable to the review; it cannot be cited by guessing its ID.
     bounded, remaining = {}, MAX_EVIDENCE_CHARS
@@ -2688,6 +2858,10 @@ _STANDING_CLAIM = re.compile(r'\b(?:current(?:ly)?|latest|now|still|total|balanc
 def _fast_evidence(sid, source):
     if sid in _FAST_CONTEXT:
         return True
+    if sid == CALENDAR_SOURCE:
+        # Every number from 1 to 31 is in it. It proves a date through date_verdict and nothing else:
+        # matched like a record, "It takes 13 steps." would find its 13 on a line of December.
+        return False
     if source.get('kind') != 'record' or sid == 'turn:execution' or sid.startswith('context:'):
         return False
     text = source.get('text') or ''
@@ -2932,6 +3106,7 @@ class _SentenceProver:
         self.tz = tz
         self._figures_of = {}
         self.addressee = _addressee_words(sources)
+        self.today = calendar_today(sources)
 
     def _items(self, sid, text):
         if sid not in self._figures_of:
@@ -3005,6 +3180,13 @@ class _SentenceProver:
                 return False, None
             # "Glad that helps, Pastor Kevin.": the person's own name, said to them, is not a claim.
             sentence = _without_addressee(sentence, self.addressee)
+        # A day named with its date: the calendar decides, and nothing else can ("The Sunday after this
+        # one is December 13."). A wrong one is never said early; a right one that says nothing else is.
+        said_on = date_verdict(sentence, self.today)
+        if said_on is False:
+            return False, None
+        if said_on and _only_a_date(sentence):
+            return True, CALENDAR_SOURCE
         # A count said in words is a figure like any other: "Five invoices"
         # must match a record's 5, and "Six invoices" must not.
         figures = _numbers(_counts_as_digits(sentence))
@@ -3476,6 +3658,10 @@ async def _review_stream_prefix(client, prefix, *, sources, message, business_id
         return False
     sentence = sentences[-1]
     preceding = ' '.join(sentences[:-1])
+    # A day named with the wrong date is never said early, whatever a record's numbers happen to match.
+    if date_verdict(sentence, calendar_today(sources)) is False:
+        _prefix_review_diagnostic('date_mismatch')
+        return False
     capability = _early_capability(sentence, business_id)
     sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
     if sources is None and capability is None:
