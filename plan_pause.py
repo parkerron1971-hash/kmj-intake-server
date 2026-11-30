@@ -62,7 +62,11 @@ logger = logging.getLogger("plan_pause")
 
 TABLE = "/plan_pauses"
 TZ = ZoneInfo("America/New_York")
-TTL = 30.0
+# A paused row is re-read every few seconds, so a church that has just
+# resumed is refused by another replica for 5 seconds at most, not 30 (the
+# app holds its own guard off for 20). Paused churches are few; the read is
+# one indexed row.
+TTL = 5.0
 # "No pause" is remembered longer: a new pause always starts in the future
 # (the day the paid period ends), so a replica that hears of it five minutes
 # late has refused nothing it shouldn't have, and the write wall asks about
@@ -254,8 +258,14 @@ def detail(what: str, row: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             "until": _iso(until) if until else None, "resume_url": resume_url()}
 
 
-def describe(business_id: Any, now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
-    """What the app's banner needs, or None when there is no pause."""
+def describe(business_id: Any, now: Optional[datetime] = None, *,
+             fresh: bool = False) -> Optional[Dict[str, Any]]:
+    """What the app's banner needs, or None when there is no pause. `fresh`
+    reads the row again instead of trusting this replica's memory: the app
+    asks right after a resume, and must not be told "paused" by a replica
+    that hasn't heard."""
+    if fresh:
+        forget(business_id)
     row = window(business_id)
     state = state_of(row, now)
     if not state:

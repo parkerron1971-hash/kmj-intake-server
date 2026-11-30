@@ -427,7 +427,17 @@ def test_a_child_is_always_released_and_only_new_check_ins_wait(paused, monkeypa
 def test_the_apps_access_read_carries_the_pause():
     import stripe_billing
     src = inspect.getsource(stripe_billing.billing_access)
-    assert 'out["pause"] = await _asyncio.to_thread(plan_pause.describe, business.get("id"))' in src
+    assert 'out["pause"] = await _asyncio.to_thread(plan_pause.describe, business.get("id"), fresh=True)' in src
+
+
+def test_the_apps_read_is_fresh_and_a_resumed_church_is_refused_for_seconds_at_most(paused):
+    """After Resume now the app asks at once; another replica must not go on
+    saying "paused" from memory (M-12 review, Part 3)."""
+    assert pp.describe(PAUSED)["state"] == "paused"
+    paused["rows"] = [r for r in paused["rows"] if r["business_id"] != PAUSED]     # resumed elsewhere
+    assert pp.describe(PAUSED)["state"] == "paused", "this replica's memory, for a few seconds"
+    assert pp.describe(PAUSED, fresh=True) is None, "the app's own read never trusts it"
+    assert pp.TTL <= 5.0, "and the write wall catches up within seconds"
 
 
 # ─── Starting and ending the row ─────────────────────────────────────

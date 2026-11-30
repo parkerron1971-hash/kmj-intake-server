@@ -76,3 +76,10 @@ update overwrites hand-made edits on the one configuration Solutionist
 made. For Kevin to decide: push notifications are not stopped; the member
 app's own writes under `/my/*` are never refused; `plan_cancellations`
 keeps the owner's note after the business is deleted.
+
+After W5's GO (Part 3), one small change for the app's must-fix ("resuming
+lifts the save refusals at once"): a paused row is remembered for 5
+seconds, not 30, so another replica stops refusing a resumed church within
+seconds; and `/billing/access` reads the pause fresh (`describe(...,
+fresh=True)`), so the app is never told "paused" from a replica's memory
+right after a resume. Two lines of behaviour and a test; W5 should glance.
