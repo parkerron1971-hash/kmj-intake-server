@@ -262,7 +262,8 @@ def test_an_action_tag_is_never_said():
 def test_the_turn_uses_the_narrow_check_only_through_the_switch():
     src = inspect.getsource(chief.chief_chat)
     assert "_call_check.applies(lane, _flow_on)" in src
-    assert "_call_check.CallProver(req.message or \"\", link_ok=_prover.link_ok)" in src
+    assert "_main_prover = _call_check.CallProver(req.message or \"\", link_ok=_prover.link_ok)" in src
+    assert "_STREAM_SINK.get(), _main_prover," in src
     assert "call_check=_call_narrow" in src
     # No model check of a sentence on a narrow turn.
     assert "and not _call_narrow else None" in src
@@ -490,3 +491,17 @@ def test_the_judge_may_quote_part_of_a_sentence_or_run_two_together(monkeypatch)
     reply = "I looked at her last payment, and the refund is processing now. It should land in a few days."
     _with_judge(monkeypatch, '{"claims": ["the refund is processing now. It should land in a few days."]}')
     assert asyncio.run(cc.finish_turn(None, reply, [], "Refund Ada."))[0] == cc.NOT_DONE_YET
+
+
+def test_the_voice_preview_keeps_the_strict_record_prover():
+    """The preview (chief_voice_bridge) is a second, smaller model guessing a first answer from the records
+    before any lookup. Handed the narrow check, its guesses would be said unchecked and then said again by
+    the main answer. It gets the strict prover; only the main answer's streamer gets the narrow one."""
+    src = inspect.getsource(chief.chief_chat)
+    bridge = src[src.index("_voice_bridge = _vb.VoiceBridge("): src.index("_voice_bridge = _vb.VoiceBridge(") + 200]
+    assert "_STREAM_SINK.get(), _prover," in bridge and "_main_prover" not in bridge
+    # And the strict prover does refuse what the narrow one lets through.
+    strict = truth.stream_prover({})
+    narrow = cc.CallProver("Is anyone on parking this Sunday?")
+    guess = "No one is scheduled for parking this Sunday."
+    assert narrow.prove(guess, stream=True)[0] and not truth.streamable_sentence(strict, guess)
