@@ -14,6 +14,7 @@ from __future__ import annotations
 import collections
 import inspect
 import os
+import re
 import sys
 
 import pytest
@@ -33,12 +34,12 @@ def _ctx():
 
 
 @pytest.mark.parametrize("cue", [
-    "Answer first, only as long as the question needs", "Want the rest?",
+    "Answer what was actually asked, at the length a thoughtful person would use",
     "Just asking", "Take no action, and don't ask who they have in mind",
     "\"Do it\", \"go ahead\"", "\"Wait\", \"hold on\", \"never mind\"", "drop that thread",
     "A follow-up on your last answer", "Don't restart", "\"You already said that\"",
     "Thinking out loud", "Ask ONE short question", "Frustration", "shorter and plainer",
-    "most questions get two to four sentences", "More than five names or items", "Add nothing more on that subject",
+    "A long list is summed up with the few that matter most, not recited", "Add nothing more on that subject",
 ])
 def test_every_cue_is_in_the_block(cue):
     assert cue in cues.CUES_BLOCK
@@ -64,7 +65,7 @@ def test_the_cues_ride_the_per_business_stable_segment_and_off_changes_nothing()
 def test_the_call_trades_its_fixed_length_for_discretion_and_nothing_else():
     flow = cues.VOICE_DELIVERY_BLOCK_FLOW
     assert "110 words" in chief_models.VOICE_DELIVERY_BLOCK and "110 words" not in flow
-    assert "a yes or no gets a sentence" in flow and "Want the rest?" in flow
+    assert "You are talking, not writing" in flow and "gets the whole thing, start to finish" in flow
     rest_today = chief_models.VOICE_DELIVERY_BLOCK.replace(cues._FIXED_LENGTH, "")
     assert flow.replace(cues._DISCRETION, "") == rest_today
     assert "No markdown, no bullet lists" in flow
@@ -77,10 +78,18 @@ def test_both_reach_the_turn_only_behind_chief_flow():
     assert "VOICE_DELIVERY_BLOCK_FLOW if _flow_on" in src
 
 
-def test_a_call_answer_to_what_can_you_do_is_the_three_biggest_things_and_an_offer():
-    """Kevin's second call (2026-11-29): "What can you do with roles and leaders?" ran about 190 and 230 words."""
-    flow = cues.VOICE_DELIVERY_BLOCK_FLOW
-    assert "Asked what you can do" in flow and "the three biggest things" in flow
-    assert "about 60 to 80 words" in flow and "never the whole list on a call" in flow
-    assert "three biggest things" not in cues.CUES_BLOCK, "a call's length only: the typed answer keeps its cues"
-    assert "three biggest things" not in chief_models.VOICE_DELIVERY_BLOCK, "today's call block is untouched"
+def test_a_call_answer_is_sized_by_judgment_with_no_count_and_no_tag_line():
+    """Kevin, 2026-11-30: "If it's not something Claude would do, I don't want Chief to do it either." No
+    server-side cut, no fixed count, no set phrase. His fourth call: 177 words for "The roles and leaders."."""
+    flow, block = cues.VOICE_DELIVERY_BLOCK_FLOW, cues.CUES_BLOCK
+    for gone in ("Want the rest?", "two to four sentences", "three biggest things", "60 to 80 words",
+                 "More than five names or items"):
+        assert gone not in flow and gone not in block, gone
+    assert not re.search(r"\b\d+\s+(?:words|sentences)\b", flow + block), "no count of words or sentences"
+    for kept in ("one point, not a tour of what you found", "What you looked up is for you, not for reading out",
+                 "is not a request for a report", "Offer more only when there really is more they would likely want",
+                 "No set closing line", "An offer they didn't take up is not made again"):
+        assert kept in flow, kept
+    # The example in it is no church's own facts: the prompt is the same for every business.
+    assert "Three of the eight are filled" in flow and "Prayer" not in flow
+    assert "110 words" in chief_models.VOICE_DELIVERY_BLOCK, "today's call block (CHIEF_FLOW off) is untouched"
