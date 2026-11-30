@@ -66,6 +66,8 @@ def world(monkeypatch):
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", "owner@example.org")
     for env in DIALS:
         monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(pw, "_fails", {"twilio": 0, "ai": 0})
+    monkeypatch.setattr(pw, "_credit_told_at", 0.0)
     return w
 
 
@@ -287,3 +289,80 @@ def test_the_job_runs_every_three_hours_on_the_clock():
     src = (ROOT / "kmj_intake_automation.py").read_text(encoding="utf-8")
     at = src.index('g("prepaid_watch", _prepaid.tick)')
     assert re.search(r'"cron", hour="\*/3", minute=35, id="prepaid_watch"', src[at:at + 200])
+
+
+# ─── M-12 review: a reading that keeps failing, and Anthropic's own "out of credit" ───
+
+def test_a_reading_that_fails_twice_running_tells_kevin_once_a_day(world):
+    """Broken credentials look exactly like a healthy balance."""
+    world["balance"] = RuntimeError("401 from Twilio")
+    assert _run()["told"] == [], "one failed read can be a blip"
+    assert _run(NOW + timedelta(hours=3))["told"] == ["prepaid:unread:twilio:2026-12-10"]
+    alert = _alerts(world)[0]
+    assert alert["kind"] == "prepaid_unread" and alert["level"] == "warn"
+    assert alert["title"] == "Can't read the Twilio balance"
+    assert "a low balance would go unseen" in alert["body"] and "TWILIO_AUTH_TOKEN" in alert["body"]
+    assert _run(NOW + timedelta(hours=6))["told"] == [], "once that day"
+    # Read again, and the count starts over.
+    world["balance"] = 61.25
+    _run(NOW + timedelta(hours=9))
+    world["balance"] = RuntimeError("again")
+    assert _run(NOW + timedelta(days=2))["told"] == []
+
+
+def test_the_ledger_failing_twice_is_told_too(world):
+    world["spent"] = RuntimeError("a ledger page failed")
+    _run()
+    assert _run(NOW + timedelta(hours=3))["told"] == ["prepaid:unread:ai:2026-12-10"]
+    assert _alerts(world)[0]["title"] == "Can't read this month's AI spend"
+
+
+def test_anthropic_out_of_credit_is_urgent_and_told_at_once(world):
+    """2026-10-07: the credit ran dry while spend was under any budget."""
+    text = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'
+
+    async def refused():
+        assert pw.note_ai_refusal(400, text) is True
+        await asyncio.sleep(0.05)                      # the alert runs on its own
+    asyncio.run(refused())
+    (alert,) = _alerts(world)
+    assert alert["level"] == "urgent" and alert["kind"] == "anthropic_out"
+    assert alert["key"].startswith("prepaid:anthropic:out:")
+    assert alert["title"] == "Anthropic is out of credit: Chief has stopped"
+    assert "Anthropic Console" in alert["body"] and len(alert["body"]) <= 220
+    assert "auto-reload" in world["emails"][0]["body"]
+    # Every refused call says it; Kevin hears once.
+    asyncio.run(refused())
+    assert len(_alerts(world)) == 1 and len(world["emails"]) == 1
+    # Any other refusal is not this one.
+    assert pw.note_ai_refusal(400, '{"error":{"message":"max_tokens too large"}}') is False
+    assert pw.note_ai_refusal(200, text) is False and pw.note_ai_refusal(None, None) is False
+
+
+def test_the_ai_seam_hands_every_refusal_over(monkeypatch):
+    import llm_call
+    seen = []
+    monkeypatch.setattr(pw, "note_ai_refusal", lambda status, text: seen.append((status, text)) or True)
+
+    class Refused:
+        status_code = 400
+        text = "Your credit balance is too low"
+    llm_call._meter(Refused(), {"model": "claude-x"}, "some_module", 0.0)
+    assert seen == [(400, "Your credit balance is too low")]
+
+    class Fine:
+        status_code = 200
+        text = "{}"
+
+        def json(self):
+            return {}
+    seen.clear()
+    llm_call._meter(Fine(), {"model": "claude-x"}, "voice_stream", 0.0)
+    assert seen == []
+
+
+def test_a_twilio_line_of_zero_does_not_quietly_turn_the_check_off(world, monkeypatch):
+    monkeypatch.setenv("TWILIO_LOW_BALANCE_USD", "0")
+    assert pw.twilio_low_usd() == 20.0
+    world["balance"] = 3.0
+    assert len(_run()["told"]) == 1

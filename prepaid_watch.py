@@ -78,6 +78,11 @@ def _usd(env: str, default: float) -> float:
     except ValueError:
         print(f"[prepaid] {env} isn't a number; using {default:g}", flush=True)
         return default
+    if value <= 0 and env.startswith("TWILIO_LOW"):
+        # A line of $0 would quietly turn the check off. Off has its own switch.
+        print(f"[prepaid] {env} is {value:g}; using {default:g} (PREPAID_WATCH=off stops the check)",
+              flush=True)
+        return default
     return value if value >= 0 else default
 
 
@@ -162,6 +167,87 @@ def read_ai_spend_cents(now: datetime) -> float:
     import platform_money as pm
     start, end = pm.month_bounds(now)
     return float(pm._api_usage_by_provider(start, end).get("anthropic", 0.0))
+
+
+# ─── A reading that keeps failing ────────────────────────────────────
+# Broken credentials look exactly like a healthy balance: nothing is read,
+# so nothing is ever low (M-12 review). Two failed reads in a row, six hours
+# apart, and Kevin is told, once a day while it lasts. Counted in this
+# process: a restart starts the count again, which only delays the telling.
+
+FAILS_BEFORE_TELLING = 2
+_fails: Dict[str, int] = {"twilio": 0, "ai": 0}
+_READING = {"twilio": ("the Twilio balance", "Check TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN on the worker."),
+            "ai": ("this month's AI spend", "Check the worker's database connection.")}
+
+
+def note_reading(what: str, ok: bool) -> int:
+    """Count a reading that failed (or clear the count). Returns the count."""
+    _fails[what] = 0 if ok else _fails.get(what, 0) + 1
+    return _fails[what]
+
+
+def unread_finding(what: str, now: datetime) -> Optional[Dict[str, Any]]:
+    """The alert for a reading that has failed twice running, else None."""
+    if _fails.get(what, 0) < FAILS_BEFORE_TELLING:
+        return None
+    name, fix = _READING[what]
+    title = f"Can't read {name}"
+    body = (f"The last {_fails[what]} checks couldn't read {name}, so a low balance would go "
+            f"unseen. {fix}")
+    return {"kind": "prepaid_unread", "level": "warn",
+            "key": f"prepaid:unread:{what}:{now.astimezone(TZ).date().isoformat()}",
+            "title": title, "body": body,
+            "email": f"{title}.\n\n{body}\n\nThis repeats once a day until a check reads it again."}
+
+
+# ─── Anthropic says it is out of credit ──────────────────────────────
+# The budget above watches spend, not the balance: on 2026-10-07 the credit
+# ran dry while spend was ordinary. Anthropic has no balance to read, but it
+# says so on every call once the credit is gone, and the one seam every AI
+# call goes through (llm_call._meter) hands that answer here. Urgent: Chief
+# is down for everyone until credit is added.
+
+OUT_OF_CREDIT = "credit balance is too low"
+_credit_told_at = 0.0
+
+
+def credit_finding(now: datetime) -> Dict[str, Any]:
+    title = "Anthropic is out of credit: Chief has stopped"
+    body = ("Anthropic refused a call: the credit balance is too low. Chief and every AI feature "
+            "are down for every church until credit is added in the Anthropic Console, Billing.")
+    return {"kind": "anthropic_out", "level": "urgent",
+            "key": f"prepaid:anthropic:out:{now.astimezone(TZ).date().isoformat()}",
+            "title": title, "body": body,
+            "email": (f"{title}.\n\n{body}\n\nTurn on auto-reload on the same page so it can't "
+                      f"happen again. You are told once a day while it lasts.")}
+
+
+def note_ai_refusal(status: Any, text: Any) -> bool:
+    """Called by llm_call for a refused Anthropic call. When the refusal is
+    "credit balance is too low", Kevin is told at once (urgent: it breaks
+    quiet hours). Never raises, never blocks the call: the alert runs on its
+    own. Returns whether this was that refusal."""
+    global _credit_told_at
+    try:
+        if not enabled() or int(status or 0) not in (400, 402, 403):
+            return False
+        if OUT_OF_CREDIT not in str(text or "")[:4000].lower():
+            return False
+        import time
+        if time.time() - _credit_told_at < 600:        # this process told it minutes ago
+            return True
+        _credit_told_at = time.time()
+        finding = credit_finding(_now())
+        try:
+            asyncio.get_running_loop().create_task(tell(finding))
+        except RuntimeError:                           # a sync caller, off the loop
+            import threading
+            threading.Thread(target=lambda: asyncio.run(tell(finding)), daemon=True).start()
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"[prepaid] out-of-credit note failed: {type(e).__name__}", flush=True)
+        return False
 
 
 # ─── What is worth telling ───────────────────────────────────────────
@@ -306,21 +392,29 @@ async def tick(now: Optional[datetime] = None) -> Dict[str, Any]:
     try:
         balance = await asyncio.to_thread(read_twilio_balance)
         out["twilio_usd"] = balance
+        note_reading("twilio", True)
         if balance is not None and balance < twilio_low_usd():
             pace = await asyncio.to_thread(twilio_cents_a_day, now)
             finding = twilio_finding(balance, now, pace)
             if finding:
                 findings.append(finding)
     except Exception as e:  # noqa: BLE001
-        print(f"[prepaid] twilio balance not read: {type(e).__name__}", flush=True)
+        print(f"[prepaid] twilio balance not read: {type(e).__name__} "
+              f"({note_reading('twilio', False)} in a row)", flush=True)
     try:
         spent = await asyncio.to_thread(read_ai_spend_cents, now)
         out["ai_spent_usd"] = round(spent / 100.0, 2)
+        note_reading("ai", True)
         finding = ai_finding(spent, now)
         if finding:
             findings.append(finding)
     except Exception as e:  # noqa: BLE001
-        print(f"[prepaid] ai spend not read: {type(e).__name__}", flush=True)
+        print(f"[prepaid] ai spend not read: {type(e).__name__} "
+              f"({note_reading('ai', False)} in a row)", flush=True)
+    for what in ("twilio", "ai"):
+        finding = unread_finding(what, now)
+        if finding:
+            findings.append(finding)
     for finding in findings:
         outcome = await tell(finding)
         if outcome == "told":
