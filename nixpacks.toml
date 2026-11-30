@@ -39,4 +39,18 @@ onlyIncludeFiles = ["requirements.txt"]
 [phases.playwright]
 dependsOn = ["install"]
 onlyIncludeFiles = []
-cmds = ["python -m playwright install --with-deps chromium"]
+# Ubuntu's own archive can be down (2026-11-30: archive.ubuntu.com and
+# security.ubuntu.com answered nobody, over IPv4 or IPv6, for 20+ minutes;
+# two deploys in a row failed here, at `playwright install --with-deps`,
+# which runs apt-get for Chromium's libraries). Forcing IPv4 doesn't help
+# when the archive itself is down; an official mirror does. So: if the
+# archive doesn't answer within 15 s (a hard limit: it has many addresses,
+# each tried in turn), apt points at azure.archive.ubuntu.com
+# (an official Ubuntu mirror, security pocket included) before the install;
+# and if the install still fails (the archive dropped mid-way), it switches
+# and tries once more. When the archive is up nothing changes. Only this
+# phase's apt sources are touched; the image runs nothing from apt later.
+cmds = [
+  '''if ! timeout 15 python -c "import urllib.request; urllib.request.urlopen('http://archive.ubuntu.com/ubuntu/', timeout=5)" 2>/dev/null; then echo "apt: archive.ubuntu.com unreachable, using azure.archive.ubuntu.com"; sed -i -E 's#http://(archive|security)[.]ubuntu[.]com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null || true; fi''',
+  '''python -m playwright install --with-deps chromium || (echo "apt: install failed, retrying on azure.archive.ubuntu.com"; sed -i -E 's#http://(archive|security)[.]ubuntu[.]com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list 2>/dev/null; python -m playwright install --with-deps chromium)''',
+]
