@@ -16687,11 +16687,17 @@ async def chief_chat(
                     _evidence = chief_truth.evidence_for_review(
                         ctx, _format_view_block(req.current_context, view_detail), [])
                     _prover = chief_truth.stream_prover(_evidence, _mp.email_clock(ctx)['timezone'])
+                    # The narrow check is for the MAIN answer only. The voice preview below is a second,
+                    # smaller model guessing a first answer from the records before any lookup: it keeps
+                    # the strict record prover (`_prover`), or its guesses would be said unchecked and
+                    # then said again by the main answer.
+                    _main_prover = _prover
                     if _call_narrow and _prover is not None:
-                        _prover = _call_check.CallProver(req.message or "", link_ok=_prover.link_ok)
+                        _main_prover = _call_check.CallProver(req.message or "", link_ok=_prover.link_ok)
                 except Exception as e:  # pragma: no cover — never cost the turn
                     logger.warning(f"[chief] sentence streaming unavailable: {e}")
                     _prover = None
+                    _main_prover = None
                 async def _review_stream_prefix(prefix):
                     sources = chief_truth.evidence_for_review(
                         ctx, _format_view_block(req.current_context, view_detail), [])
@@ -16701,7 +16707,7 @@ async def chief_chat(
                         business_id=biz.get("id"))
 
                 _sentence_streamer = (_SentenceStreamer(
-                    _STREAM_SINK.get(), _prover,
+                    _STREAM_SINK.get(), _main_prover,
                     # The narrow check asks no model: a sentence that claims work waits for the receipts.
                     review=(_review_stream_prefix if chief_truth.continuous_stream_enabled()
                             and not _call_narrow else None),
