@@ -149,6 +149,14 @@ def _meter(response: Any, payload: Optional[Dict[str, Any]],
     meaningful (proactive work the practitioner never asked for bills
     nothing, the /chief/insights doctrine), None means "price by the
     endpoint table as before"."""
+    try:
+        # Anthropic refusing for lack of credit takes Chief down for everyone:
+        # the owner is told at once (prepaid_watch.py). Never raises.
+        if getattr(response, "status_code", 200) in (400, 402, 403):
+            import prepaid_watch
+            prepaid_watch.note_ai_refusal(response.status_code, getattr(response, "text", ""))
+    except Exception:  # noqa: BLE001 - telling never costs a call
+        pass
     if caller in _SELF_METERING:
         return
     try:
