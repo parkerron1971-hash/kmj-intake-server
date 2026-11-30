@@ -369,8 +369,8 @@ def test_a_reply_a_second_clean_would_cut_is_settled_before_the_hold_counts(db):
 
 
 def test_the_streams_door_lets_go_a_hold_it_did_not_send(db):
-    """Measured in the third review's re-check: the stream's stitch replaced the reply with "I couldn't
-    confirm the rest of that..." after the turn's own check had passed, and the next yes ran it."""
+    """Measured in the third review's re-check: the stream's stitch replaced the reply with a withheld
+    line after the turn's own check had passed, and the next yes ran it."""
     (held,), reply = a_turn(db, "jessica", FIRST, GIVE, turn_id="t1")
     assert waits(held) and "What's waiting" in reply
     me = uid(db, LOVE_CITY, "jessica")
@@ -378,14 +378,13 @@ def test_the_streams_door_lets_go_a_hold_it_did_not_send(db):
     sa.confirm_shown(LOVE_CITY, me, "Sure. " + reply, 300)
     assert [r for r in db.t["member_push_sends"] if r["kind"] == sa.KIND and r["title"] == sa.HELD]
     # What the stream sends is something else: the hold is let go, and a go-ahead runs nothing.
-    sa.confirm_shown(LOVE_CITY, me, "I could not verify the explanation.\n\nI couldn't confirm the rest of that "
-                                    "from your records, so I stopped there.", 300)
+    sa.confirm_shown(LOVE_CITY, me, "I could not verify the explanation.", 300)
     assert not [r for r in db.t["member_push_sends"] if r["kind"] == sa.KIND and r["title"] == sa.HELD]
     (again,), _ = a_turn(db, "jessica", "go ahead", GIVE, turn_id="t2")
     assert waits(again) and not given(db)
     import chief_of_staff as cos
     stream = inspect.getsource(cos.chief_chat_stream)
-    stitch = stream.index("final_text = _stitch_after_stream(already, final_text)")
+    stitch = stream.index("final_text = _stitch_after_stream(")
     check = stream.index("chief_said_again.confirm_shown, req.business_id")
     assert stitch < check < stream.index('yield _evt({"type": "final", "payload": payload})', check)
 

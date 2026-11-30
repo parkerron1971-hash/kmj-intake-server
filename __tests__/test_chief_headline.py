@@ -153,7 +153,7 @@ def test_the_turn_runs_the_headline_before_the_main_model_and_stitches_after_it(
     head = src.index("_hl.say(")
     assert head < src.index("raw = await _call_claude(client, system, api_messages,")
     assert "system += _hl.continuation_block(_headline_said)" in src
-    assert "_stitch_after_headline(\n                    _headline_said, _sentence_streamer.text, response_text)" in src
+    assert "_stitch_after_headline(\n                    _headline_said, _sentence_streamer.text, response_text," in src
 
 
 HEAD = "Maria Lopez still owes $400 on INV-2026-031.\n"
@@ -176,10 +176,9 @@ def test_the_model_continuing_the_headline_follows_it():
 
 
 @pytest.mark.parametrize("final", ["", "No action ran in this request. Want me to try again?"])
-def test_a_withheld_rest_keeps_the_headline_and_says_so(final):
+def test_a_withheld_rest_keeps_the_headline_and_ends_there(final):
     out = chief._stitch_after_headline(HEAD, HEAD, final)
-    assert out.startswith("Maria Lopez still owes $400") and "No action ran" not in out
-    assert out.endswith("I couldn't confirm the rest of that from your records, so I stopped there.")
+    assert out == HEAD.strip() and "No action ran" not in out and "couldn't confirm" not in out
 
 
 def test_when_the_model_streamed_too_the_reply_continues_its_part():

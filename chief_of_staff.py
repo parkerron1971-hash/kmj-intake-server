@@ -801,15 +801,31 @@ class _SentenceStreamer:
 
 _WITHHELD_REPLIES = ("No action ran in this request.", "Your request came through. I couldn",
                      "I could not verify the explanation", "Sorry, I couldn't confirm that answer")
+# Said after what already streamed when the person asked for work and no action ran. It rests on the check's
+# own "No action ran in this request", which is the turn's execution state and never model prose.
+NOT_DONE_YET = "I haven't done that yet."
 
 
-def _stitch_after_stream(prefix: str, final: str) -> str:
+def _asked_for_work(message) -> bool:
+    try:
+        import chief_truth
+        return chief_truth.asks_for_work(message or "")
+    except Exception:  # noqa: BLE001 - a join never costs the reply
+        return False
+
+
+def _stitch_after_stream(prefix: str, final: str, *, asked_for_work: bool = False) -> str:
     """The reply as a continuation of what already streamed.
 
     The checked reply normally starts with the streamed sentences (same
     draft); whitespace may differ. When the rest was withheld, the
-    practitioner already heard the checked start, so the canned "No
-    action ran … try again?" is replaced by one honest line."""
+    practitioner already heard the checked start, and the reply ends
+    there: no closing line about what could not be confirmed (Kevin,
+    2026-11-30, after the "couldn't confirm the rest" line ended an
+    answer on his fifth call; of such lines he had said it "sounds bad,
+    seems like Chief is broken"). One case still
+    gets a line, because silence there would read as done: the person
+    asked for work and no action ran."""
     if not prefix:
         return final or ""
     final = final or ""
@@ -825,7 +841,9 @@ def _stitch_after_stream(prefix: str, final: str) -> str:
             i += 1
         return prefix + final[i:]
     if not final.strip() or any(final.strip().startswith(w) for w in _WITHHELD_REPLIES):
-        return prefix.rstrip() + "\n\nI couldn't confirm the rest of that from your records, so I stopped there."
+        if asked_for_work and final.strip().startswith(_WITHHELD_REPLIES[0]):
+            return prefix.rstrip() + "\n\n" + NOT_DONE_YET
+        return prefix.rstrip()
     # The answer check cut a sentence that was already said (or one before it), so the reply no longer
     # starts with what streamed. What was said is said once: only the sentences not yet heard follow it.
     said = {squash(s) for s in re.split(r"(?<=[.!?])\s+|\n+", prefix) if s.strip()}
@@ -837,7 +855,7 @@ def _stitch_after_stream(prefix: str, final: str) -> str:
     return prefix.rstrip() + "\n\n" + rest if rest else prefix.rstrip()
 
 
-def _stitch_after_headline(headline: str, streamed: str, final: str) -> str:
+def _stitch_after_headline(headline: str, streamed: str, final: str, *, asked_for_work: bool = False) -> str:
     """The reply on file when Haiku's headline (chief_headline) led the
     turn. `streamed` is all the streamer said, headline first. When the
     main model streamed too, the reply continues ITS part; when it did
@@ -845,8 +863,8 @@ def _stitch_after_headline(headline: str, streamed: str, final: str) -> str:
     the headline despite being told not to still says it once."""
     rest = streamed[len(headline):]
     if rest:
-        return headline.rstrip() + " " + _stitch_after_stream(rest, final).lstrip()
-    return _stitch_after_stream(headline.strip(), final)
+        return headline.rstrip() + " " + _stitch_after_stream(rest, final, asked_for_work=asked_for_work).lstrip()
+    return _stitch_after_stream(headline.strip(), final, asked_for_work=asked_for_work)
 
 
 def _stream_piece_events(piece: str, filt: "_ActionTagFilter") -> List[Dict[str, Any]]:
@@ -17078,9 +17096,11 @@ async def chief_chat(
             # on screen and in history continues it rather than repeating it.
             if _headline_said.strip() and isinstance(_sentence_streamer, _SentenceStreamer):
                 response_text = _stitch_after_headline(
-                    _headline_said, _sentence_streamer.text, response_text)
+                    _headline_said, _sentence_streamer.text, response_text,
+                    asked_for_work=_asked_for_work(req.message))
             elif isinstance(_sentence_streamer, _SentenceStreamer) and _sentence_streamer.text:
-                response_text = _stitch_after_stream(_sentence_streamer.text, response_text)
+                response_text = _stitch_after_stream(_sentence_streamer.text, response_text,
+                                                     asked_for_work=_asked_for_work(req.message))
             if _voice_bridge is not None and _voice_bridge.text:
                 response_text = _voice_bridge.stitch(response_text)
             response_text = _speech.final_reply(response_text, req.message)
@@ -17528,7 +17548,8 @@ async def chief_chat_stream(
                         # (_stitch_after_stream); a path that returned
                         # without it is stitched here, so the rest is
                         # always a true continuation.
-                        final_text = _stitch_after_stream(already, final_text)
+                        final_text = _stitch_after_stream(
+                            already, final_text, asked_for_work=_asked_for_work(req.message))
                         payload = {**payload, "response": final_text}
                         rest = final_text[len(already):]
                         if rest:
@@ -17543,7 +17564,7 @@ async def chief_chat_stream(
                         lead, payload.get("response") or "")}
                 # A change held for a go-ahead counts only if its words are in what is SENT
                 # (chief_said_again.confirm_shown): the stitch above can replace the reply the turn
-                # checked ("I couldn't confirm the rest of that..."), after its own check passed.
+                # checked (it ends on what was already said), after its own check passed.
                 try:
                     if any(isinstance(t, dict) and t.get("said_again")
                            for t in (payload.get("actions_taken") or [])):

@@ -182,11 +182,9 @@ def test_a_tail_with_no_note_of_its_own_carries_the_tone_before_it(toned):
 
 def test_a_rewritten_tail_is_said_steady(toned):
     toned.records.append(REPLY)
-    final = ("Monica paid her invoice this morning.\n\nI couldn't confirm the rest of that "
-             "from your records, so I stopped there.")
+    final = "Monica paid her invoice this morning.\n\nI haven't done that yet."
     start = len("Monica paid her invoice this morning.")
-    assert chief_tone.tail_speech(final, start) == (
-        "[steady] I couldn't confirm the rest of that from your records, so I stopped there.")
+    assert chief_tone.tail_speech(final, start) == "[steady] I haven't done that yet."
 
 
 def test_no_notes_without_a_toned_turn():
