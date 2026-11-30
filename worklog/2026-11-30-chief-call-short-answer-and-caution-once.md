@@ -10,7 +10,7 @@ left_undone:
   - "Say what is known before a second lookup: measured and NOT shipped. It changed nothing in 6 live runs. In those turns there was nothing settled to say: the second lookup was a retry after the first failed on an everyday name (Kids for Children's Church, Greeters for a place on the Welcome team). A lookup that accepts the everyday name would save a round of 2 to 3 s. Not built."
   - "A walkthrough still names the time mismatch after it was already raised (2 of 2 before, 2 of 2 after). On a walkthrough of Sunday the service time is part of the answer, so I left it."
   - "Both live what's-new answers opened with a near echo of the instruction (the change 'you'll meet first'). It varies, but it is close to a set opening. Watch it on call 7."
-  - "On the walkthrough the model said it cannot read the step-by-step plan without trying the lookup, in 2 of 2 runs, even with the lookup fix (#2193) in place. Something else tells it so: a saved note from the days the lookup was refused is my first guess. Not checked."
+  - "The measuring script is close to a real turn, not identical: it leaves out the office roster, the church's facts and its skills. The numbers in the tables were taken before it carried the per-login lines that say which lookups are open here; the last table was taken with them."
   - "Few runs: 2 to 5 a side per question. Call 7 is the real measure."
 decisions:
   - "Judgment, not a cut: no count of words or sentences, no set closing line, nothing server-side. The line that works carries one worked answer; the same line without it changed nothing."
@@ -61,7 +61,18 @@ Tried and not shipped:
 The lookup questions were run on main with #2193's lookup fix in place, on both sides, so the lookups ran as
 they will once it merges.
 
-Cost of the live runs for this PR and #2193 together: about $6 of model use on the production key (my
+A correction to #2193's worklog. It says the model reached for the This Sunday read in only 2 of 6 live runs
+of "walk me through how This Sunday works". That was my test, not Chief: the test prompt left out the line a
+real turn carries that says the Sunday hub is open at this church, so the model was never told it could read
+it. With that line in (the script carries it now), on main with #2190, #2192 and #2193 merged plus these two
+lines:
+
+| Question | Runs | What happened |
+|---|---|---|
+| "Walk me through how this Sunday works." | 2 | Read This Sunday 2 of 2 and walked its six steps (235 and 183 words). On call 6: "the step-by-step page isn't something I can read from here". |
+| "Who leads the greeters?" | 2 | Said nobody leads them and why, in 50 and 43 words, with nothing about a cut-off read. Two lookups each: the first asks for "Greeters", which is not a group, and the second finds Welcome. |
+
+Cost of the live runs for this PR and #2193 together: about $7 of model use on the production key (my
 estimate from the number of model rounds; the Costs view has the exact figure).
 
 Tests: two more in `__tests__/test_chief_conversation_cues.py`. The 95 test files around the prompt pass

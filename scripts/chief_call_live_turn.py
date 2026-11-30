@@ -113,14 +113,31 @@ async def main():
     model = chief_models.model_for("voice", None)
     # The lookups read who is signed in; the turn binds the owner's login id the same way.
     chief._TURN_USER_ID.set(str(biz.get("owner_id") or ""))
-    spent = 0.0
+    owner = str(biz.get("owner_id") or "")
     async with httpx.AsyncClient(timeout=90) as client:
         ctx = await chief._gather_context(client, BIZ, query_text="Who's serving this Sunday?")
         whats_new = await asyncio.to_thread(chief_whats_new.block_for, biz, role=None, areas=None)
         system = chief._build_system_prompt(ctx, False, None, {}, time_of_day="afternoon",
                                             flow_block="\n" + cues_block, whats_new=whats_new)
-        system = system + block
-        print("system chars", len(system), "whats_new chars", len(whats_new or ""), "model", model)
+        # The lines a turn adds for this login that say which church lookups are open here ("SUNDAY HUB (on
+        # here ...)" and the like). Without them the model is never told it may read This Sunday or who leads
+        # a group, and does not reach for those lookups. Not the whole of a turn's per-login block: the rest
+        # (office roster, church facts, skills) is left out, so this is close to a real turn, not identical.
+        import chief_church_schedule
+        import chief_event_volunteers
+        import chief_group_leads
+        import chief_serving_spots
+        import chief_sunday_hub
+        login_lines = ""
+        for mod in (chief_church_schedule, chief_event_volunteers, chief_sunday_hub, chief_serving_spots,
+                    chief_group_leads):
+            try:
+                login_lines += await asyncio.to_thread(mod.turn_line, biz, owner) or ""
+            except Exception:  # noqa: BLE001 — a read that fails adds nothing, as in the turn
+                pass
+        system = system + login_lines + block
+        print("system chars", len(system), "whats_new chars", len(whats_new or ""), "login lines chars",
+              len(login_lines), "model", model)
         for key in which:
             history, said = CASES[key]
             for run in range(runs):
