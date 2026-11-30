@@ -10,22 +10,22 @@ works. The word reached a church from what does NOT read that rule:
   * lines the server writes: "FAQ added ... live on the website FAQ and in my answers to clients." (6 times
     at one church on 11-07; that line has since been reworded), "New client form", "Client forms — none
     yet", and the step line "List client forms" (a verb with no phrase of its own is shown by its name);
-  * the first line on a call and the quick answer lane, which are told only "a small-business owner's app"
-    and never that this is a church (their words are not saved, so they can't be counted);
-  * what a lookup returns to the model ("Client: ...").
+  * the cards Chief shows: the invoice and booking lists have a column headed "Client" at every business;
+  * what a lookup returns to the model ("Clients (3): ...").
 
-So one place holds the church's words, and each of those reads it:
+So one place holds the church's words:
 
-  RULE          one sentence for every writer. It rides conversation_style, which the main prompt, the call's
-                first line and the quick lane all carry.
   say(text)     a server-written line in a church's words: client → member, customer → member, from the
                 app's own church dictionary (vertical_terminology, the mirror of the screens' useTerm).
                 Never inside quotation marks (someone's own words), a link, an email address or an id.
   slips(reply)  the times a reply calls a church's people clients or customers: the eval's check and the
                 turn's log line.
 
-No switch: CHURCH_WORDS=off turns say() and the rule off (rollback), and a business that is not a church is
-never touched.
+NOT here, on purpose: a second rule in the prompt for the call's first line and the quick lane. Measured
+live on 2026-11-30 (a fictional church): 0 of 48 first lines said the word without such a rule and 0 of 48
+with it, and 0 of 30 replies either way. A rule that changes nothing is only more prompt.
+
+CHURCH_WORDS=off turns say() off (rollback), and a business that is not a church is never touched.
 """
 from __future__ import annotations
 
@@ -37,10 +37,6 @@ from typing import Any, Dict, Iterable, List, Optional
 # Whether the turn in flight is a church's, for the lines written where the business is not at hand
 # (a step line is named before its action runs). Set by the chat turn; False anywhere else.
 TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("church_words.turn", default=False)
-
-RULE = ("THE CHURCH'S WORDS: this is a church. Its people are members, and newcomers are guests; say people, "
-        "families, volunteers or givers where that fits. Never call them clients or customers, even where a "
-        "screen, a lookup or these instructions say client or customer.")
 
 _KEYS = ("client", "clients", "customer", "customers")
 _WORD = re.compile(r"\b(clients?|customers?)\b", re.I)
@@ -117,17 +113,25 @@ def say_if_church(text: Any, business: Optional[Dict[str, Any]] = None) -> Any:
 def say_results(business: Any, results: Iterable[Any], verb: Optional[str] = None) -> None:
     """Each action's `label` and `result`, in a church's words, in place. Safe to run twice. A read of
     someone else's writing (mail, texts, notes) keeps its result word for word: only its label is ours.
-    `verb` names the action when the result does not carry its own type (a lookup mid-turn). Never raises."""
+    A card (show_view) also has its title, what is read aloud, and its column headings: the headings are
+    one list shared by every business, so they are copied, never changed in place. Rows of data are never
+    touched. `verb` names the action when the result does not carry its own type (a lookup mid-turn).
+    Never raises."""
     try:
         if not on() or not is_church(business):
             return
         for r in results or ():
             if not isinstance(r, dict):
                 continue
-            if isinstance(r.get("label"), str):
-                r["label"] = say(r["label"])
-            if isinstance(r.get("result"), str) and not _OTHERS_WRITING.search(str(verb or r.get("type") or "")):
-                r["result"] = say(r["result"])
+            ours = not _OTHERS_WRITING.search(str(verb or r.get("type") or ""))
+            for key in ("label", "title") + (("result", "speak", "note_for_chief") if ours else ()):
+                if isinstance(r.get(key), str):
+                    r[key] = say(r[key])
+            cols = r.get("columns")
+            if isinstance(cols, list) and any(isinstance(c, dict) and _WORD.search(str(c.get("label") or ""))
+                                              for c in cols):
+                r["columns"] = [{**c, "label": say(c["label"])} if isinstance(c, dict)
+                                and isinstance(c.get("label"), str) else c for c in cols]
     except Exception:  # noqa: BLE001 — a word never costs the action
         return
 

@@ -11,8 +11,9 @@ Pins:
     quotation marks, a link, an email address or an id
   * a church's step lines, action labels and results, and lookup results say no "client"; mail and notes keep
     their own words; any other business is untouched; CHURCH_WORDS=off is today
-  * the rule rides conversation_style, so the main prompt, the call's first line and the quick lane read it,
-    for a church only
+  * a card's title and column headings too, without changing the list every business shares
+  * no second rule in the prompt: measured live, the call's first line said the word 0 of 48 times without
+    one and 0 of 48 with it
   * slips(): a church reply that calls its people clients fails; saying the rule, quoting, or answering in the
     person's own word does not
 """
@@ -31,7 +32,6 @@ if ROOT not in sys.path:
 import pytest  # noqa: E402
 
 import chief_conversation  # noqa: E402
-import chief_fast_track as fast  # noqa: E402
 import chief_of_staff as chief  # noqa: E402
 import chief_tool_loop  # noqa: E402
 import church_words as words  # noqa: E402
@@ -95,7 +95,6 @@ def test_only_a_church_and_only_with_the_switch_on(monkeypatch):
     assert words.say_if_church("3 client forms") == "3 client forms"       # no church turn in flight
     monkeypatch.setenv("CHURCH_WORDS", "off")
     assert words.say_if_church("3 client forms", CHURCH) == "3 client forms"
-    assert words.RULE not in chief_conversation.conversation_style(CHURCH)
 
 
 # ── what an action and a lookup say ──────────────────────────────────────────────────────────────────
@@ -160,22 +159,42 @@ def test_a_finished_step_shows_the_church_s_label():
     assert '"label": "List member forms"' in sent[0] and '"label": "2 member forms"' in sent[1]
 
 
-# ── the rule reaches every writer ────────────────────────────────────────────────────────────────────
+# ── a card ───────────────────────────────────────────────────────────────────────────────────────────
 
-def test_the_rule_rides_the_style_every_writer_reads_for_a_church_only():
-    church, shop = chief_conversation.conversation_style(CHURCH), chief_conversation.conversation_style(SHOP)
-    assert church.endswith(words.RULE) and words.RULE not in shop
-    assert shop == chief_conversation.conversation_style({"type": "barber", "name": "Another"})
-    assert church == chief_conversation.conversation_style({"type": "church", "name": "Another church"}), \
-        "the same text for every church, so the segment it rides caches once"
-    # The call's first line and the quick lane read the style a full turn left for them.
-    fast._STYLES.clear()
-    fast.remember_style("u1", CHURCH)
-    assert words.RULE in fast.style_for("u1", "c1")
-    fast.remember_style("u1", SHOP)
-    assert words.RULE not in fast.style_for("u1", "b1")
-    fast._STYLES.clear()
-    assert "Never call them clients or customers" in words.RULE and "members" in words.RULE and "guests" in words.RULE
+def test_a_card_s_headings_at_a_church_and_the_shared_list_is_left_alone():
+    shared = [{"key": "number", "label": "Invoice", "kind": "text"}, {"key": "client", "label": "Client", "kind": "text"}]
+    card = {"type": "show_view", "label": "📋 Open invoices — 2 shown", "title": "Client invoices", "result": "2 open.",
+            "speak": "Two clients owe.", "columns": shared, "rows": [{"number": "INV-1", "client": "Ana Diaz"}]}
+    words.say_results(CHURCH, [card])
+    assert [c["label"] for c in card["columns"]] == ["Invoice", "Member"]
+    assert card["columns"][1]["key"] == "client", "the key the screen reads the row by is not a word said"
+    assert shared[1]["label"] == "Client", "every business shares this list: a church gets a copy"
+    assert card["title"] == "Member invoices" and card["speak"] == "Two members owe."
+    assert card["rows"] == [{"number": "INV-1", "client": "Ana Diaz"}]
+    untouched = {"type": "show_view", "label": "x", "columns": shared}
+    words.say_results(SHOP, [untouched])
+    assert untouched["columns"] is shared
+
+
+def test_the_real_invoice_and_booking_cards_have_no_client_heading_at_a_church():
+    specs = [v for v in vars(chief).values() if isinstance(v, dict) and v and all(
+        isinstance(x, dict) and isinstance(x.get("columns"), list) for x in v.values())]
+    assert specs, "the card specs moved: point this test at them"
+    seen = 0
+    for spec in specs:
+        for view in spec.values():
+            card = {"type": "show_view", "label": "x", "columns": view["columns"]}
+            before = [dict(c) for c in view["columns"]]
+            words.say_results(CHURCH, [card])
+            assert not [c for c in card["columns"] if WORD.search(str(c.get("label") or ""))]
+            assert view["columns"] == before
+            seen += sum(1 for c in before if WORD.search(str(c.get("label") or "")))
+    assert seen >= 1, "no card says Client any more: this test can go"
+
+
+def test_no_second_rule_in_the_prompt():
+    assert chief_conversation.conversation_style(CHURCH) == chief_conversation.conversation_style({})
+    assert not hasattr(words, "RULE")
 
 
 # ── a church reply that says client fails ────────────────────────────────────────────────────────────

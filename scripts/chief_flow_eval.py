@@ -237,8 +237,6 @@ async def live(max_cents: float) -> int:
         return 2
     rec = route_ledger.RouteRecord(arrived=time.perf_counter())
     style = conversation_style({})
-    # The flow side is a church's turn as it now runs: the style carries the church's words.
-    church_style = conversation_style({"type": "church"})
     voice = chief_models.model_for("voice")
     opener = chief_models.model_for("opener")
     rows = []
@@ -257,15 +255,15 @@ async def live(max_cents: float) -> int:
             if tag == "flow" and getattr(fast, "quiet_turn", lambda m: False)(message):
                 row["opener_flow"] = "(none: a quiet turn)"
                 continue
-            text, _ = await _generate((church_style if tag == "flow" else style) + "\n\n" + system,
-                                      history + [{"role": "user", "content": content}], opener, max_tokens, rec)
+            text, _ = await _generate(style + "\n\n" + system, history + [{"role": "user", "content": content}],
+                                      opener, max_tokens, rec)
             gate = mr.OpenerGate(message, max_words=max_words, max_sentences=sentences, whole_sentences=True)
             spoken = (gate.feed(text) + gate.finish()).strip()
             row[f"opener_{tag}"] = spoken or f"(dropped: {gate.cut_reason})"
         # The voice lane: today's delivery block against the cues block plus discretion.
         for tag, tail in (("today", chief_models.VOICE_DELIVERY_BLOCK),
                           ("flow", "\n" + cues.CUES_BLOCK + cues.VOICE_DELIVERY_BLOCK_FLOW)):
-            reply, _ = await _generate(FIXTURE + "\n\n" + (church_style if tag == "flow" else style) + tail,
+            reply, _ = await _generate(FIXTURE + "\n\n" + style + tail,
                                        history + [{"role": "user", "content": message}], voice, 700, rec)
             passed = [label for label, test in checks if test(reply)]
             row[f"{tag}_passed"] = f"{len(passed)}/{len(checks)}"

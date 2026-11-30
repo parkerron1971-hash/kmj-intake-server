@@ -96,11 +96,5 @@ def conversation_style(biz: Dict[str, Any]) -> str:
     ]
     if tone_fields:
         parts.append("CHIEF TONE PREFERENCE (delivery only): " + json.dumps(tone_fields, ensure_ascii=False))
-    # A church's words (church_words): the one block the main reply, a call's first line and the quick
-    # answer lane all read, and the last two were never told this is a church. The same sentence for every
-    # church, so the per-business segment it rides caches as before.
-    import church_words
-    if church_words.on() and church_words.is_church(biz):
-        parts.append(church_words.RULE)
 
     return "\n\n".join(parts)
