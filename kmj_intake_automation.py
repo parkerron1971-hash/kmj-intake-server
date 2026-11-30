@@ -1149,6 +1149,9 @@ app.include_router(platform_money_router)
 # health check and when to move the database up a size. Owner-only.
 from db_health import router as db_health_router
 app.include_router(db_health_router)
+# Money → Cost to serve (2026-11-30): AI + texts per church and business, the owner's own apart. Owner-only.
+from platform_money_serve import router as platform_money_serve_router
+app.include_router(platform_money_serve_router)
 from platform_chief_authority import router as platform_chief_authority_router
 app.include_router(platform_chief_authority_router)
 # Chief's two-track reply: first-token SLO + routing mix (2026-09-25). Owner-only.
