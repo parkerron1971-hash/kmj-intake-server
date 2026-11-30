@@ -2074,6 +2074,17 @@ async def startup():
                           id="db_health", max_instances=1)
     except Exception as e:
         print(f"   [warn] database health check not scheduled: {e}")
+    # The backup watch (backup_watch.py): hourly, asks GitHub whether the
+    # nightly backup and the weekly restore drill ran, and tells the owner
+    # when one failed or went missing. The jobs themselves run on GitHub;
+    # the watch is here so that a job that never started is still noticed.
+    # BACKUP_WATCH=off stops it.
+    try:
+        import backup_watch as _backup_watch
+        scheduler.add_job(g("backup_watch", _backup_watch.tick), "cron", minute=25,
+                          id="backup_watch", max_instances=1)
+    except Exception as e:
+        print(f"   [warn] backup watch not scheduled: {e}")
     # Requests for giving access (church_money_ticks.py): hourly, mark the
     # ones that ran out (seven days) and remind each owner once, 48 hours
     # in. CHURCH_MONEY_TICKS=off: the job reads nothing.

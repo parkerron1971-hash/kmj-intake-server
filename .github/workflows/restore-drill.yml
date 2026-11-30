@@ -1,37 +1,50 @@
 name: Restore drill
 
-# scripts/restore_drill.py already existed and was already right. It was
-# scheduled by nothing, which is the same as not existing: a rehearsal
-# that depends on somebody remembering is a rehearsal that stops
-# happening, and you find that out on the day you need it.
+# A backup nobody has restored is a guess. Every week this puts the
+# nightly dump back into an EMPTY, THROWAWAY Postgres that lives only for
+# this job, and counts what came back (scripts/restore_drill.py):
 #
-# WHAT IT PROVES, and what it deliberately does not.
+#   * every row of every table (the restored count against the dump's)
+#   * the tables a church cannot lose, one by one: churches, people,
+#     households, children, kids' check-ins, giving, sign-ins
+#   * the guard around the rows, against the live database: row level
+#     security, policies, indexes, constraints, functions, triggers and
+#     what the app's logins may touch
+#   * every error the restore printed that is not on the short list of
+#     ones understood
 #
-# It copies the tables whose loss would end the business into an isolated
-# `restore_drill` schema, compares row counts, then reports what a
-# data-only recovery leaves behind. On this database, today, that is 316
-# RLS policies, 544 indexes and 358 constraints. The number matters: it
-# is the difference between "we restored the data" and "we stood up every
-# customer's records with row-level security switched off".
+# IT NEVER WRITES TO PRODUCTION. The script refuses a target that is not
+# localhost. The live database is read (a dump, and counts), as the
+# nightly backup reads it. It never calls POST /v1/projects/{ref}/restore:
+# that endpoint restores IN PLACE, over the live database, with no undo.
 #
-# It never calls POST /v1/projects/{ref}/restore. That endpoint restores
-# IN PLACE, over the live database, with no dry-run and no undo.
-# Rehearsing a restore by performing one on production is not a
-# rehearsal. A real pg_restore of the physical backup DOES bring policies
-# and indexes across; what this proves is that the manual shortcut
-# somebody reaches for under pressure is not equivalent to it.
+# The drill before this one (until 2026-11-30) copied eight tables into a
+# side schema inside the production database once a month. It wrote to
+# production, opened no backup, and proved that a table can be copied.
 #
-# It writes to production — an isolated schema, dropped on the way in and
-# on the way out. Monthly, off-hours, and cheap at this size (~90 MB).
+# WHICH DUMP. The stored copies are encrypted to a key whose private half
+# is deliberately not in this repo's secrets. So:
+#
+#   * with BACKUP_AGE_IDENTITY set (the private key, should Kevin choose
+#     to keep a copy here), the drill opens LAST NIGHT'S STORED COPY, from
+#     the second place when there is one, else the GitHub artifact. That
+#     proves the stored file itself decrypts and restores.
+#   * without it, the drill takes a fresh dump with the very flags the
+#     nightly job uses (__tests__/test_backup_workflows.py holds the two
+#     together) and restores that. That proves the dump restores; it does
+#     NOT prove the stored file opens, and the summary says so.
+#
+# THE LOG IS PUBLIC. No row counts are printed, and no file names.
 
 on:
   schedule:
-    - cron: "20 8 1 * *"       # 08:20 UTC on the 1st
+    - cron: "20 8 * * 1"       # Mondays 08:20 UTC, after the 07:40 backup
   workflow_dispatch:
 
 permissions:
   contents: read
   issues: write
+  actions: read
 
 concurrency:
   group: restore-drill
@@ -40,7 +53,21 @@ concurrency:
 jobs:
   drill:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
+    services:
+      # Plain Postgres 17 with pgvector (the one extension the tables need
+      # that stock Postgres lacks). Gone when the job ends.
+      throwaway:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -48,22 +75,106 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Rehearse the recovery
-        id: drill
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      # The same client the nightly job uses, for the same reason: the
+      # runner's own psql/pg_dump is 16 and the database is 17.
+      - name: Install postgresql-client-17 and age
         run: |
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
-            echo "::error::SUPABASE_ACCESS_TOKEN is not set — the drill cannot run."
+          sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
+          for try in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 age; then
+              break
+            fi
+            if [ "$try" = "3" ]; then
+              echo "::error::could not install the Postgres client and age after 3 tries"
+              exit 1
+            fi
+            echo "install failed (try $try), waiting 20 s"
+            sleep 20
+          done
+          echo "/usr/lib/postgresql/17/bin" >> $GITHUB_PATH
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          MAJOR="$(pg_dump --version | grep -oE '[0-9]+' | head -1)"
+          if [ "$MAJOR" != "17" ]; then
+            echo "::error::pg_dump is major $MAJOR but the database is 17."
             exit 1
           fi
-          python scripts/restore_drill.py | tee drill.txt
+
+      - name: Get the dump
+        id: get
+        env:
+          RAW_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          GH_TOKEN: ${{ github.token }}
+          PGCONNECT_TIMEOUT: "30"
+        run: |
+          set -euo pipefail
+          if [ -z "$RAW_DB_URL" ]; then
+            echo "::error::SUPABASE_DB_URL is not set: the drill cannot run."
+            exit 1
+          fi
+          # The same repair the nightly job makes: a pasted secret can
+          # carry whitespace, and a URI cannot.
+          CLEAN="$(printf '%s' "$RAW_DB_URL" | tr -d '[:space:]')"
+          # The log is public. GitHub hides the secret as it was saved; the
+          # repaired address below is a different string, and a password
+          # can turn up on its own in an error. Hide both.
+          echo "::add-mask::$CLEAN"
+          PW="$(printf '%s' "$CLEAN" | sed -nE 's#^[a-z]+://[^:/@]+:([^@]+)@.*#\1#p')"
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
+          DB_URL="$CLEAN"
+          echo "DB_URL=$DB_URL" >> $GITHUB_ENV
+
+          if [ -n "$AGE_IDENTITY" ]; then
+            umask 077
+            printf '%s\n' "$AGE_IDENTITY" > "$RUNNER_TEMP/identity.txt"
+            if [ -n "$BACKUP_S3_BUCKET" ]; then
+              pip install -q boto3
+              python scripts/backup_offsite.py --fetch-latest-db stored.sql.gz.age
+              age -d -i "$RUNNER_TEMP/identity.txt" stored.sql.gz.age | gunzip > db.sql
+              echo "source=last night's stored copy, from the second place" >> $GITHUB_OUTPUT
+            else
+              RUN="$(gh run list --workflow backup.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+              gh run download "$RUN" --dir stored
+              age -d -i "$RUNNER_TEMP/identity.txt" stored/*/*.age | tar -xzf - ./db.sql
+              echo "source=last night's stored copy, from the GitHub artifact" >> $GITHUB_OUTPUT
+            fi
+            rm -f "$RUNNER_TEMP/identity.txt"
+            rm -rf stored stored.sql.gz.age
+            echo "stored=yes" >> $GITHUB_OUTPUT
+          else
+            pg_dump "$DB_URL" \
+              --schema=public --schema=auth --schema=storage \
+              --no-owner \
+              --quote-all-identifiers \
+              --file=db.sql
+            echo "source=a fresh dump taken the way the nightly job takes it" >> $GITHUB_OUTPUT
+            echo "stored=no" >> $GITHUB_OUTPUT
+          fi
+          ls -lh db.sql
+
+      - name: Restore it into the throwaway database, and count
+        run: |
+          set -o pipefail
+          python scripts/restore_drill.py --dump db.sql \
+            --target "postgresql://postgres:drill@localhost:5432/postgres" \
+            --live-env DB_URL --summary drill.json | tee drill.txt
 
       - name: Summary
         if: always()
         run: |
           {
             echo "### Restore drill"
+            echo ""
+            echo "- what was restored: **${{ steps.get.outputs.source || 'nothing: the dump was not obtained' }}**"
+            if [ "${{ steps.get.outputs.stored }}" = "no" ]; then
+              echo "- the stored, encrypted copy itself was **not opened** (its private key is not in this repo's secrets)"
+            fi
             echo ""
             echo '```'
             cat drill.txt 2>/dev/null || echo "(the drill produced no output)"
@@ -79,11 +190,11 @@ jobs:
             let out = '(no output captured)';
             try { out = fs.readFileSync('drill.txt', 'utf8').slice(0, 4000); } catch (e) {}
             const body = [
-              'The monthly restore drill failed.',
+              'The restore drill failed.',
               '',
-              'Either row counts no longer match after a restore, or the drill',
-              'could not clean up its schema. Both mean the recovery path is',
-              'not currently trustworthy.',
+              'The nightly dump did not restore cleanly into an empty database,',
+              'or what came back does not match. Until this is green, the backup',
+              'is not proven to restore.',
               '',
               `Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
@@ -105,5 +216,25 @@ jobs:
                 owner: context.repo.owner, repo: context.repo.repo,
                 title: 'Restore drill FAILED', body,
                 labels: ['restore-drill-failure'],
+              });
+            }
+
+      - name: Close the alarm
+        if: success()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'restore-drill-failure',
+            });
+            for (const issue of open.data) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+                body: `The restore drill is green again: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+                state: 'closed',
               });
             }
