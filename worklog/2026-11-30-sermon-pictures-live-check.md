@@ -3,9 +3,9 @@ title: "Sermon pictures and the Library, merged and looked at live (mission M-13
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: 'KAI, for Kevin: "merge the Media tab in the review''s order ... Then check it live ... (Sermons with a cover, a sermon page, the website card and the app) and send screenshots."'
-status: PR open, not merged (records only: the ledger and four work log entries)
+status: "PR open, not merged (records only, the ledger and four work log entries)"
 prs: [kmj-intake-server (this PR), kmj-intake-server#2185, kmj-intake-server#2186, kmj-intake-server#2187, solutionist-studio#1758, solutionist-studio#1759, solutionist-studio#1760]
-migrations: [supabase/APPLY-2026-11-30-sermon-pictures.sql (applied 2026-11-30 by Kevin; checked: 7 columns, 2 triggers)]
+migrations: ["supabase/APPLY-2026-11-30-sermon-pictures.sql (applied 2026-11-30 by Kevin; checked after, 7 columns and 2 triggers)"]
 left_undone:
   - "solutionist-studio#1760 is open: in the picture sheet, a church with many photos saw them drawn over each other under 'Choose from your library' (found in this live look; a one-line fix)."
   - "The sheet offers every picture the church has (34 at the church looked at, its website's photos among them), while the Library's Photos shelf shows only the ones added from the member app (3). Both are right about what they read; a pastor will not see why they differ. Not changed."
