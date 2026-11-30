@@ -125,7 +125,7 @@ The judge answered in 0.63 to 0.70 s (middle) and 1.1 to 1.4 s (nine in ten), an
   cannot be a claim, and what happens when it cannot answer); both independent sets, for what the words
   alone guarantee.
 - `scripts/chief_call_check_eval.py`: the measurement above, offline or `--live`.
-- The answer-check and stream test files with it: see the PR for the count.
+- The answer-check and stream test files with it: 4,483 passed. One more fails on this branch only until #2183 is on main (a comment from #2180 that a test from #2181 forbids; my mistake, fixed there).
 
 Rollback: `CHIEF_CALL_CHECK=full` on both services (a call goes back to the full check; nothing else
 changes), or `CHIEF_FLOW=off`, or revert this PR. No migration.
