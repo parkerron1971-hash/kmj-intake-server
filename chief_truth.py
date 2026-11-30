@@ -3575,21 +3575,25 @@ def with_job_sentences(text, taken):
 
 
 async def finalize_reply(client, reply, *, ctx, view_detail, taken, message, business_id, reviewer,
-                         conversation_history=None, repairer=None, budget_s=45.0):
+                         conversation_history=None, repairer=None, budget_s=45.0, call_check=False):
     """The checked reply, then each started job's sentence once."""
     clean, grounding = await _finalize_reply(
         client, reply, ctx=ctx, view_detail=view_detail, taken=taken, message=message,
         business_id=business_id, reviewer=reviewer, conversation_history=conversation_history,
-        repairer=repairer, budget_s=budget_s)
+        repairer=repairer, budget_s=budget_s, call_check=call_check)
     return with_job_sentences(clean, taken), grounding
 
 
 async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, business_id, reviewer,
-                          conversation_history=None, repairer=None, budget_s=45.0):
+                          conversation_history=None, repairer=None, budget_s=45.0, call_check=False):
     """`budget_s` is the whole check's wall-clock allowance: review, then
     repair, then re-review. A spoken turn cannot afford 15 s + 15 s of
     repair after a 25 s review — "give me an update" took 58 s and ended
-    in "No action ran" (2026-09-19). Each later leg gets what is left."""
+    in "No action ran" (2026-09-19). Each later leg gets what is left.
+
+    `call_check`: a voice call with CHIEF_FLOW on (chief_call_check). The receipt-written replies below
+    still win. After them no model reads the answer: it goes out as written, less any sentence that says
+    work was done with no receipt for it."""
     import time as _time
     _t0 = _time.monotonic()
 
@@ -3637,6 +3641,25 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
     explanation = verification_explanation(message, conversation_history) if not receipts else None
     if explanation:
         return explanation, {'status': 'explained', 'sources': []}
+    if call_check:
+        import chief_call_check
+        said, grounding = await chief_call_check.finish_turn(client, reply, receipts, message,
+                                                             business_id=business_id)
+        logger.info('reply call check: cuts=%d receipts=%d draft_chars=%d kept_chars=%d',
+                    grounding.get('cuts', 0), len(receipts), len(reply or ''), len(said or ''))
+        try:
+            if grounding.get('cuts') and refused_log_on(business_id):
+                logger.info('[chief call check] %s', json.dumps(
+                    {'cut': [_refused_text(c) for c in grounding.get('cut_sentences', [])][:4]},
+                    ensure_ascii=False))
+        except Exception:  # noqa: BLE001 — a log line never costs the answer
+            pass
+        grounding.pop('cut_sentences', None)
+        if grounding.get('judge') != 'unavailable' or grounding.get('cuts'):
+            return said, grounding
+        # He asked for work, the judge could not be asked, and the words found no claim: this one turn
+        # gets the full check below, as every call turn did before. Slower, and never weaker.
+        logger.info('reply call check: judge unavailable after a request for work; full check')
     sources = evidence_for_review(ctx, view_detail, receipts)
     sources.update(conversation_for_review(message, conversation_history))
     sources['system:invoice_delivery'] = {'kind': 'capability', 'text': CAPABILITY_EVIDENCE, 'complete': True}

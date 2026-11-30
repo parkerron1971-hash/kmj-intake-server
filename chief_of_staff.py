@@ -16673,12 +16673,22 @@ async def chief_chat(
             # corrections and second passes stay private until checked.
             _sentence_streamer = None
             _evidence = None
+            # On a call with CHIEF_FLOW on, the check blocks only a claim of work done with no receipt
+            # (chief_call_check; Kevin, 2026-11-30). Everything else is said as the model writes it.
+            _call_narrow = False
+            try:
+                import chief_call_check as _call_check
+                _call_narrow = _call_check.applies(lane, _flow_on)
+            except Exception as e:  # pragma: no cover — cannot tell: the full check, as before
+                logger.warning(f"[chief] call check unavailable: {e}")
             if _STREAM_SINK.get() is not None:
                 try:
                     import mailbox_policy as _mp
                     _evidence = chief_truth.evidence_for_review(
                         ctx, _format_view_block(req.current_context, view_detail), [])
                     _prover = chief_truth.stream_prover(_evidence, _mp.email_clock(ctx)['timezone'])
+                    if _call_narrow and _prover is not None:
+                        _prover = _call_check.CallProver(req.message or "", link_ok=_prover.link_ok)
                 except Exception as e:  # pragma: no cover — never cost the turn
                     logger.warning(f"[chief] sentence streaming unavailable: {e}")
                     _prover = None
@@ -16692,7 +16702,9 @@ async def chief_chat(
 
                 _sentence_streamer = (_SentenceStreamer(
                     _STREAM_SINK.get(), _prover,
-                    review=_review_stream_prefix if chief_truth.continuous_stream_enabled() else None,
+                    # The narrow check asks no model: a sentence that claims work waits for the receipts.
+                    review=(_review_stream_prefix if chief_truth.continuous_stream_enabled()
+                            and not _call_narrow else None),
                     message=req.message)
                     if _prover is not None else (lambda _piece: None))
             # The two-track reply (chief_fast_track): the practitioner has
@@ -16942,7 +16954,15 @@ async def chief_chat(
             # one model call saved on every acting turn, and the reply is
             # the model's own, not a rewrite. A MIXED turn (tools AND tags)
             # still recomposes, because the tag half was narrated blind.
-            if taken and actions:
+            #
+            # On a call under the narrow check (chief_call_check) the first pass stands when part of it
+            # was already said: a rewrite would be stitched on after it and he would hear the answer twice.
+            # Nothing blind was said: a sentence that claims work is held until its receipt is in, and is
+            # then read against that receipt. A failure or a substitution still gets its rewrite.
+            _first_pass_stands = bool(
+                _call_narrow and isinstance(_sentence_streamer, _SentenceStreamer) and _sentence_streamer.text
+                and not any(_action_failed(t) for t in taken) and not _has_breadcrumb(taken))
+            if taken and actions and not _first_pass_stands:
                 try:
                     _turn_status("finishing the reply")
                     composed = await _compose_post_action_reply(
@@ -17003,7 +17023,8 @@ async def chief_chat(
                 business_id=biz.get('id'), reviewer=chief_truth.review_reply,
                 repairer=chief_truth.repair_reply,
                 # A spoken reply that arrives after a minute is no reply.
-                budget_s=20.0 if lane == "voice" else 45.0)
+                budget_s=20.0 if lane == "voice" else 45.0,
+                call_check=_call_narrow)
             # CHIEF_FLOW (M-9 step 2 E): a withheld answer to a question says so in a question's words.
             if (grounding or {}).get('status') == 'withheld' and clean in (
                     chief_truth.UNVERIFIED_REPLY, chief_truth.NO_ACTION_REPLY):
