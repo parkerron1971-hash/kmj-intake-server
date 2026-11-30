@@ -252,3 +252,28 @@ def test_yearly_bill_saves_after_it(monkeypatch):
     assert client.post("/platform/money/bills", json={"vendor": "Y", "due_month": 3}).status_code == 422
     r = client.patch("/platform/money/bills/apple", json={"every": "month"})
     assert r.status_code == 200 and r.json()["bill"]["due_month"] is None
+
+
+# ─── M-12 review ────────────────────────────────────────────────────────
+
+def test_an_owner_that_cant_be_read_is_unchecked_never_free(env, monkeypatch):
+    monkeypatch.setattr(church_founding, "_owner_is_platform",
+                        lambda owner: None if owner == "kevin" else False)
+    g = _groups(_client().get("/platform/money/serve").json())
+    assert sorted(line["name"] for line in g["unchecked"]["lines"]) == ["Owner Church", "Owner Test Studio"]
+    assert "Owner Church" not in [line["name"] for line in g["free"]["lines"]]
+
+
+def test_one_owner_lookup_per_owner():
+    calls = []
+    ask = ps.memo(lambda owner: calls.append(owner) or owner == "kevin")
+    assert [ask("kevin"), ask("kevin"), ask("o1"), ask("o1")] == [True, True, False, False]
+    assert calls == ["kevin", "o1"]
+
+
+def test_yearly_migration_reloads_the_schema_and_is_in_the_ledger():
+    root = pathlib.Path(__file__).resolve().parent.parent
+    sql = (root / "supabase" / "APPLY-2026-11-30-platform-money-yearly.sql").read_text(encoding="utf-8")
+    assert "NOTIFY pgrst, 'reload schema';" in sql
+    assert sql.index("NOTIFY pgrst, 'reload schema';") > sql.index("COMMIT;")
+    assert "APPLY-2026-11-30-platform-money-yearly.sql" in (root / "docs" / "MIGRATIONS.md").read_text(encoding="utf-8")

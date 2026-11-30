@@ -22,3 +22,11 @@ no ids leak, yearly dates over month ends and the year, tax dates in a
 window, a twelfth a month and the whole on its day, monthly saves before
 the migration and yearly after) and `test_platform_money.py` unchanged:
 45 passed. Made-up names and numbers only.
+
+M-12 review fixes (2026-11-30): the yearly APPLY file ends with `NOTIFY
+pgrst, 'reload schema';` and has its row in `docs/MIGRATIONS.md` (must-fix
+1); a business whose owner can't be read goes to a new "Couldn't check
+whose these are" group instead of free (Love City never moves to free),
+and the owner lookup is asked once per owner per read (`memo`). Not done
+(nits): PATCH still accepts `every: year` on a usage bill; the tax dates
+don't roll off a weekend (Jan 15, 2028 is a Saturday).

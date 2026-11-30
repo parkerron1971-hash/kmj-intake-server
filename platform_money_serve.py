@@ -12,6 +12,8 @@ cost of Love City and testing. This read keeps them apart:
   own_tests   the owner's other businesses: demos, tests, KMJ
   free        on the house (comped), trials, cancelled, samples, no plan,
               and usage whose business is gone
+  unchecked   whose owner couldn't be read this time (never guessed into
+              paying or free: Love City would otherwise move to free)
   platform    rows with no business (the platform's own work)
 
 Each line: AI cents, text cents (api_usage rows with endpoint "sms",
@@ -54,6 +56,7 @@ GROUPS = [
     ("own_church", "Your own church"),
     ("own_tests", "Your test and demo businesses"),
     ("free", "On the house, trials and the rest"),
+    ("unchecked", "Couldn't check whose these are"),
     ("platform", "The platform itself"),
 ]
 
@@ -115,10 +118,12 @@ def classify(biz: Optional[Dict[str, Any]], owner_is_platform: Callable[[Any], O
         return "free", None
     mine = owner_is_platform(biz.get("owner_id"))
     plan = plans.get(str(biz.get("subscription_plan") or "").strip())
+    if mine is None:
+        return "unchecked", plan
     if mine:
         return ("own_church" if _is_church(biz) else "own_tests"), plan
     comped = bool(str(biz.get("comp_tier") or "").strip())
-    if mine is False and not comped and plan and biz.get("subscription_status") in ("active", "past_due"):
+    if not comped and plan and biz.get("subscription_status") in ("active", "past_due"):
         return "paying", plan
     return "free", plan
 
@@ -223,12 +228,23 @@ def _price_of(plan: str, biz: Dict[str, Any]) -> int:
     return cents
 
 
+def memo(fn: Callable[[Any], Optional[bool]]) -> Callable[[Any], Optional[bool]]:
+    """One owner lookup per owner per read (each is an auth-admin call)."""
+    seen: Dict[Any, Optional[bool]] = {}
+
+    def ask(owner_id: Any) -> Optional[bool]:
+        if owner_id not in seen:
+            seen[owner_id] = fn(owner_id)
+        return seen[owner_id]
+    return ask
+
+
 def build(now: datetime) -> Dict[str, Any]:
     import church_founding
     usage = read_usage(now)
     ids = sorted({str(r["business_id"]) for r in usage if r.get("business_id")})
     businesses = read_businesses(ids)
-    return assemble(usage, businesses, church_founding._owner_is_platform, now, _price_of)
+    return assemble(usage, businesses, memo(church_founding._owner_is_platform), now, _price_of)
 
 
 @router.get("/serve")

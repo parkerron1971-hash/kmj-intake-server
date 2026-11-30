@@ -17,7 +17,7 @@
 -- nothing, so a bill Kevin already added under that key is left alone.
 --
 -- Until this is applied every bill reads as monthly and saving a yearly
--- one answers 503 naming this file. Safe twice.
+-- one answers 503 naming this file. Safe twice. Ends with NOTIFY pgrst.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -46,6 +46,14 @@ VALUES
 ON CONFLICT (key) DO NOTHING;
 
 COMMIT;
+
+-- PostgREST caches the schema: without this it can keep answering PGRST204
+-- for the new columns (and the room keeps saying 503) until its next reload.
+NOTIFY pgrst, 'reload schema';
+
+-- Check after:
+-- select key, every, due_month, amount_cents from public.platform_money_bills where every = 'year';
+--   apple | year | null | 9900   and   domains | year | null | 0
 
 -- Rollback:
 -- BEGIN;
