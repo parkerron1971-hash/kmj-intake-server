@@ -223,7 +223,7 @@ def test_a_cancel_ends_at_the_period_end_with_the_reason_recorded_and_kevin_told
     assert world["applied"] == [(BIZ, True, False)], "the row shows it at once"
     (path, row, prefer), = world["rows"]
     assert path == "/plan_cancellations?on_conflict=subscription_id,outcome,ends_at"
-    assert prefer == "resolution=merge-duplicates,return=minimal"
+    assert prefer == "resolution=merge-duplicates,return=representation"
     assert row["outcome"] == "cancel" and row["source"] == "app" and row["by_user"] == "owner-1"
     assert row["reason"] == "too_expensive" and row["note"] == "The budget was cut in half."
     assert row["business_name"] == "First Light Church" and row["plan"] == "church_growing"
@@ -414,7 +414,7 @@ def test_a_cancel_made_in_the_portal_is_recorded_and_kevin_told(world):
     assert out == "cancel"
     (path, row, prefer), = world["rows"]
     assert row["source"] == "portal" and row["reason"] == "switched_service"
-    assert prefer == "resolution=ignore-duplicates,return=minimal", "never over the app's own row"
+    assert prefer == "resolution=ignore-duplicates,return=representation", "never over the app's own row"
     assert world["alerts"][0]["key"] == "plan_cancel:sub_1:2026-12-15"
     assert "Why: We're going with something else." in world["alerts"][0]["body"]
     assert f"business/{BIZ}/plan_cancel/2026-12-15" in world["sent"]
@@ -552,3 +552,14 @@ def test_the_routes_are_mounted():
     paths = {r.path for r in pc.router.routes}
     assert paths == {"/billing/cancel/options", "/billing/cancel", "/billing/cancel/pause",
                      "/billing/cancel/smaller", "/billing/cancel/keep"}
+
+
+def test_a_write_that_lands_is_a_yes_and_an_empty_answer_is_a_no(world):
+    """sb_clients answers None for an empty body, and None is how it says a
+    write failed: so the record asks for its row back, never return=minimal."""
+    kw = dict(business_id=BIZ, business_name="First Light Church", sub=_sub(), effective=END)
+    assert pc.record("cancel", **kw) is True
+    assert pc.record("cancel", source="portal", **kw) is True, "[] (already there) is still a yes"
+    assert all("return=representation" in prefer for _, _, prefer in world["rows"])
+    world["table"] = False
+    assert pc.record("cancel", **kw) is False

@@ -366,11 +366,14 @@ def record(outcome: str, *, business_id: str, business_name: Optional[str], sub:
            "plan": plan, "term": term, "reason": clean_reason(reason), "note": clean_note(note),
            "source": source, "months": months, "by_user": by_user, "undone_at": None}
     how = "merge-duplicates" if source == "app" else "ignore-duplicates"
+    # return=representation on purpose: the helper answers None for an empty
+    # body, and None is how it says the write failed. A webhook's write that
+    # lands on an existing row answers [] (ignored), which is still a yes.
     try:
         import sb_clients
         got = sb_clients.sb_post_as_service(
             f"{TABLE}?on_conflict=subscription_id,outcome,ends_at", row,
-            prefer=f"resolution={how},return=minimal", redact=True)
+            prefer=f"resolution={how},return=representation", redact=True)
     except Exception as e:  # noqa: BLE001
         got = None
         logger.warning(f"[cancel] record failed: {type(e).__name__}")
