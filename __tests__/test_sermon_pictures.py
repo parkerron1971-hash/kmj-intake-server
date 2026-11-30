@@ -509,6 +509,21 @@ def test_the_three_verbs_are_registered_dispatched_taught_and_in_the_ledger():
     assert "thumbnail" not in src.split("set_series_cover")[1][:1500].replace('never "thumbnail"', "")
 
 
+def test_whats_new_waits_on_the_same_switch(monkeypatch):
+    """The app's two entries (sermon pictures, the Library) name these keys:
+    a church is told only where the switch is on for it."""
+    import platform_updates as PU
+    for key in ("sermon_pictures", "church_library"):
+        assert PU.SWITCHES[key] == "sermon_pictures"
+        monkeypatch.setenv("SERMON_PICTURES", "off")
+        assert PU.switch_mode(key) == "off" and PU.switch_on(key, BIZ) is False
+        monkeypatch.setenv("SERMON_PICTURES", "on")
+        assert PU.switch_mode(key) == "on" and PU.switch_on(key, BIZ) is True
+        monkeypatch.setenv("SERMON_PICTURES", "owner")
+        monkeypatch.setattr("member_asks.platform_church", lambda b: str(b) == BIZ)
+        assert PU.switch_on(key, BIZ) is True and PU.switch_on(key, OTHER) is False
+
+
 def test_chief_sets_a_cover_from_the_library_photo_named(db):
     out = _chief(db, "set_series_cover", {"series": "light has come", "photo": "the candle photo from our library"})
     assert not out.get("failed"), out

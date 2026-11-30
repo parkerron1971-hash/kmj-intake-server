@@ -124,6 +124,8 @@ SWITCHES: Dict[str, str] = {
     "payments_overview": "payments_overview",   # PAYMENTS_OVERVIEW: the Payments page's Overview
     "support_calls": "support_calls",           # SUPPORT_CALLS: book a call with the team
     "support_heard": "support_heard",           # SUPPORT_HEARD: "We got this" with a reply time
+    "sermon_pictures": "sermon_pictures",       # SERMON_PICTURES: a series' cover, a sermon's picture (M-13)
+    "church_library": "sermon_pictures",        # the same switch: the Library arrives with them (M-13)
 }
 
 

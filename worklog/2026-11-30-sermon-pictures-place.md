@@ -22,6 +22,7 @@ decisions:
   - "The access check is a route dependency (a plain function, so its reads run off the event loop), named so ownership_sweep sees the gate."
   - "Chief impact: three verbs, set_series_cover, set_sermon_picture, set_current_series (tags, class A), taught in the prompt beside publish_sermon, in action_registry, chief_areas (Media) and chief_impact.json. They hold to the signed-in person's seat and refuse an outside or background turn."
   - "Words: 'cover' for a series, 'picture' for a message, never 'thumbnail' (Kevin's yes on the review's question 4)."
+  - "What's New knows the switch: platform_updates.SWITCHES gains sermon_pictures and church_library (both read sermon_pictures.mode), the two keys the app's entries wait on (solutionist-studio#1758, #1759), so a church is told only where it is on."
 related: [2026-11-21-watch-video-pictures.md, 2026-11-20-lumen-watch.md, 2026-11-24-service-clips.md]
 ---
 `sermon_pictures.py` (new): `GET /sermons/{business_id}/pictures` (what is set, what each message would
