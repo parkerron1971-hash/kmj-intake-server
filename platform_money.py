@@ -62,6 +62,10 @@ router = APIRouter(prefix="/platform/money", tags=["platform-money"],
 BILLS = "/platform_money_bills"
 CONFIG = "/platform_money_config"
 MIGRATION = "supabase/APPLY-2026-11-14-platform-money.sql"
+# Bills that come once a year (domains, Apple's developer program): the
+# `every` and `due_month` columns. Until it's applied every bill is monthly
+# and saving a yearly one answers 503 naming this file.
+YEARLY_MIGRATION = "supabase/APPLY-2026-11-30-platform-money-yearly.sql"
 
 CACHE_SECONDS = 600.0        # a live read is good for ten minutes
 FAIL_CACHE_SECONDS = 60.0    # a failed one is tried again after a minute
@@ -118,7 +122,13 @@ DEFAULT_BILLS: List[Dict[str, Any]] = [
 DEFAULT_CONFIG: Dict[str, Any] = {"tax_pct": 30, "reserve_pct": 10, "pay_pct": 60, "reserve_goal_months": 3}
 
 BILL_FIELDS = ("key", "vendor", "what", "kind", "amount_cents", "billing_day", "live",
-               "note", "watch", "active", "sort")
+               "note", "watch", "active", "sort", "every", "due_month")
+
+# The quarterly estimated-tax dates for a single-member LLC (federal Form
+# 1040-ES; most states use the same days): (month, day, the months it covers).
+TAX_DATES = ((1, 15, "September to December"), (4, 15, "January to March"),
+             (6, 15, "April and May"), (9, 15, "June to August"))
+YEAR_AHEAD_DAYS = 366
 
 # The plan model behind the screen's "what if" slider (Kevin's numbers).
 # A church at typical use (AI, texts, storage, its number): M-10's measured
@@ -185,6 +195,46 @@ def next_due(billing_day: Any, today: date) -> Optional[date]:
         return candidate
     y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return date(y, m, min(day, monthrange(y, m)[1]))
+
+
+def next_yearly(month: Any, day: Any, today: date) -> Optional[date]:
+    """The next date on or after `today` in `month` on `day` (no day: the
+    1st), held to the month's last day. None without a month."""
+    try:
+        m = int(month)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= m <= 12:
+        return None
+    try:
+        d = int(day) if day is not None else 1
+    except (TypeError, ValueError):
+        d = 1
+    d = max(1, min(31, d))
+    for y in (today.year, today.year + 1):
+        candidate = date(y, m, min(d, monthrange(y, m)[1]))
+        if candidate >= today:
+            return candidate
+    return None
+
+
+def bill_due(bill: Dict[str, Any], today: date) -> Optional[date]:
+    if bill.get("every") == "year":
+        return next_yearly(bill.get("due_month"), bill.get("billing_day"), today)
+    return next_due(bill.get("billing_day"), today)
+
+
+def tax_dates(today: date, horizon: date) -> List[Dict[str, Any]]:
+    """The estimated-tax dates from today to the horizon, nearest first."""
+    out = []
+    for y in (today.year, today.year + 1):
+        for m, d, covers in TAX_DATES:
+            due = date(y, m, d)
+            if today <= due <= horizon:
+                out.append({"key": f"tax-{y}-{m:02d}", "vendor": "Estimated taxes", "date": due.isoformat(),
+                            "amount_cents": None, "source": "tax", "every": "quarter",
+                            "what": f"For {covers}, from TAX"})
+    return sorted(out, key=lambda t: t["date"])
 
 
 def on_pace(so_far_cents: int, start: datetime, end: datetime, now: datetime) -> int:
@@ -624,6 +674,8 @@ def _bill_out(row: Dict[str, Any]) -> Dict[str, Any]:
     out["watch"] = bool(row.get("watch"))
     out["amount_cents"] = int(row.get("amount_cents") or 0)
     out["sort"] = int(row.get("sort") if row.get("sort") is not None else 100)
+    out["every"] = "year" if row.get("every") == "year" else "month"
+    out["due_month"] = row.get("due_month") if out["every"] == "year" else None
     return out
 
 
@@ -672,14 +724,20 @@ def _money(cents: int) -> str:
 def cost_row(bill: Dict[str, Any], live: Dict[str, Tuple[str, Optional[Dict[str, Any]]]],
              now: datetime, today: date) -> Dict[str, Any]:
     amount = int(bill.get("amount_cents") or 0)
-    due = next_due(bill.get("billing_day"), today)
+    due = bill_due(bill, today)
+    yearly = bill.get("every") == "year"
+    # A yearly bill counts a twelfth of itself each month, so BILLS has it
+    # ready on its day; the calendar shows the whole amount.
     row = {"key": bill["key"], "vendor": bill.get("vendor"), "what": bill.get("what"),
            "kind": bill.get("kind"), "source": "entered", "live_error": False,
-           "so_far_cents": None, "on_pace_cents": amount, "last_month_cents": None,
+           "so_far_cents": None, "on_pace_cents": int(round(amount / 12)) if yearly else amount,
+           "last_month_cents": None,
            "billing_day": bill.get("billing_day"), "next_due": due.isoformat() if due else None,
-           "note": bill.get("note"), "watch": bool(bill.get("watch"))}
+           "note": bill.get("note"), "watch": bool(bill.get("watch")),
+           "every": "year" if yearly else "month", "due_month": bill.get("due_month") if yearly else None,
+           "amount_cents": amount}
     live_key = bill.get("live")
-    if bill.get("kind") != "usage" or not live_key:
+    if bill.get("kind") != "usage" or not live_key or yearly:
         return row
     reader = reader_for(live_key)
     state, values = live.get(reader, ("failed", None)) if reader else ("failed", None)
@@ -782,11 +840,25 @@ def assemble(bills: List[Dict[str, Any]], config: Dict[str, Any],
               "so_far_usage_cents": sum(c["so_far_cents"] for c in costs
                                         if c["kind"] != "flat" and c["so_far_cents"] is not None)}
     horizon = today + timedelta(days=DUE_WINDOW_DAYS)
+
+    def _due(c: Dict[str, Any]) -> Dict[str, Any]:
+        yearly = c.get("every") == "year"
+        return {"key": c["key"], "vendor": c["vendor"], "date": c["next_due"],
+                "amount_cents": c["amount_cents"] if yearly else c["on_pace_cents"], "source": c["source"],
+                "every": c.get("every") or "month"}
     due_next = sorted(
-        ({"key": c["key"], "vendor": c["vendor"], "date": c["next_due"],
-          "amount_cents": c["on_pace_cents"], "source": c["source"]}
-         for c in costs if c["next_due"] and date.fromisoformat(c["next_due"]) <= horizon),
+        [_due(c) for c in costs if c["next_due"] and date.fromisoformat(c["next_due"]) <= horizon]
+        + [{k: t[k] for k in ("key", "vendor", "date", "amount_cents", "source", "every")}
+           for t in tax_dates(today, horizon)],
         key=lambda d: (d["date"], d["key"]))
+    # The year ahead: what doesn't come monthly. Yearly bills on their day
+    # (one with no month yet is listed without a date, to be filled in) and
+    # the four tax dates.
+    year_end = today + timedelta(days=YEAR_AHEAD_DAYS)
+    year_ahead = sorted(
+        [{**_due(c), "what": c.get("what")} for c in costs if c.get("every") == "year"]
+        + tax_dates(today, year_end),
+        key=lambda d: (d["date"] or "9999", d["key"]))
     inc = income_value or {"mrr_cents": 0, "paying": 0, "founding": 0, "comped": 0, "by_plan": []}
     income_out = {"mrr_cents": int(inc["mrr_cents"]), "paying": int(inc["paying"]),
                   "founding": int(inc["founding"]), "comped": int(inc["comped"]),
@@ -796,7 +868,7 @@ def assemble(bills: List[Dict[str, Any]], config: Dict[str, Any],
             "as_of": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "income": income_out, "costs": costs, "totals": totals, "left_over_cents": left_over,
             "split": split_for(left_over, config, totals["on_pace_cents"]),
-            "due_next": due_next, "alerts": alerts_for(costs, income_value),
+            "due_next": due_next, "year_ahead": year_ahead, "alerts": alerts_for(costs, income_value),
             "plan_model": plan_model(totals["on_pace_cents"])}
 
 
@@ -842,6 +914,8 @@ class BillIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     watch: bool = False
     sort: int = Field(100, ge=0, le=10_000)
+    every: Literal["month", "year"] = "month"
+    due_month: Optional[int] = Field(None, ge=1, le=12)
 
 
 class BillPatch(BaseModel):
@@ -855,9 +929,11 @@ class BillPatch(BaseModel):
     watch: Optional[bool] = None
     active: Optional[bool] = None
     sort: Optional[int] = Field(None, ge=0, le=10_000)
+    every: Optional[Literal["month", "year"]] = None
+    due_month: Optional[int] = Field(None, ge=1, le=12)
 
 
-_NULLABLE = {"what", "billing_day", "note"}
+_NULLABLE = {"what", "billing_day", "note", "due_month"}
 
 
 class ConfigIn(BaseModel):
@@ -877,6 +953,9 @@ def _write(fn: Callable[[], Any]) -> Any:
             raise _not_set_up()
         if err and err.get("code") == "23505":
             raise HTTPException(409, "There's already a bill with that key.")
+        if err and err.get("code") in ("PGRST204", "42703"):
+            # A column the table doesn't have yet: the yearly columns.
+            raise HTTPException(503, f"Yearly bills aren't set up yet: apply {YEARLY_MIGRATION}.")
         raise HTTPException(503, "That didn't save just now. Try again in a minute.")
     return result
 
@@ -955,6 +1034,14 @@ async def create_bill(req: BillIn):
     body = {"key": key, "vendor": vendor, "what": _clean(req.what), "kind": req.kind,
             "amount_cents": req.amount_cents, "billing_day": req.billing_day, "live": req.live,
             "note": _clean(req.note), "watch": req.watch, "sort": req.sort, "active": True}
+    if req.every == "year":
+        if req.kind != "flat":
+            raise HTTPException(422, "A yearly bill is the same each year: make it a flat bill.")
+        # Only a yearly bill names the new columns, so a monthly one still
+        # saves before the yearly migration is applied.
+        body.update(every="year", due_month=req.due_month)
+    elif req.due_month is not None:
+        raise HTTPException(422, "Only a yearly bill has a month.")
     rows = await asyncio.to_thread(_insert_bill, body, bool(explicit), "sort" in req.model_fields_set)
     row = rows[0] if isinstance(rows, list) and rows else body
     return {"ok": True, "bill": _bill_out(row)}
@@ -974,6 +1061,8 @@ async def update_bill(key: str, req: BillPatch):
     for field in ("what", "note"):
         if field in said:
             said[field] = _clean(said[field])
+    if said.get("every") == "month":
+        said["due_month"] = None
     if not said:
         raise HTTPException(422, "Nothing to change.")
     said["updated_at"] = _iso(_now())
