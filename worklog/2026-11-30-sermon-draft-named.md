@@ -3,7 +3,7 @@ title: "A stream's sermon draft arrives named from Sunday's plan (title, speaker
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: 'Kevin on the mock: "This mock is good. Let''s build it." (mission M-13; the mock''s "From Sunday" draft arrives "already named from Sunday''s plan", one of the nine things added that he approved with the design)'
-status: PR open, not merged (a cross-review comes next)
+status: merged 2026-11-30 (kmj-intake-server#2187); on for the owner's own churches; not yet seen live (it needs a stream to end)
 prs: [kmj-intake-server (this PR)]
 migrations: []
 left_undone:

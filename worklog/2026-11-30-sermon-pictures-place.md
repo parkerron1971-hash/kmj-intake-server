@@ -3,9 +3,9 @@ title: "Sermon pictures, server step 1: place a series cover and a sermon's pict
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: 'Kevin: "Under the Sermons tab there''s no way to place an image for a sermon series or the sermon itself. There should be a way to do it in the system." Then, on the mock: "This mock is good. Let''s build it." (mission M-13, through KAI: small PRs, server first, then the app)'
-status: PR open, not merged (a cross-review comes next)
+status: merged 2026-11-30 (kmj-intake-server#2185), after the cross-review and its fix; the SQL is applied; on for the owner's own churches (SERMON_PICTURES default owner); checked live
 prs: [kmj-intake-server (this PR)]
-migrations: [supabase/APPLY-2026-11-30-sermon-pictures.sql (NOT applied)]
+migrations: ["supabase/APPLY-2026-11-30-sermon-pictures.sql (applied 2026-11-30 by Kevin; checked after, 7 columns and 2 triggers)"]
 left_undone:
   - "Nothing a member or a visitor sees changes in this PR. The screens that show a sermon (the website's Sermons page and its link previews, the member app) read the new columns in the next server PR (one rule for which picture shows), and the Sermons page in the app gets its picture sheet in the app PR."
   - "Chief has no READ of sermons. Its three verbs place what is asked, and each result names the published messages still showing the church colour only, but 'which messages have no picture?' asked cold has no verb to answer it. A read tool is on the outside-agent surface too (mcp_server.TOOL_SCHEMAS, pinned at 39), so it is the chief desk's call."

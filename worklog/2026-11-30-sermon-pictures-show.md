@@ -3,7 +3,7 @@ title: "Sermon pictures, server step 2: one rule for which picture shows (the we
 date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: 'Kevin on the mock: "This mock is good. Let''s build it." (mission M-13, through KAI: covers and pictures show wherever sermons appear: the website, the members app, Chief''s answers, og:image; mobile at 390px)'
-status: PR open, not merged (a cross-review comes next)
+status: merged 2026-11-30 (kmj-intake-server#2186); on for the owner's own churches; checked live on the site and in the members' app
 prs: [kmj-intake-server (this PR)]
 migrations: []
 left_undone:
