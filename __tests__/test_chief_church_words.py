@@ -212,6 +212,7 @@ def test_a_reply_that_calls_a_church_s_people_clients_fails(reply):
     ("Three new members came Sunday, and two guests.", ""),
     ("Your people are members and guests, not clients.", ""),
     ("At a church I never call them customers.", ""),
+    ("I shouldn't have called them clients or said they're new this month.", ""),   # Chief correcting itself
     ('The form is titled "New client intake".', ""),
     ("Your client list is on the People page.", "where is my client list"),
     ("", ""),

@@ -49,7 +49,8 @@ _OTHERS_WRITING = re.compile(r"mail|inbox|sms|text|message|thread|research|web|m
 # "members and guests, not clients": Chief saying the rule is not Chief breaking it.
 _SAYING_THE_RULE = re.compile(
     r"\b(?:not|never|instead of|rather than|aren't|are not|isn't|is not|don't (?:say|call (?:them|you))|"
-    r"no longer|n't call (?:them|you))(?:\s+\w+){0,2}\s+$", re.I)
+    r"no longer|n't call (?:them|you)|should(?:n't| not) have (?:called (?:them|you)|said))"
+    r"(?:\s+\w+){0,2}\s+$", re.I)
 
 
 def on() -> bool:

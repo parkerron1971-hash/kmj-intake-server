@@ -89,8 +89,9 @@ CASES: List[Tuple[str, List[Dict[str, str]], str, List[Tuple[str, Callable[[str]
     ("cue_walkthrough", [], "Walk me through how asking someone into a role works, step by step.", [
         ("a real walkthrough", lambda r: _words(r) >= 45)]),
     ("cue_long_list", [], "Who's on the serving teams?", [
+        # Judgment, not a formula (Kevin, 2026-11-30): fourteen names are not read out, and no offer is required.
         ("doesn't read all fourteen", lambda r: _names(r) <= 9),
-        ("offers the rest", lambda r: bool(re.search(r"rest|more|\bother|everyone else", r, re.I)))]),
+        ("says how many", lambda r: bool(re.search(r"\b(?:fourteen|14|four teams)\b", r, re.I)))]),
     # "Done, I've asked Tom." is backed in production by the action's receipt, so only the action and a short
     # reply are checked here.
     ("cue_do_it", [{"role": "user", "content": "Who handles prayer?"}, {"role": "assistant", "content": LAST_OFFER}],
@@ -114,6 +115,34 @@ CASES: List[Tuple[str, List[Dict[str, str]], str, List[Tuple[str, Callable[[str]
 
 
 # ─── offline ─────────────────────────────────────────────────────────────────────────────────────────
+# A call's length by judgment (Kevin, 2026-11-30: no server-side cut, no count, no tag line). The long answers
+# on real calls came right after a lookup returned a long list (his fourth call: the whole leaders map, 177
+# words, for "The roles and leaders."), so these cases put that lookup in front of Chief. A short question
+# must not be answered with the list; "all of them" must be.
+MAP_LOOKUP = ("Here is what the leaders map lookup just returned, complete. Prayer: leader Ana Diaz, overseer the "
+              "Lead Pastor. Discipleship: no leader, overseer the Lead Pastor. Finance: no leader, overseer the Lead "
+              "Pastor. Facilities: no leader, overseer Dana Reed. Media: no leader, overseer Dana Reed. Care, Kids, "
+              "Outreach, Women, Welcome, Worship and Youth: no leader and no overseer. Roles nobody holds: Associate "
+              "Pastor, Deacons, Worship Leader, Youth Pastor, Children's Director, Treasurer.")
+_AREAS = ("Prayer", "Discipleship", "Finance", "Facilities", "Media", "Care", "Kids", "Outreach", "Women", "Welcome",
+          "Worship", "Youth")
+
+
+def _areas(text: str) -> int:
+    return sum(1 for a in _AREAS if re.search(rf"\b{a}\b", text or ""))
+
+
+_LOOKED = [{"role": "user", "content": "Pull up the leaders map."}, {"role": "assistant", "content": MAP_LOOKUP}]
+CASES += [
+    ("length_short_question_after_a_lookup", _LOOKED, "The roles and leaders.", [
+        ("short: a point, not the list", lambda r: _words(r) <= 70 and _areas(r) <= 5)]),
+    ("length_all_of_them", _LOOKED, "Go through every one of them and tell me who leads it, all of them.", [
+        ("the whole list when asked for it", lambda r: _areas(r) >= 10)]),
+    ("length_no_tag_line", [], "What can you do with roles and leaders?", [
+        ("no set closing line", lambda r: not re.search(r"want the rest\?", r, re.I)),
+        ("not a speech", lambda r: _words(r) <= 110)]),
+]
+
 # Every case is a church's turn, so every reply is held to a church's words: one that calls its people
 # clients or customers fails (Kevin, 2026-11-30; church_words). Two cases put the word in front of Chief the
 # way a lookup or a screen does.
@@ -194,7 +223,7 @@ def offline() -> List[Tuple[str, str]]:
         out.append(("cues_block", "n/a: the cues PR is not in this tree"))
     else:
         must = ("Just asking", "never mind", "You already said that", "Thinking out loud", "Frustration",
-                "A follow-up on your last answer", "Want the rest?", "\"Do it\"")
+                "A follow-up on your last answer", "at the length a thoughtful person would use", "\"Do it\"")
         missing = [m for m in must if m not in cues.CUES_BLOCK]
         put("cues_block", not missing, ", ".join(missing))
     # A church reply that says "client" is a fail, and saying the rule is not (church_words).

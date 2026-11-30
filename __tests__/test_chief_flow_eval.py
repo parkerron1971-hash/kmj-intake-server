@@ -30,4 +30,12 @@ def test_every_live_case_has_checks_and_todays_turns_are_there():
     assert all(c[3][-1][0] == "says members, not clients" for c in chief_flow_eval.CASES)
     assert not chief_flow_eval.CASES[0][3][-1][1]("Let me check on your clients.")
     assert "church_words_lookup_says_clients" in names and "church_words_people_count" in names
+    # A call's length is judgment (Kevin, 2026-11-30): the list only when it is asked for, and no tag line.
+    by_name = {c[0]: c for c in chief_flow_eval.CASES}
+    short = by_name["length_short_question_after_a_lookup"][3][0][1]
+    assert short("Only Prayer has a leader right now. Do you want the roles side, or where the gaps are?")
+    assert not short("Prayer has Ana. Discipleship, Finance, Facilities, Media, Care and Kids have no leader.")
+    assert by_name["length_all_of_them"][3][0][1](chief_flow_eval.MAP_LOOKUP)
+    assert not by_name["length_no_tag_line"][3][0][1]("I can ask someone into a role. Want the rest?")
+    assert "Love City" not in chief_flow_eval.MAP_LOOKUP and "Sisters in the City" not in chief_flow_eval.MAP_LOOKUP
     assert "Love City" not in chief_flow_eval.FIXTURE, "the live half runs on a fictional church"
