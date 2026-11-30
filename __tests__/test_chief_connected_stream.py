@@ -205,7 +205,7 @@ def test_global_invalidation_without_shared_subject_still_reaches_reviewer(monke
 def test_global_invalidation_cannot_be_omitted_to_fit_the_budget(monkeypatch):
     sources = _noisy_sources()
     sources['context:sync_status'] = {'kind': 'context', 'complete': True,
-        'text': 'All fetched summaries are stale. ' * 1000}
+        'text': 'All fetched summaries are stale. ' * (truth.STREAM_REVIEW_EVIDENCE_CHARS // 30)}
     async def forbidden(*args, **kwargs):
         raise AssertionError('uncertain global invalidation must defer early speech')
     monkeypatch.setattr(truth, 'review_reply', forbidden)
