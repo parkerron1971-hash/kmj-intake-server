@@ -1,176 +1,139 @@
-# Backup and restore
+# Backup: how the copies are made
 
-What exists, what it does not cover, and what to actually do when
-something is gone. Written 2026-08-23 from measured state, not from
-intent.
+What is copied, where it goes, and what is still the owner's to set up.
+Measured 2026-11-30. What to do when data is gone is `docs/RESTORE.md`.
 
-## The shape of the data
+## The data
 
-| | size | where |
+| | Size (2026-11-30) | Where it lives |
 |---|---|---|
-| Database | 49 MB, 186 tables | Supabase Postgres 17, `us-east-2` |
-| Storage | 40 MB, 45 objects, 8 buckets | Supabase Storage (**separate**) |
+| Database | 153 MB, 518 tables (a 74 MB dump) | Supabase Postgres 17, `us-east-2`, compute Small |
+| Storage files | 1.13 GB, 526 files, 15 buckets | Supabase Storage (not in a database backup) |
+| Service recordings | 0.66 GB, 6 recordings, 2 churches | Cloudflare R2, bucket `solutionist-media` |
+| Railway | no volumes; 221 variables | Railway |
+| Stream relay | nothing lasting (a service while it streams) | DigitalOcean droplet |
 
-~90 MB total. Small enough that a complete nightly copy is the right
-answer and nothing clever is needed.
+In August this was 90 MB in all. Storage is now seven times the database
+and recordings add about 1.3 GB for each two-hour service, so the copy is
+no longer "one small tarball".
 
-## Three layers
+## The layers
 
-### 1. Supabase daily physical backups — already on
+### 1. Supabase's daily backup (on, nothing to do)
 
-Daily, 7 retained, WAL-G, taken around 07:10 UTC. Nothing to configure.
+One a day about 06:49 UTC, 7 days kept. The database only. It lives in the
+same account as the database, so it does not survive losing the account,
+and it cannot reach back past a week. **Point-in-time recovery is OFF**, so
+the finest step is a day.
 
-**PITR is OFF.** Recovery granularity is therefore **24 hours**. This is
-the sharpest edge in this system specifically, because Chief holds **137
-write verbs** and not all writes are human-initiated: a bad autonomous
-write at 14:00 can only be escaped by restoring to 07:10 and losing the
-day. Turning PITR on (a paid Supabase add-on) closes it. Until then,
-layer 2 is what narrows the window.
+### 2. The nightly copy (`.github/workflows/backup.yml`, 07:40 UTC)
 
-These backups **cannot**:
-- survive losing the account — they live in it
-- cover Storage
-- reach back past 7 days
+Runs on GitHub, not Railway or Supabase: a backup kept inside the thing it
+backs up is lost with it. Each night it:
 
-### 2. Nightly off-platform copy — `.github/workflows/backup.yml`
+1. dumps `public`, `auth` and `storage` with `pg_dump` (with their grants);
+2. downloads every Storage file (`scripts/backup_storage.py`);
+3. checks the result against the live database
+   (`scripts/verify_backup.py`: sign-ins, policies, tables, file count);
+4. encrypts everything with `age`. **No key, no upload**: the job fails;
+5. stores it (below), and closes its alarm issue if one was open.
 
-Runs **07:40 UTC**, on GitHub rather than Railway, for the same reason
-`uptime.yml` does: a backup inside the thing being backed up is a single
-point of failure wearing a seatbelt.
+**Where it is stored** depends on what is set up:
 
-Each run dumps `public` + `auth` + `storage`, downloads every storage
-object, **verifies the result against the live database**, encrypts, and
-uploads.
+- **The second place** (when the `BACKUP_S3_*` secrets exist): a private
+  bucket at another company. `scripts/backup_offsite.py` keeps the newest
+  **30 nightly and 12 monthly** copies, uploads each file once (a night
+  costs the database plus what changed), and adds the **service
+  recordings** from R2. Layout and rules are in that script's header.
+- **A GitHub artifact** (today, while there is no bucket): the database and
+  Storage files, 90 days, no recordings.
 
-**Destinations resolve by what is configured** — it works the moment it
-merges and improves when you add a bucket:
+**This repo is public.** A workflow artifact can be downloaded by any
+signed-in GitHub user, and every job log can be read by anyone. The
+artifact is encrypted, and encryption is the only thing protecting it, so
+the artifact stops the night the second place starts. The logs print no
+file names and no row counts.
 
-1. S3-compatible (Backblaze B2 / S3 / R2) when `BACKUP_S3_*` are set
-2. GitHub artifact otherwise — free and immediate, but **capped at 90
-   days**, so it is a floor rather than a destination
+The ladder is kept by **count, not age**: a job that stopped running
+removes nothing. Do not add lifecycle rules that delete by age on the
+bucket; they would empty it a month after a silent failure.
 
-Retention ladder (7 daily / 4 weekly / 12 monthly) lives on the **bucket
-lifecycle rules**, not in the workflow, because a ladder implemented in a
-workflow stops running the moment the workflow does.
+### 3. The restore drill (`.github/workflows/restore-drill.yml`, Mondays)
 
-### 3. Monthly restore drill — `.github/workflows/restore-drill.yml`
+Restores the dump into a throwaway Postgres inside the job and counts every
+table against it and against live (`scripts/restore_drill.py`). It never
+writes to production. See "The drill" in `docs/RESTORE.md`.
 
-08:20 UTC on the 1st. Runs `scripts/restore_drill.py`, which existed and
-was correct but was scheduled by nothing.
+### 4. The watch (`backup_watch.py`, hourly, on the backend)
 
-## Setup — what is still yours to do
+Asks GitHub whether the backup and the drill ran, from a different system
+than the one that runs them, and alerts the owner: a failed backup within
+the hour, no good backup for 38 hours, a failed or stale drill.
+`BACKUP_WATCH=off` on Railway stops it.
 
-The workflow **fails loudly** rather than producing an empty backup, so
-until these exist it will open an issue every night.
+## Secrets (GitHub → Settings → Secrets and variables → Actions)
 
-**Required:**
+Set today:
 
-| secret | where it comes from |
+| Secret | What it is |
 |---|---|
-| `SUPABASE_DB_URL` | Supabase → Project Settings → Database → Connection string → **Session pooler**. Read the note below — this is the one setting that is easy to get wrong, and the workflow now rejects both wrong answers by name. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → `service_role`. Reads private buckets. |
-| `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens. Used to verify against live. |
+| `SUPABASE_DB_URL` | The **Session pooler** address (`...pooler.supabase.com:5432`). Not the direct one (no IPv4, a GitHub runner cannot reach it) and not `:6543` (`pg_dump` cannot use it). The job refuses both by name. |
+| `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_URL` | Reads private buckets. |
+| `SUPABASE_ACCESS_TOKEN` | Reads the live counts the copy is checked against. |
+| `BACKUP_AGE_PUBLIC_KEY` | The public half (`age1...`). The private half (`AGE-SECRET-KEY-...`) is the owner's, kept off GitHub; without it no copy can be opened. |
 
-### Which connection string — the one thing worth reading twice
+Not set yet (the second place and the recordings):
 
-The dashboard offers three. Only one works from GitHub Actions.
-
-| | IPv4? | mode | works? |
-|---|---|---|---|
-| Direct — `db.<ref>.supabase.co:5432` | **no, AAAA only** | session | ✗ unreachable from a GitHub runner |
-| Transaction pooler — `…pooler.supabase.com:6543` | yes | transaction | ✗ `pg_dump` needs session state |
-| **Session pooler** — `…pooler.supabase.com:5432` | yes | session | ✓ **use this** |
-
-The direct host genuinely has no A record — Supabase moved direct
-connections to IPv6-only and IPv4 is a paid add-on — and GitHub-hosted
-runners have no IPv6. Pasting it produces a connection timeout that reads
-like a Supabase outage rather than a configuration mistake, which is
-exactly why preflight now rejects both wrong strings by name and then
-proves it can `select 1` before starting a dump.
-
-An earlier version of this document recommended the direct connection.
-That was wrong and would have failed on the first real run.
-
-**Strongly recommended:**
-
-| secret | why |
+| Secret | What it is |
 |---|---|
-| `BACKUP_AGE_PUBLIC_KEY` | The dump contains PII and Plaid-derived bank data. TINs are already encrypted by `tin_crypto`; nothing else is. Generate with `age-keygen -o key.txt` — the **public** key (`age1…`) goes here, the private key goes somewhere that is not this repo, or you cannot read your own backups. |
+| `BACKUP_S3_BUCKET` | The bucket's name. |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | A key limited to that one bucket: read, write, list, delete. |
+| `BACKUP_S3_ENDPOINT` | Backblaze: `https://s3.<region>.backblazeb2.com`. R2: `https://<account id>.r2.cloudflarestorage.com`. |
+| `BACKUP_S3_REGION` | Backblaze: the region in the endpoint (`us-east-005`). R2: `auto`. |
+| `STREAM_R2_ENDPOINT`, `STREAM_R2_BUCKET`, `STREAM_R2_ACCESS_KEY_ID`, `STREAM_R2_SECRET_ACCESS_KEY` | The same four values Railway already has (the READ token for the recordings bucket). Without them the job still runs and says "recordings: NOT COPIED". |
+| `BACKUP_AGE_IDENTITY` (optional) | The private key, if the owner chooses to keep a copy here so the weekly drill opens last night's **stored** file. Without it the drill restores a fresh dump. |
 
-**Optional, for real retention:**
+## Setting up the second place (about ten minutes)
 
-`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`,
-`BACKUP_S3_ENDPOINT` (B2/R2), `BACKUP_S3_REGION`.
+Backblaze B2 is the recommendation: a different company from Supabase,
+Cloudflare and GitHub, $6.95 per TB a month with the first 10 GB free.
 
-## The two traps
+1. backblaze.com → sign up → **B2 Cloud Storage** → **Create a Bucket**:
+   name `solutionist-backups-<something>`, **Private**, encryption on,
+   Object Lock off.
+2. On the bucket → **Lifecycle Settings** → **Keep only the last version**.
+   (The job replaces nothing and removes old nights itself.)
+3. **Application Keys** → **Add a New Application Key**: allow access to
+   that bucket only, **Read and Write**, tick "Allow List All Bucket
+   Names" off. Copy the keyID and applicationKey (shown once).
+4. GitHub → the backend repo → Settings → Secrets and variables → Actions →
+   add the five `BACKUP_S3_*` secrets from the table above (the endpoint is
+   on the bucket's page).
+5. Add the four `STREAM_R2_*` secrets (copy the values from Railway).
+6. GitHub → Actions → **Backup** → **Run workflow**. The summary should say
+   "second place: stored" with a files and a recordings line.
 
-Both produce a restore that looks like it worked.
+The first night uploads everything (about 1.8 GB today); after that, only
+what changed.
 
-**1. `auth` is a separate schema.** A `--schema=public` dump omits
-`auth.users`. Restore it and nobody can log in, and every `owner_id`
-points at a user that no longer exists. The workflow dumps `auth`
-explicitly and `verify_backup.py` fails if `auth.users` rows are missing.
+## Two traps this job was built around
 
-**2. Storage is two halves.** `storage.objects` rows are in the database
-backup; the **files** are not. Restore the database alone and you get a
-table full of working-looking references to nothing. Both halves or
-neither.
+**`auth` is its own schema.** A `--schema=public` dump leaves out
+`auth.users`: restored, nobody can sign in and every owner points at
+nobody. The job dumps `auth` and the verifier counts its rows against live.
 
-## Restoring
+**The dump must carry its grants.** Until 2026-11-30 it was taken with
+`--no-privileges`. The rows and policies restored, but not what each login
+may touch: the 37 columns with their own rights (what keeps an app login
+to the owner columns of `businesses`) and the server-only tables' revokes
+were gone. The drill now compares both with live.
 
-### A few rows, or one table
+## What this does not protect
 
-Fastest path. Pull from the newest artifact:
-
-```bash
-tar -xzf solutionist-YYYY-MM-DD.tar.gz          # add `age -d` first if encrypted
-grep -A100000 "COPY \"public\".\"contacts\"" db.sql | head -100
-```
-
-### The whole database
-
-**Prefer Supabase's own physical backup** (Dashboard → Database →
-Backups → Restore). It brings policies, indexes and constraints. The
-drill exists precisely to show that the manual shortcut does not:
-
-> a data-only copy leaves behind **316 RLS policies, 544 indexes and 358
-> constraints** (measured 2026-08-23)
-
-Restoring data without policies stands up every customer's records with
-row-level security switched off. If you ever restore from `db.sql`
-instead, restore the **whole file** — schema, policies and all — into an
-empty database. Never cherry-pick tables into a live one.
-
-Supabase's restore is **in place and has no undo**. Take a fresh backup
-first if the current state has anything worth keeping.
-
-### Storage
-
-```bash
-# per bucket, from the extracted backup/storage/<bucket>/…
-supabase storage cp -r ./storage/business-documents \
-    ss:///business-documents --experimental
-```
-
-`manifest.json` holds a sha256 per object — verify before trusting.
-
-## What this does not protect against
-
-- **Between 07:40 runs.** Worst case ~24h of loss, same as Supabase's
-  own. PITR is the fix.
-- **A bad write you do not notice for months.** The monthly rung reaches
-  12 months; past that, nothing.
-- **The action ledger's hash chain and Hedera anchoring are integrity,
-  not recovery.** They prove data was not altered. They cannot bring it
-  back. Easy to feel covered by them and not be.
-
-## Targets
-
-| | current | with PITR |
-|---|---|---|
-| RPO (data you can lose) | ~24 h | ~2 min |
-| RTO (time to be back) | ~1 h, untested end-to-end | ~1 h |
-
-RTO is honest rather than measured — the drill proves the data copies
-and what a shortcut loses, not a full wall-clock recovery. That is the
-next thing worth rehearsing.
+- **The hours since last night's copy.** Point-in-time recovery is the fix.
+- **Supabase dashboard settings** (sign-in providers, redirect addresses,
+  email templates) and **Railway's variables**. In no copy. See
+  `docs/RESTORE.md`, cases D and G.
+- **A change nobody notices for over a year.** The monthly rung is 12 deep.
+- The action ledger's hash chain proves data was not altered. It cannot
+  bring data back.

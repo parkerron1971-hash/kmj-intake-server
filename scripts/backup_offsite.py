@@ -48,8 +48,12 @@ Nothing here prints a file name or a path. The job's log is public.
 
 Usage (the nightly job):
   python scripts/backup_offsite.py --dump backup/db.sql --storage backup/storage
-Usage (the restore drill, and a person restoring):
+Usage (the restore drill):
   python scripts/backup_offsite.py --fetch-latest-db out.sql.gz.age
+Usage (a person restoring; docs/RESTORE.md): bring one whole night back
+to a folder, decrypted, with the private key file only that person holds:
+  python scripts/backup_offsite.py --fetch-night latest --out restored --identity key.txt
+  (a night is 2026-11-30, a monthly one 2026-11, or "latest")
 
 Env: BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY,
 BACKUP_S3_ENDPOINT, BACKUP_S3_REGION, BACKUP_AGE_PUBLIC_KEY. Optional, for
@@ -126,8 +130,17 @@ class Store:
 
 def _client(endpoint: str, key_id: str, secret: str, region: str) -> Any:
     import boto3  # installed by the job; not a backend dependency
+    from botocore.config import Config
+    # Newer boto3 adds a checksum header to every request by default, which
+    # S3 look-alikes (Backblaze B2, Cloudflare R2) have refused. Only send
+    # one where the operation requires it.
+    try:
+        config = Config(request_checksum_calculation="when_required",
+                        response_checksum_validation="when_required")
+    except TypeError:  # an older botocore, which never sent them
+        config = Config()
     return boto3.client("s3", endpoint_url=endpoint or None, aws_access_key_id=key_id,
-                        aws_secret_access_key=secret, region_name=region or "us-east-1")
+                        aws_secret_access_key=secret, region_name=region or "us-east-1", config=config)
 
 
 def destination() -> Optional[Store]:
@@ -153,6 +166,10 @@ def recordings_source() -> Optional[Store]:
 
 def encrypt_file(src: str, dest: str, recipient: str) -> None:
     subprocess.run(["age", "-r", recipient, "-o", dest, src], check=True)
+
+
+def decrypt_file(src: str, dest: str, identity: str) -> None:
+    subprocess.run(["age", "-d", "-i", identity, "-o", dest, src], check=True)
 
 
 def encrypt_bytes(data: bytes, recipient: str, encrypt: Callable[[str, str, str], None]) -> bytes:
@@ -334,6 +351,61 @@ def latest_db_key(dest: Store) -> Optional[str]:
     return keys[-1] if keys else None
 
 
+def _inside(root: str, *parts: str) -> str:
+    """A path under root, or an error: a manifest never writes outside the
+    folder it was told to fill."""
+    base = os.path.abspath(root)
+    target = os.path.abspath(os.path.join(base, *[p.replace("/", os.sep) for p in parts]))
+    if os.path.commonpath([target, base]) != base:
+        raise RuntimeError("a file in the manifest points outside the folder")
+    return target
+
+
+def fetch_night(dest: Store, stamp: str, out_dir: str, identity: str,
+                decrypt: Callable[[str, str, str], None] = decrypt_file) -> Dict[str, Any]:
+    """Bring one kept night back to a folder, decrypted:
+    out/db.sql, out/storage/<bucket>/<path>, out/recordings/<key>, and
+    out/manifest.json. Each Storage file is checked against the sha256 the
+    backup recorded for it."""
+    if stamp == "latest":
+        key = latest_db_key(dest)
+        if not key:
+            raise RuntimeError("the second place holds no nightly database")
+        stamp = _stamp(key, DB_DAILY)
+    db_prefix, man_prefix = (DB_MONTHLY, MAN_MONTHLY) if len(stamp) == 7 else (DB_DAILY, MAN_DAILY)
+    os.makedirs(out_dir, exist_ok=True)
+    got = {"stamp": stamp, "files": 0, "bytes": 0, "mismatched": 0}
+    with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
+        enc, plain = os.path.join(tmp, "in.age"), os.path.join(tmp, "plain")
+
+        def bring(key: str, to: str) -> None:
+            dest.get_file(key, enc)
+            decrypt(enc, to, identity)
+            os.remove(enc)
+
+        bring(f"{db_prefix}{stamp}{DB_SUFFIX}", plain)
+        with gzip.open(plain, "rb") as packed, open(os.path.join(out_dir, "db.sql"), "wb") as raw:
+            shutil.copyfileobj(packed, raw, 1 << 20)
+        os.remove(plain)
+        bring(f"{man_prefix}{stamp}.json.age", os.path.join(out_dir, "manifest.json"))
+        with open(os.path.join(out_dir, "manifest.json"), encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        for f in manifest.get("files") or []:
+            target = (_inside(out_dir, "storage", f["bucket"], f["path"]) if f["source"] == "storage"
+                      else _inside(out_dir, "recordings", f["path"]))
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            bring(f["stored_as"], target)
+            got["files"] += 1
+            got["bytes"] += os.path.getsize(target)
+            if f.get("sha256"):
+                h = hashlib.sha256()
+                with open(target, "rb") as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(chunk)
+                got["mismatched"] += h.hexdigest() != f["sha256"]
+    return got
+
+
 def words(out: Dict[str, Any]) -> List[str]:
     lines = [f"second place: night {out['stamp']} stored",
              f"  database: {out['db_bytes']} bytes (encrypted)",
@@ -356,6 +428,9 @@ def main() -> int:
     ap.add_argument("--stamp", default=datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     ap.add_argument("--fetch-latest-db", metavar="OUT")
     ap.add_argument("--summary", metavar="JSON_OUT")
+    ap.add_argument("--fetch-night", metavar="NIGHT", help='2026-11-30, 2026-11 (monthly) or "latest"')
+    ap.add_argument("--out", help="the folder --fetch-night fills")
+    ap.add_argument("--identity", help="the age private key FILE, for --fetch-night")
     args = ap.parse_args()
 
     dest = destination()
@@ -371,6 +446,17 @@ def main() -> int:
             return 1
         dest.get_file(key, args.fetch_latest_db)
         print(f"fetched {key}")
+        return 0
+
+    if args.fetch_night:
+        if not (args.out and args.identity):
+            ap.error("--fetch-night needs --out and --identity")
+        got = fetch_night(dest, args.fetch_night, args.out, args.identity)
+        print(f"night {got['stamp']}: db.sql and {got['files']} file(s), {got['bytes']} bytes, in {args.out}")
+        if got["mismatched"]:
+            print(f"FAILED: {got['mismatched']} file(s) do not match the checksum the backup recorded",
+                  file=sys.stderr)
+            return 1
         return 0
 
     if not (args.dump and args.storage):

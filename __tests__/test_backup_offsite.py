@@ -91,7 +91,7 @@ def _night(tmp_path, files):
     storage.mkdir(parents=True, exist_ok=True)
     (storage / "manifest.json").write_text(json.dumps({"buckets": [{"name": "proposals"}], "objects": objects}))
     dump = tmp_path / "db.sql"
-    dump.write_text("CREATE TABLE t ();\n")
+    dump.write_bytes(b"CREATE TABLE t ();\n")
     return str(dump), str(storage)
 
 
@@ -225,3 +225,45 @@ def test_the_log_never_names_a_file(tmp_path, capsys):
     out = _run(FakeStore(), tmp_path, [("proposals", "smith-family/offer.pdf", b"x")], "2026-11-30")
     text = "\n".join(bo.words(out))
     assert "smith" not in text and "offer.pdf" not in text and "proposals" not in text
+
+
+def fake_decrypt(src, dest, identity):
+    with open(src, "rb") as a, open(dest, "wb") as b:
+        body = a.read()
+        assert body.startswith(b"AGE:") and identity == "key.txt"
+        b.write(body[4:])
+
+
+def test_a_whole_night_comes_back_to_a_folder(tmp_path):
+    src = FakeRecordings({"live/church/s1/copy.mp4": b"movie"})
+    dest = FakeStore()
+    _run(dest, tmp_path / "n1", [("proposals", "a/one.pdf", b"one")], "2026-11-29", recordings=src)
+    _run(dest, tmp_path / "n2", [("proposals", "a/one.pdf", b"one, edited")], "2026-11-30", recordings=src)
+    out = tmp_path / "restored"
+    got = bo.fetch_night(dest, "latest", str(out), "key.txt", decrypt=fake_decrypt)
+    assert got == {"stamp": "2026-11-30", "files": 2, "bytes": len(b"one, edited") + len(b"movie"),
+                   "mismatched": 0}
+    assert (out / "db.sql").read_bytes() == b"CREATE TABLE t ();\n"
+    assert (out / "storage" / "proposals" / "a" / "one.pdf").read_bytes() == b"one, edited"
+    assert (out / "recordings" / "live" / "church" / "s1" / "copy.mp4").read_bytes() == b"movie"
+    # The night before is still whole: the file as it was then.
+    old = tmp_path / "older"
+    bo.fetch_night(dest, "2026-11-29", str(old), "key.txt", decrypt=fake_decrypt)
+    assert (old / "storage" / "proposals" / "a" / "one.pdf").read_bytes() == b"one"
+    # ...and so is the month's.
+    month = tmp_path / "month"
+    assert bo.fetch_night(dest, "2026-11", str(month), "key.txt", decrypt=fake_decrypt)["stamp"] == "2026-11"
+
+
+def test_a_damaged_file_is_counted_not_trusted(tmp_path):
+    dest = FakeStore()
+    _run(dest, tmp_path / "n", [("proposals", "a.pdf", b"good")], "2026-11-30")
+    (key,) = dest.keys("files/")
+    dest.objects[key] = b"AGE:rotted"
+    got = bo.fetch_night(dest, "latest", str(tmp_path / "out"), "key.txt", decrypt=fake_decrypt)
+    assert got["mismatched"] == 1
+
+
+def test_a_manifest_cannot_write_outside_the_folder(tmp_path):
+    with pytest.raises(RuntimeError, match="outside"):
+        bo._inside(str(tmp_path / "out"), "storage", "bucket", "../../../etc/passwd")

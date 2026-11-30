@@ -1360,6 +1360,18 @@ AGENT_REGISTRY: List[Dict[str, Any]] = [
         "writes_to": "agent_queue, events (per business)",
     },
     {
+        "id": "backup_watch",
+        "name": "Backup watch",
+        "kind": "watcher",
+        "beat": "Every hour: did last night's backup run, and did the weekly restore "
+                "drill pass? Both run on GitHub; this asks from the backend, so a job "
+                "that never started is still noticed. Tells you by push (email if the push "
+                "cannot be delivered) the hour a backup fails, or when there has been no "
+                "good one for 38 hours.",
+        "schedule": "hourly",
+        "writes_to": "the owner alert inbox (source: database), platform_agent_runs",
+    },
+    {
         "id": "push_morning_brief",
         "name": "Morning Brief",
         "kind": "system",
