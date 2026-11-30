@@ -32,7 +32,14 @@ def test_install_and_chromium_layers_see_only_what_they_need():
     assert phases["install"]["onlyIncludeFiles"] == ["requirements.txt"]
     assert phases["playwright"]["onlyIncludeFiles"] == []
     assert phases["playwright"]["dependsOn"] == ["install"]
-    assert phases["playwright"]["cmds"] == ["python -m playwright install --with-deps chromium"]
+    cmds = phases["playwright"]["cmds"]
+    assert len(cmds) == 2
+    # First: point apt at an official mirror only when the archive doesn't answer.
+    assert cmds[0].startswith("if ! timeout 15 python -c ") and "http://archive.ubuntu.com/ubuntu/" in cmds[0]
+    assert "azure.archive.ubuntu.com" in cmds[0]
+    # Then: the same install as before, with one retry on the mirror.
+    assert cmds[1].startswith("python -m playwright install --with-deps chromium || (")
+    assert cmds[1].count("python -m playwright install --with-deps chromium") == 2
     # ffmpeg stays on the runtime PATH (private clip jobs).
     assert "ffmpeg" in phases["setup"]["aptPkgs"]
     assert _toml("nixpacks.toml")["variables"]["PLAYWRIGHT_BROWSERS_PATH"] == "/app/.ms-playwright"
@@ -72,3 +79,42 @@ def test_health_answers_without_the_database(monkeypatch):
         assert body["status"] == "running"
     paths = {getattr(r, "path", None) for r in kia.app.routes}
     assert "/health" in paths
+
+
+def _switch(cmd: str) -> str:
+    """The sed that moves apt to the mirror, as the build runs it."""
+    start = cmd.index("sed -i -E")
+    end = cmd.index(" 2>/dev/null", start)
+    return cmd[start:end]
+
+
+def test_mirror_switch_rewrites_both_source_formats(tmp_path):
+    """The sed really rewrites a noble deb822 file and an old sources.list
+    (archive and security, nothing else), run by bash as the build would."""
+    import shutil
+    import subprocess
+
+    import pytest
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("no bash here")
+    d = tmp_path / "apt"
+    (d / "sources.list.d").mkdir(parents=True)
+    (d / "sources.list.d" / "ubuntu.sources").write_text(
+        "Types: deb\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: noble noble-updates\n\n"
+        "Types: deb\nURIs: http://security.ubuntu.com/ubuntu/\nSuites: noble-security\n", encoding="utf-8")
+    (d / "sources.list").write_text(
+        "deb http://archive.ubuntu.com/ubuntu noble main\ndeb http://ppa.launchpadcontent.net/x/y/ubuntu noble main\n",
+        encoding="utf-8")
+    cmd = _switch(_toml("nixpacks.toml")["phases"]["playwright"]["cmds"][0])
+    cmd = cmd.replace("/etc/apt", d.as_posix())
+    subprocess.run([bash, "-c", cmd + " 2>/dev/null || true"], check=True)
+    deb822 = (d / "sources.list.d" / "ubuntu.sources").read_text(encoding="utf-8")
+    assert "archive.ubuntu.com/ubuntu" not in deb822.replace("azure.archive.ubuntu.com", "")
+    assert deb822.count("http://azure.archive.ubuntu.com/ubuntu/") == 2
+    legacy = (d / "sources.list").read_text(encoding="utf-8")
+    assert "deb http://azure.archive.ubuntu.com/ubuntu noble main" in legacy
+    assert "ppa.launchpadcontent.net" in legacy        # other sources are left alone
+    # The retry uses the same switch.
+    assert _switch(_toml("nixpacks.toml")["phases"]["playwright"]["cmds"][1]).split(" /etc")[0] == \
+        _switch(_toml("nixpacks.toml")["phases"]["playwright"]["cmds"][0]).split(" /etc")[0]
