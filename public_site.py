@@ -5632,25 +5632,40 @@ async def _serve_sermons_page(client, biz_id: Optional[str], slug: str, path: st
     from public_form_theme import SITE_SELECT
     site_rows = await _sb_service(client, f"/business_sites?business_id=eq.{biz_id}&status=eq.published&select={SITE_SELECT}&limit=1") or []
     site = site_rows[0] if site_rows else None
+    # Sermon pictures (mission M-13, sermon_art): the placed covers and
+    # pictures ride along only when they're switched on for this church and
+    # the columns are there; otherwise the selects are today's and `art` is
+    # None, which draws every page exactly as before.
+    import sermon_art
+    series_more, sermon_more = await asyncio.gather(asyncio.to_thread(sermon_art.series_cols, biz_id),
+                                                    asyncio.to_thread(sermon_art.sermon_cols, biz_id))
     sermons = await _sb_service(
         client,
         f"/sermons?business_id=eq.{biz_id}&published=eq.true"
-        f"&select=id,series_id,title,preached_on,speaker,scripture,summary,questions,video_url,audio_url,published"
+        f"&select=id,series_id,title,preached_on,speaker,scripture,summary,questions,video_url,audio_url,published{sermon_more}"
         f"&order=preached_on.desc,created_at.desc&limit=500") or []
-    series = await _sb_service(client, f"/sermon_series?business_id=eq.{biz_id}&select=id,title,description&limit=200") or []
+    series = await _sb_service(
+        client, f"/sermon_series?business_id=eq.{biz_id}&select=id,title,description{series_more}&limit=200") or []
     rest = path[len("/sermons"):].strip("/")
-    canonical = f"https://{slug}.mysolutionist.app/sermons" + (f"/{rest}" if rest else "")
+    origin = f"https://{slug}.mysolutionist.app"
+    canonical = f"{origin}/sermons" + (f"/{rest}" if rest else "")
+    art = await asyncio.to_thread(sermon_art.for_site, business, site, sermons, series, origin) if series_more else None
     if rest:
+        if art is not None and rest.startswith("series/"):
+            series_id = rest[len("series/"):]
+            if sp.UUID_RE.match(series_id) and sp.series_is_public(series_id, sermons, series):
+                return HTMLResponse(content=sp.render_series(business, series_id, sermons, series, canonical, site, art=art),
+                                    media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
         match = next((x for x in sermons if str(x["id"]) == rest), None) if sp.UUID_RE.match(rest) else None
         if not match:
             return HTMLResponse(content=sp.render_unavailable(business, canonical, site), status_code=404,
                                 media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-        return HTMLResponse(content=sp.render_sermon(business, match, sermons, series, canonical, site),
+        return HTMLResponse(content=sp.render_sermon(business, match, sermons, series, canonical, site, art=art),
                             media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
     if not sp.sermons_are_public(sermons):
         return HTMLResponse(content=sp.render_unavailable(business, canonical, site), status_code=404,
                             media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-    return HTMLResponse(content=sp.render_library(business, sermons, series, canonical, site),
+    return HTMLResponse(content=sp.render_library(business, sermons, series, canonical, site, art=art),
                         media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 

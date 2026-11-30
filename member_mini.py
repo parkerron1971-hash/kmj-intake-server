@@ -178,12 +178,17 @@ def mark(player: str, *, title: Any, sub: Any = "", thumb: Any = "", href: Any =
     return _MEDIA_TAG.sub(lambda m: f"<{m.group(1)}{attrs}", player or "")
 
 
-def thumb(biz: Mapping[str, Any], site: Optional[Mapping[str, Any]], series: str, title: str) -> str:
+def thumb(biz: Mapping[str, Any], site: Optional[Mapping[str, Any]], series: str, title: str,
+          placed: str = "") -> str:
     """The picture for the bar and the lock screen: the series' own art from
     the church's site, else one of the church's photos named for the series
     or the message (member_portal_sermons._art's rules, without the
     generated poster, which is markup, not a picture). '' when there's none
-    (the bar then shows the church's colour)."""
+    (the bar then shows the church's colour). `placed` is the picture the
+    church placed on the message or its series (sermon_art, cut square): it
+    comes first."""
+    if placed:
+        return placed
     try:
         import member_app_photos as photos
         own = photos.series_art(site, series) if series else ""

@@ -47,7 +47,9 @@ Backend (`kmj-intake-server`):
   `site_news.py`, `site_analytics.py`, `public_form_theme.py`,
   `form_page_renderer.py`, `booking_page_renderer.py`,
   `booking_page_router.py` (`/booking-page`), `booking_widget_router.py`,
-  `agent_site.py` (`/public/agent/{slug}/…`), `sermons_public.py`.
+  `agent_site.py` (`/public/agent/{slug}/…`), `sermons_public.py` (with sermon pictures on, mission M-13:
+  the pictured library, `/sermons/series/<id>` and link previews; `sermon_art.py` is the one order for
+  which picture a message shows, shared with the member app; `SERMON_PICTURES` off | owner | on).
 - Domains: `cloudflare_saas.py` (custom hostnames, fails open without
   `CF_API_TOKEN`), `custom_domain_cache.py` (no shared cache for custom
   domains), `infra/cloudflare_saas_worker.js` (deployed by hand in
