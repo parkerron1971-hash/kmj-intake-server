@@ -105,10 +105,10 @@ def test_the_reply_continues_what_streamed(final, expected_rest):
     assert stitched[len("Here's the arc. "):].strip() == expected_rest.strip()
 
 
-def test_a_withheld_rest_is_one_honest_line_not_the_canned_retry():
+def test_a_withheld_rest_ends_on_what_was_said_not_the_canned_retry():
     stitched = chief._stitch_after_stream("Here's the arc. ", truth.NO_ACTION_REPLY)
-    assert stitched.startswith("Here's the arc.")
-    assert "try again" not in stitched and "couldn't confirm the rest" in stitched
+    assert stitched == "Here's the arc."
+    assert "try again" not in stitched and "couldn't confirm" not in stitched
 
 
 def test_the_endpoint_sends_each_sentence_once():
