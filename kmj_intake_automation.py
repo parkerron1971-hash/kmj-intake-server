@@ -2801,6 +2801,16 @@ async def startup():
                           "interval", hours=1, id="platform_watchdog")
     except Exception as e:
         print(f"   [warn] platform watchdog not scheduled: {e}")
+    # Prepaid balances (prepaid_watch.py): Twilio's balance and this month's
+    # Anthropic spend against a budget, every three hours on the clock (a
+    # cron, so a deploy never resets the wait). Kevin is told on his phone
+    # and by email before either runs dry. PREPAID_WATCH=off stops it.
+    try:
+        import prepaid_watch as _prepaid
+        scheduler.add_job(g("prepaid_watch", _prepaid.tick),
+                          "cron", hour="*/3", minute=35, id="prepaid_watch")
+    except Exception as e:
+        print(f"   [warn] prepaid watch not scheduled: {e}")
     try:
         from rules_router import trusted_sweep_tick as _trusted_tick
         scheduler.add_job(g("trusted_proposals", _trusted_tick),
