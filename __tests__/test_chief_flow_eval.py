@@ -14,7 +14,7 @@ import chief_flow_eval  # noqa: E402
 
 def test_every_offline_case_passes_or_waits_for_its_pr():
     results = chief_flow_eval.offline()
-    assert len(results) == 7
+    assert len(results) == 8
     bad = [(name, verdict) for name, verdict in results if not verdict.startswith(("PASS", "n/a"))]
     assert not bad, bad
 
@@ -26,4 +26,8 @@ def test_every_live_case_has_checks_and_todays_turns_are_there():
                 "thinking_aloud", "frustrated"):
         assert f"cue_{cue}" in names
     assert all(c[3] for c in chief_flow_eval.CASES)
+    # Every case is a church's turn: a reply that says "client" fails it (church_words).
+    assert all(c[3][-1][0] == "says members, not clients" for c in chief_flow_eval.CASES)
+    assert not chief_flow_eval.CASES[0][3][-1][1]("Let me check on your clients.")
+    assert "church_words_lookup_says_clients" in names and "church_words_people_count" in names
     assert "Love City" not in chief_flow_eval.FIXTURE, "the live half runs on a fictional church"

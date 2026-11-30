@@ -512,6 +512,9 @@ def _step_phrase(atype: str, action: Optional[Dict[str, Any]] = None) -> str:
     ("Designing your thumbnail", "Starting your form"), never by its verb."""
     t = str(atype or "").strip()
     p = _design_step_phrase(t, action) or _ACTION_PHRASES.get(t) or (t.replace("_", " ") if t else "working")
+    # A verb with no phrase of its own is shown by its name ("List client forms"): a church's words.
+    import church_words
+    p = church_words.say_if_church(p)
     return p[:1].upper() + p[1:]
 
 
@@ -587,7 +590,8 @@ def _turn_step_end(step: Optional[Dict[str, Any]], result: Any) -> None:
     if isinstance(result, dict):
         rl = result.get("label")
         if isinstance(rl, str) and rl.strip():
-            label = rl.strip()[:120]
+            import church_words
+            label = church_words.say_if_church(rl.strip())[:120]
     held = failed and "held" in label.lower()
     try:
         sink(STEP_PREFIX + json.dumps({
@@ -13882,11 +13886,13 @@ async def _execute_actions(client, biz, actions: List[Dict],
         if not pending_step:
             return
         produced = results[pending_step["n0"]:]
+        church_words.say_results(biz, produced)
         _turn_step_end(pending_step, produced[-1] if produced else None)
         pending_step = None
 
     from chief_code import worker_scope, turn_scope
     import chief_build_runtime
+    import church_words
     if chief_build_runtime.enabled() and turn_scope.get() and not worker_scope.get():
         actions = chief_build_runtime.route_actions(actions)
     # A church login kept to its lane (chief_areas) acts only there: the
@@ -14090,6 +14096,9 @@ async def _execute_actions(client, biz, actions: List[Dict],
             logger.exception(f"Action {atype} raised: {e}")
             results.append(_fail(atype, str(e)[:200]))
     _finish_pending()
+    # What each action says, in a church's words (church_words): the lines here are written by the server,
+    # so the rule the model reads never reached them ("New client form", "... in my answers to clients").
+    church_words.say_results(biz, results)
     return results
 
 
@@ -16317,6 +16326,8 @@ async def chief_chat(
             import chief_conversation_cues
             import chief_flow as _chief_flow
             _flow_on = await _chief_flow.on_for_turn(biz.get('id'))
+            import church_words as _church_words
+            _church_words.TURN.set(_church_words.on() and _church_words.is_church(biz))
             _skills_turn = await asyncio.to_thread(_church_skills.prepare, biz)
             _church_skills.begin_turn(_skills_turn, chief_areas.TURN.get())
             if not is_coach_mode:
@@ -17065,6 +17076,18 @@ async def chief_chat(
             if _voice_bridge is not None and _voice_bridge.text:
                 response_text = _voice_bridge.stitch(response_text)
             response_text = _speech.final_reply(response_text, req.message)
+            # A church's reply that calls its people clients is counted (never the words themselves), so
+            # the next time Kevin hears it there is a line to find.
+            try:
+                import church_words as _cw
+                if _cw.is_church(biz):
+                    _slips = _cw.slips(response_text, req.message)
+                    if _slips:
+                        logger.info("[chief church words] %s", json.dumps({
+                            "business_id": biz.get("id"), "slips": len(_slips),
+                            "surface": req.client_surface or ""}, separators=(",", ":")))
+            except Exception:  # noqa: BLE001 — a count never costs the reply
+                pass
             # A change held for this person's go-ahead counts only if its words are in the reply they
             # read, whole (chief_said_again.confirm_shown): the cleaner above works on the reply as one.
             if any(isinstance(t, dict) and t.get("said_again") for t in (taken or [])):
