@@ -137,7 +137,7 @@ def test_owner_mode_is_the_platform_owners_churches_only(db, ready, monkeypatch)
     monkeypatch.setattr(member_asks, "platform_church", lambda biz: True)
     assert _hold(c)["hold_for_check"] is True
     assert c.get("/stream-relay", params={"business_id": BIZ}).json()["hold"] == {
-        "available": True, "on": True, "checked_at": None, "service": None}
+        "available": True, "on": True, "checked_at": None, "service": None, "alert_on": False}
 
 
 def test_before_the_columns_exist_nothing_is_held(db, ready, monkeypatch):
@@ -461,3 +461,28 @@ def test_the_switch_reads_three_words_and_anything_else_is_off(monkeypatch):
         assert sh.mode() == want
     monkeypatch.delenv("LIVE_FLOW")
     assert sh.mode() == "owner"
+
+
+# --- will members be told ---
+
+
+def test_the_check_says_whether_members_will_be_told(db, ready, monkeypatch):
+    c = _app()
+    _key(c)
+    hold = lambda: c.get("/stream-relay", params={"business_id": BIZ}).json()["hold"]   # noqa: E731
+    assert hold()["alert_on"] is False                              # the church never switched "Live now" on
+    db.t["businesses"][0]["settings"] = {"member_portal": {"notifications": {"live": True}}}
+    assert hold()["alert_on"] is True
+    db.t["businesses"][0]["settings"] = {"member_portal": {"notifications": {"live": False, "news": True}}}
+    assert hold()["alert_on"] is False
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda path, real=db.get: None if path.startswith("/businesses") else real(path))
+    assert sh.alert_on(BIZ) is None                                 # couldn't be read: never a tick on a guess
+
+
+def test_whats_new_can_wait_on_the_live_flow_switch(monkeypatch):
+    import platform_updates
+    assert platform_updates.SWITCHES["live_flow"] == "stream_hold"
+    for raw, want in (("on", "on"), ("owner", "owner"), ("off", "off")):
+        monkeypatch.setenv("LIVE_FLOW", raw)
+        assert platform_updates.switch_mode("live_flow") == want

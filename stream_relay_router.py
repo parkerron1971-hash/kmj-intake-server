@@ -662,7 +662,7 @@ class SettingsIn(BaseModel):
 _OFF = {"ready": False, "server": "", "has_key": False, "key_last4": "",
         "youtube": {"on": False, "saved": False}, "facebook": {"on": False, "saved": False},
         "sermon_drafts": True, "live": None, "recent": [],
-        "hold": {"available": False, "on": False, "checked_at": None, "service": None}}
+        "hold": {"available": False, "on": False, "checked_at": None, "service": None, "alert_on": None}}
 
 
 def _hold_view(biz: str, row: Dict[str, Any], live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -672,12 +672,14 @@ def _hold_view(biz: str, row: Dict[str, Any], live: Optional[Dict[str, Any]]) ->
     by itself). The live session's view gains `held`. Where the hold isn't
     available this is all "off" and nothing else is read."""
     import stream_hold
-    out: Dict[str, Any] = {"available": False, "on": False, "checked_at": None, "service": None}
+    out: Dict[str, Any] = {"available": False, "on": False, "checked_at": None, "service": None, "alert_on": None}
     if not stream_hold.available(biz):
         return out
     out["available"] = True
     out["on"] = bool(row.get("hold_for_check"))
     out["checked_at"] = row.get("checked_at")
+    # Will members be told when it goes on air (None: couldn't be read).
+    out["alert_on"] = stream_hold.alert_on(biz)
     if live is not None:
         held = stream_hold.session_held(str(live["id"]))
         if held is None:

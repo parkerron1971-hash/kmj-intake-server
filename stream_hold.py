@@ -257,6 +257,21 @@ def due(business_id: str, now: Optional[datetime] = None) -> bool:
     return bool(svc) and bool(svc.get("due"))
 
 
+def alert_on(business_id: str) -> Optional[bool]:
+    """Will members be told when this church goes on air? The church's own
+    "Live now" switch (member_push.church_kinds; each member still chooses
+    for themselves). None when it couldn't be read: the pre-flight then
+    says so and never shows a tick it can't stand behind."""
+    try:
+        import member_push
+        rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{_q(business_id)}&select=id,settings&limit=1")
+        if not isinstance(rows, list) or not rows:
+            return None
+        return "live" in member_push.church_kinds(rows[0].get("settings"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 # ── changes ──────────────────────────────────────────────────────────
 
 

@@ -21,6 +21,8 @@ decisions:
   - "It goes on air by itself only inside a service the church planned for today: from its start time to its planned length (at least an hour) plus fifteen minutes. A test later that afternoon stays held. A church with no plan for the day waits for Go live."
   - "A stream that stayed held to its end was a check. It leaves no sermon draft however long it ran, from the relay's own end or from the sweep."
   - "The stream's database functions are not touched. They return the whole session row, so they carry the new columns as they are."
+  - "The overview also says whether members will be told when it goes on air (hold.alert_on: the church's own Live now switch, read with member_push.church_kinds; None when it couldn't be read, never a tick on a guess). The Live room's pre-flight needs it, and the only other read of that switch is the owner's settings page."
+  - "What's New can wait on this mission's switch: platform_updates.SWITCHES gains live_flow, read from stream_hold.mode()."
   - "Chief impact: not needed because the one new write (POST /stream-relay/go-live) is not Chief's to do. It is in chief_impact.json under not_for_chief: putting a church on air is one person's press, looking at the picture."
 related: [2026-10-16-church-streaming-review-fixes.md, 2026-10-29-church-stream-relay-service.md, 2026-11-30-sermon-draft-named.md]
 ---
@@ -29,6 +31,6 @@ related: [2026-10-16-church-streaming-review-fixes.md, 2026-10-29-church-stream-
 (`finalize`), the overview (`hold`, and `held` on the live session), the setting (`hold_for_check` on
 `PATCH /stream-relay/settings`) and one new route, `POST /stream-relay/go-live`.
 
-Checked: `__tests__/test_stream_hold.py` (32, new) and `__tests__/test_stream_relay.py` (84, unchanged) pass, with
+Checked: `__tests__/test_stream_hold.py` (34, new) and `__tests__/test_stream_relay.py` (84, unchanged) pass, with
 the stream agent, setup, live, draft names, storage, recording copy and service clips tests, the Chief impact check
 and the access ratchet.
