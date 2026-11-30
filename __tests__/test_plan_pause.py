@@ -198,8 +198,9 @@ def test_other_churches_and_a_church_not_yet_paused_are_untouched(client):
 
 
 def test_the_body_reaches_the_route_byte_for_byte(client):
-    r = client.post("/contacts", json={"business_id": OPEN, "name": "Ruth"})
-    assert r.status_code == 200 and r.json()["bytes"] == len(b'{"business_id":"%s","name":"Ruth"}' % OPEN.encode())
+    raw = b'{"business_id": "%s",  "name": "Ruth"}' % OPEN.encode()
+    r = client.post("/contacts", content=raw, headers={"content-type": "application/json"})
+    assert r.status_code == 200 and r.json()["bytes"] == len(raw)
 
 
 def test_a_sample_church_is_still_refused_its_own_way(client, monkeypatch):
