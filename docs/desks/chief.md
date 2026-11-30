@@ -43,7 +43,9 @@ Backend (`kmj-intake-server`):
   of work done with no receipt, and a small judge reads the reply after a request for work. Measure it
   with `scripts/chief_call_check_eval.py` (`--live` bills production, about 15 cents).
 - Speed: `model_router.py`, `chief_fast_track.py`, `route_ledger.py` (`model_route_log`),
-  `chief_headline.py`, `chief_prewarm.py`, `chief_keep_warm.py`. Voice: `chief_voice_bridge.py`,
+  `chief_headline.py`, `chief_prewarm.py`, `chief_keep_warm.py`. On a call with CHIEF_FLOW on,
+  `chief_context_keep.py` keeps the context blocks that do not depend on the message for 90 s
+  (`CHIEF_CALL_CONTEXT` = keep by default | fresh); records are always read fresh. Voice: `chief_voice_bridge.py`,
   `voice_stream.py`, `voice_metrics.py`, `chief_speech_boundary.py`. Docs: `docs/MODEL_ROUTER.md`,
   `docs/VOICE_FIRST_AUDIO.md`.
 - Injection boundary: `untrusted_text.py` (`strip_action_tags`, `detect_injection`), `chief_holds.py`,
