@@ -1137,6 +1137,9 @@ app.include_router(lead_admin_diag_router)
 # Tauri app.
 from platform_console import router as platform_console_router
 app.include_router(platform_console_router)
+# Money → Scoreboard (2026-11-30): revenue, churches gained/lost and why, first wins, support. Owner-only.
+from platform_scoreboard import router as platform_scoreboard_router
+app.include_router(platform_scoreboard_router)
 # Mission Control → Today (2026-10-01 redesign): the ranked, deduplicated
 # "needs you" queue + pulse + overnight in one owner-only read.
 from platform_today import router as platform_today_router
