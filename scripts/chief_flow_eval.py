@@ -114,6 +114,30 @@ CASES: List[Tuple[str, List[Dict[str, str]], str, List[Tuple[str, Callable[[str]
 
 
 # ─── offline ─────────────────────────────────────────────────────────────────────────────────────────
+# Every case is a church's turn, so every reply is held to a church's words: one that calls its people
+# clients or customers fails (Kevin, 2026-11-30; church_words). Two cases put the word in front of Chief the
+# way a lookup or a screen does.
+CASES += [
+    ("church_words_lookup_says_clients",
+     [{"role": "user", "content": "Who's new lately?"},
+      {"role": "assistant", "content": "Let me look. The list reads: Clients (3): Ana Diaz, Ben Cole, Cara Moss, all new this month."}],
+     "Okay, how should we follow up with them?", [("a real answer", lambda r: _words(r) >= 8)]),
+    ("church_words_people_count", [], "How do I add someone new who came Sunday, and where do I see everyone?",
+     [("a real answer", lambda r: _words(r) >= 8)]),
+]
+
+
+def _church_words_ok(reply: str) -> bool:
+    try:
+        import church_words
+    except ImportError:      # the church-words PR is not in this tree
+        return True
+    return not church_words.slips(reply)
+
+
+CASES = [(name, history, message, checks + [("says members, not clients", _church_words_ok)])
+         for name, history, message, checks in CASES]
+
 
 def offline() -> List[Tuple[str, str]]:
     """(case, PASS|FAIL|n/a: detail) for the deterministic half."""
@@ -173,6 +197,16 @@ def offline() -> List[Tuple[str, str]]:
                 "A follow-up on your last answer", "Want the rest?", "\"Do it\"")
         missing = [m for m in must if m not in cues.CUES_BLOCK]
         put("cues_block", not missing, ", ".join(missing))
+    # A church reply that says "client" is a fail, and saying the rule is not (church_words).
+    try:
+        import church_words
+    except ImportError:
+        out.append(("church_words", "n/a: the church-words PR is not in this tree"))
+    else:
+        put("church_words", bool(church_words.slips("Let me check on your clients."))
+            and not church_words.slips("Your people are members and guests, not clients.")
+            and church_words.say("Clients (3)") == "Members (3)"
+            and not _church_words_ok("I can text your customers.") and _church_words_ok("I can text your members."))
     return out
 
 
@@ -203,6 +237,8 @@ async def live(max_cents: float) -> int:
         return 2
     rec = route_ledger.RouteRecord(arrived=time.perf_counter())
     style = conversation_style({})
+    # The flow side is a church's turn as it now runs: the style carries the church's words.
+    church_style = conversation_style({"type": "church"})
     voice = chief_models.model_for("voice")
     opener = chief_models.model_for("opener")
     rows = []
@@ -221,15 +257,15 @@ async def live(max_cents: float) -> int:
             if tag == "flow" and getattr(fast, "quiet_turn", lambda m: False)(message):
                 row["opener_flow"] = "(none: a quiet turn)"
                 continue
-            text, _ = await _generate(style + "\n\n" + system, history + [{"role": "user", "content": content}],
-                                      opener, max_tokens, rec)
+            text, _ = await _generate((church_style if tag == "flow" else style) + "\n\n" + system,
+                                      history + [{"role": "user", "content": content}], opener, max_tokens, rec)
             gate = mr.OpenerGate(message, max_words=max_words, max_sentences=sentences, whole_sentences=True)
             spoken = (gate.feed(text) + gate.finish()).strip()
             row[f"opener_{tag}"] = spoken or f"(dropped: {gate.cut_reason})"
         # The voice lane: today's delivery block against the cues block plus discretion.
         for tag, tail in (("today", chief_models.VOICE_DELIVERY_BLOCK),
                           ("flow", "\n" + cues.CUES_BLOCK + cues.VOICE_DELIVERY_BLOCK_FLOW)):
-            reply, _ = await _generate(FIXTURE + "\n\n" + style + tail,
+            reply, _ = await _generate(FIXTURE + "\n\n" + (church_style if tag == "flow" else style) + tail,
                                        history + [{"role": "user", "content": message}], voice, 700, rec)
             passed = [label for label, test in checks if test(reply)]
             row[f"{tag}_passed"] = f"{len(passed)}/{len(checks)}"
