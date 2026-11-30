@@ -4,7 +4,7 @@ date: 2026-11-30
 agent: Claude Code (Claude Fable 5.2)
 asked: "RENEWAL REMINDERS. Before a yearly or every-three-months plan renews, email the church owner (about 14 days ahead for yearly, about 7 for three-monthly): the date, the amount, what they've used, a link to change or cancel ... Idempotent per renewal; church-first wording; tests."
 status: in progress
-prs: []
+prs: [kmj-intake-server#2165]
 migrations: []
 left_undone: ["account-2 cross-review before merge", "ships ON at merge (RENEWAL_REMINDER default on, like the failed-card notice): say so if it should wait for a Thursday"]
 decisions: ["a monthly plan gets no reminder: the same amount comes every month", "the amount is Stripe's own preview of the renewal invoice (extra logins, storage, extra texts, coupons, account credit all in it); if unreadable, the plan's own prices added up; if those can't be read, no amount rather than a guess", "what they've used = this month's Chief credits and texts, the two counts the Billing page shows; a count that can't be read is left out, never told as zero", "the link goes to the app's Billing page (Manage Subscription opens Stripe's portal); a portal link in an email would be a bearer link past the step-up, the same call as card_failed", "a daily run on current_period_end, not Stripe's invoice.upcoming event: that one needs a Dashboard setting and has one lead time for every term", "a plan set to end, with payments paused, on trial or past due is not written to", "no Kevin alert: nothing is wrong"]
