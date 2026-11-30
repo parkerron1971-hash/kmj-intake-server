@@ -659,7 +659,17 @@ class SettingsIn(BaseModel):
 
 _OFF = {"ready": False, "server": "", "has_key": False, "key_last4": "",
         "youtube": {"on": False, "saved": False}, "facebook": {"on": False, "saved": False},
-        "sermon_drafts": True, "live": None, "recent": []}
+        "sermon_drafts": True, "live": None, "recent": [],
+        "end": {"available": False, "closed": False, "until": None, "closed_at": None}}
+
+
+def _end_view(biz: str, row: Dict[str, Any]) -> Dict[str, Any]:
+    """End stream as the team's screens need it (stream_end, M-14): whether
+    this church has it, and whether its stream is closed right now."""
+    import stream_end
+    if not stream_end.available(biz):
+        return {"available": False, "closed": False, "until": None, "closed_at": None}
+    return {"available": True, **stream_end.view(row)}
 
 
 @router.get("/stream-relay")
@@ -684,6 +694,7 @@ def stream_overview(business_id: str = Query(...), user: AuthedUser = Depends(re
         "ready": True,
         "server": ingest_url(),
         **_public(row),
+        "end": _end_view(biz, row),
         "live": _view(live[0]) if live else None,
         "recent": [_view(r) for r in recent],
     }
@@ -743,6 +754,60 @@ def stream_settings(body: SettingsIn, user: AuthedUser = Depends(require_user)):
     if not isinstance(saved, list) or not saved:
         raise HTTPException(503, "That didn't save. Please try again.")
     return {"ok": True, **_public(saved[0])}
+
+
+@router.post("/stream-relay/end")
+def stream_end_now(body: BizIn, user: AuthedUser = Depends(require_user)):
+    """End the church's stream everywhere (stream_end, M-14). The stream is
+    closed first, so the relay stops its recording and its copies to YouTube
+    and Facebook at its next call (within a minute) and turns the switcher
+    away; then the session that was live is finished as the relay's own end
+    would: the members' room closes now and the sermon draft is made. Safe
+    to press twice: a second press finishes what a failed first left."""
+    biz = _uuid(body.business_id, "business_id")
+    _may_stream(biz, user)
+    if not is_ready():
+        raise _not_ready()
+    import stream_end
+    if not stream_end.available(biz):
+        raise HTTPException(404, "Not found")
+    row = stream_row(biz)
+    if row is None:
+        raise _unavailable()
+    if not row:
+        raise HTTPException(409, "Make your stream key first.")
+    saved = stream_end.close(biz, str(user.id))
+    if saved is None:
+        raise HTTPException(503, "The stream didn't end. Please press End stream again.")
+    rows = sb_clients.sb_get_as_service(
+        f"/stream_sessions?business_id=eq.{_q(biz)}&status=eq.live&select=*&order=started_at.desc&limit=1")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "The stream is closed, but it didn't finish saving. Please press End stream again.")
+    sermon_id = None
+    if rows:
+        try:
+            sermon_id = finalize(rows[0], int(rows[0].get("duration_s") or 0), int(rows[0].get("bytes") or 0))
+        except HTTPException:
+            raise HTTPException(503, "The stream is closed, but it didn't finish saving. "
+                                     "Please press End stream again.")
+    return {"ok": True, "ended": bool(rows), "sermon_id": sermon_id, **stream_end.view(saved)}
+
+
+@router.post("/stream-relay/reopen")
+def stream_reopen(body: BizIn, user: AuthedUser = Depends(require_user)):
+    """Lift the close now (stream_end, M-14), for a church that ended its
+    stream and wants the same switcher back on without waiting."""
+    biz = _uuid(body.business_id, "business_id")
+    _may_stream(biz, user)
+    if not is_ready():
+        raise _not_ready()
+    import stream_end
+    if not stream_end.available(biz):
+        raise HTTPException(404, "Not found")
+    saved = stream_end.reopen(biz)
+    if saved is None:
+        raise HTTPException(503, "That didn't save. Please try again.")
+    return {"ok": True, **stream_end.view(saved)}
 
 
 # ─── the player: who may watch what ─────────────────────────────────
@@ -1052,6 +1117,11 @@ def church_from_stream_key(stream_id: str, key: str) -> Dict[str, Any]:
     import plan_pause
     if plan_pause.skip(rows[0].get("business_id")):
         raise HTTPException(403, "this church's plan is paused")
+    # The team ended this stream (stream_end, M-14): the relay stops and the
+    # switcher is turned away until it has gone quiet, or the team reopens.
+    import stream_end
+    if stream_end.refused(rows[0]):
+        raise HTTPException(403, "the team ended this stream")
     return rows[0]
 
 

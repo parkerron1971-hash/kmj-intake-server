@@ -206,7 +206,9 @@
   "POST /agentcard/wallet/{business_id}/confirm": "confirming a purchase is the owner's own step; Chief only prepares the cart",
   "POST /platform/support/tickets/{ticket_id}/reply": "Solutionist's own support team answering a ticket in the support queue, not a practitioner's work in their business",
   "POST /platform/support/tickets/{ticket_id}/triage": "Solutionist's own support team sorting a ticket in the support queue, not a practitioner's work in their business",
-  "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business"
+  "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business",
+  "POST /stream-relay/end": "ending a church's stream ends it for everyone watching; it is one person's press in the Live room with a confirm, never a misheard word",
+  "POST /stream-relay/reopen": "it only undoes End stream, on the same screen, for the person who pressed it"
  },
  "gaps": {
   "_next": [
