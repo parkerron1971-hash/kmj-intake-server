@@ -28,6 +28,9 @@ Backend (`kmj-intake-server`):
 - Relay server: `stream_relay/` (MediaMTX `mediamtx.yml`, `agent/relay_agent.py`,
   `docker-compose.yml`, `setup/deploy.sh`, `setup/busy_check.py`, `README.md`).
   Runs on its own droplet; a merge does NOT deploy it.
+- The quiet check: `stream_hold.py` (`LIVE_FLOW` off | owner | on). A church's stream is held for the team
+  until Go live (`POST /stream-relay/go-live`) or a planned service's start; a stream held to its end was a
+  check and leaves no draft.
 - Live room: `live_router.py` (`/live`, `/live/start`, `/live/{sid}/chat|pin|mute|end`),
   `member_portal_live.py` (`/my/live/*`, the room's HTML/CSS/JS; shared with member-app).
 - LiveKit: `academy_live_router.py` (`/academy-live`, shared with church-office),
@@ -78,6 +81,8 @@ Frontend (`solutionist-studio`):
 - The media bucket is never public. Playback is live, a PUBLISHED sermon, or a
   manager's signed link; anything else 404s.
 - A stream key is shown once; store only its hash.
+- A held stream (`stream_sessions.held`, no `on_air_at`) is never public on a guess: the watch page and the
+  relay's two calls answer 503 when the hold can't be read, and a stream that can't be marked held isn't let out.
 - Never pull video from YouTube (its rules, datacenter blocks, rights): sermons
   on YouTube get the download-then-upload steps.
 - Class messages reach the LiveKit room from the backend only (`send_data`),
@@ -96,7 +101,8 @@ Frontend (`solutionist-studio`):
 
 ## 4. Traps already hit
 
-- A run on a church's real key has no quiet mode: members get "Live now" pushes and YouTube goes public.
+- A run on a church's real key has no quiet mode unless that church holds for a check (`stream_hold.py`): members get "Live now" pushes and YouTube goes public. The hold starts copies at the relay's next heartbeat, so YouTube and Facebook follow Go live by up to a minute.
+- With the backend unreachable at the moment video arrives, the relay uses the destinations it last remembered, held or not.
 - A standing YouTube stream needs no event: the first press is PUBLIC at once. Read Studio's `/livestreaming` page itself.
 - MediaMTX default `writeQueueSize` overflowed on large keyframes, not bitrate; raised to 4096.
 - Copy writers can exit once before the first keyframe and reconnect ~2 s later; harmless.
@@ -113,7 +119,7 @@ Frontend (`solutionist-studio`):
 
 ## 5. How to check work
 
-- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_hold.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_service_clips.py __tests__/test_clip_*.py __tests__/test_clipper_service.py __tests__/test_recording_copy.py __tests__/test_church_storage.py __tests__/test_storage_path_confinement.py`
 - `python -m pytest -q __tests__/test_video_studio.py __tests__/test_video_eyes.py __tests__/test_video_plan_repair.py __tests__/test_worship_*.py __tests__/test_member_lumen_watch*.py __tests__/test_sermons_public.py`
 - Real-Postgres migration checks (PGlite): `PGLITE_MODULE=<…/pglite/dist/index.js> node __tests__/recording_small_copy_db.mjs`
