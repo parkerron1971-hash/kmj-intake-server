@@ -1142,10 +1142,16 @@ app.include_router(lead_admin_diag_router)
 # Tauri app.
 from platform_console import router as platform_console_router
 app.include_router(platform_console_router)
+# Money → Scoreboard (2026-11-30): revenue, churches gained/lost and why, first wins, support. Owner-only.
+from platform_scoreboard import router as platform_scoreboard_router
+app.include_router(platform_scoreboard_router)
 # Mission Control → Today (2026-10-01 redesign): the ranked, deduplicated
 # "needs you" queue + pulse + overnight in one owner-only read.
 from platform_today import router as platform_today_router
 app.include_router(platform_today_router)
+# Money → Taxes (2026-11-30): the sales-tax check and the estimated-tax dates. Owner-only.
+from platform_money_taxes import router as platform_money_taxes_router
+app.include_router(platform_money_taxes_router)
 # Mission Control → Money (2026-11-14): bills, when they're due, live usage,
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
