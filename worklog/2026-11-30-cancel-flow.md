@@ -41,3 +41,38 @@ untouched.
 Before building more here: read `plan_pause.KEPT` before adding a route a
 paused church must still reach, and call `plan_pause.skip` or `refuse`
 from any new thing that sends, spends or streams.
+
+M-12 review, Part 2 (W5), fixed in this PR:
+
+- Must-fix 1, child safety: a paused church could not release a child at
+  pickup. The pause check is out of `station_from_token`; only the three
+  routes that start a NEW check-in ask (`no_new_checkins_while_paused`),
+  and the office's `/kids/checkout` and `/kids/checkins` are kept paths.
+- Must-fix 2: a Stripe timeout could leave a church billed and locked, or
+  paid and locked. `start_pause` and `resume` now catch every exception,
+  re-read the subscription and set the row from what Stripe really holds;
+  when neither answer can be read the church is left unlocked and Kevin
+  gets a "Check Stripe" alert.
+- Must-fix 3: background AI had no pause check. It is now in the one seam
+  every job calls through (`llm_call._sample_refused` and its async twin)
+  and in `spend_guard.over_budget`; the voice and speech sockets, the
+  transcription upload and the member's Listen ask for themselves.
+- Should-fixes done: extra logins, extra storage and the move are refused
+  while paused (`plan_pause.NOT_KEPT`); pause dates count from the plan's
+  billing day, so a plan billed on the 31st isn't a short month behind
+  Stripe; a pause lifted early in the Stripe dashboard closes the row; the
+  pause memory is bounded, keeps "no pause" five minutes and stops asking
+  for two minutes after a failed read; a platform pause is recorded as
+  `platform`; a cancel taken back by pausing no longer marks the new pause
+  row undone.
+
+Still open, said in the PR: the write wall also lets a write through when
+its body is over 256 KB, isn't JSON, nests the business id or leaves it
+out for a route that falls back to the login's own church. Real read-only
+needs a database trigger or an RLS `WITH CHECK`. Not done: clip and video
+jobs for a paused church fail for good rather than being held; a card that
+needs 3-D Secure on Resume now reads as "didn't take"; the Stripe portal
+update overwrites hand-made edits on the one configuration Solutionist
+made. For Kevin to decide: push notifications are not stopped; the member
+app's own writes under `/my/*` are never refused; `plan_cancellations`
+keeps the owner's note after the business is deleted.

@@ -148,6 +148,11 @@ STOPPED = [
     ("POST", "/agents/chief/chat/stream", {"business_id": PAUSED, "message": "hi"}),
     ("POST", "/sms/broadcast", {"business_id": PAUSED}),                           # bulk texts
     ("DELETE", f"/contacts/{PERSON}?business_id={PAUSED}", None),
+    ("POST", "/kids/checkin", {"business_id": PAUSED}),                            # a NEW kids check-in
+    # Under /billing, but they sell something: free with the bills voided.
+    ("POST", "/billing/church/extra-logins", {"business_id": PAUSED}),
+    ("POST", "/billing/church/extra-storage", {"business_id": PAUSED}),
+    ("POST", "/billing/church/move", {"business_id": PAUSED}),
 ]
 
 KEPT = [
@@ -161,6 +166,10 @@ KEPT = [
     ("POST", "/platform/billing/resume", {"business_id": PAUSED}),                 # Kevin, from Mission Control
     ("DELETE", f"/account/business/{PAUSED}", None),                               # leaving is still theirs
     ("POST", "/support/tickets", {"business_id": PAUSED}),                         # writing to us
+    # A child who was checked in is always given back (M-12 review).
+    ("POST", "/kids/checkout/lookup", {"business_id": PAUSED}),
+    ("POST", "/kids/checkout", {"business_id": PAUSED}),
+    ("DELETE", f"/kids/checkins/{PERSON}?business_id={PAUSED}", None),
 ]
 
 
@@ -225,6 +234,78 @@ def test_chief_and_every_ai_gate_refuse(paused):
     import chief_keep_warm
     assert 'plan_pause.refuse_async(str(_cap_biz), "ai")' in inspect.getsource(ai_proxy)
     assert "plan_pause.skip(business_id)" in inspect.getsource(chief_keep_warm)
+
+
+def test_background_ai_stops_at_the_one_seam_every_job_calls_through(paused, monkeypatch):
+    """M-12 review, must-fix 3: the morning brief, insights, study drafts,
+    captions and covers call llm_call with no route in front of them."""
+    import billing_context
+    import llm_call
+    import sample_church
+    monkeypatch.setattr(sample_church, "sample_chief_allowed", lambda: False)
+    monkeypatch.setattr(sample_church, "spend_refused", lambda b: False)
+
+    async def not_a_sample(b):
+        return False
+    monkeypatch.setattr(sample_church, "is_sample_async", not_a_sample)
+    assert llm_call._sample_refused(PAUSED) is True
+    assert llm_call._sample_refused(OPEN) is False and llm_call._sample_refused(SOON) is False
+    assert asyncio.run(llm_call._sample_refused_async(PAUSED)) is True
+    assert asyncio.run(llm_call._sample_refused_async(OPEN)) is False
+    # A job that only set the billing tenant is refused too.
+    with billing_context.bill_to(PAUSED):
+        assert llm_call._sample_refused(None) is True
+    assert llm_call._sample_refused(None) is False
+    # And the refusal is a response every caller already handles.
+    assert llm_call._refused_response().status_code == 403
+    # Every job that only asks the spend guard.
+    import spend_guard
+    monkeypatch.setattr(spend_guard, "_enabled", lambda: True)
+    assert spend_guard.over_budget(PAUSED) is True
+
+
+def test_voice_transcription_and_reading_aloud_ask_for_themselves():
+    """The wall is HTTP and reads JSON: a websocket and a form upload never
+    reach it."""
+    import devotional_voice
+    import speech_stream
+    import voice_stream
+    import whisper_proxy
+    assert "plan_pause.skip_async(biz)" in inspect.getsource(voice_stream)
+    assert "plan_pause.skip_async(biz)" in inspect.getsource(speech_stream)
+    assert 'plan_pause.refuse_async(business_id, "ai")' in inspect.getsource(whisper_proxy.transcribe)
+    assert 'plan_pause.skip_async(biz["id"])' in inspect.getsource(devotional_voice.listen)
+
+
+def test_no_pause_is_remembered_longer_and_a_dead_table_is_asked_rarely(paused, monkeypatch):
+    import time as _time
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(_time, "monotonic", lambda: clock["t"])
+    pp.forget()
+    pp.is_paused(OPEN)
+    pp.is_paused(PAUSED)
+    reads = len(paused["reads"])
+    clock["t"] += pp.TTL + 1
+    pp.is_paused(OPEN)
+    pp.is_paused(PAUSED)
+    assert len(paused["reads"]) == reads + 1, "a paused church is re-read; 'no pause' is kept five minutes"
+    clock["t"] += pp.NO_TTL
+    pp.is_paused(OPEN)
+    assert len(paused["reads"]) == reads + 2
+    # The table missing (or the database down): one read, then quiet.
+    pp.forget()
+    paused["fail"] = True
+    before = len(paused["reads"])
+    for i in range(50):
+        pp.guard([f"0f0f0f0f-0000-4000-8000-{i:012d}"], "POST", "/contacts")
+    assert len(paused["reads"]) == before + 1
+    # And the memory is bounded however many ids a write names.
+    pp.forget()
+    paused["fail"] = False
+    monkeypatch.setattr(pp, "MOST_KEPT", 40)
+    for i in range(200):
+        pp.is_paused(f"0f0f0f0f-0000-4000-8000-{i:012d}")
+    assert len(pp._cache) <= 41
 
 
 # ─── Outgoing texts and emails ───────────────────────────────────────
@@ -306,7 +387,7 @@ def test_the_bank_feed_waits_without_moving_its_cursor(paused, monkeypatch):
     assert plaid_router._sync_transactions_for_item("item_1", PAUSED, "token") == 0
 
 
-def test_kids_check_in_is_closed_with_the_way_back(paused, monkeypatch):
+def test_a_child_is_always_released_and_only_new_check_ins_wait(paused, monkeypatch):
     import kids_station
     import sample_church
     import sb_clients
@@ -317,10 +398,28 @@ def test_kids_check_in_is_closed_with_the_way_back(paused, monkeypatch):
                                            [_row(PAUSED, NOW - timedelta(days=5))]))
     monkeypatch.setattr(sample_church, "skip_id", lambda business_id: False)
     pp.forget()
+    # The station itself still answers: lookup, release and undo all go
+    # through this door, and none of them is ever refused.
+    st = kids_station.station_from_token(token)
+    assert st["business_id"] == PAUSED
+    # Only starting a NEW check-in waits, with the way back said.
     with pytest.raises(HTTPException) as caught:
-        kids_station.station_from_token(token)
+        kids_station.no_new_checkins_while_paused(st)
     assert caught.value.status_code == 409 and caught.value.detail["what"] == "kids_checkin"
     assert "Resume now" in caught.value.detail["message"]
+    src = inspect.getsource(kids_station)
+
+    def body_of(route):
+        at = src.index(route)
+        return src[at:src.index("@router.", at + 10)] if "@router." in src[at + 10:] else src[at:]
+    for route in ('@router.post("/station/checkin")', '@router.post("/station/self/find")',
+                  '@router.post("/station/self/checkin")'):
+        assert "no_new_checkins_while_paused(st)" in body_of(route), route
+    for route in ('@router.post("/station/checkout/lookup")', '@router.post("/station/checkout")',
+                  '@router.delete("/station/checkins/{checkin_id}")', '@router.get("/station/families")',
+                  '@router.post("/station/unlock")'):
+        assert "no_new_checkins_while_paused" not in body_of(route), f"{route} must never be refused"
+    assert "plan_pause" not in inspect.getsource(kids_station.station_from_token)
 
 
 # ─── The app is told ─────────────────────────────────────────────────

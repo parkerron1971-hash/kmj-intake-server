@@ -234,6 +234,16 @@ def revoke_station(station_id: str, business_id: str = Query(...), user: AuthedU
 
 # ─── The device's side ───────────────────────────────────────────────
 
+def no_new_checkins_while_paused(st: Dict[str, Any]) -> None:
+    """A paused church takes no NEW check-ins (plan_pause.py). Asked only by
+    the three routes that start one. Looking a family up, releasing a child
+    at pickup, undoing a check-in and everything else a station does are
+    never refused: a child who was checked in is always given back, whatever
+    the plan's state (M-12 review, must-fix 1)."""
+    import plan_pause
+    plan_pause.refuse(st.get("business_id"), "kids_checkin")
+
+
 def station_from_token(x_station_token: Optional[str]) -> Dict[str, Any]:
     """The one door for a paired device: the token names exactly one
     station, and the business comes from that row — never from the
@@ -254,9 +264,6 @@ def station_from_token(x_station_token: Optional[str]) -> Dict[str, Any]:
     import sample_church
     if sample_church.skip_id(st.get("business_id")):
         raise HTTPException(401, "This station isn't paired. Ask a manager for a pairing code.")
-    # A paused church has no kids check-in until it resumes (plan_pause.py).
-    import plan_pause
-    plan_pause.refuse(st.get("business_id"), "kids_checkin")
     seen = str(st.get("last_seen_at") or "")
     if not seen or seen < (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat():
         sb_clients.sb_patch_as_service(f"/checkin_stations?id=eq.{st['id']}", {"last_seen_at": _now()})
@@ -437,6 +444,7 @@ class StationCheckinIn(BaseModel):
 async def station_checkin(body: StationCheckinIn, x_station_token: Optional[str] = Header(None),
                           x_station_unlock: Optional[str] = Header(None)):
     st = station_from_token(x_station_token)
+    no_new_checkins_while_paused(st)
     _unlocked(st, x_station_unlock)
     entry = _station_occasion(st, body.entry_id)
     return await do_checkin(st["business_id"], entry, body.household_id,
@@ -521,6 +529,7 @@ def _self_only(st: Dict[str, Any]) -> None:
 @router.post("/station/self/find")
 def self_find(body: SelfFindIn, x_station_token: Optional[str] = Header(None)):
     st = station_from_token(x_station_token)
+    no_new_checkins_while_paused(st)
     _self_only(st)
     if not rate_limit.allow_strict("station_self_find", st["id"]):
         raise HTTPException(429, "Please check in at the welcome desk.")
@@ -549,6 +558,7 @@ class SelfCheckinIn(BaseModel):
 @router.post("/station/self/checkin")
 async def self_checkin(body: SelfCheckinIn, x_station_token: Optional[str] = Header(None)):
     st = station_from_token(x_station_token)
+    no_new_checkins_while_paused(st)
     _self_only(st)
     if not rate_limit.allow_strict("station_self_find", st["id"]):
         raise HTTPException(429, "Please check in at the welcome desk.")

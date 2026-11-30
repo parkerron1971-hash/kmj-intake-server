@@ -49,7 +49,9 @@ create table if not exists public.plan_cancellations (
   -- when none was given.
   reason          text check (reason is null or char_length(reason) <= 40),
   note            text check (note is null or char_length(note) <= 1000),
-  source          text not null default 'app' check (source in ('app', 'portal', 'stripe')),
+  -- app: the church, from Billing. portal: Stripe's billing portal.
+  -- platform: Kevin, from Mission Control. stripe: Stripe ended the plan.
+  source          text not null default 'app' check (source in ('app', 'portal', 'platform', 'stripe')),
   months          integer check (months is null or months between 1 and 12),
   by_user         uuid,
   undone_at       timestamptz

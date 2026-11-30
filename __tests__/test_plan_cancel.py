@@ -54,11 +54,13 @@ def world(monkeypatch):
     the way it does."""
     w = {"sub": _sub(), "biz": _biz(), "posts": [], "rows": [], "patches": [], "alerts": [],
          "sent": {}, "applied": [], "later": [], "switched": [], "table": True, "stripe_ok": True,
-         "post_status": None, "pause_row": None, "ended": [], "order": []}
+         "post_status": None, "pause_row": None, "ended": [], "order": [],
+         "timeout": None, "gets": 0, "get_fails_after": None}
 
     async def stripe_get(path, params):
         assert path == "/subscriptions/sub_1"
-        if not w["stripe_ok"]:
+        w["gets"] += 1
+        if not w["stripe_ok"] or (w["get_fails_after"] is not None and w["gets"] > w["get_fails_after"]):
             raise HTTPException(500, "Stripe error")
         return w["sub"]
 
@@ -68,6 +70,8 @@ def world(monkeypatch):
             raise HTTPException(500, "Stripe error")
         if w["post_status"]:
             raise HTTPException(w["post_status"], "Stripe error")
+        if w["timeout"] == "before":
+            raise TimeoutError("timed out before Stripe did anything")
         w["order"].append("stripe")
         w["posts"].append(form)
         s = w["sub"]
@@ -83,6 +87,10 @@ def world(monkeypatch):
                 s["metadata"][key] = value
         if "cancellation_details" in form:
             s["cancellation_details"] = dict(form["cancellation_details"])
+        if form.get("billing_cycle_anchor") == "now":
+            s["billing_cycle_anchor"] = int(NOW.timestamp())
+        if w["timeout"] == "after":
+            raise TimeoutError("Stripe did it, and the answer never came back")
         return s
 
     async def load(business_id):
@@ -509,7 +517,7 @@ def test_kevin_can_pause_and_resume_a_church_from_mission_control(world, monkeyp
     out = _go(world, pc.platform_pause(pc.PlatformPauseBody(business_id=BIZ, months=3), owner=OWNER))
     assert out["state"] == "scheduled" and out["paused_until"] == "2027-03-15T17:00:00Z"
     assert world["pause_row"]["by"] == "platform" and world["pause_row"]["months"] == 3
-    assert world["rows"][0][1]["source"] == "stripe", "not the church's own act"
+    assert world["rows"][0][1]["source"] == "platform", "Kevin's act, not the church's"
     out = _go(world, pc.platform_resume(pc.KeepBody(business_id=BIZ), owner=OWNER))
     assert out["changed"] is True and world["pause_row"] is None
     # A yearly plan still can't be paused: one voided bill would be a whole year.
@@ -691,3 +699,90 @@ def test_a_write_that_lands_is_a_yes_and_an_empty_answer_is_a_no(world):
     assert all("return=representation" in prefer for _, _, prefer in world["rows"])
     world["table"] = False
     assert pc.record("cancel", **kw) is False
+
+
+# ─── M-12 review: a timeout never leaves the row and the bills disagreeing ───
+
+def test_a_timeout_before_stripe_paused_leaves_no_pause_row(world):
+    """Billed AND locked is the case to prevent: the row must not outlive a
+    pause Stripe never made."""
+    world["timeout"] = "before"
+    err = _refused(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=2), OWNER))
+    assert err.status_code == 502 and "nothing has changed" in err.detail
+    assert world["pause_row"] is None and world["ended"] == ["not_started"]
+    assert world["sub"]["pause_collection"] is None and world["alerts"] == []
+
+
+def test_a_timeout_after_stripe_paused_keeps_the_pause(world):
+    world["timeout"] = "after"
+    out = _go(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=2), OWNER))
+    assert out["state"] == "scheduled" and world["pause_row"] is not None and world["ended"] == []
+    assert world["sub"]["pause_collection"]["behavior"] == "void"
+    assert world["alerts"][0]["title"] == "First Light Church paused for 2 months"
+
+
+def test_when_stripe_answers_nothing_at_all_the_church_is_left_unlocked_and_kevin_looks(world):
+    world["timeout"] = "after"
+    world["get_fails_after"] = 1                       # the first read works; the re-read doesn't
+    err = _refused(world, pc.pause_plan(pc.PauseBody(business_id=BIZ, months=1), OWNER))
+    assert err.status_code == 502
+    assert world["pause_row"] is None and world["ended"] == ["not_started"]
+    while world["later"]:                              # the alert runs in the background
+        asyncio.run(world["later"].pop(0))
+    (alert,) = world["alerts"]
+    assert alert["kind"] == "plan_pause_unconfirmed" and alert["title"].startswith("Check Stripe: First Light Church")
+
+
+def test_resume_that_charged_but_timed_out_still_unlocks_the_church(world):
+    """Paid but still locked is the reverse case."""
+    world["sub"] = _sub(pause_collection={"behavior": "void", "resumes_at": 1})
+    world["pause_row"] = _paused_row(NOW - timedelta(days=10), NOW + timedelta(days=50))
+    world["timeout"] = "after"
+    out = _go(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert out["charged_today"] is True and world["pause_row"] is None and world["ended"] == ["resumed"]
+
+
+def test_resume_that_timed_out_before_stripe_acted_changes_nothing(world):
+    world["sub"] = _sub(pause_collection={"behavior": "void", "resumes_at": 1})
+    world["pause_row"] = _paused_row(NOW - timedelta(days=10), NOW + timedelta(days=50))
+    world["timeout"] = "before"
+    err = _refused(world, pc.keep_plan(pc.KeepBody(business_id=BIZ), OWNER))
+    assert err.status_code == 502 and world["pause_row"] is not None and world["ended"] == []
+
+
+# ─── M-12 review: short months, a pause lifted in Stripe, a cancel taken back by pausing ───
+
+def test_a_plan_billed_on_the_31st_skips_the_bills_stripe_will_really_send(world):
+    feb28 = datetime(2027, 2, 28, 17, 0, tzinfo=timezone.utc)
+    sub = _sub(billing_cycle_anchor=int(datetime(2027, 1, 31, 17, 0, tzinfo=timezone.utc).timestamp()))
+    sub["items"]["data"][0]["current_period_end"] = int(feb28.timestamp())
+    two = pc.pause_offer(sub, NOW)["months"][1]
+    assert two["skips"] == ["2027-02-28T17:00:00Z", "2027-03-31T17:00:00Z"], "Mar 31, not Mar 28"
+    assert two["next_bill"] == "2027-04-30T17:00:00Z" and two["resumes_at"] == "2027-04-01T17:00:00Z"
+    assert pc.add_months(feb28, 1) == datetime(2027, 3, 28, 17, 0, tzinfo=timezone.utc)
+    assert pc.add_months(feb28, 1, 31) == datetime(2027, 3, 31, 17, 0, tzinfo=timezone.utc)
+
+
+def test_a_pause_lifted_early_in_stripe_unlocks_the_church(world):
+    world["sub"] = _sub()                                             # pause_collection gone
+    world["pause_row"] = _paused_row(NOW + timedelta(days=14), NOW + timedelta(days=75))
+    out = _hook(world, _event(prev={"pause_collection": {"behavior": "void"}}, pause_collection=None))
+    assert out == "pause_lifted" and world["pause_row"] is None and world["ended"] == ["lifted_in_stripe"]
+    assert world["alerts"][0]["title"] == "First Light Church is staying"
+
+
+def test_stripes_own_end_of_pause_leaves_the_church_read_only_until_its_next_bill(world):
+    world["sub"] = _sub()
+    # Two months from 40 days ago: Stripe lifts its pause a day after the
+    # second skipped bill, and the church is read-only until the third.
+    world["pause_row"] = _paused_row(NOW - timedelta(days=40), NOW + timedelta(days=20))
+    out = _hook(world, _event(prev={"pause_collection": {"behavior": "void"}}, pause_collection=None))
+    assert out == "nothing" and world["pause_row"] is not None and world["ended"] == []
+
+
+def test_a_cancel_taken_back_by_pausing_is_not_called_staying(world):
+    world["sub"] = _sub(pause_collection={"behavior": "void", "resumes_at": 1})
+    out = _hook(world, _event(prev={"cancel_at_period_end": True}, cancel_at_period_end=False))
+    assert out == "paused_instead" and world["alerts"] == []
+    (path, body), = world["patches"]
+    assert "outcome=in.(cancel)" in path, "the new pause row is never marked undone"

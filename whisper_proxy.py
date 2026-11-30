@@ -529,6 +529,11 @@ async def transcribe(
     A caller that omits it still transcribes; the row just lands with a
     user_id and no tenant, which is what every row looked like before."""
     _voice_rate_guard(request)
+    # A paused church has no transcription until it resumes (plan_pause.py).
+    # business_id is a form field here, which the write wall never reads.
+    if business_id:
+        import plan_pause
+        await plan_pause.refuse_async(business_id, "ai")
     key = _openai_key()
     if not key:
         logger.error("OPENAI_API_KEY not configured")

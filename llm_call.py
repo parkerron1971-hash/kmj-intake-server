@@ -282,7 +282,14 @@ def _sample_refused(business_id: Optional[str]) -> bool:
         import sample_church
         if sample_church.sample_chief_allowed():
             return False
-        return any(sample_church.spend_refused(b) for b in _billed_ids(business_id))
+        if any(sample_church.spend_refused(b) for b in _billed_ids(business_id)):
+            return True
+        # A paused church has no Chief and no AI until it resumes
+        # (plan_pause.py), background jobs included: the morning brief,
+        # insights, study drafts, captions, covers and every job that only
+        # asked the spend guard all come through this seam (M-12 review).
+        import plan_pause
+        return any(plan_pause.skip(b) for b in _billed_ids(business_id))
     except Exception:  # noqa: BLE001 - a guard read never costs a call
         return False
 
@@ -292,8 +299,11 @@ async def _sample_refused_async(business_id: Optional[str]) -> bool:
         import sample_church
         if sample_church.sample_chief_allowed():
             return False
+        import plan_pause
         for b in _billed_ids(business_id):
             if await sample_church.is_sample_async(b):
+                return True
+            if await plan_pause.skip_async(b):
                 return True
         return False
     except Exception:  # noqa: BLE001
@@ -301,11 +311,12 @@ async def _sample_refused_async(business_id: Optional[str]) -> bool:
 
 
 def _refused_response() -> httpx.Response:
-    print("[llm_call] refused: a sample church spends nothing", flush=True)
+    print("[llm_call] refused: a sample church or a paused plan spends nothing", flush=True)
     return httpx.Response(
         403, json={"type": "error", "error": {
             "type": "permission_error",
-            "message": "sample church: nothing here is spent (sample_church.py)"}},
+            "message": "sample church or paused plan: nothing here is spent "
+                       "(sample_church.py, plan_pause.py)"}},
         request=httpx.Request("POST", messages_url()))
 
 

@@ -182,11 +182,20 @@ def _short_day(d: datetime) -> str:
     return f"{local:%b} {local.day}"
 
 
-def add_months(d: datetime, months: int) -> datetime:
-    """The same day `months` later, held to that month's last day."""
+def add_months(d: datetime, months: int, day: Optional[int] = None) -> datetime:
+    """`months` later, on `day` of that month (default: d's own day), held
+    to the month's last day. `day` is the plan's billing day: a plan billed
+    on the 31st renews Feb 28 and then Mar 31, not Mar 28, so counting from
+    the period end alone would drift a short month behind Stripe."""
     y, m = divmod(d.month - 1 + months, 12)
     y, m = d.year + y, m + 1
-    return d.replace(year=y, month=m, day=min(d.day, monthrange(y, m)[1]))
+    return d.replace(year=y, month=m, day=min(day or d.day, monthrange(y, m)[1]))
+
+
+def billing_day(sub: Dict[str, Any]) -> Optional[int]:
+    """The day of the month Stripe bills this plan on (its billing anchor)."""
+    anchor = _at(sub.get("billing_cycle_anchor"))
+    return anchor.day if anchor else None
 
 
 def clean_reason(reason: Optional[str]) -> Optional[str]:
@@ -283,10 +292,11 @@ def pause_offer(sub: Dict[str, Any], now: datetime, *, once_a_year: bool = True)
     if why:
         return {"offered": False, "why_not": why, "starts_at": None, "months": []}
     options = []
+    on = billing_day(sub)
     for n in range(1, most + 1):
-        skips = [add_months(end, k) for k in range(n)]
+        skips = [add_months(end, k, on) for k in range(n)]
         options.append({"months": n, "skips": [_iso(s) for s in skips],
-                        "next_bill": _iso(add_months(end, n)),
+                        "next_bill": _iso(add_months(end, n, on)),
                         # A day after the last skipped bill: that bill is
                         # voided, and the one after it is charged.
                         "resumes_at": _iso(skips[-1] + timedelta(days=1))})
@@ -358,6 +368,40 @@ async def _write_reason(sub_id: str, reason: Optional[str], note: Optional[str])
         print(f"[cancel] reason not written to stripe for {sub_id}: {type(e).__name__}", flush=True)
 
 
+async def _reread(sub_id: str) -> Optional[Dict[str, Any]]:
+    """The subscription as Stripe holds it now, or None when it can't be read."""
+    import stripe_billing as sb
+    try:
+        return await sb._stripe_get(f"/subscriptions/{quote(sub_id, safe='')}", [])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _anchored_now(sub: Dict[str, Any]) -> bool:
+    """Whether the plan's billing day was just moved to now (Resume now's
+    charge went through)."""
+    anchor = _at(sub.get("billing_cycle_anchor"))
+    return bool(anchor and abs((_now() - anchor).total_seconds()) < 900)
+
+
+async def _unconfirmed(what: str, biz: Dict[str, Any], sub_id: str) -> None:
+    """Stripe answered neither the change nor the re-read: Kevin looks."""
+    try:
+        import dev_alerts
+        name = str(biz.get("name") or "A church")[:48]
+        async with httpx.AsyncClient(timeout=15.0) as c:
+            await dev_alerts.raise_alert(
+                c, source="customers", kind=f"plan_{what}_unconfirmed",
+                key=f"plan_{what}_unconfirmed:{sub_id}:{_now().date().isoformat()}", level="warn",
+                title=f"Check Stripe: {name}'s {what} wasn't confirmed"[:90],
+                body=(f"Stripe timed out on the {what} and on the re-read. The church was left "
+                      f"{'unlocked' if what == 'pause' else 'as it was'}. Look at its subscription "
+                      f"in Stripe and {what} it from Mission Control if needed.")[:220],
+                nav="studio:platform-subscriptions")
+    except Exception as e:  # noqa: BLE001
+        print(f"[cancel] unconfirmed-{what} alert failed: {type(e).__name__}", flush=True)
+
+
 async def _applied(biz: Dict[str, Any], sub: Dict[str, Any]) -> None:
     """The row follows at once, not when the webhook lands."""
     import stripe_billing as sb
@@ -384,7 +428,7 @@ def record(outcome: str, *, business_id: str, business_name: Optional[str], sub:
            "subscription_id": str(sub["id"]), "outcome": outcome, "ends_at": _iso(effective),
            "plan": plan, "term": term, "reason": clean_reason(reason), "note": clean_note(note),
            "source": source, "months": months, "by_user": by_user, "undone_at": None}
-    how = "merge-duplicates" if source == "app" else "ignore-duplicates"
+    how = "merge-duplicates" if source in ("app", "platform") else "ignore-duplicates"
     # return=representation on purpose: the helper answers None for an empty
     # body, and None is how it says the write failed. A webhook's write that
     # lands on an existing row answers [] (ignored), which is still a yes.
@@ -420,12 +464,12 @@ def set_reason(sub_id: str, effective: Optional[datetime], reason: Optional[str]
         logger.warning(f"[cancel] reason not recorded: {type(e).__name__}")
 
 
-def mark_undone(sub_id: str) -> None:
+def mark_undone(sub_id: str, outcomes: str = "cancel,pause") -> None:
     """The church took its cancel or pause back. Blocking, best effort."""
     try:
         import sb_clients
         sb_clients.sb_patch_as_service(
-            f"{TABLE}?subscription_id=eq.{quote(sub_id, safe='')}&outcome=in.(cancel,pause)"
+            f"{TABLE}?subscription_id=eq.{quote(sub_id, safe='')}&outcome=in.({outcomes})"
             f"&undone_at=is.null&ends_at=gte.{quote(_iso(_now()), safe='')}",
             {"undone_at": _iso(_now())}, redact=True)
     except Exception as e:  # noqa: BLE001
@@ -696,18 +740,33 @@ async def start_pause(biz: Dict[str, Any], sub: Dict[str, Any], months: int, *, 
         until=next_bill, months=months, by=by, by_user=by_user)
     if not recorded:
         raise HTTPException(503, "Pausing is being switched on. Try again shortly.")
+    sub_id = str(sub["id"])
     try:
-        sub = await _change(str(sub["id"]), {
+        sub = await _change(sub_id, {
             "pause_collection": {"behavior": "void", "resumes_at": int(resumes.timestamp())},
             "cancel_at_period_end": False,
             "metadata": {"last_pause_at": str(int(now.timestamp())), "pause_months": str(months),
                          "cancel_via": "", "cancel_reason": reason or ""}})
-    except HTTPException:
-        await asyncio.to_thread(plan_pause.end, business_id, "not_started")
-        raise
+    except Exception as e:  # noqa: BLE001 — a refusal, or a timeout that tells us nothing
+        # What did Stripe do? A timeout can mean "paused" as easily as "not
+        # paused", and the row has to match the bills: a row with no pause
+        # behind it is a church billed AND locked (M-12 review, must-fix 2).
+        really = await _reread(sub_id)
+        if really is not None and really.get("pause_collection"):
+            sub = really                              # it did pause: carry on
+        else:
+            await asyncio.to_thread(plan_pause.end, business_id, "not_started")
+            if really is None:
+                # Neither answer could be read. The church is left unlocked
+                # (never billed and locked); Kevin checks Stripe.
+                _later(_unconfirmed("pause", biz, sub_id))
+            if isinstance(e, HTTPException):
+                raise
+            raise HTTPException(502, "We couldn't reach the billing service just now, so nothing "
+                                     "has changed. Try again in a minute.")
     await _applied(biz, sub)
     _later(_noted("pause", biz, sub, when=next_bill, reason=reason, note=note,
-                  source="app" if by == "owner" else "stripe", months=months, by_user=by_user,
+                  source="app" if by == "owner" else "platform", months=months, by_user=by_user,
                   starts=starts))
     return {"ok": True, "state": "scheduled" if now < starts else "paused",
             "starts_at": _iso(starts), "paused_until": _iso(next_bill),
@@ -738,7 +797,25 @@ async def resume(biz: Dict[str, Any], sub: Dict[str, Any], *, by_user: Optional[
     if charged:
         form.update({"pause_collection": "", "billing_cycle_anchor": "now",
                      "proration_behavior": "none", "payment_behavior": "error_if_incomplete"})
-    updated = await _change(str(sub["id"]), form)
+    sub_id = str(sub["id"])
+    try:
+        updated = await _change(sub_id, form)
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, HTTPException) and e.status_code == 402:
+            raise                                     # the card refused: nothing changed, said plainly
+        # A timeout after Stripe charged would leave a church that has paid
+        # still locked (M-12 review, must-fix 2). Ask Stripe what is true.
+        really = await _reread(sub_id)
+        resumed = (really is not None and not really.get("pause_collection") and not is_ending(really)
+                   and (not charged or _anchored_now(really)))
+        if not resumed:
+            if really is None and charged:
+                _later(_unconfirmed("resume", biz, sub_id))
+            if isinstance(e, HTTPException):
+                raise
+            raise HTTPException(502, "We couldn't reach the billing service just now. Check "
+                                     "Billing in a minute: if the plan is on, there's nothing more to do.")
+        updated = really
     if pause_state:
         await asyncio.to_thread(plan_pause.end, business_id, "resumed" if charged else "taken_back")
     await _applied(biz, updated)
@@ -855,12 +932,34 @@ async def on_subscription_event(event: Dict[str, Any], sub: Dict[str, Any],
             return "ended"
         if etype != "customer.subscription.updated":
             return "nothing"
+        if prev.get("pause_collection") and not sub.get("pause_collection") and biz.get("id"):
+            # Stripe's pause came off. By itself, a day after the last
+            # skipped bill, is the plan: the church stays read-only until
+            # its next bill is due. EARLIER than that, someone lifted it in
+            # the Stripe dashboard, and the church must not stay locked
+            # behind a pause that no longer exists.
+            import plan_pause
+            row = await asyncio.to_thread(plan_pause.window, biz["id"])
+            if plan_pause.state_of(row):
+                starts = plan_pause._parse(row.get("starts_at"))
+                due = (add_months(starts, int(row.get("months") or 1) - 1, billing_day(sub))
+                       if starts else None)
+                if due and _now() < due:
+                    await asyncio.to_thread(plan_pause.end, str(biz["id"]), "lifted_in_stripe")
+                    await _noted("keep", biz, sub, when=_period_end(sub), reason=None, note=None,
+                                 source="portal", email=False)
+                    return "pause_lifted"
         if not is_ending(sub):
             was_ending = prev.get("cancel_at_period_end") is True or bool(prev.get("cancel_at"))
             if not was_ending:
                 return "nothing"
             # Taken back (the portal's "Don't cancel", or /keep above:
             # the same alert key, so Kevin hears once).
+            if sub.get("pause_collection"):
+                # The cancel was taken back BY pausing: the cancel row is
+                # undone, the new pause row is not, and it isn't "staying".
+                await asyncio.to_thread(mark_undone, str(sub.get("id") or ""), "cancel")
+                return "paused_instead"
             await asyncio.to_thread(mark_undone, str(sub.get("id") or ""))
             await _noted("keep", biz, sub, when=_period_end(sub), reason=None, note=None,
                          source="portal", email=False)
@@ -921,7 +1020,7 @@ async def platform_resume(body: KeepBody, owner=Depends(require_owner)) -> Dict[
     biz = await sb._load_business(body.business_id)
     sub = await _held(biz)
     return await resume(biz, sub, by_user=str(getattr(owner, "id", "") or "") or None,
-                        source="stripe")
+                        source="platform")
 
 
 @platform_router.get("/cancellations")
