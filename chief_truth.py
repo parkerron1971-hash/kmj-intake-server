@@ -347,6 +347,12 @@ def _reads_as_ability(text_, reply):
     introducing line says what Chief can do. The sentence must still state nothing done."""
     if _ABILITY_OR_OFFER.search(text_ or ''):
         return True
+    # How Chief works, in the present tense: "I ask people, I don't assign them" (_OWN_WAY). The list of
+    # actions says exactly that, and without this the sentence was cut from a walkthrough Kevin asked for
+    # (his fourth call, 2026-11-30: 605 of 1,270 characters went out). Nothing done: a past tense anywhere
+    # in it keeps the old rule.
+    if _OWN_WAY.search(text_ or '') and not _says_done(text_ or ''):
+        return True
 
     def norm(s):
         return ' '.join((s or '').split()).lower()
@@ -1123,7 +1129,7 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
             # turn read something; any write verb in it keeps the old rule.
             if claim['kind'] == 'action' and is_read_narration(text_) and read_anything(sources):
                 continue
-            if claim['kind'] == 'action' and is_owner_instruction(text_):
+            if claim['kind'] == 'action' and (is_owner_instruction(text_) or is_invitation(text_)):
                 continue
             if (isinstance(gap, str) and gap.strip()) or not (isinstance(sid, str) and sid.strip()) \
                     or not (isinstance(quote, str) and quote.strip()):
@@ -1937,6 +1943,21 @@ def is_owner_instruction(text):
     return bool(_OWNER_INSTRUCTION.match(text or '')) and not _FIRST_PERSON.search(text or '')
 
 
+# "Give me a department and the person you have in mind, and we'll start there.", "tell me which one",
+# "let me know when you're ready": Chief asking the person for something. Nothing in it was done. Filed as an
+# action with no write receipt, it withheld a whole answer on Kevin's fourth call (2026-11-30). Anything that
+# reads as work done in the same sentence keeps the action rule ("Give me a second, I sent it").
+_INVITATION = re.compile(
+    r"^\W*(?:(?:when(?:ever)? you(?:['’]re| are) ready|just|so|then|and|first|next|if you(?:['’]d| would) like)"
+    r",?\s+)*(?:(?:give|tell|send|show|point|name|share)\s+(?:me|us)\b|let\s+(?:me|us)\s+know\b|say the word\b)",
+    re.I)
+
+
+def is_invitation(text):
+    t = text or ''
+    return bool(_INVITATION.match(t)) and not _says_done(t)
+
+
 def is_non_execution_claim(text):
     """Does this claim say something did NOT happen? A negated action
     sentence is a report of execution state, never a completion claim."""
@@ -2552,8 +2573,16 @@ def _says_done(text):
     t = text or ''
     if has_completion_claim(t):
         return True
-    return any(_DONE_CLAIM.search(_asserted_text(c)) and not is_non_execution_claim(c)
+    return any(_DONE_CLAIM.search(_SAID_UNCLEARLY.sub(' ', _asserted_text(c))) and not is_non_execution_claim(c)
                for c in _CLAUSE.split(t) if c and c.strip())
+
+
+# "... than what I said earlier, which got muddled.": how an earlier answer came out, not a change to
+# anything. Read as work done, it held the first sentence of an answer for 14 s (Kevin's fourth call,
+# 2026-11-30). Only these words about wording; "got moved", "was updated" are still work done.
+_SAID_UNCLEARLY = re.compile(
+    r"\b(?:got|was|were|came out)\s+(?:a (?:bit|little)\s+)?(?:muddled|garbled|jumbled|tangled|confused|mixed up)\b",
+    re.I)
 # Capitalised words that are not names: sentence openers, days, months,
 # the assistant's own title. Any other capitalised word is treated as a
 # name and must be in the same record as the sentence's figures.
@@ -2837,6 +2866,7 @@ class _SentenceProver:
                         if s.get('text') and _fast_evidence(sid, s)]
         self.tz = tz
         self._figures_of = {}
+        self.addressee = _addressee_words(sources)
 
     def _items(self, sid, text):
         if sid not in self._figures_of:
@@ -2893,7 +2923,8 @@ class _SentenceProver:
             return True, None
         if re.search(r'\[\s*ACTION', sentence, re.I) or not self.link_ok(sentence):
             return False, None
-        if has_completion_claim(sentence) or _DONE_CLAIM.search(_asserted_text(sentence)):
+        if has_completion_claim(sentence) or _DONE_CLAIM.search(
+                _SAID_UNCLEARLY.sub(' ', _asserted_text(sentence)) if stream else _asserted_text(sentence)):
             return False, None
         if _weather_assertions(sentence):
             return False, None  # external current state needs the citation reviewer
@@ -2906,6 +2937,8 @@ class _SentenceProver:
             import chief_of_staff as chief
             if chief._looks_like_completed_action(sentence):
                 return False, None
+            # "Glad that helps, Pastor Kevin.": the person's own name, said to them, is not a claim.
+            sentence = _without_addressee(sentence, self.addressee)
         # A count said in words is a figure like any other: "Five invoices"
         # must match a record's 5, and "Six invoices" must not.
         figures = _numbers(_counts_as_digits(sentence))
@@ -2939,6 +2972,13 @@ class _SentenceProver:
             if stream and not names and not _ABOUT_THE_BUSINESS.search(sentence) \
                     and not _RECORD_NOUN.search(sentence):
                 return True, None
+            # Talk about the talk: "It's more accurate than what I said earlier, which got muddled." The only
+            # "I" in it is Chief's own earlier answer, so there is no record to hold it to (Kevin's fourth
+            # call, 2026-11-30: held 14 s). Anything else about the business in it keeps it for the check.
+            if stream and not names and not _RECORD_NOUN.search(sentence) and _SELF_TALK.search(sentence) \
+                    and not _ABOUT_THE_BUSINESS.search(_SELF_TALK.sub(' ', sentence)) \
+                    and not _STATE_CLAIM.search(sentence) and not _STANDING_CLAIM.search(sentence):
+                return True, None
             return False, None
         state = bool(_STATE_CLAIM.search(sentence) or _STANDING_CLAIM.search(sentence))
         counts = _counts_in(_counts_as_digits(sentence))
@@ -2956,6 +2996,59 @@ class _SentenceProver:
                     continue
                 return True, sid
         return False, None
+
+
+# Who Chief is talking to: the owner's name (the practitioner block) and a login's own (the who-is-talking
+# lines). Their name SAID TO THEM ("Glad that helps, Pastor Kevin.", "Kevin, here's the short version.") is
+# an address, not a claim about a record. On Kevin's fourth call (2026-11-30) that pleasantry was held as a
+# name to prove, matched 28,000 characters of records with "Kevin" in them, and gave up on size. Only the
+# address is set aside, and only where it is one: at the very start before a comma, or at the very end after
+# one. "Pastor Kevin leads worship" is still a sentence about him.
+_TITLES = frozenset("pastor reverend rev bishop elder minister apostle deacon deaconess sister brother "
+                    "dr mr mrs ms miss coach chef".split())
+_OWN_NAME_LINE = re.compile(r"(?im)^\s*(?:Full legal name|Preferred name|Name|You are talking (?:to|with))\s*:\s*(.+)$")
+_ADDRESS_END = re.compile(r",\s*((?:[A-Z][\w'’.]*\s*){1,3})(?=[.!?]*\s*$)")
+_ADDRESS_START = re.compile(r"^(\W*(?:(?:Okay|OK|Sure|Yes|No|Well|Thanks|Thank you|Right|Got it),?\s+)?)"
+                            r"((?:[A-Z][\w'’.]*\s*){1,3}),\s+")
+
+
+def _addressee_words(sources):
+    words = set()
+    for sid in ('context:practitioner_block', 'context:login'):
+        text = ((sources or {}).get(sid) or {}).get('text') or ''
+        for line in _OWN_NAME_LINE.findall(text):
+            words |= {w for w in _words(line) if len(w) > 1}
+    return words - {'jr', 'sr', 'ii', 'iii'}
+
+
+def _without_addressee(sentence, own):
+    """The sentence without the person's own name where it is only an address. Unchanged when there is no
+    known name, or when the words after the comma are not theirs."""
+    if not own or not sentence:
+        return sentence
+
+    def theirs(group):
+        said = _words(group)
+        return bool(said - _TITLES) and said <= (own | _TITLES)
+
+    m = _ADDRESS_END.search(sentence)
+    if m and theirs(m.group(1)):
+        end = sentence.rstrip()[-1:]
+        sentence = sentence[:m.start()] + sentence[m.end():]
+        if end in '.!?' and not sentence.rstrip().endswith(('.', '!', '?')):
+            sentence = sentence.rstrip() + end
+    m = _ADDRESS_START.match(sentence)
+    if m and theirs(m.group(2)):
+        rest = sentence[m.end():]
+        sentence = m.group(1) + rest[:1].upper() + rest[1:]
+    return sentence
+
+
+# Chief speaking of its own words, not of the records: "what I said earlier", "my last answer".
+_SELF_TALK = re.compile(
+    r"\b(?:what i (?:said|told you|gave you)(?: (?:earlier|before|last time|a moment ago))?"
+    r"|my (?:last|earlier|previous) (?:message|answer|reply|summary|list)"
+    r"|i (?:said|mentioned) (?:earlier|before))\b", re.I)
 
 
 def _fast_lane_off():
@@ -3026,7 +3119,8 @@ A source with rows_omitted holds only the rows that match this sentence: it supp
 what those rows say, never a total, ranking or absence. Completed actions
 are never supported in this lane. If multiple sources are needed, return false.
 A capability source (system:chief_actions) supports only a sentence about what Chief can
-do or offers to do, never that anything ran, how a record stands, or a name or number.
+do, the way Chief does it ("I ask people, I don't assign them"), or offers to do, never
+that anything ran, how a record stands, or a name or number.
 Pure suggestions or conversational remarks may use empty source_id and quote,
 but a factual premise inside a suggestion still needs evidence. No explanation."""
 
@@ -3035,7 +3129,11 @@ but a factual premise inside a suggestion still needs evidence. No explanation."
 # answers in 0.74 s median, 1.4 s p90 at this size (the streamer allows
 # 4 s), for about $0.0007. With row matching, 9 of 31 real sentences fit
 # 14,000 and 17 fit this.
-STREAM_REVIEW_EVIDENCE_CHARS = 24000
+# Raised from 24,000 on 2026-11-30. On Kevin's fourth call five of eight first sentences were held for
+# size alone, at 27,400 to 34,500 characters of matching records, and each held sentence cost about ten
+# seconds of silence while the whole answer was reviewed. Love City's context is 31,000 characters before a
+# single lookup, so nearly every sentence about its records matched more than the old limit.
+STREAM_REVIEW_EVIDENCE_CHARS = 36000
 _STREAM_REVIEW_FILLER = frozenset("""
 a an the and or but to of in on at for with by from as is are was were be been
 being do does did have has had i me my we our you your it its this that these
@@ -3184,10 +3282,25 @@ def _offer_only(sentence):
     prayer, and I can ask her" or "Your count is open, so I can record the gifts" must never pass on the
     "I can" (said early, it cannot be taken back)."""
     s = sentence or ''
-    return bool(_OWN_ABILITY.search(s)) and not (
+    # How Chief works ("I ask people, I don't assign them") counts like an offer, but only as a plain
+    # present-tense sentence: "I ask people, and three have said yes" carries a count and a result.
+    way = (bool(_OWN_WAY.search(s)) and not re.search(r"\b(?:has|have|had)\b", s, re.I)
+           and not any(w in _NUMBER_WORDS and w != 'one' for w in _words(s)))
+    return bool(_OWN_ABILITY.search(s) or way) and not (
         _DONE_CLAIM.search(_asserted_text(s)) or has_completion_claim(s) or _STATE_CLAIM.search(s)
         or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _stream_names(s)
         or _weather_assertions(s))
+
+
+# How Chief works, said in the present tense with no "I can": "I ask people, I don't assign them.", "I send
+# them an ask." It is the same kind of sentence as an offer, and the list of actions is what backs it. On
+# Kevin's fourth call (2026-11-30) it was sent to the records instead, matched 34,500 characters of them
+# and was held for size, 14 s. Present tense only: "I asked" and "I sent" are work done and never reach
+# here (_DONE_CLAIM), and "put", "set" and "read" are left out because they read as past too.
+_OWN_WAY = re.compile(
+    r"\bI\s+(?:(?:always|never|only|just|also|then|first)\s+)?(?:(?:don['’]t|do not|won['’]t)\s+)?"
+    r"(?:ask|assign|send|check|look|draft|stage|name|tell|say|show|file|make|add|change|take|open|pull|keep|"
+    r"give|use|start|work|go|handle|record|move)\b", re.I)
 
 
 def _early_capability(sentence, business_id=None):
@@ -3283,7 +3396,13 @@ async def _review_stream_prefix(client, prefix, *, sources, message, business_id
     if not prefix or len(prefix) > 1800:
         _prefix_review_diagnostic('prefix_size', prefix_chars=len(prefix or ''))
         return False
-    if _says_done(prefix) or re.search(r'\[\s*ACTION', prefix, re.I):
+    # "I looked at the Greeter spot for Sunday." says only that Chief READ, and on a turn that read the
+    # records that is true (is_read_narration, the full review's own rule). Held as work done, it cost
+    # Kevin's fourth call a first sentence (2026-11-30). Any write word in it keeps the guard.
+    guarded = ' '.join(
+        s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix or '')
+        if s.strip() and not (is_read_narration(s) and read_anything(sources)))
+    if _says_done(guarded) or re.search(r'\[\s*ACTION', prefix, re.I):
         _prefix_review_diagnostic('action_guard')
         return False
     sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix.strip()) if s.strip()]
