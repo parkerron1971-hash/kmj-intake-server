@@ -505,3 +505,99 @@ def test_churches_opens_every_church_and_no_business(monkeypatch):
     assert tr.is_open("another-church", church=True)
     monkeypatch.setenv("TEXTING_REGISTRATION_OPEN", BIZ)
     assert not tr.is_open("another-church", church=True), "ids alone open only themselves"
+
+
+# ── 6. every error plain, on its own field ────────────────────────────
+# Elevation of Grace, 2026-12-01: an empty State box came back as "String
+# should have at least 2 characters", with no field named, five times.
+
+RAW = re.compile(r"String should|Field required|Input should|Value error|Extra inputs|characters?\b(?! at most)")
+
+
+def test_an_empty_state_asks_for_the_state_by_name(api):
+    client, state = api
+    r = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "state": ""})
+    assert r.status_code == 422 and state["posts"] == []
+    [err] = r.json()["detail"]
+    assert err["field"] == "state" and err["loc"] == ["body", "state"]
+    # The screen in use today reads detail[0].msg: it gets the plain words too.
+    assert err["msg"] == "Please enter your state, for example GA."
+    r = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "state": "GE"})
+    assert r.json()["detail"][0] == {"loc": ["body", "state"], "field": "state", "type": "value_error",
+                                      "msg": "Use the two-letter state, for example GA."}
+
+
+def test_a_state_written_out_is_read_as_its_two_letters(api):
+    client, state = api
+    for said in ("Georgia", "georgia", "Ga.", " ga ", "New York", "GA"):
+        assert tr.Answers(**{**GOOD, "state": said}).state == ("NY" if "york" in said.lower() else "GA"), said
+    r = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "state": "Georgia"})
+    assert r.status_code == 200, r.text
+    assert state["posts"][-1][1]["answers"]["state"] == "GA"
+
+
+def test_a_blank_optional_box_is_the_same_as_not_given(api):
+    client, state = api
+    body = {**GOOD, "website": "", "industry": " ", "mobile_phone": ""}
+    r = client.put(f"/texting/registration/{BIZ}", json=body)
+    assert r.status_code == 200, r.text
+    saved = state["posts"][-1][1]["answers"]
+    assert saved["website"] is None and saved["industry"] is None and saved["mobile_phone"] is None
+
+
+def test_an_empty_form_names_every_box_once_in_the_screens_order(api):
+    """The form's own empty start (TextingRegistration.tsx EMPTY): every box
+    that needs something is named once, top to bottom, in plain words."""
+    client, _ = api
+    empty = {"legal_name": "", "business_type": "", "industry": None, "has_ein": True, "street": "", "city": "",
+             "state": "", "postal_code": "", "website": None, "rep_first_name": "", "rep_last_name": "",
+             "rep_title": "", "rep_email": "", "rep_phone": "", "mobile_phone": None}
+    r = client.put(f"/texting/registration/{BIZ}", json=empty)
+    assert r.status_code == 422
+    errs = r.json()["detail"]
+    assert [e["field"] for e in errs] == ["legal_name", "business_type", "street", "city", "state", "postal_code",
+                                          "rep_first_name", "rep_last_name", "rep_title", "rep_email", "rep_phone"]
+    for e in errs:
+        assert e["msg"] == tr.ASK[e["field"]], e
+        assert not RAW.search(e["msg"]), e
+
+
+def test_every_error_on_the_form_is_plain(api):
+    client, _ = api
+    bad_ones = [{"state": "XX"}, {"postal_code": "4944"}, {"website": "northside.com"}, {"rep_email": "andre"},
+                {"rep_phone": "555-0100"}, {"business_type": "empire"}, {"city": "M"}, {"rep_title": "O"},
+                {"legal_name": "N" * 121}, {"business_type": "sole_proprietor"}, {"has_ein": None},
+                {"industry": "NOT_AN_INDUSTRY"}, {"ein": "12-3456789"}, {"surprise": 1}]
+    for bad in bad_ones:
+        r = client.put(f"/texting/registration/{BIZ}", json={**GOOD, **bad})
+        assert r.status_code == 422, bad
+        [e] = r.json()["detail"]
+        assert e["field"] in tr.FIELD_ORDER or e["field"] in bad, (bad, e)
+        assert e["msg"] and not RAW.search(e["msg"]), (bad, e)
+    long = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "legal_name": "N" * 121}).json()["detail"][0]
+    assert long["msg"] == "The legal name is too long: 120 characters at most."
+    ein = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "ein": "12-3456789"}).json()["detail"][0]
+    assert ein["field"] == "ein" and "saved on its own" in ein["msg"]
+    across = client.put(f"/texting/registration/{BIZ}", json={**GOOD, "business_type": "sole_proprietor"})
+    assert across.json()["detail"][0]["field"] == "business_type"
+    assert client.put(f"/texting/registration/{BIZ}", json=["not", "a", "form"]).status_code == 422
+
+
+def test_the_ein_box_is_plain_too(sending):
+    client, _ = sending
+    for bad, words in (({"ein": "1234"}, "Use the nine-digit EIN, like 12-3456789."),
+                       ({}, tr.ASK["ein"]), ({"ein": ""}, "Use the nine-digit EIN, like 12-3456789.")):
+        r = client.put(f"/texting/registration/{BIZ}/ein", json=bad)
+        assert r.status_code == 422, bad
+        assert r.json()["detail"][0] == {"loc": ["body", "ein"], "field": "ein", "msg": words,
+                                         "type": r.json()["detail"][0]["type"]}
+
+
+def test_about_your_business_never_starts_the_form_with_a_wrong_state():
+    """About Your Business keeps two letters, and a name cut to two
+    ("Georgia" -> "GE") is no state: the box starts empty and asks."""
+    base = {"address_city": "Atlanta", "address_zip": "30301"}
+    assert "state" not in tr.from_about({**base, "address_state": "GE"})
+    assert "state" not in tr.from_about({**base, "address_state": ""})
+    assert tr.from_about({**base, "address_state": "Georgia"})["state"] == "GA"
+    assert tr.from_about({**base, "address_state": "ga"})["state"] == "GA"

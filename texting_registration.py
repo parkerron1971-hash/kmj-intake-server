@@ -70,8 +70,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 import sb_clients
 import texting_isv
@@ -99,10 +99,107 @@ STALL_MINUTES = 5      # a `submitted` row untouched this long is resumed by the
 POKE_SECONDS = 60      # Twilio's status pings, at most one check a minute per business
 
 
+# A state written out, as About Your Business or a browser's autofill may
+# give it ("Georgia"), read as its two letters.
+STATE_NAMES = {
+    "ALABAMA": "AL", "ALASKA": "AK", "ARIZONA": "AZ", "ARKANSAS": "AR", "CALIFORNIA": "CA", "COLORADO": "CO",
+    "CONNECTICUT": "CT", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC", "WASHINGTON DC": "DC", "FLORIDA": "FL",
+    "GEORGIA": "GA", "HAWAII": "HI", "IDAHO": "ID", "ILLINOIS": "IL", "INDIANA": "IN", "IOWA": "IA",
+    "KANSAS": "KS", "KENTUCKY": "KY", "LOUISIANA": "LA", "MAINE": "ME", "MARYLAND": "MD", "MASSACHUSETTS": "MA",
+    "MICHIGAN": "MI", "MINNESOTA": "MN", "MISSISSIPPI": "MS", "MISSOURI": "MO", "MONTANA": "MT",
+    "NEBRASKA": "NE", "NEVADA": "NV", "NEW HAMPSHIRE": "NH", "NEW JERSEY": "NJ", "NEW MEXICO": "NM",
+    "NEW YORK": "NY", "NORTH CAROLINA": "NC", "NORTH DAKOTA": "ND", "OHIO": "OH", "OKLAHOMA": "OK",
+    "OREGON": "OR", "PENNSYLVANIA": "PA", "RHODE ISLAND": "RI", "SOUTH CAROLINA": "SC", "SOUTH DAKOTA": "SD",
+    "TENNESSEE": "TN", "TEXAS": "TX", "UTAH": "UT", "VERMONT": "VT", "VIRGINIA": "VA", "WASHINGTON": "WA",
+    "WEST VIRGINIA": "WV", "WISCONSIN": "WI", "WYOMING": "WY", "PUERTO RICO": "PR",
+}
+
+
+def state_code(raw: Any) -> Optional[str]:
+    """A US state as its two letters: "ga", "Ga.", "Georgia" -> "GA". None
+    when it isn't one (an empty box, or "GE")."""
+    s = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z ]", "", str(raw or ""))).strip().upper()
+    if s in STATES:
+        return s
+    return STATE_NAMES.get(s)
+
+
+# The form's fields in the order the screen shows them, and the plain words
+# that ask for each. An error names its field and says what to put there
+# (Elevation of Grace, 2026-12-01: an empty State box came back as "String
+# should have at least 2 characters", with no field named).
+FIELD_ORDER = ("legal_name", "business_type", "industry", "has_ein", "mobile_phone", "street", "city", "state",
+               "postal_code", "website", "rep_first_name", "rep_last_name", "rep_title", "rep_email", "rep_phone",
+               "ein")
+ASK = {
+    "legal_name": "Please enter the legal name, exactly as on your EIN letter.",
+    "business_type": "Please choose the business type.",
+    "industry": "Please choose the industry closest to your business.",
+    "has_ein": "Please say whether there's an EIN.",
+    "mobile_phone": "Please enter your own cell number, like (231) 555-0100.",
+    "street": "Please enter your street address.",
+    "city": "Please enter your city.",
+    "state": "Please enter your state, for example GA.",
+    "postal_code": "Please enter your five-digit ZIP code.",
+    "website": "Please enter the website's full address, starting with https://.",
+    "rep_first_name": "Please enter the first name of the person the reviewers can contact.",
+    "rep_last_name": "Please enter the last name of the person the reviewers can contact.",
+    "rep_title": "Please enter their title, for example Pastor or Owner.",
+    "rep_email": "Please enter their email address.",
+    "rep_phone": "Please enter their phone number, like (231) 555-0100.",
+    "ein": "Please enter the nine-digit EIN, like 12-3456789.",
+}
+LABELS = {"legal_name": "The legal name", "street": "The street address", "city": "The city",
+          "website": "The website", "rep_first_name": "The first name", "rep_last_name": "The last name",
+          "rep_title": "The title", "rep_email": "The email address"}
+
+
+def _blank_is_none(v: Any) -> Any:
+    """An optional box left empty is the same as not given."""
+    return None if isinstance(v, str) and not v.strip() else v
+
+
+def plain_errors(exc: ValidationError, *, whole: str = "business_type") -> List[Dict[str, Any]]:
+    """Pydantic's errors in the form's own words, one per field, in the
+    screen's order: [{loc, field, msg, type}]. `loc` stays ["body", field], so
+    a screen that reads only detail[0].msg shows the plain words too. A check
+    across fields (no loc) belongs to the field `whole`."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for err in exc.errors():
+        loc = [str(x) for x in (err.get("loc") or ())]
+        field = loc[0] if loc else whole
+        kind = str(err.get("type") or "")
+        if kind == "extra_forbidden":
+            msg = ("Your EIN is saved on its own, below these details." if field == "ein"
+                   else "This screen sent something it shouldn't. Reload the page and try again.")
+        elif kind == "value_error":
+            msg = re.sub(r"^Value error, ", "", str(err.get("msg") or "")) or ASK.get(field, "")
+        elif kind == "string_too_long":
+            most = (err.get("ctx") or {}).get("max_length")
+            msg = f"{LABELS.get(field, 'This')} is too long" + (f": {most} characters at most." if most else ".")
+        else:  # missing, too short, null, the wrong kind of value
+            msg = ASK.get(field) or "Please check this and try again."
+        out.setdefault(field, {"loc": ["body", field], "field": field, "msg": msg, "type": kind})
+    rank = {f: i for i, f in enumerate(FIELD_ORDER)}
+    return sorted(out.values(), key=lambda e: rank.get(e["field"], len(rank)))
+
+
+def checked(model: Any, raw: Any, *, whole: str = "business_type") -> Any:
+    """`raw` read as `model`, or a 422 whose every error is plain and names
+    its field (plain_errors)."""
+    if not isinstance(raw, dict):
+        raise HTTPException(422, "Those details didn't come through. Reload the page and try again.")
+    try:
+        return model.model_validate(raw)
+    except ValidationError as e:
+        raise HTTPException(422, plain_errors(e, whole=whole)) from None
+
+
 class Answers(BaseModel):
     """What the owner tells us for Twilio. extra="forbid": an "ein" key is
     refused, so a tax ID can never be saved here (it lives in the business's
-    details; see PUT .../ein)."""
+    details; see PUT .../ein). Each check sits on its own field, so an error
+    names the box it is about (plain_errors)."""
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     legal_name: str = Field(min_length=2, max_length=120)
     business_type: str
@@ -110,7 +207,7 @@ class Answers(BaseModel):
     has_ein: bool
     street: str = Field(min_length=3, max_length=120)
     city: str = Field(min_length=2, max_length=80)
-    state: str = Field(min_length=2, max_length=2)
+    state: str
     postal_code: str
     website: Optional[str] = Field(default=None, max_length=200)
     rep_first_name: str = Field(min_length=1, max_length=60)
@@ -131,24 +228,75 @@ class Answers(BaseModel):
             raise ValueError("Use a US phone number, like (231) 555-0100.")
         return "+" + digits
 
+    @field_validator("industry", "website", "mobile_phone", mode="before")
+    @classmethod
+    def _optional(cls, v: Any) -> Any:
+        return _blank_is_none(v)
+
+    @field_validator("business_type")
+    @classmethod
+    def _type(cls, v: str) -> str:
+        if not v:
+            raise ValueError(ASK["business_type"])
+        if v not in BUSINESS_TYPES:
+            raise ValueError("Choose sole proprietor, LLC, corporation, partnership or nonprofit.")
+        return v
+
+    @field_validator("industry")
+    @classmethod
+    def _industry(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in INDUSTRIES:
+            raise ValueError("Choose the industry closest to your business.")
+        return v
+
+    @field_validator("state")
+    @classmethod
+    def _state(cls, v: str) -> str:
+        if not v:
+            raise ValueError(ASK["state"])
+        code = state_code(v)
+        if not code:
+            raise ValueError("Use the two-letter state, for example GA.")
+        return code
+
+    @field_validator("postal_code")
+    @classmethod
+    def _zip(cls, v: str) -> str:
+        if not v:
+            raise ValueError(ASK["postal_code"])
+        if not re.fullmatch(r"\d{5}(-\d{4})?", v):
+            raise ValueError("Use a five-digit ZIP code, like 49441.")
+        return v
+
+    @field_validator("website")
+    @classmethod
+    def _website(cls, v: Optional[str]) -> Optional[str]:
+        if v and not re.fullmatch(r"https://[^\s/]+\.[^\s]+", v):
+            raise ValueError("Use the website's full address, starting with https://.")
+        return v
+
+    @field_validator("rep_email")
+    @classmethod
+    def _email(cls, v: str) -> str:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("That email address doesn't look right.")
+        return v
+
+    @field_validator("rep_phone")
+    @classmethod
+    def _phone(cls, v: str) -> str:
+        if not v:
+            raise ValueError(ASK["rep_phone"])
+        return cls._us_phone(v)
+
+    @field_validator("mobile_phone")
+    @classmethod
+    def _mobile(cls, v: Optional[str]) -> Optional[str]:
+        return cls._us_phone(v) if v else None
+
     @model_validator(mode="after")
     def check(self):
-        if self.business_type not in BUSINESS_TYPES:
-            raise ValueError("Choose sole proprietor, LLC, corporation, partnership or nonprofit.")
-        if self.industry is not None and self.industry not in INDUSTRIES:
-            raise ValueError("Choose the industry closest to your business.")
-        self.state = self.state.upper()
-        if self.state not in STATES:
-            raise ValueError("Use the two-letter state, like MI.")
-        if not re.fullmatch(r"\d{5}(-\d{4})?", self.postal_code):
-            raise ValueError("Use a five-digit ZIP code.")
-        if self.website and not re.fullmatch(r"https://[^\s/]+\.[^\s]+", self.website):
-            raise ValueError("Use the website's full address, starting with https://.")
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", self.rep_email):
-            raise ValueError("That email address doesn't look right.")
-        self.rep_phone = self._us_phone(self.rep_phone)
-        if self.mobile_phone:
-            self.mobile_phone = self._us_phone(self.mobile_phone)
+        # Across fields; plain_errors puts these on the business type.
         if self.business_type == "sole_proprietor" and self.has_ein:
             raise ValueError("A sole proprietor with an EIN registers as an LLC or the business type on the EIN.")
         if not self.has_ein and self.business_type != "sole_proprietor":
@@ -161,13 +309,13 @@ class EinIn(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     ein: str
 
-    @model_validator(mode="after")
-    def check(self):
-        digits = re.sub(r"\D", "", self.ein)
-        if len(digits) != 9 or self.ein.replace("-", "").replace(" ", "") != digits:
+    @field_validator("ein")
+    @classmethod
+    def _ein(cls, v: str) -> str:
+        digits = re.sub(r"\D", "", v)
+        if len(digits) != 9 or v.replace("-", "").replace(" ", "") != digits:
             raise ValueError("Use the nine-digit EIN, like 12-3456789.")
-        self.ein = f"{digits[:2]}-{digits[2:]}"
-        return self
+        return f"{digits[:2]}-{digits[2:]}"
 
 
 def brand_path(answers: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -587,8 +735,10 @@ def from_about(ident: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         out["street"] = street[:120]
     if ident.get("address_city"):
         out["city"] = str(ident["address_city"]).strip()[:80]
-    state = str(ident.get("address_state") or "").strip().upper()
-    if len(state) == 2:
+    # Only a real state: a name cut to two letters ("Georgia" -> "GE") is
+    # left for the owner to type, never shown as if it were right.
+    state = state_code(ident.get("address_state"))
+    if state:
         out["state"] = state
     zip5 = re.sub(r"\D", "", str(ident.get("address_zip") or ""))[:5]
     if len(zip5) == 5:
@@ -758,8 +908,11 @@ async def get_registration(business_id: str, biz: dict = Depends(business_access
 
 
 @router.put("/registration/{business_id}")
-async def save_registration(business_id: str, body: Answers, biz: dict = Depends(business_access("owner"))):
-    """Save the answers (never an EIN). Nothing is sent to Twilio."""
+async def save_registration(business_id: str, raw: Dict[str, Any] = Body(...),
+                            biz: dict = Depends(business_access("owner"))):
+    """Save the answers (never an EIN). Nothing is sent to Twilio. A 422 names
+    each field that needs a fix, in plain words (plain_errors)."""
+    body: Answers = checked(Answers, raw)
     bid = str(UUID(str(biz["id"])))
     row = {"business_id": bid, "answers": body.model_dump(mode="json"),
            "updated_at": datetime.now(timezone.utc).isoformat()}
@@ -779,9 +932,11 @@ async def save_registration(business_id: str, body: Answers, biz: dict = Depends
 
 
 @router.put("/registration/{business_id}/ein")
-async def save_ein(business_id: str, body: EinIn, biz: dict = Depends(business_access("owner"))):
+async def save_ein(business_id: str, raw: Dict[str, Any] = Body(...),
+                   biz: dict = Depends(business_access("owner"))):
     """Keep the EIN with the business's legal details (business_profiles.ein,
     the one place it lives). Owner only; never written to the registration."""
+    body: EinIn = checked(EinIn, raw, whole="ein")
     bid = str(UUID(str(biz["id"])))
     import business_identity
     written = await asyncio.to_thread(business_identity.set_identity, bid, ein=body.ein)
