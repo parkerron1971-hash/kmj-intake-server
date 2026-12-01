@@ -305,3 +305,59 @@ def test_a_go_ahead_with_only_an_old_hold_waiting_runs_the_turns_own_action():
     verdict, _, ran = _gate(text, message="Send it.")
     assert verdict == "execute" and ran["message"] == "See you Sunday."
     assert words.waiting_block("user-1", "biz-1") == "", "and the model is not told the old one waits"
+
+
+# ─── Kevin's eighth test call: added to the team, and "this Sunday" left for him to ask again ────────────
+# Only the add was read back. On "go ahead" the reply now goes on to the ask he already made; that ask was
+# never read back, so it is read back, not run, on the same turn that ran the add.
+
+ADD = {"type": "add_to_serving_team", "place": "Usher", "person": "me"}
+SUNDAY = {"type": "ask_to_serve", "day": "2099-12-06", "time": "10:30am", "place": "Usher", "person": "me"}
+
+
+def _turn(actions, *, message, voice=True, user="user-1"):
+    """Several actions through the gate on ONE turn, in order: [(verdict, result, the action as left)]."""
+    tokens = [
+        (cos._TURN_IS_VOICE, cos._TURN_IS_VOICE.set(voice)),
+        (cos._TURN_CONFIRMED, cos._TURN_CONFIRMED.set(voice and cos._is_voice_confirmation(message))),
+        (cos._TURN_GO_AHEAD, cos._TURN_GO_AHEAD.set(cos._is_voice_confirmation(message))),
+        (turn_scope, turn_scope.set({"user_id": user, "words": message})),
+    ]
+    out = []
+    try:
+        for action in actions:
+            mine = dict(action)
+            verdict, res = asyncio.run(cos._gate_class_c(None, BIZ, mine["type"], mine, 0))
+            out.append((verdict, res, mine))
+        return out
+    finally:
+        for var, tok in reversed(tokens):
+            var.reset(tok)
+
+
+def test_the_go_ahead_runs_the_add_and_reads_back_the_ask_he_already_made():
+    _gate(ADD, message="Can you put me on the usher team for this Sunday?")
+    (ran, _, _), (held, res, _) = _turn([ADD, SUNDAY], message="Go ahead.")
+    assert ran == "execute", "the add was read back and he said yes to it"
+    assert held == "handled" and res["needs_confirmation"], "the ask was never read back: it is now"
+    assert res["label"].startswith("Before I ask you to serve on Usher, Sunday, December 6 at 10:30am,")
+    # ... and his next go-ahead is the yes to that ask.
+    assert _turn([SUNDAY], message="Go ahead.")[0][0] == "execute"
+
+
+def test_both_read_back_together_run_on_one_yes():
+    _turn([ADD, SUNDAY], message="Can you put me on the usher team for this Sunday?")
+    assert [v for v, _, _ in _turn([ADD, SUNDAY], message="Go ahead.")] == ["execute", "execute"]
+
+
+def test_a_go_ahead_that_released_nothing_runs_its_own_action_as_before():
+    """He was asked "want me to ask you for Sunday?" (nothing held) and says "go ahead"."""
+    assert _turn([SUNDAY], message="Go ahead.")[0][0] == "execute"
+
+
+def test_the_go_ahead_turn_is_told_to_go_on_to_what_was_first_asked():
+    _gate(ADD, message="Can you put me on the usher team for this Sunday?")
+    block = words.waiting_block("user-1", "biz-1")
+    assert words.NEXT_STEP in block
+    assert "never ask them to say again what they already said" in block
+    assert "It will be read back to them for its own yes" in block

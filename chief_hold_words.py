@@ -23,6 +23,14 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 WORDS_MAX = 140
+# Kevin's eighth test call (2026-12-01): "Can you put me on the greeter team for this Sunday?" Only adding
+# him to the team was read back. He said "go ahead", was added, and was told that serving this Sunday "is a
+# separate step, so tell me which service". He had already said which. Measured on the call's own prompt,
+# the go-ahead turn stopped there 5 of 5 times; with this sentence it went on to the ask 5 of 5.
+NEXT_STEP = ("If what they first asked for needs one more action after it (they asked to serve this Sunday, and "
+             "only adding them to the team was read back), write that next action after it in this same reply, as "
+             "its own tag. It will be read back to them for its own yes, so never ask them to say again what they "
+             "already said.")
 
 
 def _quote(text: Any) -> str:
@@ -146,4 +154,5 @@ def waiting_block(user_id: Any, business_id: Any) -> str:
             + "\nThey have just said yes to exactly that. Emit that same action again, unchanged: the same time, "
               "the same words, the same person. Do not improve it or pick a new time. What runs is what was read "
               "back, whatever you write, so speak of it as it stands above, and say every time on the church's "
-              "own clock.\n")
+              "own clock.\n"
+              + NEXT_STEP + "\n")

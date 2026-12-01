@@ -365,6 +365,16 @@ def _person(team: Dict[str, Any], raw: Any, bid: str = "", user: Any = None) -> 
             return on_it
         raise HTTPException(400, f"{mine['name']} isn't on {team['name']} yet. I can add you to the team first if "
                                  f"you want that")
+    if bid and user is not None and not any(_key(r["name"]) == _key(raw) for r in rows):
+        # Named by their own name and not found under it: the speaker's record may carry another name.
+        try:
+            mine = _church_person(bid, user, raw)
+        except HTTPException:
+            mine = None
+        if mine and mine.get("me"):
+            on_it = next((r for r in rows if r["id"] == mine["id"]), None)
+            if on_it:
+                return on_it
     if not rows:
         raise HTTPException(400, f"Nobody is on {team['name']} yet. Add people to the team on Who serves when first")
     try:
@@ -643,8 +653,22 @@ def _church_person(bid: str, user: Any, raw: Any) -> Dict[str, str]:
     if not said:
         raise HTTPException(400, "Who should be added? Say their name")
     import chief_text_me
-    if said.lower() in chief_text_me.ME:
-        row = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
+    row = None
+    if said.lower() not in chief_text_me.ME:
+        # The person speaking, named by their own name ("put Kevin on Usher", said by Kevin): the church's
+        # name for this login (church_over.Church.login_name). Their record may carry another name
+        # ("Pastor K"), which a search by the name they said would never find.
+        try:
+            import church_over
+            row = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
+            known_as = church_over.Church(row).login_name(str(getattr(user, "id", "") or ""))
+            speaker = known_as not in ("The owner", "An office login") and _key(known_as) == _key(said)
+        except Exception:  # noqa: BLE001 — can't tell: they are looked up by the name said, as before
+            speaker = False
+    else:
+        speaker = True
+    if speaker:
+        row = row or (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
         cid, why_not = chief_text_me.own_record(row, getattr(user, "id", ""))
         if not cid:
             raise HTTPException(503 if why_not == chief_text_me.UNREAD else 400,
@@ -652,7 +676,7 @@ def _church_person(bid: str, user: Any, raw: Any) -> Dict[str, str]:
         who = sp._people(bid, [cid])
         if cid not in who:
             raise HTTPException(400, "Your own record isn't among this church's people. Say your name as the church has it")
-        return {"id": cid, "name": who[cid]["name"]}
+        return {"id": cid, "name": who[cid]["name"], "me": True}
     found = (sp.find_people(bid, said, user) or {}).get("people") or []
     exact = [p for p in found if _key(p.get("name")) == _key(said)]
     pick = exact if len(exact) == 1 else found
@@ -689,12 +713,16 @@ def _add(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     if person["id"] not in now_on:
         raise HTTPException(503, "That didn't save. Try again.")
     how = "trained for it" if level == "trained" else "still learning it"
+    who = "you" if person.get("me") else person["name"]
     if was:
         said = f"{person['name']} is now marked {how} on {place['name']} ({team['name']})."
+        say = f"I marked {who} {how} on {place['name']}."
     else:
         said = (f"Added {person['name']} to {place['name']} ({team['name']}), {how}. They're on the {team['name']} "
                 f"team now and will hear its news. Nobody has been asked to serve: that is a separate ask.")
-    return {"result": said, "label": f"Added {_first(person['name'])}: {place['name']}"[:80]}
+        say = f"I added {who} to {place['name']}, on the {team['name']} team."
+    # `say`: the one plain sentence a call reads out when the receipt itself is spoken (chief_receipts).
+    return {"result": said, "label": f"Added {_first(person['name'])}: {place['name']}"[:80], "say": say}
 
 
 BODIES = {"serving_spot": _read_spot, "ask_to_serve": _ask, "offer_serving_spot": _offer,
