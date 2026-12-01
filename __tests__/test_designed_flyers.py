@@ -144,10 +144,15 @@ def test_a_repair_render_and_the_planning_calls_cost_no_credits(monkeypatch):
             await render(client, row, 'first draft', [])
             await render(client, row, 'repair', [], charge=False)
     run(exercise())
-    units = [b.get('units') for b in billed]
-    assert units == [0, images.image_units('high'), 0]
+    # The planning call is metered on a background thread (llm_call._meter), so
+    # its row can land before or after the first render's. Held here: what each
+    # call cost, never the order the rows were written in. (It read billed by
+    # position until 2026-11-30, and failed on a busy runner with [30, 0, 0].)
     # A business's render shows under its own name in Costs, not Mission Control's.
-    assert billed[1]['endpoint'] == '/ai/images/director/render'
+    renders = [b for b in billed if b.get('endpoint') == '/ai/images/director/render']
+    planning = [b for b in billed if b.get('endpoint') != '/ai/images/director/render']
+    assert [b.get('units') for b in renders] == [images.image_units('high'), 0]   # the first draft, then the free repair
+    assert [b.get('units') for b in planning] == [0]
 
 
 # ── Chief's action ───────────────────────────────────────────────────────
