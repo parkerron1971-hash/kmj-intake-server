@@ -20,6 +20,7 @@ instance, and a go-ahead that arrives after TTL_S is a new request.
 """
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 import time
@@ -44,6 +45,14 @@ FRESH_S = 180.0
 
 _pending: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
 _batch_began: Dict[Tuple[str, str], float] = {}
+
+# THE CALLER'S NEXT TURN (Kevin, 2026-12-01, after Elevation of Grace's call). On a call a yes counts only as
+# the very next thing the caller says after a read-back: speech from the room a turn or two later is not their
+# answer. Every Chief turn of a login at a business is counted as it begins (`turn_began`), a read-back notes
+# the turn it was made on, and `next_after_read_back` is true only on the turn right after that one.
+_turn_no: Dict[Tuple[str, str], int] = {}
+_read_back_turn: Dict[Tuple[str, str], int] = {}
+_THIS_TURN: "contextvars.ContextVar[Optional[int]]" = contextvars.ContextVar("chief_holds.this_turn", default=None)
 
 
 def _norm(v: Any) -> str:
@@ -71,9 +80,24 @@ def _fingerprint(action: Dict[str, Any]) -> str:
     return json.dumps(a, sort_keys=True, default=str)
 
 
+def turn_began(user_id: Optional[str], biz_id: Optional[str]) -> Optional[int]:
+    """Count a Chief turn of this login at this business, as it begins, and mark it as this turn's number.
+    Called once per message, typed or spoken, before any reply path (chief_spoken_yes.turn_begins)."""
+    if not user_id or not biz_id:
+        _THIS_TURN.set(None)
+        return None
+    key = (str(user_id), str(biz_id))
+    n = _turn_no.get(key, 0) + 1
+    _turn_no[key] = n
+    _THIS_TURN.set(n)
+    return n
+
+
 def remember(user_id: Optional[str], biz_id: Optional[str], atype: str,
-             action: Dict[str, Any], now: Optional[float] = None) -> None:
-    """Note a held action so the practitioner's go-ahead can release it."""
+             action: Dict[str, Any], now: Optional[float] = None, *, spoken: bool = False) -> None:
+    """Note a held action so the practitioner's go-ahead can release it. `spoken`: held only because it
+    was asked for on a call (a plain yes may answer it); a hold for any other reason (instruction-shaped
+    text, a flagged person) still needs the deliberate words."""
     if not user_id or not biz_id or not atype:
         return
     now = time.time() if now is None else now
@@ -82,13 +106,36 @@ def remember(user_id: Optional[str], biz_id: Optional[str], atype: str,
     fp = _fingerprint(action)
     if now - _batch_began.get(key, -1e12) > BATCH_S:
         _batch_began[key] = now             # a new reply's read-back begins
+    this_turn = _THIS_TURN.get()
+    if this_turn is not None:
+        _read_back_turn[key] = this_turn    # read back on this turn: the caller's next one may answer it
     again = next((h for h in live if h['type'] == atype and h['fp'] == fp), None)
     if again is not None:
         again['at'] = now                   # read back again just now: it is part of this read-back
+        again['spoken'] = bool(spoken)
     else:
-        live.append({'at': now, 'type': atype, 'identity': _identity(action),
+        live.append({'at': now, 'type': atype, 'identity': _identity(action), 'spoken': bool(spoken),
                      'amount': _amount(action), 'fp': fp, 'action': copy.deepcopy(dict(action or {}))})
     _pending[key] = live[-20:]
+
+
+def next_after_read_back(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None, *,
+                         within_s: float = FRESH_S, spoken_only: bool = False) -> bool:
+    """Is this turn the caller's very next one after a read-back that still waits, within `within_s` of it?
+    `spoken_only`: and everything that read-back holds was held only for a spoken yes."""
+    if not user_id or not biz_id:
+        return False
+    key = (str(user_id), str(biz_id))
+    this_turn, read_back = _THIS_TURN.get(), _read_back_turn.get(key)
+    if this_turn is None or read_back is None or this_turn != read_back + 1:
+        return False
+    now = time.time() if now is None else now
+    began = _batch_began.get(key, 0.0)
+    held = [h for h in _pending.get(key, [])
+            if now - h['at'] < TTL_S and h['at'] >= began and isinstance(h.get('action'), dict)]
+    if not held or now - max(h['at'] for h in held) > within_s:
+        return False
+    return not spoken_only or all(h.get('spoken') for h in held)
 
 
 def release(user_id: Optional[str], biz_id: Optional[str], atype: str,
@@ -189,3 +236,6 @@ def clear() -> None:
     """Tests only."""
     _pending.clear()
     _batch_began.clear()
+    _turn_no.clear()
+    _read_back_turn.clear()
+    _THIS_TURN.set(None)

@@ -415,7 +415,7 @@ def test_a_voice_turn_without_a_spoken_yes_is_held(s, monkeypatch):
                                                           'revision': 1}], user_id=OWNER))
     finally:
         cos._TURN_IS_VOICE.reset(voice)
-    assert taken[0]['needs_confirmation'] is True and 'nothing has run yet' in taken[0]['label']
+    assert taken[0]['needs_confirmation'] is True and 'nothing has run yet' in taken[0]['label'].lower()
     assert s.db.writes == [] and post_of(s, row['id'])['status'] == 'draft'
 
 

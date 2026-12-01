@@ -36,6 +36,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import os
 import time
 from typing import Any, Dict, Optional
@@ -132,6 +133,30 @@ def session_config(silence_ms: Optional[int], language: Optional[str] = None) ->
     }
 
 
+# HOW SURE THE TRANSCRIBER WAS (Kevin, 2026-12-01: speech that isn't the caller's answer must never approve a
+# read-back; use the transcriber's confidence if it gives one). The words' log-probabilities are asked for in
+# a SECOND session.update, on its own event_id, after the one above: whether gpt-4o-mini-transcribe gives them
+# is not documented, and if this update is refused the call goes on exactly as before, with no confidence.
+LOGPROBS_EVENT_ID = "solutionist_logprobs"
+
+
+def logprobs_update() -> Dict[str, Any]:
+    return {"type": "session.update", "event_id": LOGPROBS_EVENT_ID,
+            "session": {"type": "transcription", "include": ["item.input_audio_transcription.logprobs"]}}
+
+
+def confidence_of(logprobs: Any) -> Optional[float]:
+    """The mean token probability of a transcript, 0 to 1 (exp of the mean log-probability); None without
+    any. Whisper itself calls a segment unsure below a mean log-probability of -1 (about 0.37)."""
+    if not isinstance(logprobs, list):
+        return None
+    vals = [float(x["logprob"]) for x in logprobs
+            if isinstance(x, dict) and isinstance(x.get("logprob"), (int, float)) and x["logprob"] <= 0]
+    if not vals:
+        return None
+    return round(math.exp(sum(vals) / len(vals)), 3)
+
+
 def map_event(ev: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Translate an upstream event into the small vocabulary the browser
     speaks. None = nothing the client needs to hear."""
@@ -155,13 +180,22 @@ def map_event(ev: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if t == "conversation.item.input_audio_transcription.delta":
         return {"type": "delta", "text": ev.get("delta") or "", **identity}
     if t == "conversation.item.input_audio_transcription.completed":
-        return {"type": "final", "text": (ev.get("transcript") or "").strip(), **identity}
+        out = {"type": "final", "text": (ev.get("transcript") or "").strip(), **identity}
+        sure = confidence_of(ev.get("logprobs"))
+        if sure is not None:
+            out["confidence"] = sure
+        return out
     if t == "conversation.item.input_audio_transcription.failed":
         err = ev.get("error") or {}
         return {"type": "error", "message": err.get("message") or "transcription failed"}
     if t == "error":
         err = ev.get("error") or {}
         code = err.get("code") or ""
+        # The log-probabilities were refused: the call goes on without a confidence (logprobs_update). An
+        # error the app hears before or after "ready" ends the stream, so this one never reaches it.
+        if err.get("event_id") == LOGPROBS_EVENT_ID or "include" in str(err.get("param") or ""):
+            logger.info(f"log-probabilities refused upstream ({code or 'no code'}); no confidence this call")
+            return None
         # A hand-stop after the VAD already closed the turn commits an
         # empty buffer. Nothing is lost — the final is on its way.
         if code == "input_audio_buffer_commit_empty":
@@ -239,6 +273,9 @@ async def voice_stream(ws: WebSocket) -> None:
             open_timeout=UPSTREAM_OPEN_TIMEOUT_S,
         ) as up:
             await up.send(json.dumps(session_config(hello["silence_ms"], hello["language"])))
+            if (os.environ.get("VOICE_LOGPROBS") or "on").strip().lower() != "off":
+                await up.send(json.dumps(logprobs_update()))
+            ready_said = False
 
             async def pump_client() -> str:
                 nonlocal sent_bytes
@@ -268,7 +305,7 @@ async def voice_stream(ws: WebSocket) -> None:
                         await up.send(json.dumps({"type": "input_audio_buffer.commit"}))
 
             async def pump_upstream() -> str:
-                nonlocal finals
+                nonlocal finals, ready_said
                 async for raw in up:
                     try:
                         ev = json.loads(raw)
@@ -277,6 +314,10 @@ async def voice_stream(ws: WebSocket) -> None:
                     out = map_event(ev if isinstance(ev, dict) else {})
                     if out is None:
                         continue
+                    if out["type"] == "ready":
+                        if ready_said:
+                            continue        # the log-probabilities' own session.updated: ready once
+                        ready_said = True
                     if out["type"] == "final":
                         finals += 1
                     await ws.send_text(json.dumps(out))
