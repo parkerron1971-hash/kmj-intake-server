@@ -28,6 +28,9 @@ Backend (`kmj-intake-server`):
 - Relay server: `stream_relay/` (MediaMTX `mediamtx.yml`, `agent/relay_agent.py`,
   `docker-compose.yml`, `setup/deploy.sh`, `setup/busy_check.py`, `README.md`).
   Runs on its own droplet; a merge does NOT deploy it.
+- Online attendance for a streamed service: `stream_attendance.py` (`LIVE_FLOW`). The live service the relay
+  opens is tied to the one occasion dated that day and named from the plan; `PATCH /live/{sid}` takes
+  `entry_id`, and tying it later counts the "I'm here" taps already made.
 - End stream: `stream_end.py` (`LIVE_FLOW` off | owner | on). `POST /stream-relay/end` closes the church's
   stream (`church_streams.closed_until`) and finishes the live session; the relay's calls are refused while it
   is closed, which stops the recording and every copy. `POST /stream-relay/reopen` lifts it.
@@ -126,6 +129,7 @@ Frontend (`solutionist-studio`):
 
 ## 5. How to check work
 
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_attendance.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_end.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_hold.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_service_clips.py __tests__/test_clip_*.py __tests__/test_clipper_service.py __tests__/test_recording_copy.py __tests__/test_church_storage.py __tests__/test_storage_path_confinement.py`

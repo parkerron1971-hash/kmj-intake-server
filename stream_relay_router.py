@@ -1379,9 +1379,26 @@ def _ensure_live_service(biz: str, s: Dict[str, Any]) -> None:
     if out["outcome"] == "opened":
         live_row = out.get("live") if isinstance(out.get("live"), dict) else {}
         s["live_session_id"] = live_row.get("id")
+        live_row = _dress_live(biz, live_row, s)
         _alert_members(biz, live_row)
     elif out["outcome"] in ("linked", "adopted"):
         s["live_session_id"] = out.get("live_id") or (out.get("live") or {}).get("id")
+
+
+def _dress_live(biz: str, live_row: Dict[str, Any], s: Dict[str, Any]) -> Dict[str, Any]:
+    """The live service the relay just opened, tied to today's service and
+    named for the message (stream_attendance, M-14), so "I'm here" counts as
+    online attendance and the members' alert says what is on. Never raises;
+    on any failure it stays "Live now", tied to nothing, as before."""
+    try:
+        import stream_attendance
+        if not live_row.get("id") or not stream_attendance.church_open(biz):
+            return live_row
+        when = (_parse_ts(s.get("started_at")) or datetime.now(timezone.utc)).astimezone(_church_tz(biz))
+        return stream_attendance.dress(biz, live_row, when, _plan_names(biz, when).get("title") or "")
+    except Exception as e:  # noqa: BLE001
+        print(f"[stream_relay] the live service kept its plain name: {type(e).__name__}", flush=True)
+        return live_row
 
 
 def _alert_members(biz: str, live_row: Dict[str, Any]) -> None:
