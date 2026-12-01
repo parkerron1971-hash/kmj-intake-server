@@ -28,6 +28,9 @@ Backend (`kmj-intake-server`):
 - Relay server: `stream_relay/` (MediaMTX `mediamtx.yml`, `agent/relay_agent.py`,
   `docker-compose.yml`, `setup/deploy.sh`, `setup/busy_check.py`, `README.md`).
   Runs on its own droplet; a merge does NOT deploy it.
+- What a stream looks like: `stream_health.py` (`LIVE_FLOW`). The relay reports speed, picture and sound,
+  the recording and each copy on its heartbeat and every ten seconds (`POST /stream-relay/relay/pulse`); the
+  last report is `stream_sessions.health` and `live.health` on the overview.
 - Online attendance for a streamed service: `stream_attendance.py` (`LIVE_FLOW`). The live service the relay
   opens is tied to the one occasion dated that day and named from the plan; `PATCH /live/{sid}` takes
   `entry_id`, and tying it later counts the "I'm here" taps already made.
@@ -87,6 +90,8 @@ Frontend (`solutionist-studio`):
 - The media bucket is never public. Playback is live, a PUBLISHED sermon, or a
   manager's signed link; anything else 404s.
 - A stream key is shown once; store only its hash.
+- A health report is facts for a screen: nothing reads it to decide anything about a stream. On the relay, only a
+  403 on a pulse acts (as a heartbeat's refusal); a 404 from a backend that doesn't know the call must never cut a stream.
 - A closed stream (`church_streams.closed_until` ahead of now) is refused on every relay call that names the
   church. `/relay/ended` names a session, not a church, so a recording can always finish.
 - A held stream (`stream_sessions.held`, no `on_air_at`) is never public on a guess: the watch page and the
@@ -129,6 +134,7 @@ Frontend (`solutionist-studio`):
 
 ## 5. How to check work
 
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_health.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_attendance.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_end.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_hold.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`

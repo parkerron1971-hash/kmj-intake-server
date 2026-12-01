@@ -623,6 +623,14 @@ def _view(s: Dict[str, Any]) -> Dict[str, Any]:
         "watch_url": staff_watch_url(str(s["id"]))}
 
 
+def _live_view(biz: str, s: Dict[str, Any]) -> Dict[str, Any]:
+    """The live session as a manager sees it, with the relay's last report
+    of what it looks like (stream_health, M-14; None where the church doesn't
+    have that, or no report has come)."""
+    import stream_health
+    return {**_view(s), "health": stream_health.view(biz, str(s["id"]))}
+
+
 # ─── team routes ─────────────────────────────────────────────────────
 
 
@@ -723,7 +731,7 @@ def stream_overview(business_id: str = Query(...), user: AuthedUser = Depends(re
         recent = _sessions(biz, live=False, limit=10)
     if live is None or recent is None:
         raise _unavailable()
-    now_live = {**_view(live[0]), "held": False} if live else None
+    now_live = {**_live_view(biz, live[0]), "held": False} if live else None
     return {
         "ready": True,
         "server": ingest_url(),
@@ -1142,6 +1150,14 @@ class StartIn(VerifyIn):
     # The relay is finishing a recording it made while we were down, and
     # only needs its session: no live service, no "live now" after the fact.
     ending: bool = False
+    # What the stream looks like right now (stream_health, M-14). Optional:
+    # an older relay sends none.
+    health: Optional[Dict[str, Any]] = None
+
+
+class PulseIn(VerifyIn):
+    run_id: str = Field(min_length=36, max_length=36)
+    health: Optional[Dict[str, Any]] = None
 
 
 class EndedIn(BaseModel):
@@ -1297,6 +1313,9 @@ def relay_started(body: StartIn, x_relay_secret: Optional[str] = Header(default=
                     _cache.access.pop(sid, None)        # on air by itself: public now, not in ten seconds
             _ensure_live_service(biz, s)
     _beat(sid, body.recorded_s, body.bytes)
+    if body.health is not None and s.get("status") == "live":
+        import stream_health
+        stream_health.save(sid, body.health)
     return {
         "ok": True,
         "session_id": sid,
@@ -1305,6 +1324,25 @@ def relay_started(body: StartIn, x_relay_secret: Optional[str] = Header(default=
         "destinations": relay_destinations(row, held),
         "held": held,
     }
+
+
+@router.post("/stream-relay/relay/pulse")
+def relay_pulse(body: PulseIn, x_relay_secret: Optional[str] = Header(default=None)):
+    """What the stream looks like, between heartbeats (stream_health, M-14):
+    the relay sends this every few seconds. It only saves a report. It opens
+    nothing, closes nothing and hands the relay no destinations; the
+    heartbeat still does all of that. The key is checked exactly as on a
+    heartbeat, so a 403 here is the same refusal and the relay acts on it
+    without waiting for its next heartbeat."""
+    require_relay(x_relay_secret)
+    require_switched_on()
+    row = church_from_stream_key(body.stream_id, body.key)
+    run = (body.run_id or "").lower()
+    if not UUID_RE.match(run):
+        raise HTTPException(400, "bad run id")
+    import stream_health
+    saved = stream_health.save(session_id_for(str(row["business_id"]), run), body.health)
+    return {"ok": True, "saved": saved}
 
 
 def _rpc(name: str, args: Dict[str, Any]) -> Optional[Dict[str, Any]]:

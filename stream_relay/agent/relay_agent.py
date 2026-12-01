@@ -221,6 +221,10 @@ class Config:
         self.grace = float(e("GRACE_S") or 600)
         self.listen = e("AGENT_ADDR") or "127.0.0.1:9100"
         self.beat_s = float(e("BEAT_S") or 60)
+        # How often the backend is told what this stream looks like (its
+        # speed, its picture and sound, each copy): the Live room's health
+        # view. 0 switches it off; the heartbeat carries the same once a minute.
+        self.pulse_s = float(e("PULSE_S") or 10)
         # How long the backend may be silent about a key before streams on
         # it are refused (new) or cut (running), and how often every key the
         # agent remembers is re-confirmed (Kevin, 2026-10-29: a day, hourly).
@@ -334,6 +338,12 @@ class Copy:
         self.proc: Optional[asyncio.subprocess.Process] = None
         self.task: Optional[asyncio.Task] = None
         self.tail: Deque[str] = collections.deque(maxlen=5)
+        self.started_at = 0.0     # when its ffmpeg last started
+        self.restarts = 0         # times it fell over and was started again
+
+    def running(self) -> bool:
+        """Is its ffmpeg up right now?"""
+        return not self.stopped and self.proc is not None and self.proc.returncode is None
 
     def stop(self) -> None:
         """Ask ffmpeg to stop, and kill it if it hasn't within KILL_AFTER_S:
@@ -385,6 +395,12 @@ class Live:
         self.fwd: Dict[str, Copy] = {}
         self.rate: Deque[Tuple[float, int]] = collections.deque(maxlen=31)
         self.uploader: Optional[asyncio.Task] = None
+        # What the backend is told about this stream (health, below).
+        self.up_since = 0.0
+        self.reconnects = 0                             # times it dropped and came back in this recording
+        self.tracks: Optional[List[str]] = None         # what MediaMTX says it carries; None = not known
+        self.last_pulse = 0.0
+        self.pulsing = False
 
 
 # ─── the agent ───────────────────────────────────────────────────────
@@ -703,6 +719,10 @@ class Agent:
             if live.key and not live.beating and now - live.last_beat >= self.cfg.beat_s:
                 live.last_beat, live.beating = now, True
                 asyncio.create_task(self.beat(live))
+            if (self.cfg.pulse_s > 0 and live.key and live.up and not live.revoked and not live.pulsing
+                    and now - live.last_pulse >= self.cfg.pulse_s):
+                live.last_pulse, live.pulsing = now, True
+                asyncio.create_task(self.pulse(live))
         if now >= self.next_sync and not self.syncing:
             self.next_sync, self.syncing = now + self.cfg.grant_sync_s, True
             asyncio.create_task(self.sync_grants())
@@ -748,7 +768,8 @@ class Agent:
             if not live.up:
                 if live.down_since is not None and live.run.created < now - 1:
                     log.info("%s back after %.0fs: same recording", sid, now - live.down_since)
-                live.up, live.down_since = True, None
+                    live.reconnects += 1
+                live.up, live.down_since, live.up_since = True, None, now
                 live.auth_until = self.grant_until(live.key, sid)
                 if not live.dests and live.key:
                     live.dests = list((self.recall(live.key, sid) or {}).get("dests") or [])
@@ -815,7 +836,7 @@ class Agent:
             asked = time.time()
             status, data = await self.backend("/stream-relay/relay/started", {
                 "stream_id": live.stream_id, "key": key, "run_id": run.run_id,
-                "recorded_s": int(run.seconds()), "bytes": run.bytes})
+                "recorded_s": int(run.seconds()), "bytes": run.bytes, "health": self.health(live)})
             if live.run is not run:
                 return
             if status == 200 and data.get("session_id"):
@@ -843,6 +864,62 @@ class Agent:
                 run.save()
         finally:
             live.beating = False
+
+    # ── what the stream looks like ──
+
+    def health(self, live: Live) -> Dict[str, Any]:
+        """What this stream looks like right now, for the Live room: how
+        fast it is arriving, how long it has been up and how often it
+        dropped, what it carries, and whether the recording and each copy
+        are running. Facts the agent already has; nothing here is a guess."""
+        now = time.time()
+        return {
+            "mbps": round(ingest_mbps(live.rate), 2) if live.up else 0.0,
+            "up": bool(live.up),
+            "up_s": int(max(now - live.up_since, 0)) if live.up and live.up_since else 0,
+            "reconnects": int(live.reconnects),
+            "tracks": list(live.tracks) if live.tracks is not None else None,
+            "recording": {"up": bool(live.hls and live.hls.running()),
+                          "restarts": int(live.hls.restarts) if live.hls else 0,
+                          "stopped": str(live.run.stopped or "")},
+            "copies": {name: {"up": c.running(), "restarts": int(c.restarts)} for name, c in live.fwd.items()},
+        }
+
+    async def tracks_of(self, stream_id: str) -> Optional[List[str]]:
+        """What MediaMTX says this stream carries (e.g. ["H264", "MPEG-4
+        Audio"]), or None when it can't be read."""
+        try:
+            async with self.http.get(f"{self.cfg.mtx_api}/v3/paths/get/live/{stream_id}", timeout=5) as r:
+                if r.status != 200:
+                    return None
+                data = await r.json(content_type=None)
+        except Exception:
+            return None
+        tracks = data.get("tracks") if isinstance(data, dict) else None
+        return [str(t)[:40] for t in tracks][:8] if isinstance(tracks, list) else None
+
+    async def pulse(self, live: Live) -> None:
+        """Tell the backend what this stream looks like, between heartbeats.
+        It changes nothing here, with one exception: a 403 is the same
+        refusal as on a heartbeat (the key was replaced, the church switched
+        off, or the team ended the stream), so the stream is cut now and not
+        up to a minute later. Any other answer is ignored: a backend that
+        doesn't know this call yet answers 404, which must never cut a
+        stream."""
+        try:
+            run, key = live.run, live.key
+            if not key:
+                return
+            live.tracks = await self.tracks_of(live.stream_id)
+            status, _ = await self.backend("/stream-relay/relay/pulse", {
+                "stream_id": live.stream_id, "key": key, "run_id": run.run_id, "health": self.health(live)})
+            if status == 403 and live.run is run and live.key == key and not live.revoked:
+                log.warning("%s: the backend refused this stream (403 on its pulse); disconnecting", live.stream_id)
+                self.forget(key, live.stream_id)
+                self.revoke(live, time.time())
+                await self.disconnect(live, time.time())
+        finally:
+            live.pulsing = False
 
     def reconcile(self, live: Live, dests: List[Dict[str, str]]) -> None:
         """Copies go exactly where the backend says now: a removed one stops,
@@ -928,6 +1005,7 @@ class Agent:
                 log.error("%s %s could not start: %s", sid, c.name, type(e).__name__)
                 return
             c.proc = proc
+            c.started_at = time.time()
             if c.stopped:
                 c.stop()
             buf = b""
@@ -946,6 +1024,7 @@ class Agent:
                 return
             last = c.tail[-1] if c.tail else ""
             log.warning("%s %s exited %s: %s", sid, c.name, proc.returncode, redact(last)[:200])
+            c.restarts += 1
             attempt = 0 if time.time() - started > 60 else attempt + 1
             await asyncio.sleep(backoff(attempt))
 
