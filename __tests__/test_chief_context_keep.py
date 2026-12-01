@@ -109,14 +109,40 @@ def test_a_read_that_raises_is_not_kept_and_the_error_reaches_the_caller():
     assert keep.get("biz-1", "brand") == (False, None)
 
 
-def test_a_kept_block_runs_out(monkeypatch):
+def test_a_kept_block_runs_out_when_the_call_goes_quiet(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(keep.time, "monotonic", lambda: now[0])
     keep.put("biz-1", "playbook", "x")
     now[0] += keep.KEEP_S - 1
     assert keep.get("biz-1", "playbook") == (True, "x")
-    now[0] += 2
+    now[0] += keep.KEEP_S + 1               # nothing used it for longer than a pause between two turns
     assert keep.get("biz-1", "playbook") == (False, None)
+
+
+def test_a_long_spoken_answer_does_not_run_it_out(monkeypatch):
+    """Kevin's seventh test call: the walkthrough of This Sunday took over 70 s to say, and by his next
+    question the blocks read at the start of that turn were past their 90 s."""
+    now = [1000.0]
+    monkeypatch.setattr(keep.time, "monotonic", lambda: now[0])
+    keep.put("biz-1", "playbook", "x")
+    now[0] += 120.0                         # the answer is written, said (178 words), and he asks again
+    assert keep.get("biz-1", "playbook") == (True, "x")
+    assert keep.KEEP_S >= 150.0, "longer than a long answer and the pause after it"
+
+
+def test_each_use_keeps_it_for_the_call_but_never_past_its_age(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(keep.time, "monotonic", lambda: now[0])
+    keep.put("biz-1", "playbook", "x")
+    turns = 0
+    while now[0] - 1000.0 + 100.0 <= keep.MAX_AGE_S:        # a turn every 100 s, each inside KEEP_S of the last
+        now[0] += 100.0
+        assert keep.get("biz-1", "playbook") == (True, "x"), now[0]
+        turns += 1
+    assert turns >= 5, "a six-minute call reads these once"
+    now[0] += 100.0                         # still in use, and older than MAX_AGE_S: read again
+    assert keep.get("biz-1", "playbook") == (False, None)
+    assert keep.MAX_AGE_S == 600.0, "the church fact sheet's own ten minutes"
 
 
 def test_a_change_drops_everything_kept_for_that_business_only():
@@ -258,14 +284,144 @@ def test_the_records_are_never_kept():
 def test_the_recall_gets_its_deadline_only_on_a_call():
     src = inspect.getsource(chief._gather_context)
     assert "_keep.within(read, _keep.SEMANTIC_WAIT_S, [], tally=_keep_tally) if _keep_on else read()" in src
-    assert keep.SEMANTIC_WAIT_S == 0.8 and keep.KEEP_S == 90.0
+    assert keep.SEMANTIC_WAIT_S == 0.8
 
 
-def test_any_action_that_is_not_a_read_drops_the_kept_context():
+def test_dropping_reads_everything_again_and_never_raises():
     keep.put("biz-1", "playbook", "x")
     chief._drop_kept_context({"id": "biz-1"})
     assert keep.get("biz-1", "playbook") == (False, None)
     chief._drop_kept_context(None)          # never raises
+
+
+# ─── What drops the kept context: an action that runs, never one that is only held ───────────────────────
+# Kevin's seventh test call used the kept blocks on 2 of 8 turns. Four turns had an action that was held for
+# his spoken yes, and the drop came before the action, "whatever comes of it".
+
+BIZ = {"id": "biz-1", "name": "Grace Hill Church", "type": "church", "owner_id": "user-1", "settings": {}}
+TEXT = {"type": "send_sms", "contact_name": "Dana Whitfield", "message": "See you Sunday."}
+
+
+@pytest.fixture
+def turn(monkeypatch):
+    """One action through the real dispatcher and the real gate, with the handlers and the outside world
+    stubbed. Returns run(action, message=..., voice=...) -> the results; `ran` lists what a handler got."""
+    from types import SimpleNamespace
+
+    import chief_holds
+    import inbound_hold
+    import no_card_trial
+    import policy_engine
+    from chief_code import turn_scope
+    ran = []
+    outcome = {"failed": False}
+
+    async def handler(client, biz, action):
+        ran.append(action.get("type"))
+        if outcome["failed"]:
+            return {"type": action.get("type"), "result": "Failed: no phone on file", "label": "x", "failed": True}
+        return {"type": action.get("type"), "result": "sent", "label": "Text sent to Dana Whitfield"}
+
+    async def no_block(client, bid):
+        return None
+    for verb in ("send_sms", "sms_status", "show_view"):
+        monkeypatch.setitem(chief.ACTION_HANDLERS, verb, handler)
+    monkeypatch.setattr(policy_engine, "evaluate", lambda *a, **k: SimpleNamespace(allowed=True, rule="owner", reason=""))
+    monkeypatch.setattr(no_card_trial, "blocks_async", no_block)
+    monkeypatch.setattr(inbound_hold, "flagged_recipient", lambda biz, action: None)
+    chief_holds.clear()
+
+    def run(action, *, message="text Dana", voice=True):
+        go = chief._is_voice_confirmation(message)
+        tokens = [(chief._TURN_IS_VOICE, chief._TURN_IS_VOICE.set(voice)),
+                  (chief._TURN_CONFIRMED, chief._TURN_CONFIRMED.set(voice and go)),
+                  (chief._TURN_GO_AHEAD, chief._TURN_GO_AHEAD.set(go)),
+                  (turn_scope, turn_scope.set({"user_id": "user-1", "words": message}))]
+        try:
+            return _run(chief._execute_actions(None, BIZ, [dict(action)], owner_text=message))
+        finally:
+            for var, tok in reversed(tokens):
+                var.reset(tok)
+    yield SimpleNamespace(run=run, ran=ran, outcome=outcome)
+    chief_holds.clear()
+
+
+def _kept_now() -> bool:
+    return keep.get("biz-1", "playbook") == (True, "x")
+
+
+def test_an_action_held_for_a_spoken_yes_drops_nothing(turn):
+    keep.put("biz-1", "playbook", "x")
+    held = turn.run(TEXT)
+    assert held[0].get("needs_confirmation") and turn.ran == [], "nothing ran"
+    assert _kept_now(), "nothing changed, so the next turn does not read the church again"
+
+
+def test_the_go_ahead_that_runs_it_drops_the_kept_context(turn):
+    keep.put("biz-1", "playbook", "x")
+    turn.run(TEXT)
+    out = turn.run(TEXT, message="Go ahead.")
+    assert turn.ran == ["send_sms"] and not out[0].get("failed")
+    assert not _kept_now()
+
+
+def test_an_action_that_ran_and_failed_still_drops_it(turn):
+    """A handler that ran may have written something before it failed. It drops before it runs."""
+    keep.put("biz-1", "playbook", "x")
+    turn.outcome["failed"] = True
+    out = turn.run(TEXT, voice=False)
+    assert turn.ran == ["send_sms"] and out[0]["failed"] and not _kept_now()
+
+
+@pytest.mark.parametrize("action", [{"type": "sms_status"}, {"type": "show_view", "view": "contacts"}],
+                         ids=["a lookup", "a page shown"])
+def test_a_lookup_and_a_view_drop_nothing(turn, action):
+    import action_registry
+    assert action_registry.effect(action["type"]) in (action_registry.READ, action_registry.UI)
+    keep.put("biz-1", "playbook", "x")
+    turn.run(action, voice=False)
+    assert turn.ran == [action["type"]] and _kept_now()
+
+
+def test_an_action_refused_before_its_handler_drops_nothing(turn, monkeypatch):
+    import chief_areas
+    monkeypatch.setattr(chief_areas, "refusal", lambda atype, action, scope: "That isn't yours to do here.")
+    keep.put("biz-1", "playbook", "x")
+    out = turn.run(TEXT, voice=False)
+    assert out[0]["failed"] and turn.ran == [] and _kept_now()
+
+
+def test_the_drop_sits_where_the_handler_is_about_to_run():
     src = inspect.getsource(chief._execute_actions)
-    change = src[src.index("_call_turns.note_change()") - 200: src.index("_call_turns.note_change()") + 400]
-    assert change.count("_drop_kept_context(biz)") == 2      # a change, and "cannot tell what it does"
+    top = src[src.index("_call_turns.note_change()") - 300: src.index("_call_turns.note_change()") + 700]
+    assert "_drop_kept_context(biz)" not in top, "no longer before every action"
+    assert "_changes_records = True" in top, "an action the registry can't classify counts as a change"
+    at = src.index("the handler is about to run: before it")
+    assert "_drop_kept_context(biz)" in src[at - 80: at + 40] and src.index("if atype == 'agentcard_wallet'") > at
+    assert src.count("_drop_kept_context(biz)") == 3      # the handler, a reasoned-out action, a gate that queued it
+
+
+def test_call_sevens_own_timeline_reads_the_church_three_times_not_six(turn, monkeypatch):
+    """The eight turns of Kevin's seventh test call, at the seconds they began and with what each did. On
+    the call the kept blocks were used on 2 of 8 turns (turns 2 and 7). With a hold dropping nothing and a
+    long answer not running them out, they are used on 5 of 8, and read on the first turn and once after
+    each of the two actions that really ran."""
+    now = [5000.0]
+    monkeypatch.setattr(keep.time, "monotonic", lambda: now[0])
+    monkeypatch.setitem(chief.ACTION_HANDLERS, "ask_to_serve", chief.ACTION_HANDLERS["send_sms"])
+    serve = {"type": "ask_to_serve", "place": "Greeters", "person": "Dana Whitfield"}
+    call = [(0, None, ""), (54, TEXT, "text me a reminder"), (78, TEXT, "Go ahead."),
+            (120, serve, "put me on greeters"), (146, serve, "Go ahead."), (176, None, ""), (242, None, ""),
+            (332, None, "")]
+    used = []
+    for at, action, message in call:
+        now[0] = 5000.0 + at
+        found, _ = keep.get("biz-1", "playbook")
+        used.append(found)
+        if not found:
+            keep.put("biz-1", "playbook", "x")
+        if action:
+            now[0] += 6.0                           # the model writes, then the action reaches the door
+            turn.run(action, message=message)
+    assert used == [False, True, True, False, True, False, True, True]
+    assert turn.ran == ["send_sms", "ask_to_serve"], "the two holds ran nothing; the two go-aheads ran"

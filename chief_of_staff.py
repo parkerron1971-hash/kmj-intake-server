@@ -13958,7 +13958,9 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
 
 def _drop_kept_context(biz) -> None:
     """Something is about to change for this business: a call's kept context blocks are read again next
-    turn (chief_context_keep). Before the action runs, and whatever comes of it."""
+    turn (chief_context_keep). Called just before an action that changes records is handed to its handler,
+    and whatever comes of it. An action that was only held for a yes, refused at a gate, or that only reads
+    or shows a page changes nothing and drops nothing."""
     try:
         import chief_context_keep
         chief_context_keep.drop((biz or {}).get("id"))
@@ -14030,11 +14032,13 @@ async def _execute_actions(client, biz, actions: List[Dict],
             import chief_call_turns as _call_turns
             if _registry.effect(atype or "") != _registry.READ:
                 _call_turns.note_change()
-                _drop_kept_context(biz)
+            # Whether this action changes records, for the kept context (chief_context_keep). A view opens
+            # a page and changes nothing. The drop itself waits until the handler is about to run (below).
+            _changes_records = _registry.effect(atype or "") not in (_registry.READ, _registry.UI)
         except Exception:  # noqa: BLE001 — can't tell what it does: treat it as a change
             import chief_call_turns as _call_turns
             _call_turns.note_change()
-            _drop_kept_context(biz)
+            _changes_records = True
         if atype == "submit_work_order" and turn_scope.get() and not worker_scope.get():
             # What this reply already did, so a plan's closing check can tell
             # a piece done here from a piece nobody did (2026-09-26, live).
@@ -14081,6 +14085,7 @@ async def _execute_actions(client, biz, actions: List[Dict],
                         continue
                     resolved = _resolve_action_references(mapped, _reference_pool())
                     try:
+                        _drop_kept_context(biz)     # an action the registry didn't know, run as known ones
                         r = await mh(client, biz, resolved)
                         if isinstance(r, dict):
                             r["_reasoned_from"] = atype
@@ -14155,6 +14160,11 @@ async def _execute_actions(client, biz, actions: List[Dict],
                 "nav": None, "failed": True,
             }
         if verdict == "handled":
+            # Held for a yes, or refused: nothing ran, so the kept context stands. A gate that DID something
+            # (queued it for approval) is a change like any other.
+            if _changes_records and isinstance(gate_res, dict) and not (
+                    gate_res.get("needs_confirmation") or _action_failed(gate_res)):
+                _drop_kept_context(biz)
             results.append(gate_res)
             continue
         if verdict == "execute":
@@ -14189,6 +14199,8 @@ async def _execute_actions(client, biz, actions: List[Dict],
             # to be prompted.
             resolved["_unattended"] = True
 
+        if _changes_records:
+            _drop_kept_context(biz)         # the handler is about to run: before it, and whatever comes of it
         try:
             if atype == 'agentcard_wallet':
                 import chief_agentcard

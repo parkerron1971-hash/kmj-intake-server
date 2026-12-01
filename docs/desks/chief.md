@@ -44,7 +44,8 @@ Backend (`kmj-intake-server`):
   with `scripts/chief_call_check_eval.py` (`--live` bills production, about 15 cents).
 - Speed: `model_router.py`, `chief_fast_track.py`, `route_ledger.py` (`model_route_log`),
   `chief_headline.py`, `chief_prewarm.py`, `chief_keep_warm.py`. On a call with CHIEF_FLOW on,
-  `chief_context_keep.py` keeps the context blocks that do not depend on the message for 90 s
+  `chief_context_keep.py` keeps the context blocks that do not depend on the message for the call (3 minutes
+  after their last use, 10 minutes at most; dropped when an action that changes records runs, never by a hold)
   (`CHIEF_CALL_CONTEXT` = keep by default | fresh); records are always read fresh. Voice: `chief_voice_bridge.py`,
   `voice_stream.py`, `voice_metrics.py`, `chief_speech_boundary.py`. Docs: `docs/MODEL_ROUTER.md`,
   `docs/VOICE_FIRST_AUDIO.md`.
