@@ -40,12 +40,17 @@ def test_held_model_instructions_never_enter_composer_result_payload(monkeypatch
     monkeypatch.setattr(chief, '_call_claude', composer)
     reply = asyncio.run(chief._compose_post_action_reply(None, 'Text the invoice to Ada.',
         'I texted the invoice.', [result]))
-    payload = composer.call_args.args[2][0]['content']
-    assert 'AWAITING OWNER CONFIRMATION' in payload
-    assert result['label'] in payload
+    # A held action's reply is its read-back, written by the server. Since 2026-11-30 no model is asked to
+    # rewrite it (the rewrite was always replaced by this same read-back), so there is no payload for the
+    # instructions to enter; what a payload would carry is still pinned by the next test.
+    composer.assert_not_awaited()
     for instruction in ('Emit this same action', 'Say back exactly', 'Do NOT tell them'):
-        assert instruction not in payload and instruction not in reply
+        assert instruction not in reply
     assert reply == result['label']
+    payload = chief._format_action_results_for_reply([result])
+    assert 'AWAITING OWNER CONFIRMATION' in payload and result['label'] in payload
+    for instruction in ('Emit this same action', 'Say back exactly', 'Do NOT tell them'):
+        assert instruction not in payload
 
 
 def test_a_hold_is_not_mislabeled_as_failed_and_other_results_keep_their_states():

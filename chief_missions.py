@@ -100,7 +100,7 @@ _FORBIDDEN_VERBS = {
     "give_sunday_role", "take_back_sunday_role", "open_sunday_live_changes",
     # Asking people to serve (chief_serving_spots): the person's own yes to who and which spot, in the
     # turn they give it. Never a step that asks a volunteer later while nobody is looking.
-    "ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots",
+    "ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots", "add_to_serving_team",
     # Naming a group's leaders (chief_group_leads): the person's own word on who leads which group, in the turn
     # they say it; a lead and a co-leader get a note at once.
     "set_group_lead", "add_group_co_leader", "set_group_answers_to",

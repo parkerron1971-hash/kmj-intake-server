@@ -31,6 +31,15 @@ Backend (`kmj-intake-server`):
 - What a stream looks like: `stream_health.py` (`LIVE_FLOW`). The relay reports speed, picture and sound,
   the recording and each copy on its heartbeat and every ten seconds (`POST /stream-relay/relay/pulse`); the
   last report is `stream_sessions.health` and `live.health` on the overview.
+- Online attendance for a streamed service: `stream_attendance.py` (`LIVE_FLOW`). The live service the relay
+  opens is tied to the one occasion dated that day and named from the plan; `PATCH /live/{sid}` takes
+  `entry_id`, and tying it later counts the "I'm here" taps already made.
+- End stream: `stream_end.py` (`LIVE_FLOW` off | owner | on). `POST /stream-relay/end` closes the church's
+  stream (`church_streams.closed_until`) and finishes the live session; the relay's calls are refused while it
+  is closed, which stops the recording and every copy. `POST /stream-relay/reopen` lifts it.
+- The quiet check: `stream_hold.py` (`LIVE_FLOW` off | owner | on). A church's stream is held for the team
+  until Go live (`POST /stream-relay/go-live`) or a planned service's start; a stream held to its end was a
+  check and leaves no draft.
 - Live room: `live_router.py` (`/live`, `/live/start`, `/live/{sid}/chat|pin|mute|end`),
   `member_portal_live.py` (`/my/live/*`, the room's HTML/CSS/JS; shared with member-app).
 - LiveKit: `academy_live_router.py` (`/academy-live`, shared with church-office),
@@ -83,6 +92,10 @@ Frontend (`solutionist-studio`):
 - A stream key is shown once; store only its hash.
 - A health report is facts for a screen: nothing reads it to decide anything about a stream. On the relay, only a
   403 on a pulse acts (as a heartbeat's refusal); a 404 from a backend that doesn't know the call must never cut a stream.
+- A closed stream (`church_streams.closed_until` ahead of now) is refused on every relay call that names the
+  church. `/relay/ended` names a session, not a church, so a recording can always finish.
+- A held stream (`stream_sessions.held`, no `on_air_at`) is never public on a guess: the watch page and the
+  relay's two calls answer "held, no destinations" in a 200 when the hold can't be read or saved (never a 503: on a 503 the relay sends the destinations it remembers), whether a church holds is read from its own row alone, and a stream that comes back within 30 minutes of being on air is on air at once unless the team pressed End or another service is still to come today.
 - Never pull video from YouTube (its rules, datacenter blocks, rights): sermons
   on YouTube get the download-then-upload steps.
 - Class messages reach the LiveKit room from the backend only (`send_data`),
@@ -101,11 +114,14 @@ Frontend (`solutionist-studio`):
 
 ## 4. Traps already hit
 
-- A run on a church's real key has no quiet mode: members get "Live now" pushes and YouTube goes public.
+- A run on a church's real key has no quiet mode unless that church holds for a check (`stream_hold.py`): members get "Live now" pushes and YouTube goes public. The hold starts copies at the relay's next heartbeat, so YouTube and Facebook follow Go live by up to a minute.
+- With the backend unreachable at the moment video arrives, the relay uses the destinations it last remembered, held or not.
 - A standing YouTube stream needs no event: the first press is PUBLIC at once. Read Studio's `/livestreaming` page itself.
 - MediaMTX default `writeQueueSize` overflowed on large keyframes, not bitrate; raised to 4096.
 - Copy writers can exit once before the first keyframe and reconnect ~2 s later; harmless.
 - Facebook auto-go-live needs Meta business verification + Live Video API review: parked; persistent key + manual Go live.
+- The team's old "End live" (`POST /live/{sid}/end`) closes the members' room only: the relay goes on recording and sending. End stream (`stream_end.py`) is the one that stops it, within a minute (the relay asks once a minute).
+- A switcher left on after End keeps trying to come back: the close holds while it tries and lifts after three quiet minutes, so a second service streams with no extra press.
 - Never deploy the relay during a service; `deploy.sh` refuses when it can't tell.
 - Merging a `clipper_worker/` change redeploys the clip service and kills a running job: check `/health` busy false first.
 - ffmpeg skips an unreadable segment and still exits 0; a crashed relay leaves no `EXT-X-ENDLIST`.
@@ -119,6 +135,9 @@ Frontend (`solutionist-studio`):
 ## 5. How to check work
 
 - `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_health.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_attendance.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_end.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
+- `python -m pytest -q __tests__/test_stream_relay*.py __tests__/test_stream_hold.py __tests__/test_live.py __tests__/test_group_live.py __tests__/test_academy_live.py __tests__/test_class_recordings.py`
 - `python -m pytest -q __tests__/test_service_clips.py __tests__/test_clip_*.py __tests__/test_clipper_service.py __tests__/test_recording_copy.py __tests__/test_church_storage.py __tests__/test_storage_path_confinement.py`
 - `python -m pytest -q __tests__/test_video_studio.py __tests__/test_video_eyes.py __tests__/test_video_plan_repair.py __tests__/test_worship_*.py __tests__/test_member_lumen_watch*.py __tests__/test_sermons_public.py`
 - Real-Postgres migration checks (PGlite): `PGLITE_MODULE=<…/pglite/dist/index.js> node __tests__/recording_small_copy_db.mjs`

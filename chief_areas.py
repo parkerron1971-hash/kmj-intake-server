@@ -120,6 +120,7 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # Who may schedule which team is the serving page's own (sunday_planning._scheduler, _place_gate),
         # never an area's.
         "serving_spot", "ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots",
+        "add_to_serving_team",
         # A group's leaders (chief_group_leads): who may name them is the leaders page's own (church_group_leads.
         # level; Everyone who leads, a manager seat), never an area's.
         "everyone_who_leads", "group_leaders", "set_group_lead", "add_group_co_leader", "set_group_answers_to",

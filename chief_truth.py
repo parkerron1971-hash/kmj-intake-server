@@ -3801,6 +3801,20 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
     # A deterministic failure report always wins, including on native-tool turns.
     if any(chief._action_failed(r) for r in receipts):
         return chief._deterministic_fallback_reply(receipts), {'status': 'receipts', 'sources': []}
+    if any(r.get('ran_as_read_back') for r in receipts):
+        # A go-ahead ran the action as it was read back, and the model wrote it differently on this turn
+        # (another time, other words). Its reply describes the copy that did not run, so what is said is
+        # what the receipts say ran.
+        try:
+            import action_registry
+            from chief_receipts import receipt_lines
+            ran = [r for r in receipts if not r.get('needs_confirmation')
+                   and action_registry.effect(str(r.get('type') or '')) == action_registry.WRITE]
+            said = _receipts_said(receipt_lines(ran))
+        except Exception:  # noqa: BLE001 — the receipts unread: the reply is checked as usual
+            said = ''
+        if said:
+            return said, {'status': 'receipts', 'sources': [], 'reason': 'ran as read back'}
     from chief_invoice_readout import direct_invoice_answer
     invoice_answer = direct_invoice_answer(message, receipts)
     if invoice_answer is not None:

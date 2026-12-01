@@ -17,7 +17,9 @@ WHAT IS ON IT, each read narrowly from the church's own tables:
     groups and classes ...... groups (active), academy_programs
     rooms ................... church_spaces (active)
     switched on ............. online giving (a connected Stripe account),
-                              texting (the registration's status), kids
+                              texting (whether the church's own number
+                              sends today and, apart from that, where its
+                              own-name registration stands), kids
                               check-in (paired stations), the stream relay,
                               church email (active addresses)
     rooms Chief can't read .. church_room_lookups.NO_LOOKUP
@@ -248,17 +250,61 @@ def _rooms(biz: Dict[str, Any], z, cap: int) -> str:
             + _names(rows, "name", more_than_read=len(rows) >= ROOMS_READ, cap=cap) + ".") if rows else ""
 
 
-# Where a texting registration stands, in the church's words (texting_registration's statuses).
-TEXTING = {
-    "approved": "texting is approved",
-    "not_started": "texting is not registered yet",
-    "draft": "texting registration is started but not sent yet",
-    "failed": "texting registration needs changes before it can be sent again",
-    "submitted": "texting registration is with the phone companies",
-    "brand_pending": "texting registration is with the phone companies",
-    "campaign_pending": "texting registration is with the phone companies",
-    "number_ready": "texting registration is with the phone companies",
+# TEXTING IS TWO FACTS, and the sheet says them apart (Kevin's seventh test call, 2026-11-30: the sheet said
+# only "texting is not registered yet", Chief told him "I can't send you a text", and the church had its own
+# number and a month of delivered texts).
+#   1. Whether a text goes out today: the church's own number (sms_numbers). A number sends whether or not
+#      the registration below has begun (Kevin, 2026-11-22: an unregistered number never stops working).
+#   2. Where the church's own-name registration stands (texting_registration's statuses). It decides whose
+#      name the phone companies hold for the church's texts; it is never why a text can't be sent.
+NUMBER = {
+    "active": "texting works today: the church has its own number and a text you send goes out from it",
+    "provisioning": "the church's own texting number is being set up",
+    "suspended": "the church's own texting number is paused",
+    "releasing": "the church's own texting number is being given up",
+    None: "the church has no texting number of its own yet",
 }
+TEXTING = {
+    "approved": "its own-name registration with the phone companies is approved",
+    "not_started": "its own-name registration with the phone companies is not started",
+    "draft": "its own-name registration with the phone companies is started but not sent yet",
+    "failed": "its own-name registration with the phone companies needs changes before it can be sent again",
+    "submitted": "its own-name registration is with the phone companies",
+    "brand_pending": "its own-name registration is with the phone companies",
+    "campaign_pending": "its own-name registration is with the phone companies",
+    "number_ready": "its own-name registration is with the phone companies",
+}
+NOT_A_STOP = "that registration is a separate step and never the reason a text can't be sent"
+NUMBER_STATUSES = "provisioning,active,suspended,releasing"
+
+
+def _texting(bid: str) -> str:
+    """The texting clause of "Switched on", or '' when neither fact could be read. A fact that couldn't be
+    read is left out, never guessed: the number unread says only where the registration stands, and that it
+    says nothing about whether a text sends."""
+    number: Any = "unread"
+    try:
+        rows = _rows(f"/sms_numbers?business_id=eq.{_q(bid)}&status=in.({NUMBER_STATUSES})"
+                     f"&select=status&order=status.asc&limit=4")
+        statuses = [r.get("status") for r in rows]
+        number = "active" if "active" in statuses else (statuses[0] if statuses else None)
+    except _Unread:
+        pass
+    registration = ""
+    try:
+        import texting_registration as tr
+        status = (tr.registration(bid) or {}).get("status") or "not_started"
+        registration = TEXTING.get(status, "")
+        if registration and status != "approved":
+            registration += "; " + NOT_A_STOP
+    except Exception:  # noqa: BLE001
+        pass
+    said = NUMBER.get(number, "") if number != "unread" else ""
+    if said and registration:
+        return f"{said} ({registration})"
+    if registration:
+        return f"{registration} (whether a text sends today, sms_status says)"
+    return said
 
 
 def _switched_on(biz: Dict[str, Any], z, cap: int) -> str:
@@ -274,13 +320,9 @@ def _switched_on(biz: Dict[str, Any], z, cap: int) -> str:
             said.append("online giving is not set up yet")
     except Exception:  # noqa: BLE001
         pass
-    try:
-        import texting_registration as tr
-        status = (tr.registration(bid) or {}).get("status") or "not_started"
-        if status in TEXTING:
-            said.append(TEXTING[status])
-    except Exception:  # noqa: BLE001
-        pass
+    texting = _texting(bid)
+    if texting:
+        said.append(texting)
     try:
         st = _rows(f"/checkin_stations?business_id=eq.{_q(bid)}&revoked_at=is.null&paired_at=not.is.null"
                    f"&select=id&limit=50")

@@ -683,7 +683,7 @@ def test_the_send_gate_holds_a_send_to_a_held_person(db, site, monkeypatch):
     src = open(cos.__file__, encoding="utf-8").read()
     gate = src[src.index("_flag = await asyncio.to_thread(_inbound_hold.flagged_recipient"):]
     # After the go-ahead release (fresh words send it) and before the taint hold.
-    assert src.index("chief_holds.release(_hold_user, _hold_biz, atype, action)") < src.index(
+    assert src.index("chief_holds.held_to_run(_hold_user, _hold_biz, atype, action)") < src.index(
         "_inbound_hold.flagged_recipient") < src.index("if untrusted_taint():\n            logger.warning(\n"
                                                        "                f\"[gate] holding single-target")
     assert "needs_confirmation" in gate[:1500]
