@@ -88,5 +88,7 @@ def test_the_voice_block_explains_the_confirmation_hold():
     outcome on this surface."""
     block = chief_models.VOICE_DELIVERY_BLOCK
     assert "HELD FOR A SPOKEN YES" in block
-    assert '"send it"' in block
+    # It ends on one yes-or-no question, and a plain yes as their next words runs it (chief_spoken_yes).
+    assert 'end on one yes-or-no question ("Want me to send it?")' in block
+    assert "A plain yes as their very next words is the go-ahead" in block
     assert "NEVER say it is done" in block

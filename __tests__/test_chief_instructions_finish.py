@@ -63,7 +63,8 @@ def test_the_held_reply_never_reads_the_stage_directions_aloud():
     for leak in ("emit this same action", "do not tell them", "say back exactly", "held for a spoken yes"):
         assert leak not in spoken.lower(), leak
     assert "Jessica McCloud" in spoken and "$10.00" in spoken
-    assert "go ahead" in spoken and "send it" in spoken
+    # It ends on a yes-or-no question, which a plain yes answers on the caller's next turn (chief_spoken_yes).
+    assert spoken.endswith("Should I go ahead?")
     assert "nothing has run" in spoken.lower()
     # The model still gets its instructions, unchanged.
     assert "emit this same action again" in res["result"]
