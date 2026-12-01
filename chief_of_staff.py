@@ -13762,16 +13762,41 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         # on the same target, and nothing else. Without this, a turn whose
         # inbox held instruction-shaped text could never be confirmed:
         # every later turn loaded the same inbox (2026-09-23).
-        if _TURN_GO_AHEAD.get() and chief_holds.release(_hold_user, _hold_biz, atype, action):
-            logger.info(f"[gate] {atype} released by the practitioner's go-ahead on a held action")
-            return "execute", None
-        if turn_needs_spoken_confirmation():
+        if _TURN_GO_AHEAD.get():
+            # A go-ahead is a yes to what was READ BACK. The model writes the action again on this turn, and
+            # it may write it differently (Kevin's seventh test call: a reminder held for 9:00 ran at 8:00).
+            # So the held action runs as it was held, whatever was written this time.
+            _held = chief_holds.held_to_run(_hold_user, _hold_biz, atype, action)
+            if _held is not None:
+                _differs = sorted(k for k in set(_held) | set(action)
+                                  if not str(k).startswith('_') and _held.get(k) != action.get(k))
+                action.clear()
+                action.update(_held)
+                if _differs:
+                    action['_written_differently'] = _differs
+                    logger.info(f"[gate] {atype} runs as it was read back; this turn's copy differed in "
+                                f"{', '.join(_differs)}")
+                logger.info(f"[gate] {atype} released by the practitioner's go-ahead on a held action")
+                return "execute", None
+        # A spoken go-ahead is a yes to what waits. When something waits for this person and this action is
+        # not it (another person, another invoice, another kind of action altogether), this one was never
+        # read back: it is read back now, not run. Measured 2026-11-30 on the call's own prompt: a held
+        # reminder, "go ahead", and the model wrote a text instead, 4 of 4 times.
+        _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get()
+                             and bool(chief_holds.waiting(_hold_user, _hold_biz)))
+        if turn_needs_spoken_confirmation() or _not_the_held_one:
             chief_holds.remember(_hold_user, _hold_biz, atype, action)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):
                 from chief_invoice_sms import send_invoice_sms
                 return 'handled', await send_invoice_sms(client, biz, action, preview=True)
             what = _humanize_action_type(atype)
             target = _confirmation_subject(action)
+            # WHAT IT IS ABOUT TO DO, in a person's words, for the verbs that have them (chief_hold_words).
+            # "Before I schedule action I need your spoken go-ahead" told Kevin nothing he could say yes to.
+            import chief_hold_words
+            plain = await asyncio.to_thread(chief_hold_words.says, biz, action)
+            if plain:
+                what, target = plain, ""
             logger.info(f"[gate] holding spoken class-C {atype} for confirmation")
             # `result` is written FOR THE MODEL (how to read the hold back).
             # `label` is what the practitioner hears when the model's own
@@ -13784,20 +13809,21 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
                 "type": atype,
                 "result": (
                     f"Failed: HELD FOR A SPOKEN YES — this arrived by voice and "
-                    f"{what.lower()} is not reversible. Say back exactly what you are "
+                    f"{_humanize_action_type(atype).lower()} is not reversible. Say back exactly what you are "
                     f"about to do, including who it goes to and any amount"
                     + (f" ({target})" if target else "")
                     + ", then ask them to say \"send it\" (or \"go ahead\"). "
                     f"When they do, emit this same action again and it will run. "
                     f"Do NOT tell them it is done — nothing has happened yet."),
                 "label": (
-                    f"Before I {what.lower()}"
+                    f"Before I {what if plain else what.lower()}"
                     + (f" ({target})" if target else "")
+                    + ("," if plain else "")
                     + " I need your spoken go-ahead — nothing has run yet. "
                     "Say \"go ahead\" or \"send it\" and I will do it."),
                 "needs_confirmation": True,
-                "hold_what": what.lower(), "hold_target": target,
-                "hold_ask": " I need your spoken go-ahead — nothing has run yet. "
+                "hold_what": what if plain else what.lower(), "hold_target": target,
+                "hold_ask": ("," if plain else "") + " I need your spoken go-ahead — nothing has run yet. "
                             "Say \"go ahead\" or \"send it\" and I will do it.",
                 "nav": None, "failed": True,
             }
@@ -14174,6 +14200,10 @@ async def _execute_actions(client, biz, actions: List[Dict],
                 res = await handler(client, biz, resolved)
             if isinstance(res, dict):
                 res["_authorized_by"] = policy_rule
+                if resolved.get("_written_differently") and not _action_failed(res):
+                    # The go-ahead ran the action as it was read back, and this turn's copy of it differed
+                    # (_gate_class_c). The model's words describe the copy; the receipt says what ran.
+                    res["ran_as_read_back"] = True
                 # One refresh contract for chat, voice and future write verbs.
                 # The registry classifies the effect; individual UIs need not
                 # remember every spelling of a successful mutation.
@@ -16712,6 +16742,12 @@ async def chief_chat(
             # the check). Whether this turn is itself the go-ahead is
             # judged from the practitioner's own words.
             _is_voice_turn = (req.client_surface or "") == "voice"
+            if _is_voice_confirmation(req.message or ""):
+                # WHAT THIS YES IS TO (chief_hold_words.waiting_block): the action that was read back and
+                # held, word for word, so the model writes the same one again and speaks of the same one.
+                # What runs is the held one whatever it writes (_gate_class_c).
+                import chief_hold_words
+                system += chief_hold_words.waiting_block(str(user_session.user.id), biz.get("id"))
             _trunc_token = _TRUNCATED_TAGS.set(0)
             _voice_token = _TURN_IS_VOICE.set(_is_voice_turn)
             if turn_scope.get():

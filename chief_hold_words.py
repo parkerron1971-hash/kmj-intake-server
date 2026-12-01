@@ -1,0 +1,119 @@
+"""chief_hold_words.py: what a held action is about to do, said so a person can say yes to it.
+
+Kevin's seventh test call, 2026-11-30. He asked for a reminder and heard "Before I schedule action I need
+your spoken go-ahead — nothing has run yet." It did not say what would be scheduled, for whom, or when. He
+said "go ahead" anyway, and the model wrote the action a second time with a different hour.
+
+Two things live here, both read from the held action itself, never from the model's words about it:
+
+    says(biz, action) .......... the plain words after "Before I ": "schedule a reminder to your phone and
+                                 the app for Tuesday, December 1 at 9:00 AM (“Staff meeting at 10”)".
+                                 '' for a verb with no words here: the hold then reads as it did before.
+    waiting_block(user, biz) ... on the turn that says "go ahead": the held action, word for word, for the
+                                 model, with the plain order to write the same one again. What runs is the
+                                 held one whatever it writes (chief_of_staff._gate_class_c).
+
+Times are said on the business's own clock (chief_strategy_actions.when_words), in words.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+
+WORDS_MAX = 140
+
+
+def _quote(text: Any) -> str:
+    words = " ".join(str(text or "").split())
+    if not words:
+        return ""
+    return "“" + (words if len(words) <= WORDS_MAX else words[: WORDS_MAX - 1].rstrip() + "…") + "”"
+
+
+def _to_whom(action: Dict[str, Any]) -> str:
+    """Who a text goes to, as it would be said: "you" for the person speaking, else the name given."""
+    import chief_text_me
+    if action.get("_to_me") or chief_text_me.asked(action):
+        return "you"
+    name = str(action.get("contact_name") or action.get("name") or "").strip()
+    if name:
+        return name
+    number = "".join(ch for ch in str(action.get("to") or action.get("phone") or "") if ch.isdigit())
+    return f"the number ending {number[-4:]}" if len(number) >= 4 else "that contact"
+
+
+def _when(biz: Any, action: Dict[str, Any]) -> str:
+    """When a scheduled action is set to run, in words; '' when the action carries no time that parses (the
+    schedule itself then refuses it)."""
+    raw = str(action.get("run_at") or "").strip()
+    at: Optional[datetime] = None
+    if raw:
+        try:
+            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return ""
+    elif action.get("in_minutes") is not None:
+        try:
+            at = datetime.now(timezone.utc) + timedelta(minutes=max(1, int(action["in_minutes"])))
+        except (TypeError, ValueError):
+            return ""
+    if at is None:
+        return ""
+    import chief_strategy_actions
+    return chief_strategy_actions.when_words(biz, at)
+
+
+def says(biz: Any, action: Optional[Dict[str, Any]]) -> str:
+    """The plain words of what this held action will do, to follow "Before I "; '' when this verb has none
+    here. Reads the business's clock; call off the loop."""
+    try:
+        a = action if isinstance(action, dict) else {}
+        kind = str(a.get("type") or "")
+        if kind == "send_sms":
+            words = _quote(a.get("message"))
+            return f"text {_to_whom(a)}" + (f" {words}" if words else "")
+        if kind == "schedule_action":
+            inner = a.get("action") if isinstance(a.get("action"), dict) else {}
+            when = _when(biz, a)
+            if not when:
+                return ""
+            again = str(a.get("recurrence") or "").strip().lower()
+            every = f", repeating {again}" if again in ("daily", "weekdays", "weekly") else ""
+            itype = str(inner.get("type") or "")
+            if itype == "notify_practitioner":
+                words = _quote(inner.get("title") or inner.get("message"))
+                return f"schedule a reminder to your phone and the app for {when}{every}" + (f" ({words})" if words else "")
+            if itype == "send_sms":
+                words = _quote(inner.get("message"))
+                return f"schedule a text to {_to_whom(inner)} for {when}{every}" + (f" ({words})" if words else "")
+            label = _quote(a.get("label"))
+            return f"schedule {label} for {when}{every}" if label else ""
+    except Exception as e:  # noqa: BLE001 — no plain words: the hold reads as it did before
+        print(f"[chief_hold_words] no plain words for a hold: {type(e).__name__}", flush=True)
+    return ""
+
+
+def waiting_block(user_id: Any, business_id: Any) -> str:
+    """For the model, on a turn whose whole message is a go-ahead: what was read back and is waiting. ''
+    when nothing waits."""
+    try:
+        import chief_holds
+        held = chief_holds.waiting(str(user_id or ""), str(business_id or ""))
+    except Exception:  # noqa: BLE001
+        held = []
+    if not held:
+        return ""
+    lines = []
+    for h in held[-5:]:
+        action = {k: v for k, v in (h.get("action") or {}).items() if not str(k).startswith("_")}
+        action.setdefault("type", h.get("type"))
+        lines.append("  [ACTION:" + json.dumps(action, ensure_ascii=False, default=str) + "]")
+    return ("\n\nHELD AND WAITING FOR THIS GO-AHEAD (you read this back a moment ago; nothing has run yet):\n"
+            + "\n".join(lines)
+            + "\nThey have just said yes to exactly that. Emit that same action again, unchanged: the same time, "
+              "the same words, the same person. Do not improve it or pick a new time. What runs is what was read "
+              "back, whatever you write, so speak of it as it stands above, and say every time on the church's "
+              "own clock.\n")
