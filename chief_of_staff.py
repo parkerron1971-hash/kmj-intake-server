@@ -3642,6 +3642,7 @@ def _is_errand_confirmation(message):
 # confirmation that a passing conversation can satisfy is not one.
 _VOICE_CONFIRM_PHRASES = (
     "send it", "send them", "send that", "send all",
+    "send it out", "send them out", "send that out",
     "do it", "go ahead", "confirm", "confirmed",
     "yes send it", "yes do it", "yes go ahead",
     "approve it", "approve that", "that's approved", "thats approved",
@@ -3726,23 +3727,40 @@ def _is_voice_confirmation(message: str) -> bool:
     to Marcus and then check my calendar" is a fresh instruction that
     should hold on its own merits rather than approving whatever was
     pending. A question never confirms.
+
+    The go-ahead may be said more than once, or in two of its forms:
+    "Go ahead. Go ahead." and "Yes, go ahead, send it" are one yes. A
+    pastor on a call (Elevation of Grace, 2026-12-01) said "Go ahead. Go
+    ahead." and the text was held again, because only ONE phrase was taken
+    out before the rest was judged; the router had already called it a
+    confirm. Every phrase is taken out now, whole words only, and what is
+    left must still be nothing but fillers.
     """
     raw = (message or "").strip()
     if not raw or "?" in raw or len(raw) > 40:
         return False
-    t = re.sub(r"[.,!?;:\"'`]+", " ", raw.lower())
-    t = re.sub(r"\s+", " ", t).strip()
+    t = _confirm_words(raw)
     if not t:
         return False
     fillers = {"ok", "okay", "alright", "yes", "yeah", "yep", "please",
                "now", "then", "chief", "sure", "just", "and"}
-    for phrase in _VOICE_CONFIRM_PHRASES:
-        if phrase not in t:
-            continue
-        rest = (t[:t.index(phrase)] + " " + t[t.index(phrase) + len(phrase):]).strip()
-        if not rest or all(w in fillers for w in rest.split()):
-            return True
-    return False
+    rest, found = t, False
+    for phrase in _CONFIRM_PHRASES_LONGEST_FIRST:
+        rest, n = re.subn(r"(?<![a-z])" + re.escape(phrase) + r"(?![a-z])", " ", rest)
+        found = found or n > 0
+    return found and all(w in fillers for w in rest.split())
+
+
+def _confirm_words(raw: str) -> str:
+    """Lower case, punctuation as spaces, one space between words."""
+    t = re.sub(r"[.,!?;:\"'`]+", " ", str(raw or "").lower())
+    return re.sub(r"\s+", " ", t).strip()
+
+
+# The phrases in the same shape as the words they are matched against ("that's approved" -> "that s approved"),
+# longest first, so "confirmed" is taken whole before "confirm" and "yes send it" before "send it".
+_CONFIRM_PHRASES_LONGEST_FIRST = tuple(sorted({_confirm_words(p) for p in _VOICE_CONFIRM_PHRASES},
+                                              key=lambda p: (-len(p), p)))
 
 
 def _confirmation_subject(action: Dict[str, Any]) -> str:
