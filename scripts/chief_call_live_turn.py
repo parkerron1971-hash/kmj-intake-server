@@ -16,7 +16,8 @@ three rounds). The output holds the business's own records: keep it private, nev
 
 A candidate file defines VOICE_DELIVERY_BLOCK_FLOW and/or CUES_BLOCK to try in place of this tree's. It may
 also define church_facts_edit(text) -> text, to try other words on the church's fact sheet (or put back the
-words a past call ran with), and CASES, its own turns to run: {"J": (history, what is said)}.
+words a past call ran with), login_lines_edit(text) -> text for the per-login lookup lines, and CASES, its
+own turns to run: {"J": (history, what is said)}.
 """
 import asyncio
 import importlib.util
@@ -51,9 +52,11 @@ if len(sys.argv) > 4:
     block = getattr(cand, "VOICE_DELIVERY_BLOCK_FLOW", block)
     cues_block = getattr(cand, "CUES_BLOCK", cues_block)
     facts_edit = getattr(cand, "church_facts_edit", None)
+    lines_edit = getattr(cand, "login_lines_edit", None)
 else:
     cand = None
     facts_edit = None
+    lines_edit = None
 
 # An earlier answer on the same call that already raised a caution, so a later turn can be checked for
 # raising it again. Made up: change the two times to a mismatch the business under test really has.
@@ -156,6 +159,8 @@ async def main():
                 login_lines += await asyncio.to_thread(mod.turn_line, biz, owner) or ""
             except Exception:  # noqa: BLE001 — a read that fails adds nothing, as in the turn
                 pass
+        if lines_edit:
+            login_lines = lines_edit(login_lines)
         system = system + login_lines + block
         print("system chars", len(system), "whats_new chars", len(whats_new or ""), "login lines chars",
               len(login_lines), "fact sheet chars", len(facts), "roster chars", len(roster or ""), "model", model)

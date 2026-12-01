@@ -7,7 +7,8 @@ said "go ahead" anyway, and the model wrote the action a second time with a diff
 Two things live here, both read from the held action itself, never from the model's words about it:
 
     says(biz, action) .......... the plain words after "Before I ": "schedule a reminder to your phone and
-                                 the app for Tuesday, December 1 at 9:00 AM (“Staff meeting at 10”)".
+                                 the app for Tuesday, December 1 at 9:00 AM (“Staff meeting at 10”)", "add
+                                 you to Greeters", "ask Maria Diaz to serve on Sound, Sunday, December 6".
                                  '' for a verb with no words here: the hold then reads as it did before.
     waiting_block(user, biz) ... on the turn that says "go ahead": the held action, word for word, for the
                                  model, with the plain order to write the same one again. What runs is the
@@ -66,6 +67,26 @@ def _when(biz: Any, action: Dict[str, Any]) -> str:
     return chief_strategy_actions.when_words(biz, at)
 
 
+def _serving_person(raw: Any) -> str:
+    said = " ".join(str(raw or "").split())
+    import chief_text_me
+    return "you" if said.lower() in chief_text_me.ME else said[:80]
+
+
+def _serving_day(action: Dict[str, Any]) -> str:
+    """The service a serving ask is for, as it would be said: "Sunday, December 6 at 9:00am", or "this coming
+    Sunday" when no day was given (the ask's own default)."""
+    raw, at = str(action.get("day") or "").strip(), " ".join(str(action.get("time") or "").split())
+    day = "this coming Sunday"
+    if raw:
+        try:
+            d = datetime.fromisoformat(raw[:10])
+            day = f"{d.strftime('%A')}, {d.strftime('%B')} {d.day}"
+        except ValueError:
+            day = raw[:40]
+    return day + (f" at {at[:20]}" if at else "")
+
+
 def says(biz: Any, action: Optional[Dict[str, Any]]) -> str:
     """The plain words of what this held action will do, to follow "Before I "; '' when this verb has none
     here. Reads the business's clock; call off the loop."""
@@ -75,6 +96,14 @@ def says(biz: Any, action: Optional[Dict[str, Any]]) -> str:
         if kind == "send_sms":
             words = _quote(a.get("message"))
             return f"text {_to_whom(a)}" + (f" {words}" if words else "")
+        if kind in ("add_to_serving_team", "ask_to_serve"):
+            who, place = _serving_person(a.get("person")), " ".join(str(a.get("place") or a.get("team") or "").split())
+            if not who or not place:
+                return ""
+            if kind == "add_to_serving_team":
+                learning = str(a.get("level") or "").strip().lower() == "learning"
+                return f"add {who} to {place}" + (", as still learning it" if learning else "")
+            return f"ask {who} to serve on {place}, {_serving_day(a)}"
         if kind == "schedule_action":
             inner = a.get("action") if isinstance(a.get("action"), dict) else {}
             when = _when(biz, a)

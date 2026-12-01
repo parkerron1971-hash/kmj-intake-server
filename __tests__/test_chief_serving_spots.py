@@ -339,3 +339,155 @@ def test_a_yes_given_after_chief_looked_is_never_taken_back(church, monkeypatch)
     out = run("take_back_serving_ask", day=SUN, place="Sound", person="Kendra")
     assert out["failed"] and "just said yes" in out["result"] and "Nothing changed." in out["result"]
     assert [r["status"] for r in rows(church)] == ["yes"]
+
+
+# ─── On the team: add_to_serving_team (Kevin's seventh test call, 2026-11-30) ─────────────────────────────
+# "Put me on the greeter team for this Sunday." Chief could ask someone to serve and could not put anyone on
+# a team, so all it had was "isn't on Welcome. Add them to the team on Who serves when first".
+
+def trained(c, place_id):
+    return {r["contact_id"]: r["level"] for r in c["db"].t["serve_trained"] if r["position_id"] == place_id}
+
+
+def on_team(c, gid):
+    return {r["contact_id"] for r in c["db"].t["group_members"] if r["group_id"] == gid}
+
+
+def test_before_adding_the_ask_is_refused_and_offers_to_add(church):
+    out = run("ask_to_serve", day=SUN, place="Sound", person="Lee")
+    assert out["failed"] and "isn't on Production yet" in out["result"]
+    assert "I can add them to the team first" in out["result"] and "Nothing changed." in out["result"]
+    assert rows(church) == []
+
+
+def test_adding_puts_them_on_the_place_and_the_team_and_then_they_can_be_asked(church):
+    out = run("add_to_serving_team", place="Sound", person="Lee")
+    assert not out.get("failed"), out
+    assert out["result"].startswith("Added Lee Ford to Sound (Production), trained for it.")
+    assert "Nobody has been asked to serve" in out["result"] and out["label"] == "Added Lee: Sound"
+    assert trained(church, church["sound"]) == {KENDRA: "trained", JO: "trained", LEE: "trained"}, "nobody taken off"
+    assert LEE in on_team(church, PRODUCTION)
+    assert rows(church) == [], "adding asks nobody"
+    asked = run("ask_to_serve", day=SUN, place="Sound", person="Lee")
+    assert not asked.get("failed"), asked
+    assert [r["contact_id"] for r in rows(church)] == [LEE]
+
+
+def test_a_team_named_by_its_own_name_with_one_place(church):
+    out = run("add_to_serving_team", place="welcome", person="Kendra Lane")
+    assert not out.get("failed") and "to Doors (Welcome)" in out["result"]
+    assert trained(church, church["doors"])[KENDRA] == "trained"
+
+
+def test_a_team_with_two_places_asks_which(church):
+    out = run("add_to_serving_team", place="Production", person="Lee")
+    assert out["failed"] and "Production has Sound and Slides: say which place" in out["result"]
+    assert LEE not in trained(church, church["sound"])
+
+
+def test_learning_and_a_change_of_level(church):
+    out = run("add_to_serving_team", place="Sound", person="Lee", level="learning")
+    assert "still learning it" in out["result"] and trained(church, church["sound"])[LEE] == "learning"
+    out = run("add_to_serving_team", place="Sound", person="Lee")
+    assert out["result"] == "Lee Ford is now marked trained for it on Sound (Production)."
+    assert run("add_to_serving_team", place="Sound", person="Lee", level="expert")["failed"]
+
+
+def test_someone_already_there_changes_nothing(church):
+    before = list(church["db"].t["serve_trained"])
+    out = run("add_to_serving_team", place="Sound", person="Kendra")
+    assert not out.get("failed") and "is already on Sound (Production), trained. Nothing changed." in out["result"]
+    assert church["db"].t["serve_trained"] == before
+
+
+def test_a_name_the_church_does_not_have_or_that_names_two(church):
+    out = run("add_to_serving_team", place="Sound", person="Zed Nobody")
+    assert out["failed"] and "isn't among the church's people" in out["result"] and "Nothing changed." in out["result"]
+    church["db"].t["contacts"].append({"id": "c-lee-2", "business_id": BIZ, "name": "Lee Fordham", "birthdate": None})
+    out = run("add_to_serving_team", place="Sound", person="Lee")
+    assert out["failed"] and "could be Lee Ford and Lee Fordham: say the full name" in out["result"]
+    assert not run("add_to_serving_team", place="Sound", person="Lee Ford").get("failed"), "the exact name names one"
+    out = run("add_to_serving_team", place="Sound", person="Not Here")
+    assert out["failed"], "someone at another church is not this church's"
+
+
+def test_me_is_the_person_speaking(church, monkeypatch):
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, "") if uid == "u-owner" else (None, chief_text_me.NOT_KNOWN))
+    out = run("add_to_serving_team", place="Doors", person="me")
+    assert not out.get("failed") and "Lee Ford is already on Doors" in out["result"]
+    out = run("add_to_serving_team", place="Sound", person="me")
+    assert out["result"].startswith("Added Lee Ford to Sound (Production)")
+    church["who"]["uid"] = "u-mgr"
+    out = run("add_to_serving_team", place="Doors", person="me")
+    assert out["failed"] and "can't tell which of the church's people you are" in out["result"]
+
+
+def test_adding_is_the_pages_to_allow_never_chiefs(church):
+    church["who"]["uid"] = "u-mgr"          # serve_schedule: the Volunteers' teams, not Production
+    out = run("add_to_serving_team", place="Sound", person="Lee")
+    assert out["failed"] and "Nothing changed." in out["result"] and LEE not in trained(church, church["sound"])
+    assert "Lee Ford" not in out["result"], "the team's gate comes before anyone is looked up"
+    # On a team this login does schedule, finding a person by name is still the page's own finder's to allow
+    # (sunday_planning.find_people); here it refuses this login, and Chief adds nobody.
+    out = run("add_to_serving_team", place="Doors", person="Kendra")
+    assert out["failed"] and KENDRA not in trained(church, church["doors"])
+    church["who"]["uid"] = "u-care"          # schedules nothing
+    out = run("add_to_serving_team", place="Doors", person="Marcus")
+    assert out["failed"] and "Marcus" not in out["result"] and MARCUS not in trained(church, church["doors"])
+
+
+def test_adding_is_refused_unattended_switched_off_and_held_on_a_tainted_turn(church, monkeypatch):
+    assert run("add_to_serving_team", place="Sound", person="Lee", _unattended=True)["failed"]
+    church["taint"]["n"] = 1
+    out = run("add_to_serving_team", place="Sound", person="Lee")
+    assert out["failed"] and out.get("needs_confirmation")
+    church["taint"]["n"] = 0
+    monkeypatch.setenv("CHIEF_SERVING_SPOTS", "off")
+    assert run("add_to_serving_team", place="Sound", person="Lee")["result"] == f"Failed: {css.NOT_ON}"
+    assert LEE not in trained(church, church["sound"])
+
+
+def test_the_turn_is_taught_to_add_before_it_asks():
+    assert '"type":"add_to_serving_team"' in css.BLOCK and "add first, then ask" in css.BLOCK
+    assert "Adding asks nobody to serve" in css.BLOCK
+    assert "add_to_serving_team" in css.WRITES
+
+
+def test_me_on_an_ask_is_the_person_speaking_once_they_are_on_the_team(church, monkeypatch):
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    out = run("ask_to_serve", day=SUN, place="Sound", person="me")
+    assert out["failed"] and "Lee Ford isn't on Production yet. I can add you to the team first" in out["result"]
+    assert rows(church) == []
+    assert not run("add_to_serving_team", place="Sound", person="me").get("failed")
+    assert not run("ask_to_serve", day=SUN, place="Sound", person="me").get("failed")
+    assert [r["contact_id"] for r in rows(church)] == [LEE]
+
+
+def test_one_message_adds_then_asks_in_that_order(church, monkeypatch):
+    """"Put me on Sound this Sunday": the two tags of one reply, run in the order written, as a turn runs them."""
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    first = run("add_to_serving_team", place="Sound", person="me")
+    then = run("ask_to_serve", day=SUN, place="Sound", person="me")
+    assert not first.get("failed") and not then.get("failed")
+    assert then["result"].startswith("Asked Lee Ford to serve Sound (Production)")
+
+
+def test_two_held_actions_are_read_back_as_one_sentence_in_the_order_they_run():
+    import chief_hold_words
+    import chief_of_staff as cos
+    ask = (", I need your spoken go-ahead — nothing has run yet. Say \"go ahead\" or \"send it\" and I will do it.")
+    held = []
+    for action in ({"type": "add_to_serving_team", "place": "Greeters", "person": "me"},
+                   {"type": "ask_to_serve", "place": "Greeters", "person": "me", "day": "2026-12-06", "time": "10:30am"}):
+        what = chief_hold_words.says({}, action)
+        held.append({"type": action["type"], "failed": True, "needs_confirmation": True, "hold_plain": True,
+                     "hold_what": what, "hold_target": "", "hold_ask": ask, "label": f"Before I {what}{ask}",
+                     "result": "Failed: HELD FOR A SPOKEN YES"})
+    said = cos._deterministic_fallback_reply(held)
+    assert said == ("Before I add you to Greeters, and then ask you to serve on Greeters, Sunday, December 6 at "
+                    "10:30am, I need your spoken go-ahead — nothing has run yet. Say \"go ahead\" or \"send it\" and I "
+                    "will do it.")
+    assert said.count("I need your spoken go-ahead") == 1
