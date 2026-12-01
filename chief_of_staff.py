@@ -11546,6 +11546,16 @@ async def handle_send_sms(client, biz, action) -> Dict:
     if not message:
         return _fail("send_sms", "message body required")
 
+    # "TEXT ME" (chief_text_me): the person speaking, by their own record at the church. Chief never needs,
+    # sees or asks for their number. A scheduled one arrives already settled into that record (_to_me).
+    import chief_text_me
+    to_me = bool(action.get("_to_me"))
+    if chief_text_me.asked(action):
+        own_id, why_not = await asyncio.to_thread(chief_text_me.own_record, biz, _TURN_USER_ID.get() or "")
+        if not own_id:
+            return _fail("send_sms", why_not)
+        action, to_me = chief_text_me.to_record(action, own_id), True
+
     contact_id = (action.get("contact_id") or "").strip()
     contact_name = (action.get("contact_name") or action.get("name") or "").strip()
     phone_override = (action.get("to") or action.get("phone") or "").strip()
@@ -11601,11 +11611,16 @@ async def handle_send_sms(client, biz, action) -> Dict:
 
     contact_phone: Optional[str] = phone_override or None
     if contact_id and not contact_phone:
+        # "Text me" reads its record inside this church only: the record came from the church's own rule,
+        # and the number must be this church's to hold.
+        own = f"&business_id=eq.{biz['id']}" if to_me else ""
         rows = await _sb(client, "GET",
-            f"/contacts?id=eq.{contact_id}&select=id,name,phone&limit=1") or []
+            f"/contacts?id=eq.{contact_id}{own}&select=id,name,phone&limit=1") or []
         if rows:
             contact_phone = rows[0].get("phone")
             contact_name = contact_name or rows[0].get("name") or ""
+    if to_me and not (contact_phone or "").strip():
+        return _fail("send_sms", chief_text_me.NO_NUMBER)
 
     if resolved_missing:
         return _fail("send_sms",

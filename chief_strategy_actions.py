@@ -299,6 +299,16 @@ async def handle_schedule_action(client, biz, action) -> Dict:
                      "scheduled: make or change it now, and give it a start or end day instead")
     if itype not in _handlers():
         return _fail("schedule_action", f"unknown action '{itype}'")
+    if itype == "send_sms":
+        # A scheduled "text me" (chief_text_me) is settled NOW into the asker's own record: the run that
+        # sends it later has nobody signed in, so "me" would be nobody.
+        import chief_text_me
+        if chief_text_me.asked(inner):
+            from chief_of_staff import _TURN_USER_ID
+            own_id, why_not = await asyncio.to_thread(chief_text_me.own_record, biz, _TURN_USER_ID.get() or "")
+            if not own_id:
+                return _fail("schedule_action", f"{why_not} Nothing was scheduled.")
+            inner = chief_text_me.to_record(inner, own_id)
 
     run_at_raw = str(action.get("run_at") or "").strip()
     run_at: Optional[datetime] = None

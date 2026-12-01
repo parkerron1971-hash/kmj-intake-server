@@ -69,6 +69,7 @@ def tables():
         "checkin_stations": [{"id": "s1"}, {"id": "s2"}],
         "church_streams": [],
         "church_mailboxes": [{"id": "m1"}],
+        "sms_numbers": [{"status": "active"}],
     }
 
 
@@ -105,8 +106,9 @@ def test_the_sheet_says_what_the_churchs_own_records_say(world):
     assert 'Sunday ministries (worship): "Praise Team".' in text
     assert 'Classes: "School of Ministry".' in text
     assert 'Rooms and spaces (their names; not their bookings): "Fellowship Hall".' in text
-    assert ("Switched on: online giving is on; texting is approved; 2 kids check-in stations paired; "
-            "no stream relay set up; church email addresses are on.") in text
+    assert ("Switched on: online giving is on; texting works today: the church has its own number and a text you "
+            "send goes out from it (its own-name registration with the phone companies is approved); "
+            "2 kids check-in stations paired; no stream relay set up; church email addresses are on.") in text
     assert "Rooms you can't read yet" in text and "Order of service" in text
 
 
@@ -127,17 +129,68 @@ def test_online_giving_is_on_only_by_the_giving_pages_own_rule(world, settings, 
 
 
 @pytest.mark.parametrize("status,said", [
-    ("draft", "texting registration is started but not sent yet"),
-    ("failed", "texting registration needs changes before it can be sent again"),
-    ("brand_pending", "texting registration is with the phone companies"),
-    ("approved", "texting is approved"),
+    ("draft", "its own-name registration with the phone companies is started but not sent yet"),
+    ("failed", "its own-name registration with the phone companies needs changes before it can be sent again"),
+    ("brand_pending", "its own-name registration is with the phone companies"),
+    ("approved", "its own-name registration with the phone companies is approved"),
 ])
-def test_texting_is_said_where_it_really_stands(world, status, said):
+def test_the_registration_is_said_where_it_really_stands(world, status, said):
     world["texting"] = {"status": status}
     assert said in cf.text_for(BIZ)
     world["texting"] = None
     cf.forget()
-    assert "texting is not registered yet" in cf.text_for(BIZ)
+    assert "its own-name registration with the phone companies is not started" in cf.text_for(BIZ)
+
+
+def test_a_church_with_a_number_and_no_registration_is_told_texting_works(world):
+    """Kevin's seventh test call: the sheet said only "texting is not registered yet", and Chief told him it
+    could not send a text. The church had its own number and a month of delivered texts."""
+    world["texting"] = None
+    text = cf.text_for(BIZ)
+    assert ("texting works today: the church has its own number and a text you send goes out from it "
+            "(its own-name registration with the phone companies is not started; that registration is a separate "
+            "step and never the reason a text can't be sent)") in text
+    assert "not registered" not in text, "the words that read as 'texting is off'"
+
+
+@pytest.mark.parametrize("rows,said", [
+    ([], "the church has no texting number of its own yet"),
+    ([{"status": "provisioning"}], "the church's own texting number is being set up"),
+    ([{"status": "suspended"}], "the church's own texting number is paused"),
+    ([{"status": "releasing"}], "the church's own texting number is being given up"),
+    ([{"status": "releasing"}, {"status": "active"}], "texting works today"),
+])
+def test_the_number_is_said_as_it_stands(world, rows, said):
+    world["tables"]["sms_numbers"] = rows
+    text = cf.text_for(BIZ)
+    assert said in text
+    assert ("texting works today" in text) == (said == "texting works today")
+
+
+def test_an_approved_registration_is_not_called_harmless(world):
+    """Once a church texts under its own name, who it may text does change (sms_service: people who agreed
+    under that name). The sheet does not say the registration never stops a text there."""
+    assert "never the reason" not in cf.text_for(BIZ)
+
+
+def test_a_number_that_could_not_be_read_is_not_guessed(world):
+    world["fail"].add("sms_numbers")
+    world["texting"] = None
+    text = cf.text_for(BIZ)
+    assert "texting works today" not in text and "no texting number" not in text
+    assert ("its own-name registration with the phone companies is not started; that registration is a separate "
+            "step and never the reason a text can't be sent (whether a text sends today, sms_status says)") in text
+
+
+def test_the_registration_unread_still_says_the_number(world, monkeypatch):
+    import texting_registration as tr
+
+    def boom(bid):
+        raise RuntimeError("unread")
+    monkeypatch.setattr(tr, "registration", boom)
+    text = cf.text_for(BIZ)
+    assert "texting works today: the church has its own number and a text you send goes out from it;" in text
+    assert "registration" not in text.split("Switched on:")[1].split(".")[0]
 
 
 def test_a_name_that_reads_like_an_instruction_or_carries_tags_is_left_out(world):
@@ -156,7 +209,7 @@ def test_no_money_no_fund_and_no_persons_name(world):
     assert not re.search(r"\$\s?\d|\d+\.\d\d\b", text)
     tables_read = {p.split("?")[0].strip("/") for p in world["paths"]}
     assert tables_read == {"giving_services", "church_departments", "worship_ministries", "groups", "academy_programs",
-                           "church_spaces", "checkin_stations", "church_streams", "church_mailboxes"}
+                           "church_spaces", "checkin_stations", "church_streams", "church_mailboxes", "sms_numbers"}
     assert all("&limit=" in p and "business_id=eq." + BIZ["id"] in p for p in world["paths"])
     assert len(world["paths"]) == len(set(world["paths"])), "each table read once a build"
 
