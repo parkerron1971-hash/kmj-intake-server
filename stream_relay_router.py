@@ -673,7 +673,7 @@ def _hold_view(biz: str, row: Dict[str, Any], live: Optional[Dict[str, Any]]) ->
     available this is all "off" and nothing else is read."""
     import stream_hold
     out: Dict[str, Any] = {"available": False, "on": False, "checked_at": None, "service": None, "alert_on": None}
-    if not stream_hold.available(biz):
+    if not stream_hold.available(biz, row):
         return out
     out["available"] = True
     out["on"] = bool(row.get("hold_for_check"))
@@ -777,7 +777,7 @@ def stream_settings(body: SettingsIn, user: AuthedUser = Depends(require_user)):
         patch["sermon_drafts"] = body.sermon_drafts
     if body.hold_for_check is not None:
         import stream_hold
-        if not stream_hold.available(biz):
+        if not stream_hold.available(biz, row):
             raise HTTPException(409, "Holding your stream for a check isn't available for your church yet.")
         patch["hold_for_check"] = body.hold_for_check
     saved = sb_clients.sb_patch_as_service(f"/church_streams?business_id=eq.{_q(biz)}", patch)
@@ -1140,13 +1140,20 @@ def relay_verify(body: VerifyIn, x_relay_secret: Optional[str] = Header(default=
 def relay_destinations(row: Dict[str, Any], held: Optional[bool] = None) -> List[Dict[str, str]]:
     """Where the relay sends copies right now: nowhere while the church's
     stream is held for a check (stream_hold, M-14), so YouTube and Facebook
-    start only once it is on air. `held` when the caller already knows; a
-    503 when it can't be told (the relay then keeps what it has)."""
+    start only once it is on air. `held` when the caller already knows.
+
+    When it can't be told, the answer is NOWHERE, as a 200 (the cross-review's
+    M2). Only a church that holds can get here unread, and it loses nothing
+    by starting with no copies: the next heartbeat hands them over. A 503
+    would be worse than no answer: on a 503 the relay falls back to the
+    destinations it remembers, which are last Sunday's YouTube and Facebook,
+    and a standing YouTube stream is public on its first frame."""
     if held is None:
         import stream_hold
         held = stream_hold.church_holding(row)
         if held is None:
-            raise HTTPException(503, "read failed")
+            print("[stream_relay] hold unread: answering held, no copies", flush=True)
+            held = True
     return [] if held else destinations_for(row)
 
 
@@ -1205,11 +1212,20 @@ def relay_started(body: StartIn, x_relay_secret: Optional[str] = Header(default=
         # Held for a check (stream_hold, M-14): no live service, no alert and
         # no copies until someone presses Go live or today's service starts.
         import stream_hold
+        was_held = stream_hold.is_held(s)
         now_held = stream_hold.held_now(biz, row, s)
         if now_held is None:
-            raise HTTPException(503, "the hold didn't save")
+            # It should be held and that couldn't be saved or read. Answered
+            # as held, with no copies and nothing opened (M2): never a 503,
+            # which the relay reads as "the backend is down, use what you
+            # remember". The next heartbeat marks it.
+            print("[stream_relay] hold unsaved: answering held", flush=True)
+            now_held = True
         held = now_held
         if not held:
+            if was_held:
+                with _cache.lock:
+                    _cache.access.pop(sid, None)        # on air by itself: public now, not in ten seconds
             _ensure_live_service(biz, s)
     _beat(sid, body.recorded_s, body.bytes)
     return {

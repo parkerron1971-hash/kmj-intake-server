@@ -40,10 +40,19 @@ What is stored (supabase/APPLY-2026-11-30-stream-hold.sql):
     stream_sessions.on_air_at       when it went on air (null while held)
     stream_sessions.on_air_by       who pressed Go live (null: by itself)
 
-Fails closed. Once a stream is marked held, nothing here calls it public on
-a failed read: the watch page answers 503, the relay's heartbeat answers 503
-(it keeps what it has and asks again), and a stream that can't be marked
-held is not let through as public.
+Fails closed: a failed read HOLDS, it never releases (the cross-review's
+M1 and M2, 2026-11-30). Whether a church holds is read from its own row and
+nothing else, so no other read can let a holding church's stream out. When
+the hold's state can't be read or saved, the relay is answered "held, no
+destinations" (a 200, never a 503: on a 503 the relay falls back to the
+destinations it remembers from last Sunday). The watch page answers 503.
+
+A stream that COMES BACK is not a new check (M3). The relay opens a new
+stream when the switcher was gone ten minutes, on a split or on a handover.
+If this church was on air in the last REARRIVE_MIN minutes, the stream
+that arrives is on air at once: unless the team ended the stream on purpose
+since, or another service planned for today is still to come (then it is
+that service's check).
 
 Behind LIVE_FLOW = off | owner | on (default owner: the platform owner's own
 churches), M-14's one switch, read here on its own. Off, or before the
@@ -68,6 +77,9 @@ SERVICE_FLOOR_MIN = 60
 # ...plus this much, so a stream that starts late in it still goes on air.
 SERVICE_MARGIN_MIN = 15
 READY_RETRY_S = 300
+# A stream that arrives this soon after the church was on air has come back
+# (the relay's own grace is ten minutes), and is on air at once.
+REARRIVE_MIN = 30
 
 
 def _q(v: Any) -> str:
@@ -135,17 +147,28 @@ def forget_ready() -> None:
         _ready.update(yes=False, asked=0.0)
 
 
-def available(business_id: Any) -> bool:
-    """May this church turn the hold on at all?"""
-    return church_open(business_id) and ready()
+def available(business_id: Any, row: Optional[Dict[str, Any]] = None) -> bool:
+    """May this church turn the hold on at all? (The Live room's flow shows
+    where this is yes.) A church whose row already holds has it: the setting
+    could only be saved while it was available, and its column in the row
+    is the proof the SQL is applied. So a church in the middle of a held
+    stream never loses the room to one failed read."""
+    if mode() == "off":
+        return False
+    if row and row.get("hold_for_check"):
+        return True
+    if not church_open(business_id):
+        return False
+    return (row is not None and "hold_for_check" in row) or ready()
 
 
 def wants(row: Optional[Dict[str, Any]]) -> bool:
-    """Does this church hold its stream for a check? The setting is read
-    first, so a church without it costs nothing more than before."""
-    if not row or not row.get("hold_for_check"):
-        return False
-    return available(row.get("business_id"))
+    """Does this church hold its stream for a check? Decided from its own
+    row and the switch, with NO other read: hold_for_check can only be true
+    if it was set while the hold was available, and the column being in the
+    row is the proof the SQL is applied. An owner read or a column probe
+    that fails must never let a holding church's stream out (M1)."""
+    return bool(row) and bool(row.get("hold_for_check")) and mode() != "off"
 
 
 # ── a session's own state ────────────────────────────────────────────
@@ -154,8 +177,10 @@ def wants(row: Optional[Dict[str, Any]]) -> bool:
 def state(session_id: str) -> Optional[Dict[str, Any]]:
     """{id, status, held, on_air_at, live_session_id} for one session, {}
     when there is none, None when the read failed."""
-    rows = sb_clients.sb_get_as_service(
-        f"/stream_sessions?id=eq.{_q(session_id)}&select=id,status,held,on_air_at,live_session_id&limit=1")
+    # select=*: the same read works before the hold's columns exist (nothing
+    # is held then), so no column probe stands between a held stream and
+    # the answer.
+    rows = sb_clients.sb_get_as_service(f"/stream_sessions?id=eq.{_q(session_id)}&select=*&limit=1")
     if not isinstance(rows, list):
         return None
     return rows[0] if rows else {}
@@ -168,9 +193,9 @@ def is_held(s: Optional[Dict[str, Any]]) -> bool:
 
 def session_held(session_id: str) -> Optional[bool]:
     """Is this stream being held right now? False before the columns exist
-    (nothing was ever held). None when it can't be told: the caller must not
-    treat that as public."""
-    if not ready():
+    (nothing was ever held) and with the switch off. None when it can't be
+    told: the caller must not treat that as public."""
+    if mode() == "off":
         return False
     s = state(session_id)
     if s is None:
@@ -192,7 +217,7 @@ def church_holding(row: Optional[Dict[str, Any]]) -> Optional[bool]:
         return False
     rows = sb_clients.sb_get_as_service(
         f"/stream_sessions?business_id=eq.{_q(row['business_id'])}&status=eq.live"
-        "&select=id,held,on_air_at&limit=1")
+        "&select=id,held,on_air_at&order=started_at.desc&limit=1")     # the newest, if a stale one isn't swept yet
     if not isinstance(rows, list):
         return None
     return not rows or is_held(rows[0])
@@ -257,6 +282,43 @@ def due(business_id: str, now: Optional[datetime] = None) -> bool:
     return bool(svc) and bool(svc.get("due"))
 
 
+def came_back(business_id: str, row: Dict[str, Any], session_id: str,
+              now: Optional[datetime] = None) -> Optional[bool]:
+    """Is the stream arriving now one that came back, not a new check (M3)?
+    Yes when this church was ON AIR within the last REARRIVE_MIN minutes
+    (a stream that went on air, or one that was never held), the team has
+    not ended the stream on purpose since, and no other service planned for
+    today is still to come. None when it can't be told: the stream stays
+    held, and the next heartbeat asks again."""
+    now = now or now_utc()
+    since = now - timedelta(minutes=REARRIVE_MIN)
+    rows = sb_clients.sb_get_as_service(
+        f"/stream_sessions?business_id=eq.{_q(business_id)}&status=eq.ended&id=neq.{_q(session_id)}"
+        f"&ended_at=gte.{_q(since.isoformat())}&select=id,held,on_air_at,started_at,ended_at"
+        "&order=ended_at.desc&limit=5")
+    if not isinstance(rows, list):
+        return None
+    aired = [r for r in rows if r.get("on_air_at") or not r.get("held")]     # a check that stayed held was never on air
+    if not aired:
+        return False
+    # End stream (stream_end, its own PR) stamps closed_at: the team said the
+    # service is over, so what arrives next is a new check.
+    ended_on_purpose = _ts(row.get("closed_at"))
+    first_start = min((t for t in (_ts(r.get("started_at")) for r in aired) if t), default=None)
+    if ended_on_purpose and first_start and ended_on_purpose >= first_start:
+        return False
+    try:
+        import stream_relay_router as sr
+        svc = today(business_id, sr._church_tz(business_id), now)
+    except Exception:  # noqa: BLE001: the church's clock couldn't be read
+        return None
+    if svc is None:
+        return None
+    if svc and not svc.get("due"):
+        return False                # another service is still to come today: this is its check
+    return True
+
+
 def alert_on(business_id: str) -> Optional[bool]:
     """Will members be told when this church goes on air? The church's own
     "Live now" switch (member_push.church_kinds; each member still chooses
@@ -314,11 +376,15 @@ def held_now(business_id: str, row: Dict[str, Any], s: Dict[str, Any],
     False: public, as always. True: held. None: it should be held but that
     couldn't be saved or read, so the caller answers 503 and nothing opens."""
     held, aired = bool(s.get("held")), bool(s.get("on_air_at"))
-    if aired:
+    if aired or mode() == "off":
         return False
     if not held:
         if s.get("live_session_id") or not wants(row):
             return False            # already public, or this church doesn't hold
+        # A stream that came back mid-service is on air at once (M3). When
+        # that can't be told it is held, and asked again below every minute.
+        if came_back(business_id, row, str(s["id"]), now) is True:
+            return False
         if not mark_held(str(s["id"])):
             cur = state(str(s["id"]))
             if cur is None:
@@ -327,6 +393,13 @@ def held_now(business_id: str, row: Dict[str, Any], s: Dict[str, Any],
                 # Made public (or put on air) by another request in between.
                 return False if cur.get("live_session_id") or cur.get("on_air_at") else None
         s["held"] = True
+    elif came_back(business_id, row, str(s["id"]), now) is True:
+        # Held a minute ago only because that couldn't be read then.
+        done = air(str(s["id"]), None, now)
+        if done is None:
+            return True
+        s["on_air_at"] = (now or now_utc()).isoformat()
+        return False
     if due(business_id, now):
         done = air(str(s["id"]), None, now)
         if done is None:

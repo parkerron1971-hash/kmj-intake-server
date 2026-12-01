@@ -82,7 +82,7 @@ Frontend (`solutionist-studio`):
   manager's signed link; anything else 404s.
 - A stream key is shown once; store only its hash.
 - A held stream (`stream_sessions.held`, no `on_air_at`) is never public on a guess: the watch page and the
-  relay's two calls answer 503 when the hold can't be read, and a stream that can't be marked held isn't let out.
+  relay's two calls answer "held, no destinations" in a 200 when the hold can't be read or saved (never a 503: on a 503 the relay sends the destinations it remembers), whether a church holds is read from its own row alone, and a stream that comes back within 30 minutes of being on air is on air at once unless the team pressed End or another service is still to come today.
 - Never pull video from YouTube (its rules, datacenter blocks, rights): sermons
   on YouTube get the download-then-upload steps.
 - Class messages reach the LiveKit room from the backend only (`send_data`),

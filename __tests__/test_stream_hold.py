@@ -143,7 +143,7 @@ def test_owner_mode_is_the_platform_owners_churches_only(db, ready, monkeypatch)
 def test_before_the_columns_exist_nothing_is_held(db, ready, monkeypatch):
     c = _app()
     full = _key(c)
-    db.t["church_streams"][0]["hold_for_check"] = True
+    db.t["church_streams"][0].pop("hold_for_check", None)          # the SQL isn't applied: the row has no such column
     real = db.get
 
     def no_columns(path):
@@ -154,6 +154,61 @@ def test_before_the_columns_exist_nothing_is_held(db, ready, monkeypatch):
     assert _start(c, full).json()["held"] is False
     assert len(db.t["live_sessions"]) == 1
     assert c.patch("/stream-relay/settings", json={"business_id": BIZ, "hold_for_check": True}).status_code == 409
+
+
+# ─── a failed read holds, it never releases (the cross-review's M1) ──
+
+
+def test_a_failed_owner_read_never_lets_a_holding_churchs_stream_out(db, ready, monkeypatch):
+    """LIVE_FLOW=owner is how this ships. member_asks.platform_church answers
+    False when its read fails, and that must not read as "this church
+    doesn't hold"."""
+    import member_asks
+    monkeypatch.setenv("LIVE_FLOW", "owner")
+    monkeypatch.setattr(member_asks, "platform_church", lambda biz: True)
+    c = _app()
+    full = _key(c)
+    _with_youtube(c)
+    _hold(c)
+    monkeypatch.setattr(member_asks, "platform_church", lambda biz: False)      # the read failed
+    assert _verify(c, full).json()["destinations"] == []
+    r = _start(c, full).json()
+    assert r["held"] is True and r["destinations"] == []
+    assert db.t["live_sessions"] == [] and not db.t.get("told")
+    # and the team keeps its room: the church's own row says it holds
+    hold = c.get("/stream-relay", params={"business_id": BIZ}).json()
+    assert hold["hold"]["available"] is True and hold["live"]["held"] is True
+    # it can still be turned off, and stays as it was while this stream is held
+    assert _hold(c, False)["hold_for_check"] is False
+
+
+def test_a_failed_column_probe_never_lets_a_holding_churchs_stream_out(db, ready, monkeypatch):
+    """A probe that fails is kept as "no" for five minutes. For those five
+    minutes after a restart every holding church still holds."""
+    c = _app()
+    full = _key(c)
+    _with_youtube(c)
+    _hold(c)
+    sh.forget_ready()
+    real = db.get
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda path: None if "limit=1" in path and "select=id,held" in path.replace("business_id,", "id,") else real(path))
+    monkeypatch.setattr(sh, "ready", lambda: False)
+    assert _verify(c, full).json()["destinations"] == []
+    r = _start(c, full).json()
+    assert r["held"] is True and r["destinations"] == [] and db.t["live_sessions"] == []
+
+
+def test_whether_a_church_holds_is_read_from_its_own_row_alone(db, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: calls.append(path))
+    monkeypatch.setenv("LIVE_FLOW", "owner")
+    assert sh.wants({"business_id": BIZ, "hold_for_check": True}) is True
+    assert sh.wants({"business_id": BIZ, "hold_for_check": False}) is False
+    assert sh.wants({"business_id": BIZ}) is False and sh.wants({}) is False and sh.wants(None) is False
+    monkeypatch.setenv("LIVE_FLOW", "off")
+    assert sh.wants({"business_id": BIZ, "hold_for_check": True}) is False
+    assert calls == []                                              # no read can fail, because there is none
 
 
 # ─── held ────────────────────────────────────────────────────────────
@@ -340,11 +395,16 @@ def test_a_stream_that_cannot_be_marked_held_is_not_let_out(db, ready):
     _with_youtube(c)
     _hold(c)
     db.fail[("PATCH", "stream_sessions")] = 1
-    db.fail[("GET", "stream_sessions")] = 1
-    assert _start(c, full).status_code == 503                      # the relay keeps what it has and asks again
+    db.fail[("GET", "stream_sessions")] = 2                        # was it on air a moment ago, and its own state
+    # Answered as held, in a 200 (M2). A 503 here reads to the relay as "the
+    # backend is down", and it then sends last Sunday's destinations.
+    first = _start(c, full)
+    assert first.status_code == 200 and first.json()["held"] is True and first.json()["destinations"] == []
     assert db.t["live_sessions"] == [] and not db.t.get("told")
+    assert _session(db)["held"] is False                           # not marked yet...
     r = _start(c, full).json()
     assert r["held"] is True and r["destinations"] == []
+    assert _session(db)["held"] is True                            # ...the next heartbeat marks it
 
 
 def test_the_relay_is_told_nothing_when_the_hold_cannot_be_read(db, ready):
@@ -353,7 +413,18 @@ def test_the_relay_is_told_nothing_when_the_hold_cannot_be_read(db, ready):
     _with_youtube(c)
     _hold(c)
     db.fail[("GET", "stream_sessions")] = 1
-    assert _verify(c, full).status_code == 503                     # never "send it to YouTube" on a guess
+    r = _verify(c, full)
+    # 200 with nowhere to send (M2): never a 503, and never YouTube on a guess.
+    assert r.status_code == 200 and r.json()["destinations"] == []
+    assert [d["name"] for d in _verify(c, full).json()["destinations"]] == []    # still held: nothing is on air
+
+
+def test_a_church_that_does_not_hold_is_never_answered_as_held_on_a_failed_read(db, ready):
+    c = _app()
+    full = _key(c)
+    _with_youtube(c)
+    db.fail[("GET", "stream_sessions")] = 1
+    assert [d["name"] for d in _verify(c, full).json()["destinations"]] == ["youtube"]
 
 
 def test_a_held_stream_is_never_public_on_a_failed_read(db, ready, monkeypatch):
@@ -486,3 +557,125 @@ def test_whats_new_can_wait_on_the_live_flow_switch(monkeypatch):
     for raw, want in (("on", "on"), ("owner", "owner"), ("off", "off")):
         monkeypatch.setenv("LIVE_FLOW", raw)
         assert platform_updates.switch_mode("live_flow") == want
+
+
+# ─── a stream that comes back is not a new check (the cross-review's M3) ──
+
+
+def _on_air_then_over(db, c, full, monkeypatch, *, ended, run=RUN_A):
+    """A service that went on air at 11:02 and whose stream ended at `ended`."""
+    _plan(db, SUNDAY_11, minutes=65)                               # its window closes at 12:20
+    _clock(monkeypatch, SUNDAY_11 + timedelta(minutes=2))
+    assert _start(c, full, run=run).json()["held"] is False        # a late On Air is live at once
+    s = _session(db)
+    assert _end(c, s["id"]).status_code == 200
+    s.update(started_at=(SUNDAY_11 + timedelta(minutes=2)).astimezone(timezone.utc).isoformat(),
+             ended_at=ended.astimezone(timezone.utc).isoformat())
+    return s
+
+
+def test_a_stream_that_comes_back_after_the_plans_window_is_on_air_at_once(db, ready, monkeypatch):
+    """The review's probe: plan at 11:00 for 65 minutes, on air at 11:02, the
+    sermon runs long, the internet drops for eleven minutes and the relay
+    opens a new stream at 12:25. It must not be held: the room would be shut
+    and YouTube stopped for the rest of the service."""
+    c = _app()
+    full = _key(c)
+    _with_youtube(c)
+    _hold(c)
+    back = SUNDAY_11 + timedelta(minutes=85)
+    _on_air_then_over(db, c, full, monkeypatch, ended=back - timedelta(minutes=1))
+    _clock(monkeypatch, back)
+    r = _start(c, full, run=RUN_B).json()
+    assert r["held"] is False and [d["name"] for d in r["destinations"]] == ["youtube"]
+    assert _session(db)["held"] is False and len([x for x in db.t["live_sessions"] if x["status"] == "live"]) == 1
+
+
+def test_a_check_after_a_check_is_still_a_check(db, ready, monkeypatch):
+    c = _app()
+    full = _key(c)
+    _hold(c)
+    _clock(monkeypatch, SUNDAY_11 - timedelta(days=1))
+    assert _start(c, full).json()["held"] is True
+    first = _session(db)
+    _end(c, first["id"])
+    first.update(ended_at=(SUNDAY_11 - timedelta(days=1)).astimezone(timezone.utc).isoformat())
+    _clock(monkeypatch, SUNDAY_11 - timedelta(days=1) + timedelta(minutes=5))
+    assert _start(c, full, run=RUN_B).json()["held"] is True       # the first was held to its end: nothing was on air
+    assert db.t["live_sessions"] == []
+
+
+def test_long_after_the_service_a_stream_is_a_new_check(db, ready, monkeypatch):
+    c = _app()
+    full = _key(c)
+    _hold(c)
+    over = SUNDAY_11 + timedelta(minutes=80)
+    _on_air_then_over(db, c, full, monkeypatch, ended=over)
+    _clock(monkeypatch, over + timedelta(minutes=sh.REARRIVE_MIN + 1))
+    assert _start(c, full, run=RUN_B).json()["held"] is True
+
+
+def test_with_another_service_still_to_come_it_is_that_services_check(db, ready, monkeypatch):
+    """Two services. The 9:00 ends at 10:20 and the 11:00's stream arrives
+    at 10:40 for its check: held, though the church was on air 20 minutes ago."""
+    c = _app()
+    full = _key(c)
+    _hold(c)
+    nine = SUNDAY_11 - timedelta(hours=2)
+    _plan(db, nine, minutes=65)
+    _clock(monkeypatch, nine + timedelta(minutes=2))
+    assert _start(c, full).json()["held"] is False
+    s = _session(db)
+    _end(c, s["id"])
+    s.update(started_at=(nine + timedelta(minutes=2)).astimezone(timezone.utc).isoformat(),
+             ended_at=(nine + timedelta(minutes=80)).astimezone(timezone.utc).isoformat())
+    _plan(db, SUNDAY_11, minutes=65)
+    _clock(monkeypatch, SUNDAY_11 - timedelta(minutes=20))
+    assert _start(c, full, run=RUN_B).json()["held"] is True
+    _clock(monkeypatch, SUNDAY_11 + timedelta(seconds=30))
+    assert _start(c, full, run=RUN_B).json()["held"] is False      # and it goes on air by itself at 11:00
+
+
+def test_after_the_team_ended_the_stream_on_purpose_the_next_one_is_a_check(db, ready, monkeypatch):
+    """End stream (its own PR) stamps church_streams.closed_at. A stream that
+    arrives after that is not one that came back."""
+    c = _app()
+    full = _key(c)
+    _hold(c)
+    over = SUNDAY_11 + timedelta(minutes=85)
+    _on_air_then_over(db, c, full, monkeypatch, ended=over)
+    db.t["church_streams"][0]["closed_at"] = over.astimezone(timezone.utc).isoformat()
+    _clock(monkeypatch, over + timedelta(minutes=6))
+    assert _start(c, full, run=RUN_B).json()["held"] is True
+
+
+def test_when_it_cannot_be_told_whether_it_came_back_it_is_held_and_asked_again(db, ready, monkeypatch):
+    c = _app()
+    full = _key(c)
+    _with_youtube(c)
+    _hold(c)
+    back = SUNDAY_11 + timedelta(minutes=85)
+    _on_air_then_over(db, c, full, monkeypatch, ended=back - timedelta(minutes=1))
+    _clock(monkeypatch, back)
+    db.fail[("GET", "stream_sessions")] = 1                        # "was it on air a moment ago?" fails
+    r = _start(c, full, run=RUN_B).json()
+    assert r["held"] is True and r["destinations"] == []           # a failed read holds
+    r = _start(c, full, run=RUN_B).json()
+    assert r["held"] is False and [d["name"] for d in r["destinations"]] == ["youtube"]    # the next heartbeat puts it back on air
+    assert _session(db)["on_air_at"]
+
+
+def test_a_stream_that_goes_on_air_by_itself_is_public_at_once(db, ready, monkeypatch):
+    c = _app()
+    full = _key(c)
+    _hold(c)
+    _plan(db, SUNDAY_11)
+    _clock(monkeypatch, SUNDAY_11 - timedelta(minutes=10))
+    assert _start(c, full).json()["held"] is True
+    sid = _session(db)["id"]
+    with sr._cache.lock:
+        sr._cache.access[sid] = (10 ** 12, {"public": False})       # what a member's player was told a moment ago
+    _clock(monkeypatch, SUNDAY_11 + timedelta(seconds=5))
+    assert _start(c, full).json()["held"] is False
+    assert sid not in sr._cache.access
+
