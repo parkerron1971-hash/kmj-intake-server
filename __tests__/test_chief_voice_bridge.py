@@ -179,3 +179,75 @@ def test_sse_preview_main_and_final_are_one_ordered_answer(monkeypatch, repeat):
         assert spoken == rest[-1]['payload']['response']
         assert spoken == FACT + 'I can help with that. Here is the remaining detail.'
     asyncio.run(run())
+
+
+# ─── Kevin's eighth test call, 2026-12-01: the preview said "I can't send texts from here" ───────────────
+# He asked for a text. The turn scored as a lookup, so the small model previewed it from the records and
+# said Chief can't text, 26 seconds before the answer's own model sent the text.
+
+CALL_8 = ("I can't send texts from here, and I don't see a staff meeting in the records, so I can't confirm "
+          "the date or time. ")
+ASK = "Do me a favor, text me a reminder that the staff meeting is on Tuesday at 10."
+
+
+def _preview_says(monkeypatch, written, message="Did Maria pay?"):
+    async def run():
+        async def stream(*args, **kwargs):
+            for piece in written:
+                yield piece
+        monkeypatch.setattr(fast, 'stream_text', stream)
+        b, out = bridge()
+        b.start(message, EVIDENCE)
+        await asyncio.gather(b._task, return_exceptions=True)
+        return [piece[len(P):] for piece in out]
+    return asyncio.run(run())
+
+
+def test_the_record_prover_alone_lets_call_eights_sentence_through():
+    """Why a rule is needed: the sentence states no fact a record could contradict."""
+    ok, _ = truth.stream_prover(EVIDENCE).prove(CALL_8.strip())
+    assert ok
+
+
+def test_a_preview_sentence_about_chief_itself_is_never_said(monkeypatch):
+    assert _preview_says(monkeypatch, [CALL_8]) == []
+    assert _preview_says(monkeypatch, ["I don't have a greeter team or Sunday schedule in the records I can see, "
+                                       "so I can't confirm a spot for you. "]) == []
+
+
+def test_it_ends_the_preview_so_nothing_built_on_it_is_said(monkeypatch):
+    assert _preview_says(monkeypatch, [FACT, "I can't see who else owes. ", FACT.replace("still owes", "owes")]) == [FACT]
+
+
+def test_a_sentence_about_a_record_is_still_said(monkeypatch):
+    assert _preview_says(monkeypatch, [FACT]) == [FACT]
+
+
+@pytest.mark.parametrize("sentence,about", [
+    (CALL_8, True), ("I'll check that for you.", True), ("I've found two.", True),
+    ("Maria Lopez still owes $400 on INV-2026-031.", False), ("Iris Vale is on Sound.", False),
+    ("It is at 10:30 AM.", False), ("Invoice INV-2026-031 is open.", False),
+])
+def test_what_counts_as_speaking_of_itself(sentence, about):
+    import chief_voice_bridge
+    assert chief_voice_bridge.about_itself(sentence) is about
+
+
+def test_a_request_for_work_is_never_previewed(monkeypatch):
+    import chief_headline as hl
+    import model_router as mr
+    monkeypatch.setattr(hl, "enabled", lambda: True)
+    # The router scored call 8's ask as a lookup that needs records and no action. Held to that here.
+    scored = type("C", (), {"needs_records": True, "needs_action": False, "kind": next(iter(hl._KINDS))})()
+    monkeypatch.setattr(mr, "score", lambda message, prior="": scored)
+    monkeypatch.setattr(mr, "is_question", lambda message: True)
+    asks = (ASK, "Can you put me on the greeter team for this Sunday?", "Send it to Dana.", "Go ahead.")
+    for message in asks:
+        assert not hl.eligible(message, "", lane="voice", is_greeting=False, is_coach_mode=False), message
+    for message in ("Who's serving this Sunday?", "When is the Sunday after this one?", "Did Maria pay?"):
+        assert hl.eligible(message, "", lane="voice", is_greeting=False, is_coach_mode=False), message
+
+
+def test_the_preview_model_is_told_never_to_speak_of_itself():
+    import chief_voice_bridge
+    assert "Never speak of yourself" in chief_voice_bridge.SYSTEM
