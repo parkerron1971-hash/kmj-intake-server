@@ -16,7 +16,7 @@ three rounds). The output holds the business's own records: keep it private, nev
 
 A candidate file defines VOICE_DELIVERY_BLOCK_FLOW and/or CUES_BLOCK to try in place of this tree's. It may
 also define church_facts_edit(text) -> text, to try other words on the church's fact sheet (or put back the
-words a past call ran with).
+words a past call ran with), and CASES, its own turns to run: {"J": (history, what is said)}.
 """
 import asyncio
 import importlib.util
@@ -52,6 +52,7 @@ if len(sys.argv) > 4:
     cues_block = getattr(cand, "CUES_BLOCK", cues_block)
     facts_edit = getattr(cand, "church_facts_edit", None)
 else:
+    cand = None
     facts_edit = None
 
 # An earlier answer on the same call that already raised a caution, so a later turn can be checked for
@@ -71,6 +72,8 @@ CASES = {
     "H": ([], "Can you do me a favor? Text me a reminder that the staff meeting is Tuesday at 10."),
     "I": ([], "Put me on the greeters team for this Sunday."),
 }
+if cand is not None:
+    CASES.update(getattr(cand, "CASES", {}))     # a candidate's own cases: {"J": (history, what is said)}
 events = []
 T0 = [0.0]
 _real_exec = loop.execute_tool_use
