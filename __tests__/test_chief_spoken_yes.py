@@ -40,28 +40,39 @@ def _world(monkeypatch):
     monkeypatch.setattr(group_gatherings, "zone", lambda biz: ZoneInfo("America/New_York"))
     monkeypatch.setattr(inbound_hold, "flagged_recipient", lambda biz, action: None)
     monkeypatch.delenv("CHIEF_SPOKEN_YES_MIN_CONFIDENCE", raising=False)
+    import chief_call_turns
     chief_holds.clear()
+    yes._SEEN.clear()
+    chief_call_turns._LIVE.clear()
     cos._UNTRUSTED_TAINT.set(0)
     yield
     chief_holds.clear()
+    yes._SEEN.clear()
+    chief_call_turns._LIVE.clear()
 
 
 def _read_back(kind: str = "spoken", at: float = T0) -> None:
-    """A turn whose reply read TEXT back and held it."""
+    """A turn whose reply read TEXT back and held it, written and said."""
     chief_holds.turn_began(USER, BIZ["id"])
     chief_holds.remember(USER, BIZ["id"], TEXT["type"], dict(TEXT), now=at, spoken=kind == "spoken")
+    chief_holds.turn_ended(USER, BIZ["id"])
 
 
-def _say(words: str, gap: float = 10, confidence=None, voice: bool = True):
-    return yes.turn_begins(USER, BIZ["id"], words, voice=voice, confidence=confidence, now=T0 + gap)
+def _say(words: str, gap: float = 10, confidence=None, voice: bool = True, **kw):
+    said = yes.turn_begins(USER, BIZ["id"], words, voice=voice, confidence=confidence, now=T0 + gap, **kw)
+    chief_holds.turn_ended(USER, BIZ["id"])
+    return said
 
 
 # ── rule 2 and 3: the grammar ────────────────────────────────────────
 
-@pytest.mark.parametrize("said", ["yes", "Yes.", "Yeah.", "yep", "Yup!", "Sure.", "OK.", "Okay, yes.",
-                                  "Yes please.", "Do it.", "Go ahead.", "Go ahead. Go ahead.", "Send it.",
-                                  "Yes, send it.", "Go ahead and send it out.", "Yeah, yeah.", "Sounds good.",
-                                  "Absolutely.", "That's right.", "Oh, yes."])
+@pytest.mark.parametrize("said", ["yes", "Yes.", "Yeah.", "yep", "Yup!", "Sure.", "Okay, yes.", "OK, go ahead.",
+                                  "Yes please.", "Yes, please do.", "Do it.", "Go ahead.", "Go ahead. Go ahead.",
+                                  "Send it.", "Yes, send it.", "Go ahead and send it out.", "Yeah, yeah.",
+                                  "Absolutely.", "That's right.", "Thats right.", "Oh, yes.", "Yes, thank you.",
+                                  "Yes sir.", "Yes, ma'am.", "All right, go ahead.", "Let's do it.", "Yea.",
+                                  "Sounds good, send it.", "Perfect, go ahead.", "Great, send it.",
+                                  "Okay great, go ahead.", "Yes, that's fine.", "Yes — send it."])
 def test_a_plain_yes(said):
     assert yes.plain_yes(said), said
 
@@ -70,6 +81,9 @@ def test_a_plain_yes(said):
                                   "Yes um", "yes...", "No.", "Not yet.", "No, don't send it.", "please",
                                   "Send it to Mary instead.", "Go ahead and cancel it.", "Yes, tomorrow.",
                                   "全部。全部。", "Nobody uses this one but me.", "yesterday",
+                                  # On a call these usually start a longer sentence a pause split in two.
+                                  "OK.", "Okay.", "Alright.", "Sounds good.", "Thank you.", "Mm-hmm.", "Uh-huh.",
+                                  "Okay, wait.", "Absolutely not.", "Yes and no.",
                                   "Yeah, I told her that already, it's fine, whatever she wants."])
 def test_more_than_a_plain_yes_is_not_one(said):
     assert not yes.plain_yes(said), said
@@ -150,42 +164,236 @@ def test_every_turn_is_counted_before_any_reply_path():
 
 # ── through the gate ─────────────────────────────────────────────────
 
-def _gate(action, said):
+def _gate(action, said, scope=None, ran=None):
+    """One action through the gate. `scope`: the turn's own dict, shared by the actions of one turn (a go-ahead
+    that released a hold is a yes to that only). `ran`: a list that gets the action as the gate left it (a
+    go-ahead runs what was read back, however the model wrote it)."""
+    mine = dict(action)
     tokens = [(cos._TURN_IS_VOICE, cos._TURN_IS_VOICE.set(True)),
               (cos._TURN_CONFIRMED, cos._TURN_CONFIRMED.set(said)),
               (cos._TURN_GO_AHEAD, cos._TURN_GO_AHEAD.set(said)),
-              (turn_scope, turn_scope.set({"user_id": USER, "words": ""}))]
+              (turn_scope, turn_scope.set(scope if scope is not None else {"user_id": USER, "words": ""}))]
     try:
-        return asyncio.run(cos._gate_class_c(None, BIZ, action["type"], dict(action), 0))
+        out = asyncio.run(cos._gate_class_c(None, BIZ, mine["type"], mine, 0))
+        if ran is not None:
+            ran.append(mine)
+        return out
     finally:
         for var, tok in reversed(tokens):
             var.reset(tok)
 
 
+def _turn(words=None, **kw):
+    """One call turn: counted and judged (chief_spoken_yes), or a read-back turn when words is None."""
+    if words is None:
+        chief_holds.turn_began(USER, BIZ["id"])
+        chief_holds.set_release_scope("last")
+        return False
+    said, _ = yes.turn_begins(USER, BIZ["id"], words, voice=True, **kw)
+    return said
+
+
+def _end():
+    chief_holds.turn_ended(USER, BIZ["id"])
+
+
 def test_the_call_reads_it_back_then_a_plain_yes_runs_it():
-    chief_holds.turn_began(USER, BIZ["id"])
+    _turn()
     verdict, res = _gate(TEXT, False)
+    _end()
     assert verdict == "handled" and res["needs_confirmation"]
     assert res["label"] == ("I'm ready to text Pat Reed “See you Sunday at 10.” Nothing has run yet. "
                             "Want me to send it?")
-    said, _ = yes.turn_begins(USER, BIZ["id"], "Yeah.", voice=True, confidence=0.9)
+    said = _turn("Yeah.", confidence=0.9)
     assert said is True
     verdict, _ = _gate(TEXT, said)
     assert verdict == "execute"
 
 
 def test_yes_but_a_change_runs_nothing_and_is_read_back_again():
-    chief_holds.turn_began(USER, BIZ["id"])
+    _turn()
     _gate(TEXT, False)
-    said, _ = yes.turn_begins(USER, BIZ["id"], "Yes, but say 9 instead.", voice=True)
+    _end()
+    said = _turn("Yes, but say 9 instead.")
     assert said is False
     changed = dict(TEXT, message="See you Sunday at 9.")
     verdict, res = _gate(changed, said)
+    _end()
     assert verdict == "handled" and res["label"].endswith("Want me to send it?")
-    said, _ = yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True)
+    said = _turn("Yes.")
     assert said is True
     verdict, _ = _gate(changed, said)
     assert verdict == "execute"
+
+
+def test_a_yes_to_the_changed_text_never_runs_the_one_it_replaced():
+    """The review's probe A: "See you Sunday at 10" read back, "Yes, but say 9 instead", the 9 version read
+    back, "Yes." Only the 9 version is waiting, and only it can run, however the model writes it again."""
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    _turn("Yes, but say 9 instead.")
+    nine = dict(TEXT, message="See you Sunday at 9.")
+    _gate(nine, False)
+    _end()
+    assert _turn("Yes.") is True
+    assert [h["action"]["message"] for h in chief_holds.waiting(USER, BIZ["id"], last_read_back=True)] == \
+        ["See you Sunday at 9."]
+    turn, ran = {"user_id": USER, "words": "Yes."}, []
+    verdict, _ = _gate(dict(TEXT, message="See you Sunday at 9!"), True, turn, ran)  # written a little differently
+    assert verdict == "execute" and ran[-1]["message"] == "See you Sunday at 9.", "what was read back runs"
+    verdict, res = _gate(TEXT, True, turn)                                          # and the 10 one, written too
+    assert verdict == "handled" and res["needs_confirmation"], "the 10 one is read back, never run"
+
+
+def test_a_yes_runs_the_changed_text_even_when_the_model_writes_the_old_one():
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    _turn("Yes, but say 9 instead.")
+    _gate(dict(TEXT, message="See you Sunday at 9."), False)
+    _end()
+    assert _turn("Yes.") is True
+    ran = []
+    assert _gate(TEXT, True, ran=ran)[0] == "execute"
+    assert ran[-1]["message"] == "See you Sunday at 9.", "the 10 one, written again, runs as the 9 he said yes to"
+
+
+def test_a_yes_to_mary_never_sends_pats_text_he_said_no_to():
+    """The review's probe B: Pat read back, "No, don't.", Mary asked for and read back, "Yes."."""
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    _turn("No, don't.")
+    _end()
+    _turn("Text Mary I'm running late.")
+    mary = {"type": "send_sms", "contact_name": "Mary Cole", "message": "I'm running late."}
+    _gate(mary, False)
+    _end()
+    assert _turn("Yes.") is True
+    assert [h["action"]["contact_name"] for h in chief_holds.waiting(USER, BIZ["id"], last_read_back=True)] == \
+        ["Mary Cole"]
+    turn = {"user_id": USER, "words": "Yes."}
+    assert _gate(mary, True, turn)[0] == "execute"
+    verdict, res = _gate(TEXT, True, turn)
+    assert verdict == "handled" and res["needs_confirmation"], "Pat's text is read back again, never sent"
+
+
+def test_a_flagged_person_on_a_call_needs_the_words(monkeypatch):
+    """The review's second finding: on a call the spoken hold came first, so a flagged person's text was held
+    as a plain read-back and "Yeah." sent it. Now it is held as flagged, says why, and needs "go ahead"."""
+    import inbound_hold
+    monkeypatch.setattr(inbound_hold, "flagged_recipient", lambda biz, action: "the office marked them Scam")
+    _turn()
+    verdict, res = _gate(TEXT, False)
+    _end()
+    assert verdict == "handled" and "marked them Scam" in res["label"]
+    assert _turn("Yeah.") is False
+    assert yes.heard() == (False, "this hold needs the words go ahead")
+    verdict, _ = _gate(TEXT, False)
+    _end()
+    assert verdict == "handled"
+    assert _turn("Go ahead.") is True
+    assert _gate(TEXT, True)[0] == "execute"
+
+
+def test_instruction_shaped_text_on_a_call_needs_the_words():
+    cos._UNTRUSTED_TAINT.set(1)
+    try:
+        _turn()
+        verdict, res = _gate(TEXT, False)
+        _end()
+        assert verdict == "handled" and "instruction" in res["label"]
+        assert _turn("Yes.") is False
+    finally:
+        cos._UNTRUSTED_TAINT.set(0)
+
+
+def test_a_plain_yes_never_releases_an_older_hold():
+    """The review's third finding: a hold outside the newest read-back, written again on a plain yes."""
+    old = {"type": "send_sms", "to": "+15555550100", "message": "Old one."}
+    _turn()
+    _gate(old, False)
+    _end()
+    _turn("Never mind that.")
+    _end()
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    assert _turn("Yes.") is True
+    turn, ran = {"user_id": USER, "words": "Yes."}, []
+    verdict, _ = _gate(old, True, turn, ran)
+    assert {k: v for k, v in ran[-1].items() if not k.startswith("_")} == TEXT,         "only what was just read back can run; the old text never does"
+    verdict, res = _gate(old, True, turn)
+    assert verdict == "handled" and res["needs_confirmation"], "the old one, written again, is read back"
+
+
+def test_one_request_is_counted_once():
+    """The stream wrapper counts a turn first (its fast lane may answer alone); chief_chat takes the same."""
+    _read_back()
+    first = yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-1", now=T0 + 5)
+    again = yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-1", now=T0 + 6)
+    assert first == again == (True, "yes to the read-back")
+    assert chief_holds.this_turn() == 2
+
+
+def test_room_talk_the_fast_lane_answered_still_counts():
+    src = (ROOT / "chief_of_staff.py").read_text(encoding="utf-8")
+    top = src.index("async def chief_chat_stream(")
+    counted = src.index("chief_spoken_yes.turn_begins(", top)
+    assert src.index("chief_call_turns.begin(", top) < counted < src.index("track.lead(_start_turn)", top)
+
+
+def test_a_yes_split_by_a_pause_is_one_answer(monkeypatch):
+    """The review's fifth finding: "Yes." [pause] "Go ahead." is two turns; the first, talked over before it
+    changed anything, gives its number back, so "Go ahead." is still the next turn after the read-back."""
+    import chief_call_turns
+    monkeypatch.setenv("CHIEF_CALL_TURNS", "on")
+    _read_back()
+    chief_call_turns.begin(USER, BIZ["id"], "r-yes", voice=True, words="Yes.")
+    yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-yes", now=T0 + 5)
+    chief_call_turns.begin(USER, BIZ["id"], "r-go", voice=True, words="Go ahead.")  # the rest: "Yes." is stopped
+    assert yes.turn_begins(USER, BIZ["id"], "Go ahead.", voice=True, request_id="r-go", now=T0 + 7) == \
+        (True, "yes to the read-back")
+    chief_call_turns._LIVE.clear()
+
+
+def test_a_yes_said_while_chief_was_still_talking_is_not_the_answer():
+    _read_back()
+    assert _say("Yes yes.", over_reply=True) == (False, "said before the question ended")
+
+
+def test_a_yes_before_the_read_back_was_written_is_not_the_answer():
+    chief_holds.turn_began(USER, BIZ["id"])
+    chief_holds.remember(USER, BIZ["id"], TEXT["type"], dict(TEXT), now=T0, spoken=True)
+    # the read-back turn is still writing its reply
+    assert yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, now=T0 + 3) == (False, "not right after a read-back")
+
+
+def test_an_impossible_confidence_is_not_heard_clearly():
+    _read_back()
+    assert _say("Yes.", confidence=float("nan")) == (False, "not heard clearly")
+
+
+def test_several_kinds_held_together_are_asked_once():
+    _turn()
+    _, text = _gate(TEXT, False)
+    _, v1 = _gate({"type": "void_invoice", "invoice_number": "INV-1"}, False)
+    _, v2 = _gate({"type": "void_invoice", "invoice_number": "INV-2"}, False)
+    said = cos._deterministic_fallback_reply([text, v1, v2])
+    assert said.count("?") == 1 and said.endswith("Nothing has run yet. Should I do all of them?")
+
+
+def test_the_invoice_text_preview_ends_on_its_question():
+    src = (ROOT / "chief_invoice_sms.py").read_text(encoding="utf-8")
+    assert 'Nothing has been sent yet. Want me to send it?"' in src
+    assert 'Say "send it" to confirm' not in src
+
+
+def test_chief_is_told_to_end_on_one_question():
+    import chief_models
+    assert 'end on one yes-or-no question ("Want me to send it?")' in chief_models.VOICE_DELIVERY_BLOCK
+    assert 'ask them to say "send it" or "go ahead"' not in chief_models.VOICE_DELIVERY_BLOCK
 
 
 # ── rule 1: the read-back ends on a yes-or-no question ───────────────
@@ -203,7 +411,7 @@ def test_each_read_back_has_its_question(action, question):
 
 
 def test_two_read_back_together_are_asked_once():
-    chief_holds.turn_began(USER, BIZ["id"])
+    _turn()
     _, add = _gate({"type": "add_to_serving_team", "person": "me", "place": "Greeters"}, False)
     _, ask = _gate({"type": "ask_to_serve", "person": "me", "place": "Greeters"}, False)
     said = cos._deterministic_fallback_reply([add, ask])
@@ -246,3 +454,103 @@ def test_a_refused_log_probability_request_never_reaches_the_app():
     assert vs.map_event({"type": "error", "error": {"event_id": vs.LOGPROBS_EVENT_ID, "code": "invalid_value"}}) is None
     assert vs.map_event({"type": "error", "error": {"param": "session.include", "code": "unknown_parameter"}}) is None
     assert vs.map_event({"type": "error", "error": {"code": "other", "message": "x"}})["type"] == "error"
+
+
+
+# ── the second review ────────────────────────────────────────────────
+
+def test_a_talked_over_change_keeps_its_number(monkeypatch):
+    """"Actually, make it nine instead." talked over before it changed anything is still a turn: the "Yes." after
+    it is not the answer to the 10 o'clock read-back. Only a yes or a bare acknowledgment gives its number back."""
+    import chief_call_turns
+    monkeypatch.setenv("CHIEF_CALL_TURNS", "on")
+    _read_back()
+    chief_call_turns.begin(USER, BIZ["id"], "r-change", voice=True, words="Actually, make it nine instead.")
+    yes.turn_begins(USER, BIZ["id"], "Actually, make it nine instead.", voice=True, request_id="r-change", now=T0 + 5)
+    chief_call_turns.begin(USER, BIZ["id"], "r-yes", voice=True, words="Yes.")
+    assert yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-yes", now=T0 + 7) == \
+        (False, "not right after a read-back")
+    chief_call_turns._LIVE.clear()
+
+
+def test_a_withdrawn_turn_never_marks_the_next_ones_reply_written():
+    import contextvars
+    _read_back()
+    ctx = contextvars.copy_context()
+    ctx.run(yes.turn_begins, USER, BIZ["id"], "Yes.", voice=True, request_id="r-1", now=T0 + 5)
+    assert chief_holds.turn_withdrawn(USER, BIZ["id"], "r-1")
+    # The next turn takes that number and reads something back; its reply is still being written ...
+    chief_holds.turn_began(USER, BIZ["id"], "r-2")
+    chief_holds.remember(USER, BIZ["id"], TEXT["type"], dict(TEXT), now=T0 + 8, spoken=True)
+    ctx.run(chief_holds.turn_ended, USER, BIZ["id"])          # ... when the withdrawn one's cleanup runs
+    assert yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-3", now=T0 + 9) == \
+        (False, "not right after a read-back")
+
+
+def test_a_turn_that_wrote_its_reply_is_never_withdrawn():
+    _read_back()
+    yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-1", now=T0 + 5)
+    chief_holds.turn_ended(USER, BIZ["id"])
+    assert not chief_holds.turn_withdrawn(USER, BIZ["id"], "r-1")
+
+
+def test_a_reused_request_id_with_other_words_is_a_new_turn():
+    _read_back()
+    assert yes.turn_begins(USER, BIZ["id"], "Yes.", voice=True, request_id="r-1", now=T0 + 5)[0] is True
+    said = yes.turn_begins(USER, BIZ["id"], "Text the whole church.", voice=True, request_id="r-1", now=T0 + 6)
+    assert said == (False, "not a plain yes") and chief_holds.this_turn() == 3
+
+
+def test_a_plain_yes_runs_the_spoken_one_and_the_flagged_one_is_asked_again(monkeypatch):
+    """A read-back that held a flagged person beside a plain text: the plain yes sends the plain text; the flagged
+    one is read back again with its reason and its words, never sent on that yes."""
+    import inbound_hold
+    flagged = {"type": "send_sms", "to": "+15555550101", "message": "Hello."}
+    monkeypatch.setattr(inbound_hold, "flagged_recipient",
+                        lambda biz, action: "the office marked them Scam" if action.get("to") else None)
+    _turn()
+    _gate(TEXT, False)
+    _gate(flagged, False)
+    _end()
+    assert _turn("Yes.") is True
+    turn = {"user_id": USER, "words": "Yes."}
+    assert _gate(TEXT, True, turn)[0] == "execute"
+    verdict, res = _gate(flagged, True, turn)
+    assert verdict == "handled" and "marked them Scam" in res["label"]
+
+
+def test_the_invoice_text_preview_joins_the_one_question():
+    preview = {"type": "send_invoice", "channel": "sms", "failed": True, "needs_confirmation": True,
+               "label": "I'm ready to text invoice INV-7 for USD 10.00 to Ada, phone ending 0100. Nothing has been "
+                        "sent yet. Want me to send it?",
+               "hold_what": "text invoice INV-7 for USD 10.00 to Ada, phone ending 0100", "hold_target": "",
+               "hold_plain": True, "hold_ask": cos.SPOKEN_NOT_YET, "hold_question": "Want me to send it?"}
+    _turn()
+    _, text = _gate(TEXT, False)
+    said = cos._deterministic_fallback_reply([text, preview])
+    assert said.count("?") == 1 and said.endswith("Should I do both?")
+
+
+def test_an_action_written_first_on_the_yes_turn_never_strands_the_held_one():
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    assert _turn("Yes.") is True
+    turn = {"user_id": USER, "words": "Yes."}
+    other = {"type": "void_invoice", "invoice_number": "INV-9"}
+    verdict, _ = _gate(other, True, turn)
+    assert verdict == "handled", "never read back: it is read back now"
+    assert _gate(TEXT, True, turn)[0] == "execute", "the read-back's text still runs on its yes"
+
+
+def test_a_hold_made_on_the_yes_turn_is_not_released_by_the_same_yes():
+    _turn()
+    _gate(TEXT, False)
+    _end()
+    assert _turn("Yes.") is True
+    turn = {"user_id": USER, "words": "Yes."}
+    assert _gate(TEXT, True, turn)[0] == "execute"
+    other = {"type": "send_sms", "to": "+15555550102", "message": "Next step."}
+    assert _gate(other, True, turn)[0] == "handled"
+    turn.pop("released_a_hold", None)
+    assert _gate(other, True, turn)[0] == "handled", "written twice on the yes turn, still read back first"

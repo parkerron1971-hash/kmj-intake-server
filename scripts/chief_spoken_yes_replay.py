@@ -38,9 +38,11 @@ def new_rule(steps: List[Tuple[Any, ...]]) -> Tuple[bool, str]:
             chief_holds.turn_began(USER, BIZ)        # the turn whose reply read it back (or only offered)
             if step[0] == "read_back":
                 chief_holds.remember(USER, BIZ, ACTION["type"], dict(ACTION), now=t0, spoken=step[1] == "spoken")
+            chief_holds.turn_ended(USER, BIZ)        # its reply is written and said
         else:
             _, words, gap, conf = step
             said = chief_spoken_yes.turn_begins(USER, BIZ, words, voice=True, confidence=conf, now=t0 + gap)
+            chief_holds.turn_ended(USER, BIZ)
     return said
 
 

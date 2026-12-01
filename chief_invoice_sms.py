@@ -81,11 +81,15 @@ async def send_invoice_sms(client, biz, action, *, preview=False):
         number = invoice.get('invoice_number') or invoice['id']
         currency = str(invoice.get('currency') or 'USD').upper()
         last_digits = ''.join(c for c in phone if c.isdigit())[-4:]
-        prompt = (f"Text invoice {number} for {currency} {Decimal(str(invoice['total'])):,.2f} "
-                  f"to {contact.get('name') or 'the invoice contact'}, phone ending {last_digits}? "
-                  'Nothing has been sent. Say "send it" to confirm.')
+        what = (f"text invoice {number} for {currency} {Decimal(str(invoice['total'])):,.2f} "
+                f"to {contact.get('name') or 'the invoice contact'}, phone ending {last_digits}")
+        prompt = f"I'm ready to {what}. Nothing has been sent yet. Want me to send it?"
+        import chief_of_staff
         return {'type': 'send_invoice', 'channel': 'sms', 'failed': True,
                 'needs_confirmation': True, 'result': prompt, 'label': prompt,
+                # A spoken read-back like the gate's own, so it is asked once with whatever else is held.
+                'hold_what': what, 'hold_target': '', 'hold_plain': True,
+                'hold_ask': chief_of_staff.SPOKEN_NOT_YET, 'hold_question': 'Want me to send it?',
                 'invoice_id': invoice['id'], 'nav': None}
 
     try:
