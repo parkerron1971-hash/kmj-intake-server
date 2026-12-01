@@ -13500,8 +13500,14 @@ async def _compose_post_action_reply(
     if _has_breadcrumb(taken):
         return _deterministic_substitution_reply(taken)
 
-    results_block = _format_action_results_for_reply(taken)
     any_failed = any(_action_failed(t) for t in taken)
+    if any_failed:
+        # NO REWRITE IS ASKED FOR when an action failed or was held for a yes. What goes out then is
+        # always the receipts' own report (chief_truth._finalize_reply: "a deterministic failure report
+        # always wins"), so the model's rewrite was written, waited for, paid for and thrown away. On
+        # Kevin's seventh test call (2026-11-30) that was 1.2 to 2.1 s of silence on each of three turns.
+        return _deterministic_fallback_reply(taken)
+    results_block = _format_action_results_for_reply(taken)
 
     user_payload = (
         f"THE PRACTITIONER ORIGINALLY WROTE:\n\"{original_message.strip()}\"\n\n"
