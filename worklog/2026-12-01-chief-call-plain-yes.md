@@ -96,9 +96,11 @@ ahead", "Yes, that's fine", an em dash).
 | built | send it, with no read-back first | Send it. | runs | held, read back first |
 
 Tests: `test_chief_spoken_yes.py` (107, new); the hold, read-back, relay, inbound-hold, call-turn and
-invoice-by-text tests, and every test file that drives `chief_chat`: 1,834 run together, with assertions moved to the new wording in
+invoice-by-text tests, and every test file that drives `chief_chat` or mentions a hold or its words: 2,837 run
+together, with assertions moved to the new wording in
 `test_chief_call_hold_says_and_runs.py`, `test_voice_confirmation.py`, `test_chief_marketing_desk.py`,
-`test_chief_invoice_sms.py` and `test_inbound_hold.py`. (`test_chief_turn_timing.py` missed its 300 ms margin
+`test_chief_invoice_sms.py`, `test_inbound_hold.py`, `test_voice_shows_not_tells.py` and
+`test_chief_instructions_finish.py` (the last two found by CI). (`test_chief_turn_timing.py` missed its 300 ms margin
 once under that load and passes alone, 12 of 12.)
 
 Rollback: revert this PR (and the frontend PR, which only adds two fields). No migration. `VOICE_LOGPROBS=off`
