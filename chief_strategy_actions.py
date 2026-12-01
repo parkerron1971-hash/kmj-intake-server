@@ -262,6 +262,30 @@ _UNSCHEDULABLE = {"navigate", "set_timer", "schedule_action",
                   "cancel_scheduled", "list_scheduled", "set_chat_window"}
 
 
+# What a scheduled action is, said to the person who asked for it.
+_SCHEDULED_AS = {
+    "notify_practitioner": "a reminder to your phone and the app",
+    "send_sms": "a text",
+}
+
+
+def when_words(biz: Any, at: datetime) -> str:
+    """A moment on the business's own clock, as a person says it: "Tuesday, December 1 at 8:00 AM". The
+    business's zone is the one the rest of the system uses (business_marketing.business_tz, by way of
+    group_gatherings.zone). When it can't be read the time is still said in words, and says it is UTC:
+    never a guessed clock, never a bare timestamp."""
+    zone = None
+    try:
+        import group_gatherings
+        zone = group_gatherings.zone(biz if isinstance(biz, dict) else {})
+    except Exception:  # noqa: BLE001 — the clock unread: say UTC
+        zone = None
+    local = at.astimezone(zone) if zone is not None else at.astimezone(timezone.utc)
+    hour = local.hour % 12 or 12
+    said = f"{local.strftime('%A')}, {local.strftime('%B')} {local.day} at {hour}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    return said if zone is not None else said + " UTC"
+
+
 async def handle_schedule_action(client, biz, action) -> Dict:
     """Adaptive-Chief meta-verb (2026-07-10, Kevin's directive: "Chief
     should do anything within the system, even things never built"):
@@ -344,12 +368,19 @@ async def handle_schedule_action(client, biz, action) -> Dict:
         })
     if not row:
         return _fail("schedule_action", "could not save the schedule")
-    when = run_at.strftime("%Y-%m-%d %H:%M UTC")
+    # THE RECEIPT IS READ BY A PERSON, and on a call it is read aloud (Kevin's seventh test call, 2026-11-30,
+    # heard "two thousand twenty-six, twelve, oh one, thirteen hundred U T C"). So the time is said on the
+    # business's own clock, in words, and `say` is the one plain sentence of what was scheduled.
+    when = await asyncio.to_thread(when_words, biz, run_at)
     rec = f", repeating {recurrence}" if recurrence else ""
+    what = _SCHEDULED_AS.get(itype) or f"\"{label[:70]}\""
+    about = str(inner.get("title") or inner.get("message") or "").strip() if itype in _SCHEDULED_AS else ""
+    say = f"I scheduled {what} for {when}{rec}" + (f": {about[:120].rstrip('.')}" if about else "") + "."
     return {"type": "schedule_action",
             "result": f"scheduled '{label}' for {when}{rec} — I'll notify "
                       f"you with the outcome when it runs",
             "label": f"⏰ Scheduled: {label[:70]} ({when}{rec})",
+            "say": say, "run_at": run_at.isoformat(), "scheduled_type": itype,
             "nav": None}
 
 

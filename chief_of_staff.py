@@ -13266,7 +13266,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 if " I need your spoken go-ahead" in h else f"{h} ({n} of them)"
         chunks.append(h)
 
-    if failed:
+    if failed and turn_context.lane() != "voice":
+        # A screen line. On a call there is no panel below; the reason above is the whole of it.
         chunks.append("Check the actions panel below for full details.")
     return " ".join(chunks)
 

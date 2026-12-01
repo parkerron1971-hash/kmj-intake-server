@@ -15,6 +15,11 @@ def receipt_text(receipt):
     if receipt.get("needs_confirmation"):
         # Held results contain model instructions, while labels are read-backs.
         return label
+    say = _text(receipt.get("say"))
+    if say and not receipt.get("failed"):
+        # The handler's own plain sentence of what it did (schedule_action: the time on the business's own
+        # clock). Label and result together said it twice, with a raw timestamp in each.
+        return say
     if receipt.get("type") == "create_task" and result == "added" and "Task:" in label:
         return label  # the existing task narrator supplies the completion verb
     if not label:
