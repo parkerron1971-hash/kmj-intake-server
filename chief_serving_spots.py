@@ -15,9 +15,13 @@ takes an ask back and fills the coming weeks. These are those buttons, from a ch
     take_back_serving_ask . {day?, time?, place, person?} | {fill: true}: take an ask back (never a yes),
                             or a fill's asks that haven't gone out yet.
     fill_serving_spots .... {weeks?, team?}: ask people for every open spot in the coming weeks, fairly.
+    add_to_serving_team ... {place, person, level?}: put one of the church's people on a place's team
+                            (trained, or learning), the page's "who's on this place". Nobody is asked to
+                            serve by it. Kevin's seventh test call, 2026-11-30: "Put me on the greeter team
+                            for this Sunday" could only be answered "isn't on Welcome, add them on the page".
 
 NEVER A RULE OF ITS OWN. Every write IS the page's route, called as the signed-in login
-(sunday_planning.ask, offer, take_back, fill, unfill): its switch (_gate), who may schedule which team
+(sunday_planning.ask, offer, take_back, fill, unfill, set_trained): its switch (_gate), who may schedule which team
 (_scheduler, _place_gate: the owner and Admins every team, otherwise the duties that schedule a team's
 door), and its checks before anything is written (on the team, not away that Sunday, not on another place
 at that hour, the team's Sundays a month, a yes is never overwritten). The read is the page's own board
@@ -52,7 +56,8 @@ NAV = {"tab": "operate", "sub": "serve-schedule"}
 NOT_ON = "Asking people to serve through Chief isn't switched on for this church yet."
 PAGE_OFF = "Who serves when isn't switched on here yet."
 SEND_WORDS = "It goes out on the next send, within about 15 minutes and outside the church's quiet hours"
-WRITES = frozenset({"ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots"})
+WRITES = frozenset({"ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots",
+                    "add_to_serving_team"})
 READS = frozenset({"serving_spot"})
 VERBS = tuple(sorted(READS | WRITES))
 SHOW_FREE = 8               # people who could take a spot, at most, in a read
@@ -345,20 +350,29 @@ def _spot_words(row: Optional[Dict[str, Any]], names: Dict[str, str]) -> str:
     return f"{who}, {status or 'on it'}"
 
 
-def _person(team: Dict[str, Any], raw: Any) -> Dict[str, Any]:
-    """One person on the team, by what was said; anyone else is the page's to add first."""
+def _person(team: Dict[str, Any], raw: Any, bid: str = "", user: Any = None) -> Dict[str, Any]:
+    """One person on the team, by what was said; anyone else is added to it first (add_to_serving_team).
+    "me" is the signed-in person's own record, when they are on the team."""
     import chief_church_assignments as cca
     rows = [{"id": str(p["contact_id"]), "name": p["name"], "why": team["name"]} for p in team.get("people") or []]
     if not _plain(raw):
         raise HTTPException(400, "Who should be asked? Say their name")
+    import chief_text_me
+    if _plain(raw).lower() in chief_text_me.ME and bid and user is not None:
+        mine = _church_person(bid, user, raw)
+        on_it = next((r for r in rows if r["id"] == mine["id"]), None)
+        if on_it:
+            return on_it
+        raise HTTPException(400, f"{mine['name']} isn't on {team['name']} yet. I can add you to the team first if "
+                                 f"you want that")
     if not rows:
         raise HTTPException(400, f"Nobody is on {team['name']} yet. Add people to the team on Who serves when first")
     try:
         return cca.pick(rows, raw)
     except HTTPException as e:
         if "isn't anyone you can act for" in str(e.detail) or "nobody is under you" in str(e.detail):
-            raise HTTPException(400, f"“{_plain(raw)[:60]}” isn't on {team['name']}. Add them to the team on Who "
-                                     f"serves when first, or ask someone who is on it")
+            raise HTTPException(400, f"“{_plain(raw)[:60]}” isn't on {team['name']} yet. I can add them to the "
+                                     f"team first if you want that, or ask someone who is already on it")
         raise
 
 
@@ -451,7 +465,7 @@ def _ask(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     sp = _sp()
     board, svc, team, place = _mine(bid, user, action)
     names = _names(team)
-    person = _person(team, action.get("person"))
+    person = _person(team, action.get("person"), bid, user)
     spots = _spots(board, svc, place)
     already = next((s for s, r in spots if r and str(r.get("contact_id")) == person["id"]
                     and r.get("status") in ("asked", "yes")), None)
@@ -524,7 +538,7 @@ def _take_back(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     names = _names(team)
     rows = [r for _, r in _spots(board, svc, place) if r and r.get("status") in ("asked", "offered", "yes")]
     if _plain(action.get("person")):
-        pick = _person(team, action.get("person"))
+        pick = _person(team, action.get("person"), bid, user)
         rows = [r for r in rows if str(r.get("contact_id") or "") == pick["id"]]
         if not rows:
             raise HTTPException(400, f"{pick['name']} isn't asked for {place['name']} then")
@@ -579,8 +593,112 @@ def _fill(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     return {"result": said, "label": f"Asked for {n} spot{'' if n == 1 else 's'}"[:80]}
 
 
+# ─── On the team: the page's "who's on this place" ────────────────────
+
+def _any_place(bid: str, raw: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(its team, the place) among every Sunday team, by name: the same naming as _place, with no service to
+    narrow it. Never guessed."""
+    sp = _sp()
+    said = _plain(raw)
+    if not said:
+        raise HTTPException(400, "Which team or place? Say it, as Greeters or Sound")
+    teams, _ = sp._teams(bid)
+    pairs = [(t, p) for t in teams for p in t["places"]]
+    if not pairs:
+        raise HTTPException(400, "No Sunday team has places yet. Set one up on Who serves when first")
+    team_said, place_said = "", said
+    m = re.match(r"^(.+?)\s*\((.+)\)\s*$", said)
+    if m:
+        place_said, team_said = m.group(1), m.group(2)
+    elif ":" in said:
+        team_said, _, place_said = said.partition(":")
+    want = _stem(_key(place_said))
+    hits = [(t, p) for t, p in pairs if _stem(_key(p["name"])) == want]
+    if team_said:
+        hits = [(t, p) for t, p in hits if _stem(_key(t["name"])) == _stem(_key(team_said))]
+    if not hits:
+        whole = [(t, p) for t, p in pairs if _stem(_key(t["name"])) == want]
+        if len(whole) == 1:
+            hits = whole
+        elif whole:
+            raise HTTPException(400, f"{whole[0][0]['name']} has {_join([p['name'] for _, p in whole])}: say which "
+                                     f"place to put them on")
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        both = _join([t["name"] + ": " + p["name"] for t, p in hits])
+        raise HTTPException(400, f"“{said[:60]}” could be {both}: say which, as "
+                                 f"\"{hits[0][0]['name']}: {hits[0][1]['name']}\"")
+    names = _join([f"{p['name']} ({t['name']})" for t, p in pairs][:15])
+    raise HTTPException(400, f"“{said[:60]}” isn't a place on a Sunday team. They are: {names}")
+
+
+def _church_person(bid: str, user: Any, raw: Any) -> Dict[str, str]:
+    """One of the church's people, by what was said: {id, name}. "me" is the signed-in person's own record
+    (chief_text_me.own_record: the church's rule for which person a login is). A name goes through the page's
+    own finder (sunday_planning.find_people: its switch, and only for whoever schedules), and is never
+    guessed between two people."""
+    sp = _sp()
+    said = _plain(raw)
+    if not said:
+        raise HTTPException(400, "Who should be added? Say their name")
+    import chief_text_me
+    if said.lower() in chief_text_me.ME:
+        row = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
+        cid, why_not = chief_text_me.own_record(row, getattr(user, "id", ""))
+        if not cid:
+            raise HTTPException(503 if why_not == chief_text_me.UNREAD else 400,
+                                "I can't tell which of the church's people you are. Say your name as the church has it")
+        who = sp._people(bid, [cid])
+        if cid not in who:
+            raise HTTPException(400, "Your own record isn't among this church's people. Say your name as the church has it")
+        return {"id": cid, "name": who[cid]["name"]}
+    found = (sp.find_people(bid, said, user) or {}).get("people") or []
+    exact = [p for p in found if _key(p.get("name")) == _key(said)]
+    pick = exact if len(exact) == 1 else found
+    if len(pick) == 1:
+        return {"id": str(pick[0]["contact_id"]), "name": pick[0]["name"]}
+    if not pick:
+        raise HTTPException(400, f"“{said[:60]}” isn't among the church's people. Add them on Who serves when "
+                                 f"(Add a person) first")
+    raise HTTPException(400, f"“{said[:60]}” could be {_join([p['name'] for p in pick[:6]])}: say the full name")
+
+
+def _add(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
+    """The page's own save of who's on a place (sunday_planning.set_trained: its _gate, _scheduler and
+    _place_gate, each person one of this church's, at most MAX_TRAINED), with the people already there kept
+    as they are and this one added. Nobody is taken off, and nobody is asked to serve."""
+    sp = _sp()
+    sp._gate(user)
+    who = sp._scheduler(bid, user)
+    team, place = _any_place(bid, action.get("place") or action.get("team"))
+    sp._place_gate(bid, who, team["group_id"])
+    level = _plain(action.get("level")).lower() or "trained"
+    if level not in ("trained", "learning"):
+        raise HTTPException(400, "They are added as trained, or as learning")
+    person = _church_person(bid, user, action.get("person"))
+    have = {str(p["contact_id"]): p.get("level") or "trained" for p in place.get("people") or []}
+    if have.get(person["id"]) == level:
+        return {"result": (f"{person['name']} is already on {place['name']} ({team['name']}), {level}. Nothing "
+                           f"changed."), "label": f"Already on {place['name']}"[:80]}
+    was = have.get(person["id"])
+    have[person["id"]] = level
+    out = sp.set_trained(place["id"], {"business_id": bid, "people": [{"contact_id": c, "level": lv}
+                                                                      for c, lv in have.items()]}, user) or {}
+    now_on = {str(p.get("contact_id")) for p in (out.get("place") or {}).get("people") or []}
+    if person["id"] not in now_on:
+        raise HTTPException(503, "That didn't save. Try again.")
+    how = "trained for it" if level == "trained" else "still learning it"
+    if was:
+        said = f"{person['name']} is now marked {how} on {place['name']} ({team['name']})."
+    else:
+        said = (f"Added {person['name']} to {place['name']} ({team['name']}), {how}. They're on the {team['name']} "
+                f"team now and will hear its news. Nobody has been asked to serve: that is a separate ask.")
+    return {"result": said, "label": f"Added {_first(person['name'])}: {place['name']}"[:80]}
+
+
 BODIES = {"serving_spot": _read_spot, "ask_to_serve": _ask, "offer_serving_spot": _offer,
-          "take_back_serving_ask": _take_back, "fill_serving_spots": _fill}
+          "take_back_serving_ask": _take_back, "fill_serving_spots": _fill, "add_to_serving_team": _add}
 
 
 def _run(atype: str, biz: Any, action: Any) -> Dict[str, Any]:
@@ -611,6 +729,7 @@ PROGRESS = {
     "serving_spot": "reading the serving spots", "ask_to_serve": "asking them to serve",
     "offer_serving_spot": "offering the spot to the team", "take_back_serving_ask": "taking the ask back",
     "fill_serving_spots": "asking people for the open spots",
+    "add_to_serving_team": "adding them to the team",
 }
 
 
@@ -627,6 +746,11 @@ BLOCK = (
     '{"type":"take_back_serving_ask","fill":true} for a fill\'s asks not yet sent. Never a yes.\n'
     '[ACTION:{"type":"fill_serving_spots","weeks":4,"team":"Greeters"}] — only when they ask to fill the coming '
     "weeks.\n"
+    '[ACTION:{"type":"add_to_serving_team","place":"Greeters","person":"Maria Diaz"}] — puts one of the '
+    "church's people on that place's team, as Who serves when does (\"level\":\"learning\" for someone still "
+    "learning it; \"person\":\"me\" is the person you are talking with). Only on their word. Someone must be on the "
+    "team before ask_to_serve can ask them: for \"put Maria on Greeters this Sunday\", add first, then ask. Adding "
+    "asks nobody to serve.\n"
     "An ask goes out on the next send (about 15 minutes). Say it is asked and waiting for their answer, never that "
     "the spot is filled.\n")
 

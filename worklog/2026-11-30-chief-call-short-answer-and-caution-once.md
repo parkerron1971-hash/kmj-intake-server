@@ -43,6 +43,10 @@ against these (words heard, each run):
 
 What's new still names real changes and where they are, and says the rest are behind the bell.
 
+**Correction, the same evening.** Measured again on merged main with a fuller prompt, "What's new in the
+system?" ran 120 and 108 words. So the four runs after the change are 87, 82, 120 and 108, against 130 and
+143 before: shorter, by less than the table above says.
+
 A caution already raised earlier on the call, raised again:
 
 | Question | main | this PR |

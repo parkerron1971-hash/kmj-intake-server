@@ -177,6 +177,7 @@
   "PUT /church/map/settings": "apply_map_change",
   "PUT /church/sheet": "move_duty",
   "PUT /offers/{business_id}/referral": "set_refer_a_friend",
+  "PUT /planning/positions/{position_id}/people": "add_to_serving_team",
   "PUT /sermons/{business_id}/series/{series_id}/current": "set_current_series",
   "PUT /worship/services/{service_id}/live-ok": "open_sunday_live_changes",
   "PUT /worship/team/{member_id}": [
@@ -208,7 +209,8 @@
   "POST /platform/support/tickets/{ticket_id}/triage": "Solutionist's own support team sorting a ticket in the support queue, not a practitioner's work in their business",
   "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business",
   "POST /stream-relay/end": "ending a church's stream ends it for everyone watching; it is one person's press in the Live room with a confirm, never a misheard word",
-  "POST /stream-relay/reopen": "it only undoes End stream, on the same screen, for the person who pressed it"
+  "POST /stream-relay/reopen": "it only undoes End stream, on the same screen, for the person who pressed it",
+  "POST /stream-relay/go-live": "putting a church's stream on air is one person's press in the Live room, looking at the picture; a misheard word must never do it"
  },
  "gaps": {
   "_next": [
@@ -922,8 +924,7 @@
    "POST /planning/teams",
    "PUT /planning/dates/{service_id}/needs",
    "PUT /planning/email",
-   "PUT /planning/order/notes",
-   "PUT /planning/positions/{position_id}/people"
+   "PUT /planning/order/notes"
   ],
   "/practitioner-profile": [
    "POST /practitioner-profile/profile/{owner_id}",
