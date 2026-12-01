@@ -247,6 +247,66 @@ def test_the_turn_adds_that_block_only_on_a_go_ahead():
     assert "_is_voice_confirmation(req.message" in src[at - 700:at]
 
 
+# ─── A go-ahead means the LAST read-back, never an older hold he walked away from ────────────────────────
+
+SERVE = {"type": "ask_to_serve", "place": "Greeters", "person": "me"}
+
+
+def test_an_older_hold_he_walked_away_from_is_not_what_go_ahead_means():
+    """A reminder is read back; he says nothing to it and asks for something else, which is read back in its
+    turn. His "go ahead" is a yes to the second. The first is not shown to the model as waiting and does
+    not stand in for anything the model writes."""
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1000.0)
+    chief_holds.remember("user-1", "biz-1", "ask_to_serve", SERVE, now=1060.0)
+    assert [h["type"] for h in chief_holds.waiting("user-1", "biz-1", now=1075.0, last_read_back=True)] == ["ask_to_serve"]
+    assert [h["type"] for h in chief_holds.waiting("user-1", "biz-1", now=1075.0)] == ["schedule_action", "ask_to_serve"]
+    assert chief_holds.held_to_run("user-1", "biz-1", "schedule_action", AGAIN, now=1075.0) is None, \
+        "a rewritten reminder does not release the old one"
+    assert chief_holds.held_to_run("user-1", "biz-1", "ask_to_serve", {**SERVE, "day": "2099-12-06"}, now=1075.0) == SERVE
+
+
+def test_once_the_last_read_back_has_run_the_older_one_does_not_come_back():
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1000.0)
+    chief_holds.remember("user-1", "biz-1", "ask_to_serve", SERVE, now=1060.0)
+    assert chief_holds.held_to_run("user-1", "biz-1", "ask_to_serve", SERVE, now=1075.0) == SERVE
+    assert chief_holds.waiting("user-1", "biz-1", now=1090.0, last_read_back=True) == [], "nothing was just read back"
+    assert chief_holds.held_to_run("user-1", "biz-1", "schedule_action", AGAIN, now=1090.0) is None
+
+
+def test_actions_held_together_in_one_reply_are_one_read_back():
+    second = {**HELD, "run_at": "2099-12-02T14:00:00Z", "label": "Remind: elders at 6"}
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1000.0)
+    chief_holds.remember("user-1", "biz-1", "ask_to_serve", SERVE, now=1002.0)
+    chief_holds.remember("user-1", "biz-1", "schedule_action", second, now=1004.0)
+    assert len(chief_holds.waiting("user-1", "biz-1", now=1020.0, last_read_back=True)) == 3
+
+
+def test_a_read_back_goes_stale_for_a_bare_go_ahead_but_still_matches_its_own_copy():
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1000.0)
+    late = 1000.0 + chief_holds.FRESH_S + 1
+    assert chief_holds.waiting("user-1", "biz-1", now=late, last_read_back=True) == []
+    assert chief_holds.held_to_run("user-1", "biz-1", "schedule_action", HELD, now=late) == HELD, \
+        "the very same action, written again within the hold's fifteen minutes, is still released"
+
+
+def test_an_action_read_back_a_second_time_joins_the_new_read_back():
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1000.0)
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=1100.0)        # held again, read back again
+    assert len(chief_holds.waiting("user-1", "biz-1", now=1110.0, last_read_back=True)) == 1
+    assert chief_holds.held_to_run("user-1", "biz-1", "schedule_action", AGAIN, now=1110.0) == HELD
+
+
+def test_a_go_ahead_with_only_an_old_hold_waiting_runs_the_turns_own_action():
+    """He was asked "want me to text Dana?" (nothing held), and says "send it". An unrelated hold from ten
+    minutes ago does not make this text be read back a second time, and is not run in its place."""
+    import time as _time
+    chief_holds.remember("user-1", "biz-1", "schedule_action", HELD, now=_time.time() - 600)
+    text = {"type": "send_sms", "contact_name": "Dana Whitfield", "message": "See you Sunday."}
+    verdict, _, ran = _gate(text, message="Send it.")
+    assert verdict == "execute" and ran["message"] == "See you Sunday."
+    assert words.waiting_block("user-1", "biz-1") == "", "and the model is not told the old one waits"
+
+
 # ─── Kevin's eighth test call: added to the team, and "this Sunday" left for him to ask again ────────────
 # Only the add was read back. On "go ahead" the reply now goes on to the ask he already made; that ask was
 # never read back, so it is read back, not run, on the same turn that ran the add.

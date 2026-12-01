@@ -16,7 +16,7 @@ three rounds). The output holds the business's own records: keep it private, nev
 
 A candidate file defines VOICE_DELIVERY_BLOCK_FLOW and/or CUES_BLOCK to try in place of this tree's. It may
 also define church_facts_edit(text) -> text, to try other words on the church's fact sheet (or put back the
-words a past call ran with), login_lines_edit(text) -> text for the per-login lookup lines, and CASES, its
+words a past call ran with), login_lines_edit(text) -> text for the per-login lookup lines, time_block_edit(text) -> text, and CASES, its
 own turns to run: {"J": (history, what is said)}.
 """
 import asyncio
@@ -143,7 +143,9 @@ async def main():
         if facts_edit:
             facts = facts_edit(facts)
         roster = chief_office.shown(await asyncio.to_thread(chief_office.text_for, biz) or "", None)
-        time_block = await chief._get_time_context(client, BIZ)
+        time_block = await chief._get_time_context(client, BIZ, biz)
+        if cand is not None and getattr(cand, "time_block_edit", None):
+            time_block = cand.time_block_edit(time_block)
         system = chief._build_system_prompt(ctx, False, None, {}, time_of_day="afternoon",
                                             flow_block="\n" + cues_block, whats_new=whats_new,
                                             church_facts=facts, office_roster=roster, time_block=time_block or "")

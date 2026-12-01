@@ -110,6 +110,7 @@ def test_call_sevens_reply_is_said_as_written(scheduled):
 
 def test_before_this_change_the_same_reply_lost_four_sentences(scheduled, monkeypatch):
     monkeypatch.setattr(check, "covered", lambda *a, **k: False)
+    monkeypatch.setattr(check, "_beyond_the_receipts", lambda *a, **k: True)      # as it was: always said
     said, grounding = check.finish(CALL_7, [scheduled], GO, [SETTING])
     assert grounding["cuts"] == 3 and WHEN not in said and said.endswith(check.REST_NOT_DONE)
 
@@ -178,3 +179,127 @@ def test_typed_chat_keeps_the_panel_line():
     finally:
         turn_context.reset_lane(token)
     assert said.endswith("Check the actions panel below for full details.")
+
+
+# ─── Kevin's eighth test call, 2026-12-01: the text went, and four true sentences were cut again ─────────
+# "Sent. Text sent to Pastor KMJ. The rest isn't done yet." The words find no claim at all in "The text went
+# to ... from the church line: '...'", so the rule above never looked at it and the judge's listing stood.
+
+TEXTED = {"type": "send_sms", "result": "sent", "label": "💬 Text sent to Dana Whitfield", "to_me": True,
+          "contact_id": "c1", "preview": "Grace Hill Church: Reminder, staff meeting is Tuesday at 10."}
+WENT = ("The text went to Dana Whitfield's number from the church line: \"Grace Hill Church: Reminder, staff "
+        "meeting is Tuesday at 10.\"")
+LAND = "It should land on your phone shortly."
+OFFER = "If it looks right, I can send the same message to the rest of the staff."
+CALL_8 = " ".join(("Sent.", WENT, LAND, OFFER))
+TO_DANA = {"type": "send_sms", "result": "sent", "label": "💬 Text sent to Dana Whitfield", "preview": "See you Sunday."}
+A_TEXT_FOR_LATER = {"type": "schedule_action", "result": "scheduled", "label": "⏰ Scheduled: Text Dana",
+                    "say": "I scheduled a text for Tuesday, December 1 at 9:00 AM: See you Sunday.",
+                    "scheduled_type": "send_sms"}
+
+
+def test_the_words_find_no_claim_in_call_eights_sentence():
+    """Why the first rule missed it."""
+    assert check.claims(WENT, GO) == set() and check.claims(LAND, GO) == set()
+
+
+@pytest.mark.parametrize("judged", [[WENT], [WENT, LAND], [LAND], [WENT, LAND, OFFER]])
+def test_call_eights_reply_is_said_as_written_whatever_the_judge_lists(judged):
+    said, grounding = check.finish(CALL_8, [TEXTED], GO, judged)
+    assert said == CALL_8 and grounding["cuts"] == 0
+    assert check.REST_NOT_DONE not in said
+
+
+def test_before_this_change_it_was_cut_to_a_receipt_and_the_rest_isnt_done(monkeypatch):
+    monkeypatch.setattr(check, "covered", lambda *a, **k: False)
+    monkeypatch.setattr(check, "_beyond_the_receipts", lambda *a, **k: True)
+    said, grounding = check.finish(CALL_8, [TEXTED], GO, [WENT])
+    assert said == "Sent. Text sent to Dana Whitfield. The rest isn't done yet." and grounding["cuts"] == 4
+
+
+@pytest.mark.parametrize("false_claim,receipt,rest", [
+    ("Your text went out a moment ago.", A_TEXT_FOR_LATER, True),                 # scheduled is not sent
+    ("Dana has the text now, and the team's been told.", TO_DANA, True),          # its second part is new
+    ("I texted Dana and told the team.", TO_DANA, True),
+    ("The worship team knows.", TO_DANA, True),
+    ("Refund issued.", TO_DANA, True),
+    ("Minnie has it too.", TO_DANA, True),
+    ("I texted Minnie the reminder.", TO_DANA, True),
+])
+def test_a_false_claim_beside_a_real_receipt_is_still_cut(false_claim, receipt, rest):
+    said, grounding = check.finish(f"Okay. {false_claim} Anything else?", [receipt], GO, [false_claim])
+    assert false_claim not in said and grounding["cuts"] >= 1
+    assert said.endswith(check.REST_NOT_DONE) is rest, said
+    assert (receipt.get("say") or "Text sent to Dana Whitfield") in said, "what really ran is said"
+
+
+def test_what_ran_is_not_repeated_after_a_sentence_that_already_said_it():
+    """Measured with the real judge: the true sentences were not listed, a false one after them was, and the
+    reply ended "... Text sent to Dana Whitfield. The rest isn't done yet." after saying so already."""
+    false_claim = "I also texted the whole staff the same reminder."
+    said, grounding = check.finish(CALL_8 + " " + false_claim, [TEXTED], GO, [false_claim])
+    assert said == CALL_8 + " " + check.REST_NOT_DONE and grounding["cuts"] == 1
+
+
+def test_what_ran_is_still_said_when_nothing_before_the_cut_said_it():
+    said, _ = check.finish("Okay. The deacons have it too.", [TO_DANA], GO, ["The deacons have it too."])
+    assert said == "Okay. Text sent to Dana Whitfield. " + check.REST_NOT_DONE
+
+
+@pytest.mark.parametrize("true_sentence", [
+    "The text went to Dana's phone.", "The text is on its way to Dana.", "I texted Dana.",
+])
+def test_a_true_sentence_about_the_text_that_went_stands(true_sentence):
+    reply = f"Okay. {true_sentence} Anything else?"
+    assert check.finish(reply, [TO_DANA], GO, [true_sentence]) == (
+        reply, {"status": "call", "sources": [], "cuts": 0, "kept_by_receipt": [true_sentence]})
+
+
+def test_a_sentence_that_names_nothing_is_cut_and_nothing_untrue_is_added():
+    said, grounding = check.finish("Okay. She has it now. Anything else?", [TO_DANA], GO, ["She has it now."])
+    assert said == "Okay. Text sent to Dana Whitfield." and grounding["cuts"] == 2
+
+
+def test_what_ran_is_not_said_twice_when_a_sentence_that_stood_already_said_it():
+    said, _ = check.finish(CALL_8 + " The worship team knows.", [TEXTED], GO, [WENT, "The worship team knows."])
+    assert said == CALL_8 + " " + check.REST_NOT_DONE, "no second 'Text sent to ...' after the sentence that stood"
+
+
+def test_the_judge_is_told_what_the_same_work_is():
+    assert "do NOT list a sentence that only says that SAME work was done" in check.JUDGE_SYSTEM
+    assert "what goes BEYOND the receipts" in check.JUDGE_SYSTEM
+
+
+@pytest.mark.parametrize("sentence,receipt,stands", [
+    ("I also texted the whole staff the same reminder.", TEXTED, False),      # more than the receipt shows
+    ("I texted the staff the reminder.", TEXTED, False),                       # a group the receipt does not name
+    ('I texted you "Come at nine instead."', TEXTED, False),                   # not the words that were sent
+    ("The team knows too.", TEXTED, False),
+    ("It should land on your phone shortly.", TEXTED, True),
+    ("Sent.", TEXTED, True),
+])
+def test_the_cautious_reading(sentence, receipt, stands):
+    assert check.covered(sentence, [receipt], GO) is stands
+
+
+def test_what_a_receipt_says_did_not_happen_covers_nothing():
+    added = {"type": "add_to_serving_team", "label": "Added Dana: Greeter",
+             "result": "Added Dana Whitfield to Greeter (Welcome), trained for it. They're on the Welcome team now "
+                       "and will hear its news. Nobody has been asked to serve: that is a separate ask."}
+    assert check.covered("You're now on the Greeter (Welcome) team, marked as trained for it, so you'll get that "
+                         "team's news going forward.", [added], GO)
+    assert check.covered("I added you to Greeter.", [added], GO)
+    assert not check.covered("I added you to Greeter and asked you to serve Sunday.", [added], GO)
+    assert not check.covered("You're on the schedule for this Sunday.", [added], GO)
+
+
+def test_the_judge_is_shown_the_words_sent_and_who_you_is():
+    line = check._receipt_lines([TEXTED])[0]
+    assert "the words sent: “Grace Hill Church: Reminder, staff meeting is Tuesday at 10.”" in line
+    assert "the person speaking" in line
+    assert "the person speaking" not in check._receipt_lines([TO_DANA])[0]
+
+
+def test_the_text_handler_says_when_it_went_to_the_person_speaking():
+    import inspect
+    assert '"to_me": bool(to_me)' in inspect.getsource(cos.handle_send_sms)

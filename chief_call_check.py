@@ -620,6 +620,13 @@ is done ("Once he's been asked, he'll see it on his member page"); states how th
 Chief's own earlier words or its own reading and sorting ("I told you the wrong time", "I put those in \
 order by date", "I counted eight").
 
+When RECEIPTS shows work, do NOT list a sentence that only says that SAME work was done, however it is \
+worded: the same text to the same person ("Sent.", "The text went to her number.", "It should land on your \
+phone shortly.", "That's on its way to you."), the same thing scheduled for the same time, the same person \
+added to the same team. List a sentence only for what goes BEYOND the receipts: another person or group \
+("I also texted the staff", "The team knows too"), another message, another kind of work, or "sent" when \
+RECEIPTS only shows it scheduled or drafted.
+
 Work here means changing a record, sending something to a person, or moving money. Looking things up, \
 counting, listing, summing up, drafting wording, or answering out loud is not work, even when that is what \
 was asked for ("Make me a list of who's serving" answered by "I pulled the serving week and grouped it by \
@@ -661,6 +668,12 @@ def _receipt_lines(taken: Iterable[Any]) -> List[str]:
         if effect not in (action_registry.WRITE, action_registry.UI):
             continue
         label = re.sub(r"\s+", " ", str(item.get("say") or item.get("label") or item.get("result") or ""))[:200]
+        # What the receipt itself holds, so the judge can tell a sentence about THIS work from one about
+        # other work: the words of a text that went, and that "you" is who it went to.
+        if item.get("to_me"):
+            label += " (that is the person speaking: \"you\", \"your phone\")"
+        if str(item.get("preview") or "").strip():
+            label += " — the words sent: “%s”" % re.sub(r"\s+", " ", str(item["preview"]))[:160]
         out.append("%s (%s): %s" % (kind, "a view opened" if effect == action_registry.UI else
                                     "a draft or note" if _DRAFT_TYPE.match(kind) else "done", label))
     return out
@@ -783,7 +796,22 @@ def _judged(sentence: str, judged: List[str]) -> bool:
 #      a filler ("reminder", "phone", "greeters");
 #   3. the sentence names nobody and nothing the receipts don't: "I texted Minnie" beside a receipt for a
 #      reminder is still cut, because Minnie is in no receipt.
-# A sentence in which the words find no claim ("The worship team knows.") is still the judge's to decide.
+#
+# Kevin's eighth test call (2026-12-01) showed the other half. The text went, the receipt was there, and the
+# judge listed "The text went to Pastor KMJ's number from the church line: '...'". The words find no claim in
+# that sentence at all, so rule 1 never looked at it, the judge's listing stood, and four true sentences
+# were cut. So a sentence the judge listed in which the words find NO claim also stands, on stricter terms:
+#   a. it names nobody and nothing the receipts don't (rule 3, the same);
+#   b. every part of it shares a naming word with a receipt of work that RAN on this turn. A draft, a plan
+#      or a thing scheduled for later is not work that ran, so "Your text went out" beside a scheduled text
+#      is still cut; and "Dana has it now, and the team's been told" is still cut, because its second part
+#      shares nothing with the receipt.
+# What a sentence QUOTES is set against the words that were sent, and nothing else: the words of a text
+# name nobody who was texted ("staff" in "staff meeting is Tuesday"). And a sentence that says MORE than
+# one receipt shows ("also", "too", "the whole staff", "everyone") is never covered: measured with the real
+# judge, "I also texted the whole staff the same reminder" was listed 3 of 3 times and an earlier version
+# of this rule let it stand.
+# "The worship team knows." beside a text to Dana shares nothing with it, and is still the judge's.
 
 _FILLER = frozenset("""
 about after again also been before being both could does doing done each even ever every from going have
@@ -810,16 +838,25 @@ def _naming_words(text: str) -> Set[str]:
     return {_stem(w) for w in _WORD.findall(text or "") if w.lower() not in _FILLER}
 
 
+_NEGATED = re.compile(r"\b(?:nobody|no\s+one|not|never|none|nothing)\b|n['’]t\b", re.I)
+
+
 def _receipt_words(item: Dict[str, Any]) -> str:
-    return " ".join(str(item.get(k) or "") for k in ("say", "label", "result")) + " " + \
+    """What a receipt says of the work: who, what, when. NOT the words of a text it sent (`preview`): those
+    are what was said to someone, and "staff" in "staff meeting is Tuesday" names no one who was texted."""
+    me = " you your phone number mobile" if item.get("to_me") else ""      # it went to the person speaking
+    # What a receipt says did NOT happen names nothing that did: "Nobody has been asked to serve: that is a
+    # separate ask" must not cover "and I asked you to serve".
+    result = " ".join(x for x in _SENTENCE.split(str(item.get("result") or "")) if x and not _NEGATED.search(x))
+    return " ".join(str(item.get(k) or "") for k in ("say", "label")) + " " + result + me + " " + \
         str(item.get("type") or "").replace("_", " ") + " " + str(item.get("scheduled_type") or "").replace("_", " ")
 
 
 def covered(sentence: str, taken: Iterable[Any], message: str = "") -> bool:
-    """Does a receipt of this turn cover the work this sentence says was done? See the three rules above."""
+    """Does a receipt of this turn cover the work this sentence says was done? See the rules above. It is
+    the cautious reading on purpose: when it is unsure the judge's listing stands, because a true sentence
+    cut costs a few words and a false one said costs his trust."""
     said = claims(sentence, message)
-    if not said:
-        return False
     try:
         import action_registry
         import chief_of_staff as chief
@@ -830,12 +867,64 @@ def covered(sentence: str, taken: Iterable[Any], message: str = "") -> bool:
             and action_registry.effect(str(t.get("type") or "")) == action_registry.WRITE]
     if not done:
         return False
+    bare, quoted = _unquoted(sentence or "")
     every = " ".join(_receipt_words(t) for t in done).lower()
-    for name in _PROPER.findall(sentence or ""):
+    sent = " ".join(str(t.get("preview") or "") for t in done).lower()
+    if _says_more(bare, every):
+        return False                # "also", "too", "the whole staff", "everyone": more than one receipt shows
+    for name in _PROPER.findall(bare):
         if name.lower() not in _FILLER and name.lower() not in every:
             return False            # it names someone or something no receipt does
-    words = _naming_words(sentence)
-    return any(words & _naming_words(_receipt_words(t)) and said <= _covers(t) for t in done)
+    for words in quoted:
+        if _squash(words) and _squash(words) not in _squash(sent):
+            return False            # it quotes words that are not the words that were sent
+    # Every part of the sentence that names anything shares a word with the receipt: "Dana has the text
+    # now, and the team's been told" is not covered by a text to Dana, because its second part is about
+    # something the receipt is not.
+    parts = [_naming_words(part) for part in _PART.split(bare)]
+    parts = [part for part in parts if part]
+    if not parts:
+        return False
+    if said:
+        return any(said <= _covers(t) and all(part & _naming_words(_receipt_words(t)) for part in parts)
+                   for t in done)
+    # The words find no claim in it (the judge listed it): only work that ran on this turn covers it.
+    return any(all(part & _naming_words(_receipt_words(t)) for part in parts) for t in done if _ran_now(t))
+
+
+# More than the one thing a receipt shows: an added recipient, a group, "as well".
+_MORE = re.compile(
+    r"\b(?:also|too|as\s+well|both|another|others?|everyone|everybody|anyone\s+else|all\s+of|whole|rest\s+of|"
+    r"each|every|staff|team|teams|group|groups|members|congregation|volunteers|leaders|deacons|elders|"
+    r"families|people|list)\b", re.I)
+
+
+def _says_more(bare: str, receipts: str) -> bool:
+    """Does the sentence reach past what the receipts show: an "also", a group, a "whole", that the receipts
+    themselves do not say? ("Team" in "you're on the Welcome team" is the receipt's own word.)"""
+    return any(not re.search(r"\b%s\b" % re.escape(re.sub(r"\s+", " ", m.group(0).lower())), receipts)
+               for m in _MORE.finditer(bare))
+
+
+# A quote, closed or left open at the end: a reply is cut into sentences at the full stop INSIDE a quote
+# ('... line: "Staff meeting is Tuesday at 10.'), so the piece being read often has no closing mark.
+_QUOTED = re.compile(r"“([^”]{3,})”|\"([^\"]{3,})\"|[“\"]([^”\"]{3,})$")
+
+
+def _unquoted(sentence: str) -> Tuple[str, List[str]]:
+    """(the sentence with what it quotes taken out, the quoted words). A sentence that reads a text back
+    is judged on what it says of the text, and its quote on whether those are the words that went."""
+    quoted = [a or b or c for a, b, c in _QUOTED.findall(sentence)]
+    return _QUOTED.sub(" ", sentence), quoted
+
+
+_PART = re.compile(r"\s*[;:]\s*|\s+[—–]\s+|,?\s+\b(?:and|but|so|then|while|though|although|because)\b\s+", re.I)
+
+
+def _ran_now(item: Dict[str, Any]) -> bool:
+    """Work that ran on this turn: not a draft, a plan or a note, and not something scheduled for later."""
+    kind = str(item.get("type") or "")
+    return kind != "schedule_action" and not _DRAFT_TYPE.match(kind)
 
 
 def _covers(item: Dict[str, Any]) -> Set[str]:
@@ -846,6 +935,29 @@ def _covers(item: Dict[str, Any]) -> Set[str]:
     if str(item.get("type") or "") == "schedule_action":
         kinds -= {MESSAGE, MONEY}
     return kinds
+
+
+def _beyond_the_receipts(sentence: str, taken: List[Dict[str, Any]], have: Set[str], message: str = "") -> bool:
+    """Did this cut sentence say something was done that the receipts don't show at all: work of a kind the
+    turn has no receipt for, more than the receipts show ("also", "the whole staff"), a person or thing no
+    receipt names, or a part no receipt shares a word with? Then part of what was claimed is not done, and
+    that is said. A sentence that names nothing ("She has it now.") can only be about what the receipts
+    hold; it is cut and nothing is added."""
+    said = claims(sentence, message)
+    shown: Set[str] = set()
+    for t in taken:
+        shown |= _covers(t)             # a thing scheduled for later shows no message sent, no money moved
+    if said and not said <= (shown & have):
+        return True
+    bare, _quoted = _unquoted(sentence or "")
+    words = " ".join(_receipt_words(t) for t in taken)
+    if _says_more(bare, words.lower()):
+        return True
+    if any(name.lower() not in _FILLER and name.lower() not in words.lower() for name in _PROPER.findall(bare)):
+        return True
+    held = _naming_words(words)
+    parts = [_naming_words(part) for part in _PART.split(bare)]
+    return any(part and not part & held for part in parts)
 
 
 class CallProver:
@@ -888,6 +1000,13 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     have = receipt_families(taken)
 
     kept: List[str] = []
+
+    def flagged(text: str) -> bool:
+        """`claims_unshown` with nothing noted: was this sentence itself the reason for a cut?"""
+        if judged is not None:
+            return _judged(text, judged) and not covered(text, taken, message)
+        said = claims(text, message)
+        return bool(said) and not said <= have
 
     def claims_unshown(text: str) -> bool:
         if judged is not None:
@@ -934,7 +1053,14 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
         pass
     text = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
     if CHANGE in have:
-        line = (_what_was_done(taken) + " " + REST_NOT_DONE).strip()
+        # "THE REST ISN'T DONE YET" IS A CLAIM TOO. On call 8 it was said after a text that had gone, with
+        # nothing left to do: what had been cut was about that same text. It is said only when something
+        # that was cut claimed work the receipts don't show, or named someone they don't. And what really
+        # ran is spelled out from the receipts only when no sentence that stood has already said it.
+        owed = any(_beyond_the_receipts(c, taken, have, message) for c in cut if flagged(c))
+        said_it = bool(kept) or any(covered(x, taken, message) for x in pieces[:at] if x.strip())
+        line = ("" if said_it else _what_was_done(taken)) + (" " + REST_NOT_DONE if owed else "")
+        line = line.strip()
     elif work_turn(message):
         line = NOT_DONE_YET
     else:

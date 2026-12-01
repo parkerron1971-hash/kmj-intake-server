@@ -59,10 +59,9 @@ def _when(biz: Any, action: Dict[str, Any]) -> str:
     at: Optional[datetime] = None
     if raw:
         try:
-            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if at.tzinfo is None:
-                at = at.replace(tzinfo=timezone.utc)
-        except ValueError:
+            import chief_strategy_actions
+            at = chief_strategy_actions.run_at_moment(biz, raw)     # a plain time is on the business's clock
+        except (ValueError, LookupError):
             return ""
     elif action.get("in_minutes") is not None:
         try:
@@ -138,7 +137,9 @@ def waiting_block(user_id: Any, business_id: Any) -> str:
     when nothing waits."""
     try:
         import chief_holds
-        held = chief_holds.waiting(str(user_id or ""), str(business_id or ""))
+        # Only what the last reply read back, and only while a bare go-ahead can still mean it: an older
+        # hold he walked away from is never put in front of the model as "they have just said yes to that".
+        held = chief_holds.waiting(str(user_id or ""), str(business_id or ""), last_read_back=True)
     except Exception:  # noqa: BLE001
         held = []
     if not held:
