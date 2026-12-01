@@ -96,7 +96,11 @@ async def _exec(client, biz, name, args):
     import action_proposals
     if name in action_proposals.PROPOSALS or action_registry.effect(name) != action_registry.READ:
         events.append(("refused", time.perf_counter() - T0[0], name))
-        return True, "Not available in this test."
+        # The words production gives a model that calls an action as if it were a lookup
+        # (chief_tool_loop.execute_tool_use), so what it does next here is what it would do on a call. Until
+        # 2026-12-01 this said "Not available in this test", and the model gave up instead of writing the tag.
+        return True, (f"'{name}' is not a mid-turn lookup. Reads only here; "
+                      f"operations go through [ACTION:] tags in your reply.")
     _raw[0] = 0
     t = time.perf_counter()
     is_error, text = await _real_exec(client, biz, name, args)

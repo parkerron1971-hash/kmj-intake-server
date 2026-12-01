@@ -13793,14 +13793,19 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
                     action['_written_differently'] = _differs
                     logger.info(f"[gate] {atype} runs as it was read back; this turn's copy differed in "
                                 f"{', '.join(_differs)}")
+                if isinstance(turn_scope.get(), dict):
+                    turn_scope.get()['released_a_hold'] = True       # this go-ahead was a yes to a read-back
                 logger.info(f"[gate] {atype} released by the practitioner's go-ahead on a held action")
                 return "execute", None
         # A spoken go-ahead is a yes to what waits. When something waits for this person and this action is
         # not it (another person, another invoice, another kind of action altogether), this one was never
         # read back: it is read back now, not run. Measured 2026-11-30 on the call's own prompt: a held
         # reminder, "go ahead", and the model wrote a text instead, 4 of 4 times.
-        _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get()
-                             and bool(chief_holds.waiting(_hold_user, _hold_biz)))
+        # ... or when this same go-ahead has already released what was read back: its yes was to that, and
+        # the next action in the reply (the ask for this Sunday, after the add to the team) gets its own.
+        _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get() and (
+            bool(chief_holds.waiting(_hold_user, _hold_biz))
+            or bool(_scope.get('released_a_hold'))))
         if turn_needs_spoken_confirmation() or _not_the_held_one:
             chief_holds.remember(_hold_user, _hold_biz, atype, action)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):

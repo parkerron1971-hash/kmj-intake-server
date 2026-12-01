@@ -491,3 +491,40 @@ def test_two_held_actions_are_read_back_as_one_sentence_in_the_order_they_run():
                     "10:30am, I need your spoken go-ahead — nothing has run yet. Say \"go ahead\" or \"send it\" and I "
                     "will do it.")
     assert said.count("I need your spoken go-ahead") == 1
+
+
+
+# ─── Kevin's eighth test call: the add's own sentence, and the speaker named by their own name ───────────
+
+def test_the_add_has_one_plain_sentence_for_a_call(church, monkeypatch):
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    assert run("add_to_serving_team", place="Sound", person="me")["say"] == "I added you to Sound, on the Production team."
+    assert run("add_to_serving_team", place="Slides", person="Kendra Lane")["say"] == (
+        "I added Kendra Lane to Slides, on the Production team.")
+    import chief_receipts
+    assert chief_receipts.receipt_text(run("add_to_serving_team", place="Doors", person="Kendra Lane")) == (
+        "I added Kendra Lane to Doors, on the Welcome team.")
+
+
+def test_the_speaker_named_by_their_own_name_is_the_speaker(church, monkeypatch):
+    """The church calls this login "Pat Rivers"; their record is "Lee Ford". "Put Pat Rivers on Sound", said
+    by them, is "put me on Sound": a search for the name they said would find nobody."""
+    import chief_text_me
+    import church_over
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    monkeypatch.setattr(church_over.Church, "login_name", lambda self, uid: "Pat Rivers")
+    out = run("add_to_serving_team", place="Sound", person="Pat Rivers")
+    assert not out.get("failed") and out["result"].startswith("Added Lee Ford to Sound (Production)")
+    asked = run("ask_to_serve", day=SUN, place="Sound", person="pat rivers")
+    assert not asked.get("failed") and [r["contact_id"] for r in rows(church)] == [LEE]
+
+
+def test_someone_elses_name_is_still_looked_up_by_that_name(church, monkeypatch):
+    import chief_text_me
+    import church_over
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    monkeypatch.setattr(church_over.Church, "login_name", lambda self, uid: "Pat Rivers")
+    out = run("add_to_serving_team", place="Sound", person="Marcus Hill")
+    assert out["result"].startswith("Added Marcus Hill to Sound")
+    assert run("ask_to_serve", day=SUN, place="Sound", person="Kendra")["result"].startswith("Asked Kendra Lane")
