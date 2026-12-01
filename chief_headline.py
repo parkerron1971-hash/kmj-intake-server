@@ -71,6 +71,17 @@ def eligible(message: str, prior_assistant: str = "", *, lane: str, is_greeting:
         return False
     if not mr.is_question(message):
         return False
+    # A REQUEST FOR WORK IS NEVER PREVIEWED (Kevin's eighth test call, 2026-12-01). "Do me a favor, text me a
+    # reminder that the staff meeting is on Tuesday at 10" scored as a lookup, so the small model previewed
+    # it from the records and said "I can't send texts from here", 26 seconds before the answer's own model
+    # sent the text. The preview knows the records it was handed and nothing of what Chief can do; a request
+    # for work is answered by the model that can act.
+    try:
+        import chief_call_check
+        if chief_call_check.work_turn(message):
+            return False
+    except Exception:  # noqa: BLE001 — cannot tell: no preview
+        return False
     c = mr.score(message, prior_assistant)
     return c.needs_records and not c.needs_action and c.kind in _KINDS
 
