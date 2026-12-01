@@ -11668,6 +11668,7 @@ async def handle_send_sms(client, biz, action) -> Dict:
         "type": "send_sms",
         "result": "sent",
         "label": f"💬 Text sent to {contact_name or 'contact'}",
+        "to_me": bool(to_me),            # it went to the person Chief is talking with (chief_text_me)
         "contact_id": contact_id or None,
         "to": contact_phone,
         "preview": message[:160],
