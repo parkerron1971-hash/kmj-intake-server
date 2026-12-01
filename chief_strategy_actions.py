@@ -269,6 +269,33 @@ _SCHEDULED_AS = {
 }
 
 
+def run_at_moment(biz: Any, raw: str) -> datetime:
+    """A run_at as a moment in time.
+
+    WRITTEN PLAINLY, IT IS ON THE BUSINESS'S OWN CLOCK: "2026-12-01T09:00:00" is nine in the morning where the
+    business is. Until 2026-12-01 a plain time was read as UTC, and Chief was told to do the sum itself. It was
+    told today's date in UTC too, so in the evening "tomorrow at 9" was scheduled a day late 2 of 3 times on
+    the real prompt, and with the date corrected it said the sum out loud ("9 AM on your clock is 14:00 UTC")
+    3 of 3. Chief now writes the time as the person said it and the server places it.
+
+    Written with a Z or an offset, it is exactly that moment, as before.
+
+    ValueError: not a time. LookupError: a plain time, and the business's clock can't be read (never guessed)."""
+    text = str(raw or "").strip()
+    at = datetime.fromisoformat(text.replace("Z", "+00:00").replace("z", "+00:00"))
+    if at.tzinfo is not None:
+        return at
+    zone = None
+    try:
+        import group_gatherings
+        zone = group_gatherings.zone(biz if isinstance(biz, dict) else {})
+    except Exception:  # noqa: BLE001
+        zone = None
+    if zone is None:
+        raise LookupError("clock unread")
+    return at.replace(tzinfo=zone).astimezone(timezone.utc)
+
+
 def when_words(biz: Any, at: datetime) -> str:
     """A moment on the business's own clock, as a person says it: "Tuesday, December 1 at 8:00 AM". The
     business's zone is the one the rest of the system uses (business_marketing.business_tz, by way of
@@ -338,11 +365,12 @@ async def handle_schedule_action(client, biz, action) -> Dict:
     run_at: Optional[datetime] = None
     if run_at_raw:
         try:
-            run_at = datetime.fromisoformat(run_at_raw.replace("Z", "+00:00"))
-            if run_at.tzinfo is None:
-                run_at = run_at.replace(tzinfo=timezone.utc)
+            run_at = await asyncio.to_thread(run_at_moment, biz, run_at_raw)
         except ValueError:
             return _fail("schedule_action", f"run_at not ISO-8601: {run_at_raw}")
+        except LookupError:
+            return _fail("schedule_action", "I couldn't read this business's clock just now, so I can't place "
+                                            "that time. Nothing was scheduled; try again in a minute.")
     elif action.get("in_minutes") is not None:
         try:
             mins = max(1, int(action["in_minutes"]))

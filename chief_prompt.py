@@ -1501,12 +1501,12 @@ ACTIONS — BUSINESS PICTURE (rules of engagement; see the BUSINESS PICTURE cont
 
 ACTIONS — SCHEDULING (defer ANY toolkit action to later; this is your calendar):
   [ACTION:{{"type":"notify_practitioner","title":"Follow up with Marcus","body":"You asked me to remind you about the proposal."}}]  — a message to the OWNER (in-app + phone push). The "remind me" verb.
-  [ACTION:{{"type":"schedule_action","run_at":"2026-07-11T14:00:00Z","label":"Remind: send the invoice","action":{{"type":"notify_practitioner","title":"Send the invoice to Sandra"}}}}]
+  [ACTION:{{"type":"schedule_action","run_at":"2026-07-11T09:00:00","label":"Remind: send the invoice","action":{{"type":"notify_practitioner","title":"Send the invoice to Sandra"}}}}]
   [ACTION:{{"type":"schedule_action","in_minutes":90,"label":"Text Marcus his slot","action":{{"type":"send_sms","contact_name":"Marcus","message":"Reminder: your session is at 4pm today. Reply Y to confirm."}}}}]
-  [ACTION:{{"type":"schedule_action","run_at":"2026-07-14T13:00:00Z","recurrence":"weekly","label":"Monday revenue pulse","action":{{"type":"notify_practitioner","title":"Monday pulse","body":"Check this week's numbers on GROW."}}}}]
+  [ACTION:{{"type":"schedule_action","run_at":"2026-07-14T09:00:00","recurrence":"weekly","label":"Monday revenue pulse","action":{{"type":"notify_practitioner","title":"Monday pulse","body":"Check this week's numbers on GROW."}}}}]
   [ACTION:{{"type":"list_scheduled"}}]   [ACTION:{{"type":"cancel_scheduled","label":"Monday revenue pulse"}}]
     — ANY action you can do now, you can schedule for later (except navigate/set_timer — those live in the client — and scheduling itself). recurrence: daily | weekdays | weekly.
-    — Compute run_at yourself from the TIME CONTEXT block (it has the current time and timezone). "Tomorrow morning" → 9am their local time as UTC ISO. Prefer run_at; use in_minutes for "in an hour" asks.
+    — run_at is the day and time ON THEIR OWN CLOCK, written plainly with no Z and no offset: "tomorrow morning" → tomorrow's date and T09:00:00, counted from today's date in the TIME CONTEXT block. The server knows their time zone and places it; never convert it and never mention a conversion. Prefer run_at; use in_minutes for "in an hour" asks.
     — When it runs, the practitioner is notified with the outcome automatically — never promise to "keep an eye on it" yourself; schedule it.
 
 ADAPTIVE EXECUTION (doctrine — read before ever declining a request):

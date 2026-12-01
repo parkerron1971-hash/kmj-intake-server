@@ -51,10 +51,9 @@ def _when(biz: Any, action: Dict[str, Any]) -> str:
     at: Optional[datetime] = None
     if raw:
         try:
-            at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-            if at.tzinfo is None:
-                at = at.replace(tzinfo=timezone.utc)
-        except ValueError:
+            import chief_strategy_actions
+            at = chief_strategy_actions.run_at_moment(biz, raw)     # a plain time is on the business's clock
+        except (ValueError, LookupError):
             return ""
     elif action.get("in_minutes") is not None:
         try:

@@ -9462,7 +9462,7 @@ def _context_sources(client, biz: Dict[str, Any]) -> Dict[str, Tuple[Any, Any]]:
         "mentor_active":         (lambda: _should_show_mentor_tip(client, biz), False),
         "forecast":              (lambda: _forecast_revenue(client, biz_id), None),
         "relationship_insights": (lambda: _analyze_relationships(client, biz_id), []),
-        "time_block":            (lambda: _get_time_context(client, biz_id), ""),
+        "time_block":            (lambda: _get_time_context(client, biz_id, biz), ""),
         "habit_block":           (lambda: _get_habit_insights(client, biz_id), ""),
         "bookkeeping_block":     (_bookkeeping, ""),
     }
@@ -15079,7 +15079,37 @@ async def _analyze_relationships(client: httpx.AsyncClient, biz_id: str) -> List
     return insights[:5]
 
 
-async def _get_time_context(client: httpx.AsyncClient, biz_id: str) -> str:
+_CLOCK_SEEN: Dict[str, tuple] = {}
+_CLOCK_SECONDS = 600
+
+
+def _business_clock(biz_id: str, biz: Optional[Dict[str, Any]] = None):
+    """The business's own clock, by the one chain the rest of the system uses (business_marketing.business_tz:
+    its availability's time zone, the owner's profile, the platform default), kept ten minutes a replica.
+    None when it can't be read: the caller then says the time is UTC, never a guessed clock."""
+    import time as _time
+    hit = _CLOCK_SEEN.get(str(biz_id))
+    if hit and _time.monotonic() - hit[0] < _CLOCK_SECONDS:
+        return hit[1]
+    zone = None
+    try:
+        import business_marketing
+        row = biz if isinstance(biz, dict) and "owner_id" in biz and "settings" in biz else None
+        if row is None:
+            import sb_clients as _sbc
+            got = _sbc.sb_get_as_service(f"/businesses?id=eq.{biz_id}&select=id,settings,owner_id&limit=1")
+            row = got[0] if isinstance(got, list) and got else None
+        zone = business_marketing.business_tz(row) if row else None
+    except Exception:  # noqa: BLE001 — unread: UTC, said as UTC
+        zone = None
+    if zone is not None:
+        if len(_CLOCK_SEEN) > 2000:
+            _CLOCK_SEEN.clear()
+        _CLOCK_SEEN[str(biz_id)] = (_time.monotonic(), zone)
+    return zone
+
+
+async def _get_time_context(client: httpx.AsyncClient, biz_id: str, biz: Optional[Dict[str, Any]] = None) -> str:
     """Build a small block about the moment — today's date, time of day,
     day of week, and any recurring activity pattern from chief_patterns.
 
@@ -15087,12 +15117,35 @@ async def _get_time_context(client: httpx.AsyncClient, biz_id: str) -> str:
     cached operating manual. It used to sit in the manual ("today is
     2026-10-08"), so the manual changed at midnight UTC and the first
     message after it re-wrote ~90k cached tokens, even mid-conversation
-    (8 pm Eastern) and right after a keep-warm ping (2026-10-08)."""
-    now = datetime.now(timezone.utc)
-    hour = now.hour
-    day = now.strftime("%A")
+    (8 pm Eastern) and right after a keep-warm ping (2026-10-08).
 
-    parts: List[str] = [f"Today is {day}, {now.date().isoformat()} (UTC)."]
+    ON THE BUSINESS'S OWN CLOCK. Until 2026-12-01 this said "Today is Tuesday,
+    2026-12-01 (UTC)" and nothing else, so on Kevin's eighth test call, at
+    8:43 PM on a Monday in Michigan, Chief told him "Today is Tuesday,
+    December 1". Every evening its "today" was tomorrow. (The answer check's
+    own calendar, chief_truth.calendar_facts, was already on the business's
+    clock.) No UTC is given at all: a run_at is written on that clock and
+    the scheduler places it (chief_strategy_actions.run_at_moment)."""
+    now = datetime.now(timezone.utc)
+    zone = await asyncio.to_thread(_business_clock, biz_id, biz)
+    local = now.astimezone(zone) if zone is not None else now
+    hour = local.hour
+    day = local.strftime("%A")
+
+    if zone is not None:
+        clock = getattr(zone, "key", None) or str(zone)
+        said_hour = f"{hour % 12 or 12}:{local.minute:02d} {'AM' if hour < 12 else 'PM'}"
+        tomorrow_9 = (local + timedelta(days=1)).strftime("%Y-%m-%d") + "T09:00:00"
+        parts: List[str] = [
+            f"Today is {day}, {local.date().isoformat()}, on this business's own clock ({clock}). "
+            f"It is about {said_hour} there.",
+            "Every day and time you say or write is on that clock: \"today\", \"tomorrow\", a weekday, a "
+            f"reminder's time. A run_at is written the same way, plainly, with no Z and no offset (tomorrow at "
+            f"nine in the morning is {tomorrow_9}); the server keeps the time zone, so there is no sum to do "
+            "and none to mention.",
+        ]
+    else:
+        parts = [f"Today is {day}, {now.date().isoformat()} (UTC; this business's own clock could not be read)."]
     if hour < 9:
         parts.append("It's early morning — keep it focused, lead with priorities.")
     elif hour >= 17:
