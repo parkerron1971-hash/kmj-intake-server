@@ -33,7 +33,17 @@ _IDENTITY = ('invoice_id', 'invoice_number', 'contact_id', 'offering_id', 'entry
              'to', 'recipient', 'email', 'phone')
 _AMOUNT = ('amount', 'total', 'price')
 
+# THE LAST READ-BACK. One reply reads back one batch of holds (one action, or several held together). A bare
+# "go ahead" is a yes to THAT batch and to nothing older: a hold he was read ten minutes ago and walked away
+# from is not what he is saying yes to now. So each person's newest batch is marked when it starts, and only
+# its holds are offered to the model (`waiting(last_read_back=True)`), stand in for a rewritten copy
+# (`held_to_run`), or make a go-ahead read a different action back first. FRESH_S is how long after a
+# read-back a bare go-ahead still means it.
+BATCH_S = 30.0
+FRESH_S = 180.0
+
 _pending: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+_batch_began: Dict[Tuple[str, str], float] = {}
 
 
 def _norm(v: Any) -> str:
@@ -70,7 +80,12 @@ def remember(user_id: Optional[str], biz_id: Optional[str], atype: str,
     key = (str(user_id), str(biz_id))
     live = [h for h in _pending.get(key, []) if now - h['at'] < TTL_S]
     fp = _fingerprint(action)
-    if not any(h['type'] == atype and h['fp'] == fp for h in live):
+    if now - _batch_began.get(key, -1e12) > BATCH_S:
+        _batch_began[key] = now             # a new reply's read-back begins
+    again = next((h for h in live if h['type'] == atype and h['fp'] == fp), None)
+    if again is not None:
+        again['at'] = now                   # read back again just now: it is part of this read-back
+    else:
         live.append({'at': now, 'type': atype, 'identity': _identity(action),
                      'amount': _amount(action), 'fp': fp, 'action': copy.deepcopy(dict(action or {}))})
     _pending[key] = live[-20:]
@@ -117,7 +132,8 @@ def held_to_run(user_id: Optional[str], biz_id: Optional[str], atype: str,
 
     Which hold: the one `release` would match (same type, same target, agreeing amounts). A held action
     that named no target (a reminder, a text by name) used to match only a letter-for-letter copy; now the
-    oldest such hold of this type is the one, because the model's second copy is exactly what may differ.
+    oldest such hold of this type IN THE LAST READ-BACK is the one, because the model's second copy is
+    exactly what may differ. An older hold he walked away from is never handed to a copy that differs.
     A hold that DID name its target is never handed to an action naming another: "go ahead" on invoice 12
     does not release it for invoice 13."""
     if not user_id or not biz_id or not atype:
@@ -140,7 +156,9 @@ def held_to_run(user_id: Optional[str], biz_id: Optional[str], atype: str,
         pick = i
         break
     if pick is None:
-        pick = next((i for i, h in enumerate(live) if h['type'] == atype and not h['identity']), None)
+        began = _batch_began.get(key, 0.0)
+        pick = next((i for i, h in enumerate(live)
+                     if h['type'] == atype and not h['identity'] and h['at'] >= began), None)
     if pick is None or not isinstance(live[pick].get('action'), dict):
         _pending[key] = live
         return None
@@ -149,16 +167,25 @@ def held_to_run(user_id: Optional[str], biz_id: Optional[str], atype: str,
     return copy.deepcopy(held['action'])
 
 
-def waiting(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None) -> List[Dict[str, Any]]:
-    """What is held for this person right now, oldest first: [{type, action}]. Read only."""
+def waiting(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None, *,
+            last_read_back: bool = False) -> List[Dict[str, Any]]:
+    """What is held for this person right now, oldest first: [{type, action}]. Read only.
+    `last_read_back`: only the holds of the newest read-back, and only while a bare go-ahead can still mean
+    it (FRESH_S). Everything a go-ahead turn does with a hold asks this way."""
     if not user_id or not biz_id:
         return []
     now = time.time() if now is None else now
+    key = (str(user_id), str(biz_id))
+    began = _batch_began.get(key, 0.0)
+    if last_read_back and now - began > FRESH_S:
+        return []
     return [{'type': h['type'], 'action': copy.deepcopy(h['action'])}
-            for h in _pending.get((str(user_id), str(biz_id)), [])
-            if now - h['at'] < TTL_S and isinstance(h.get('action'), dict)]
+            for h in _pending.get(key, [])
+            if now - h['at'] < TTL_S and isinstance(h.get('action'), dict)
+            and (not last_read_back or h['at'] >= began)]
 
 
 def clear() -> None:
     """Tests only."""
     _pending.clear()
+    _batch_began.clear()
