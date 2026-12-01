@@ -1633,6 +1633,20 @@ def giving_ways_menu(business_id: str, user: AuthedUser = Depends(require_user))
     return {"on": True, "methods": giving_ways.method_menu(giving_ways.stored_ways(cfg)), "funds": funds}
 
 
+@router.get("/giving/{business_id}/people")
+def giving_people_search(business_id: str, q: str = "", limit: int = 20, offset: int = 0,
+                         user: AuthedUser = Depends(require_user)):
+    """The giver type-ahead (giving_people.py): this church's people whose
+    name or email has every typed word, a page at a time, with each one's
+    email and household. The gift ledger's doors: who may see the gifts,
+    behind the Giving keeper."""
+    from giving_records import require_finance
+    import giving_people
+    require_finance(business_id, user)
+    church_keys.wall(business_id, user, "giving_money")
+    return giving_people.search(business_id, q, limit, offset)
+
+
 def _manual_gift_fields(business_id, body, latest=None):
     """`latest`: the last day a gift may be dated (default UTC's today; a
     service count passes the church's own today)."""
