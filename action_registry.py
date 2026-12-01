@@ -637,6 +637,11 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                      "free, not away, under their Sundays a month), through the serving page's own "
                                      "fill; taken back with take_back_serving_ask until they go out", bulk=True),
                            "chief_only": True},
+    "add_to_serving_team": {**_w("C", "puts one of the church's people on a serving place's team (trained or "
+                                      "learning) through the serving page's own save, keeping everyone already "
+                                      "there; they hear that team's news from then on, nobody is asked to serve, "
+                                      "and taking them off is the page's (Chief has no verb for it)"),
+                            "chief_only": True},
     # A group's leaders (chief_group_leads, M-8): the leaders page's own GET and save and Leaders & roles'
     # Everyone who leads, as the signed-in login (the page decides who may), so Chief's alone. Naming a lead or a
     # co-leader is C: the page sends them "You now lead Parking Team" at once, and a note can't be recalled.

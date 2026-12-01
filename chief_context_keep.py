@@ -11,8 +11,10 @@ Kevin's fifth test call (2026-11-30): before the model was even asked, each turn
 
 So on a call (a voice turn with CHIEF_FLOW on):
 
-  * those blocks are kept for KEEP_S seconds on this replica, per business, and dropped the moment a turn
-    changes anything (`drop`, called from `_execute_actions` for every action that is not a read);
+  * those blocks are kept on this replica, per business, for as long as the call goes on: KEEP_S seconds
+    after they were last used, and never longer than MAX_AGE_S after they were read. They are dropped the
+    moment a turn changes anything (`drop`, called from `_execute_actions` when an action that changes
+    records is about to run);
   * the memory recall gets SEMANTIC_WAIT_S to answer. Late, the turn goes on without the meaning-matched
     extras; the memories ranked by importance and recency are read as always.
 
@@ -21,6 +23,17 @@ exactly as before. Nothing here is a cache of an answer.
 
 Per replica by design, like chief_prewarm: a turn that lands on another replica reads everything, which is
 today's behaviour. Correctness never depends on a hit.
+
+Kevin's seventh test call (2026-11-30) used the kept blocks on 2 of 8 turns, for two reasons:
+
+  * every action dropped them before it ran, "whatever comes of it", and four of the eight turns had an
+    action that was only HELD for his spoken yes or shown on screen. Nothing had changed. Now a hold, a
+    refusal at the gate, a lookup and a view drop nothing; an action whose handler runs still does, before
+    it runs, whether or not it then succeeds.
+  * they were kept 90 s from the read, and a spoken answer runs long: the walkthrough of This Sunday took
+    over 70 s to say, so by his next question they had run out. Now each use keeps them KEEP_S longer, up to
+    MAX_AGE_S from the read. MAX_AGE_S is the church fact sheet's own ten minutes (church_facts.SHEET_SECONDS):
+    a change made on a page, outside Chief, reaches a call in progress within that.
 
 Switch: CHIEF_CALL_CONTEXT = keep (default) | fresh. It only applies where CHIEF_FLOW does.
 """
@@ -31,11 +44,13 @@ import os
 import time
 from typing import Any, Dict, Hashable, Optional, Tuple
 
-KEEP_S = 90.0
+KEEP_S = 180.0              # since a kept block was last used: the longest pause between two turns of one call
+MAX_AGE_S = 600.0           # since it was read: however the call goes on, it is read again after this
 SEMANTIC_WAIT_S = 0.8
 MAX_BUSINESSES = 200
 
-_kept: Dict[str, Dict[Hashable, Tuple[float, Any]]] = {}
+# business -> name -> [when it was read, the value, when it was last used]
+_kept: Dict[str, Dict[Hashable, list]] = {}
 stats = {"hits": 0, "misses": 0, "drops": 0, "semantic_late": 0}
 logger = logging.getLogger("chief.context_keep")
 
@@ -52,9 +67,11 @@ def on() -> bool:
 def get(business_id: Any, name: Hashable) -> Tuple[bool, Any]:
     """(found, value) for one kept block of one business. Found only while it is still fresh."""
     row = _kept.get(str(business_id or ""), {}).get(name)
-    if row is None or time.monotonic() - row[0] > KEEP_S:
+    now = time.monotonic()
+    if row is None or now - row[2] > KEEP_S or now - row[0] > MAX_AGE_S:
         stats["misses"] += 1
         return False, None
+    row[2] = now                # used on this turn: the call is still going on
     stats["hits"] += 1
     return True, row[1]
 
@@ -65,9 +82,10 @@ def put(business_id: Any, name: Hashable, value: Any) -> None:
     if not key:
         return
     if key not in _kept and len(_kept) >= MAX_BUSINESSES:
-        oldest = min(_kept, key=lambda k: min((t for t, _ in _kept[k].values()), default=0.0))
+        oldest = min(_kept, key=lambda k: min((row[0] for row in _kept[k].values()), default=0.0))
         _kept.pop(oldest, None)
-    _kept.setdefault(key, {})[name] = (time.monotonic(), value)
+    now = time.monotonic()
+    _kept.setdefault(key, {})[name] = [now, value, now]
 
 
 def drop(business_id: Any) -> None:
@@ -82,7 +100,7 @@ def clear() -> None:
 
 async def kept(business_id: Any, name: Hashable, read, *, failed=None, tally: Optional[dict] = None) -> Any:
     """The kept block, or `await read()` and keep it. `failed` is what `read` returns when it could not read
-    (None by default): such a value is passed on and never kept, so one bad read is not repeated for 90 s.
+    (None by default): such a value is passed on and never kept, so one bad read is not repeated all call.
     `tally`: this turn's own count of kept and read blocks, for its log line."""
     found, value = get(business_id, name)
     if tally is not None:

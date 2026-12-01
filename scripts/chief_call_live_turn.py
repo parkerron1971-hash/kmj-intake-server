@@ -14,7 +14,10 @@ three rounds). The output holds the business's own records: keep it private, nev
 
     railway run python scripts/chief_call_live_turn.py <business id> <runs> <cases, e.g. A,B> [candidate.py]
 
-A candidate file defines VOICE_DELIVERY_BLOCK_FLOW and/or CUES_BLOCK to try in place of this tree's.
+A candidate file defines VOICE_DELIVERY_BLOCK_FLOW and/or CUES_BLOCK to try in place of this tree's. It may
+also define church_facts_edit(text) -> text, to try other words on the church's fact sheet (or put back the
+words a past call ran with), login_lines_edit(text) -> text for the per-login lookup lines, and CASES, its
+own turns to run: {"J": (history, what is said)}.
 """
 import asyncio
 import importlib.util
@@ -48,6 +51,12 @@ if len(sys.argv) > 4:
     spec.loader.exec_module(cand)
     block = getattr(cand, "VOICE_DELIVERY_BLOCK_FLOW", block)
     cues_block = getattr(cand, "CUES_BLOCK", cues_block)
+    facts_edit = getattr(cand, "church_facts_edit", None)
+    lines_edit = getattr(cand, "login_lines_edit", None)
+else:
+    cand = None
+    facts_edit = None
+    lines_edit = None
 
 # An earlier answer on the same call that already raised a caution, so a later turn can be checked for
 # raising it again. Made up: change the two times to a mismatch the business under test really has.
@@ -63,7 +72,11 @@ CASES = {
     "E": (H, "Okay, so one more thing. Who leads the greeters?"),
     "F": (H, "And what about the kids?"),
     "G": ([], "Who's serving this Sunday?"),
+    "H": ([], "Can you do me a favor? Text me a reminder that the staff meeting is Tuesday at 10."),
+    "I": ([], "Put me on the greeters team for this Sunday."),
 }
+if cand is not None:
+    CASES.update(getattr(cand, "CASES", {}))     # a candidate's own cases: {"J": (history, what is said)}
 events = []
 T0 = [0.0]
 _real_exec = loop.execute_tool_use
@@ -117,12 +130,23 @@ async def main():
     async with httpx.AsyncClient(timeout=90) as client:
         ctx = await chief._gather_context(client, BIZ, query_text="Who's serving this Sunday?")
         whats_new = await asyncio.to_thread(chief_whats_new.block_for, biz, role=None, areas=None)
+        # The church's fact sheet and the office roster ride the per-church part of a real turn's prompt, and
+        # the time block its tail. Left out until 2026-11-30; the seventh call's "I can't send you a text"
+        # came off the fact sheet, so a prompt without it could not have shown that.
+        import chief_office
+        import church_facts
+        facts = await asyncio.to_thread(church_facts.text_for, biz) or ""
+        if facts_edit:
+            facts = facts_edit(facts)
+        roster = chief_office.shown(await asyncio.to_thread(chief_office.text_for, biz) or "", None)
+        time_block = await chief._get_time_context(client, BIZ)
         system = chief._build_system_prompt(ctx, False, None, {}, time_of_day="afternoon",
-                                            flow_block="\n" + cues_block, whats_new=whats_new)
+                                            flow_block="\n" + cues_block, whats_new=whats_new,
+                                            church_facts=facts, office_roster=roster, time_block=time_block or "")
         # The lines a turn adds for this login that say which church lookups are open here ("SUNDAY HUB (on
         # here ...)" and the like). Without them the model is never told it may read This Sunday or who leads
-        # a group, and does not reach for those lookups. Not the whole of a turn's per-login block: the rest
-        # (office roster, church facts, skills) is left out, so this is close to a real turn, not identical.
+        # a group, and does not reach for those lookups. Not the whole of a turn's per-login block: the
+        # church job steps (skills) are left out, so this is close to a real turn, not identical.
         import chief_church_schedule
         import chief_event_volunteers
         import chief_group_leads
@@ -135,9 +159,13 @@ async def main():
                 login_lines += await asyncio.to_thread(mod.turn_line, biz, owner) or ""
             except Exception:  # noqa: BLE001 — a read that fails adds nothing, as in the turn
                 pass
+        if lines_edit:
+            login_lines = lines_edit(login_lines)
         system = system + login_lines + block
         print("system chars", len(system), "whats_new chars", len(whats_new or ""), "login lines chars",
-              len(login_lines), "model", model)
+              len(login_lines), "fact sheet chars", len(facts), "roster chars", len(roster or ""), "model", model)
+        said_of_texting = [part.strip() for part in facts.split("Switched on:")[-1].split(";") if "text" in part.lower()]
+        print("the fact sheet on texting:", " | ".join(said_of_texting)[:400])
         for key in which:
             history, said = CASES[key]
             for run in range(runs):

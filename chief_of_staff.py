@@ -11546,6 +11546,16 @@ async def handle_send_sms(client, biz, action) -> Dict:
     if not message:
         return _fail("send_sms", "message body required")
 
+    # "TEXT ME" (chief_text_me): the person speaking, by their own record at the church. Chief never needs,
+    # sees or asks for their number. A scheduled one arrives already settled into that record (_to_me).
+    import chief_text_me
+    to_me = bool(action.get("_to_me"))
+    if chief_text_me.asked(action):
+        own_id, why_not = await asyncio.to_thread(chief_text_me.own_record, biz, _TURN_USER_ID.get() or "")
+        if not own_id:
+            return _fail("send_sms", why_not)
+        action, to_me = chief_text_me.to_record(action, own_id), True
+
     contact_id = (action.get("contact_id") or "").strip()
     contact_name = (action.get("contact_name") or action.get("name") or "").strip()
     phone_override = (action.get("to") or action.get("phone") or "").strip()
@@ -11601,11 +11611,16 @@ async def handle_send_sms(client, biz, action) -> Dict:
 
     contact_phone: Optional[str] = phone_override or None
     if contact_id and not contact_phone:
+        # "Text me" reads its record inside this church only: the record came from the church's own rule,
+        # and the number must be this church's to hold.
+        own = f"&business_id=eq.{biz['id']}" if to_me else ""
         rows = await _sb(client, "GET",
-            f"/contacts?id=eq.{contact_id}&select=id,name,phone&limit=1") or []
+            f"/contacts?id=eq.{contact_id}{own}&select=id,name,phone&limit=1") or []
         if rows:
             contact_phone = rows[0].get("phone")
             contact_name = contact_name or rows[0].get("name") or ""
+    if to_me and not (contact_phone or "").strip():
+        return _fail("send_sms", chief_text_me.NO_NUMBER)
 
     if resolved_missing:
         return _fail("send_sms",
@@ -13226,9 +13241,18 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
     # INV-14) I need your go-ahead ...", not three near-identical ones.
     held_groups: Dict[tuple, List[str]] = {}
     held_plain: Dict[str, int] = {}
+    # Holds that say what they will do in plain words (chief_hold_words) and share one ask are ONE sentence
+    # in the order they will run: "Before I add you to Greeters, and then ask you to serve on Greeters this
+    # coming Sunday, I need your spoken go-ahead ...", not the ask said twice.
+    said_plain: Dict[str, List[str]] = {}
     for t in taken or []:
         label = t.get("label") or ""
         if not (t.get("needs_confirmation") and isinstance(label, str) and label.strip()):
+            continue
+        if t.get("hold_plain") and t.get("hold_what") and t.get("hold_ask"):
+            whats = said_plain.setdefault(t["hold_ask"], [])
+            if t["hold_what"] not in whats:
+                whats.append(t["hold_what"])
             continue
         if t.get("hold_what") and t.get("hold_ask"):
             targets = held_groups.setdefault((t["hold_what"], t["hold_ask"]), [])
@@ -13239,6 +13263,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 targets.append("")
         else:
             held_plain[label.strip()] = held_plain.get(label.strip(), 0) + 1
+    for ask, whats in said_plain.items():
+        chunks.append("Before I " + ", and then ".join(whats) + ask)
     for (what, ask), targets in held_groups.items():
         named = [x for x in targets if x]
         if named:
@@ -13251,7 +13277,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 if " I need your spoken go-ahead" in h else f"{h} ({n} of them)"
         chunks.append(h)
 
-    if failed:
+    if failed and turn_context.lane() != "voice":
+        # A screen line. On a call there is no panel below; the reason above is the whole of it.
         chunks.append("Check the actions panel below for full details.")
     return " ".join(chunks)
 
@@ -13484,8 +13511,14 @@ async def _compose_post_action_reply(
     if _has_breadcrumb(taken):
         return _deterministic_substitution_reply(taken)
 
-    results_block = _format_action_results_for_reply(taken)
     any_failed = any(_action_failed(t) for t in taken)
+    if any_failed:
+        # NO REWRITE IS ASKED FOR when an action failed or was held for a yes. What goes out then is
+        # always the receipts' own report (chief_truth._finalize_reply: "a deterministic failure report
+        # always wins"), so the model's rewrite was written, waited for, paid for and thrown away. On
+        # Kevin's seventh test call (2026-11-30) that was 1.2 to 2.1 s of silence on each of three turns.
+        return _deterministic_fallback_reply(taken)
+    results_block = _format_action_results_for_reply(taken)
 
     user_payload = (
         f"THE PRACTITIONER ORIGINALLY WROTE:\n\"{original_message.strip()}\"\n\n"
@@ -13746,16 +13779,41 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         # on the same target, and nothing else. Without this, a turn whose
         # inbox held instruction-shaped text could never be confirmed:
         # every later turn loaded the same inbox (2026-09-23).
-        if _TURN_GO_AHEAD.get() and chief_holds.release(_hold_user, _hold_biz, atype, action):
-            logger.info(f"[gate] {atype} released by the practitioner's go-ahead on a held action")
-            return "execute", None
-        if turn_needs_spoken_confirmation():
+        if _TURN_GO_AHEAD.get():
+            # A go-ahead is a yes to what was READ BACK. The model writes the action again on this turn, and
+            # it may write it differently (Kevin's seventh test call: a reminder held for 9:00 ran at 8:00).
+            # So the held action runs as it was held, whatever was written this time.
+            _held = chief_holds.held_to_run(_hold_user, _hold_biz, atype, action)
+            if _held is not None:
+                _differs = sorted(k for k in set(_held) | set(action)
+                                  if not str(k).startswith('_') and _held.get(k) != action.get(k))
+                action.clear()
+                action.update(_held)
+                if _differs:
+                    action['_written_differently'] = _differs
+                    logger.info(f"[gate] {atype} runs as it was read back; this turn's copy differed in "
+                                f"{', '.join(_differs)}")
+                logger.info(f"[gate] {atype} released by the practitioner's go-ahead on a held action")
+                return "execute", None
+        # A spoken go-ahead is a yes to what waits. When something waits for this person and this action is
+        # not it (another person, another invoice, another kind of action altogether), this one was never
+        # read back: it is read back now, not run. Measured 2026-11-30 on the call's own prompt: a held
+        # reminder, "go ahead", and the model wrote a text instead, 4 of 4 times.
+        _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get()
+                             and bool(chief_holds.waiting(_hold_user, _hold_biz)))
+        if turn_needs_spoken_confirmation() or _not_the_held_one:
             chief_holds.remember(_hold_user, _hold_biz, atype, action)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):
                 from chief_invoice_sms import send_invoice_sms
                 return 'handled', await send_invoice_sms(client, biz, action, preview=True)
             what = _humanize_action_type(atype)
             target = _confirmation_subject(action)
+            # WHAT IT IS ABOUT TO DO, in a person's words, for the verbs that have them (chief_hold_words).
+            # "Before I schedule action I need your spoken go-ahead" told Kevin nothing he could say yes to.
+            import chief_hold_words
+            plain = await asyncio.to_thread(chief_hold_words.says, biz, action)
+            if plain:
+                what, target = plain, ""
             logger.info(f"[gate] holding spoken class-C {atype} for confirmation")
             # `result` is written FOR THE MODEL (how to read the hold back).
             # `label` is what the practitioner hears when the model's own
@@ -13768,20 +13826,21 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
                 "type": atype,
                 "result": (
                     f"Failed: HELD FOR A SPOKEN YES — this arrived by voice and "
-                    f"{what.lower()} is not reversible. Say back exactly what you are "
+                    f"{_humanize_action_type(atype).lower()} is not reversible. Say back exactly what you are "
                     f"about to do, including who it goes to and any amount"
                     + (f" ({target})" if target else "")
                     + ", then ask them to say \"send it\" (or \"go ahead\"). "
                     f"When they do, emit this same action again and it will run. "
                     f"Do NOT tell them it is done — nothing has happened yet."),
                 "label": (
-                    f"Before I {what.lower()}"
+                    f"Before I {what if plain else what.lower()}"
                     + (f" ({target})" if target else "")
+                    + ("," if plain else "")
                     + " I need your spoken go-ahead — nothing has run yet. "
                     "Say \"go ahead\" or \"send it\" and I will do it."),
                 "needs_confirmation": True,
-                "hold_what": what.lower(), "hold_target": target,
-                "hold_ask": " I need your spoken go-ahead — nothing has run yet. "
+                "hold_what": what if plain else what.lower(), "hold_target": target, "hold_plain": bool(plain),
+                "hold_ask": ("," if plain else "") + " I need your spoken go-ahead — nothing has run yet. "
                             "Say \"go ahead\" or \"send it\" and I will do it.",
                 "nav": None, "failed": True,
             }
@@ -13910,7 +13969,9 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
 
 def _drop_kept_context(biz) -> None:
     """Something is about to change for this business: a call's kept context blocks are read again next
-    turn (chief_context_keep). Before the action runs, and whatever comes of it."""
+    turn (chief_context_keep). Called just before an action that changes records is handed to its handler,
+    and whatever comes of it. An action that was only held for a yes, refused at a gate, or that only reads
+    or shows a page changes nothing and drops nothing."""
     try:
         import chief_context_keep
         chief_context_keep.drop((biz or {}).get("id"))
@@ -13982,11 +14043,13 @@ async def _execute_actions(client, biz, actions: List[Dict],
             import chief_call_turns as _call_turns
             if _registry.effect(atype or "") != _registry.READ:
                 _call_turns.note_change()
-                _drop_kept_context(biz)
+            # Whether this action changes records, for the kept context (chief_context_keep). A view opens
+            # a page and changes nothing. The drop itself waits until the handler is about to run (below).
+            _changes_records = _registry.effect(atype or "") not in (_registry.READ, _registry.UI)
         except Exception:  # noqa: BLE001 — can't tell what it does: treat it as a change
             import chief_call_turns as _call_turns
             _call_turns.note_change()
-            _drop_kept_context(biz)
+            _changes_records = True
         if atype == "submit_work_order" and turn_scope.get() and not worker_scope.get():
             # What this reply already did, so a plan's closing check can tell
             # a piece done here from a piece nobody did (2026-09-26, live).
@@ -14033,6 +14096,7 @@ async def _execute_actions(client, biz, actions: List[Dict],
                         continue
                     resolved = _resolve_action_references(mapped, _reference_pool())
                     try:
+                        _drop_kept_context(biz)     # an action the registry didn't know, run as known ones
                         r = await mh(client, biz, resolved)
                         if isinstance(r, dict):
                             r["_reasoned_from"] = atype
@@ -14107,6 +14171,11 @@ async def _execute_actions(client, biz, actions: List[Dict],
                 "nav": None, "failed": True,
             }
         if verdict == "handled":
+            # Held for a yes, or refused: nothing ran, so the kept context stands. A gate that DID something
+            # (queued it for approval) is a change like any other.
+            if _changes_records and isinstance(gate_res, dict) and not (
+                    gate_res.get("needs_confirmation") or _action_failed(gate_res)):
+                _drop_kept_context(biz)
             results.append(gate_res)
             continue
         if verdict == "execute":
@@ -14141,6 +14210,8 @@ async def _execute_actions(client, biz, actions: List[Dict],
             # to be prompted.
             resolved["_unattended"] = True
 
+        if _changes_records:
+            _drop_kept_context(biz)         # the handler is about to run: before it, and whatever comes of it
         try:
             if atype == 'agentcard_wallet':
                 import chief_agentcard
@@ -14158,6 +14229,10 @@ async def _execute_actions(client, biz, actions: List[Dict],
                 res = await handler(client, biz, resolved)
             if isinstance(res, dict):
                 res["_authorized_by"] = policy_rule
+                if resolved.get("_written_differently") and not _action_failed(res):
+                    # The go-ahead ran the action as it was read back, and this turn's copy of it differed
+                    # (_gate_class_c). The model's words describe the copy; the receipt says what ran.
+                    res["ran_as_read_back"] = True
                 # One refresh contract for chat, voice and future write verbs.
                 # The registry classifies the effect; individual UIs need not
                 # remember every spelling of a successful mutation.
@@ -16696,6 +16771,12 @@ async def chief_chat(
             # the check). Whether this turn is itself the go-ahead is
             # judged from the practitioner's own words.
             _is_voice_turn = (req.client_surface or "") == "voice"
+            if _is_voice_confirmation(req.message or ""):
+                # WHAT THIS YES IS TO (chief_hold_words.waiting_block): the action that was read back and
+                # held, word for word, so the model writes the same one again and speaks of the same one.
+                # What runs is the held one whatever it writes (_gate_class_c).
+                import chief_hold_words
+                system += chief_hold_words.waiting_block(str(user_session.user.id), biz.get("id"))
             _trunc_token = _TRUNCATED_TAGS.set(0)
             _voice_token = _TURN_IS_VOICE.set(_is_voice_turn)
             if turn_scope.get():

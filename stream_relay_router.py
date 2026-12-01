@@ -655,11 +655,54 @@ class SettingsIn(BaseModel):
     facebook_key: Optional[str] = Field(default=None, max_length=1000)
     facebook_on: Optional[bool] = None
     sermon_drafts: Optional[bool] = None
+    # Hold the stream for a check before it goes out (stream_hold, M-14).
+    hold_for_check: Optional[bool] = None
 
 
 _OFF = {"ready": False, "server": "", "has_key": False, "key_last4": "",
         "youtube": {"on": False, "saved": False}, "facebook": {"on": False, "saved": False},
-        "sermon_drafts": True, "live": None, "recent": []}
+        "sermon_drafts": True, "live": None, "recent": [],
+        "end": {"available": False, "closed": False, "until": None, "closed_at": None},
+        "hold": {"available": False, "on": False, "checked_at": None, "service": None, "alert_on": None}}
+
+
+def _end_view(biz: str, row: Dict[str, Any]) -> Dict[str, Any]:
+    """End stream as the team's screens need it (stream_end, M-14): whether
+    this church has it, and whether its stream is closed right now."""
+    import stream_end
+    if not stream_end.available(biz):
+        return {"available": False, "closed": False, "until": None, "closed_at": None}
+    return {"available": True, **stream_end.view(row)}
+
+def _hold_view(biz: str, row: Dict[str, Any], live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """The quiet check as the team's screens need it (stream_hold, M-14):
+    whether this church may hold its stream, whether it does, when a held
+    stream last arrived, and today's service (when a held stream goes on air
+    by itself). The live session's view gains `held`. Where the hold isn't
+    available this is all "off" and nothing else is read."""
+    import stream_hold
+    out: Dict[str, Any] = {"available": False, "on": False, "checked_at": None, "service": None, "alert_on": None}
+    if not stream_hold.available(biz, row):
+        return out
+    out["available"] = True
+    out["on"] = bool(row.get("hold_for_check"))
+    out["checked_at"] = row.get("checked_at")
+    # Will members be told when it goes on air (None: couldn't be read).
+    out["alert_on"] = stream_hold.alert_on(biz)
+    if live is not None:
+        held = stream_hold.session_held(str(live["id"]))
+        if held is None:
+            raise _unavailable()
+        live["held"] = held
+    if out["on"]:
+        try:
+            svc = stream_hold.today(biz, _church_tz(biz))
+        except HTTPException:
+            svc = None
+        if svc:
+            out["service"] = {"title": svc["title"], "starts_at": svc["starts"].isoformat(),
+                              "ends_at": svc["ends"].isoformat(), "due": svc["due"]}
+    return out
 
 
 @router.get("/stream-relay")
@@ -680,11 +723,14 @@ def stream_overview(business_id: str = Query(...), user: AuthedUser = Depends(re
         recent = _sessions(biz, live=False, limit=10)
     if live is None or recent is None:
         raise _unavailable()
+    now_live = {**_view(live[0]), "held": False} if live else None
     return {
         "ready": True,
         "server": ingest_url(),
         **_public(row),
-        "live": _view(live[0]) if live else None,
+        "end": _end_view(biz, row),
+        "hold": _hold_view(biz, row, now_live),
+        "live": now_live,
         "recent": [_view(r) for r in recent],
     }
 
@@ -739,10 +785,96 @@ def stream_settings(body: SettingsIn, user: AuthedUser = Depends(require_user)):
             patch[f"{name}_on"] = on
     if body.sermon_drafts is not None:
         patch["sermon_drafts"] = body.sermon_drafts
+    if body.hold_for_check is not None:
+        import stream_hold
+        if not stream_hold.available(biz, row):
+            raise HTTPException(409, "Holding your stream for a check isn't available for your church yet.")
+        patch["hold_for_check"] = body.hold_for_check
     saved = sb_clients.sb_patch_as_service(f"/church_streams?business_id=eq.{_q(biz)}", patch)
     if not isinstance(saved, list) or not saved:
         raise HTTPException(503, "That didn't save. Please try again.")
-    return {"ok": True, **_public(saved[0])}
+    return {"ok": True, **_public(saved[0]), "hold_for_check": bool(saved[0].get("hold_for_check"))}
+
+
+@router.post("/stream-relay/go-live")
+def stream_go_live(body: BizIn, user: AuthedUser = Depends(require_user)):
+    """Put the church's held stream on air (stream_hold, M-14): the live
+    service opens in the members' app now, members may be told, and the
+    relay starts its copies at its next heartbeat (within a minute). Safe to
+    press twice. With nothing arriving there is nothing to put on air."""
+    biz = _uuid(body.business_id, "business_id")
+    _may_stream(biz, user)
+    if not is_ready():
+        raise _not_ready()
+    import stream_hold
+    rows = sb_clients.sb_get_as_service(
+        f"/stream_sessions?business_id=eq.{_q(biz)}&status=eq.live&select=*&order=started_at.desc&limit=1")
+    if not isinstance(rows, list):
+        raise _unavailable()
+    if not rows:
+        raise HTTPException(409, "Nothing is arriving yet. Press On Air on your switcher first.")
+    s = rows[0]
+    if stream_hold.is_held(s):
+        if stream_hold.air(str(s["id"]), str(user.id)) is None:
+            raise HTTPException(503, "That didn't go through. Please press Go live again.")
+        with _cache.lock:
+            _cache.access.pop(str(s["id"]), None)       # public from now, not in ten seconds
+    _ensure_live_service(biz, s)
+    return {"ok": True, "on_air": True, "session_id": str(s["id"])}
+
+
+@router.post("/stream-relay/end")
+def stream_end_now(body: BizIn, user: AuthedUser = Depends(require_user)):
+    """End the church's stream everywhere (stream_end, M-14). The stream is
+    closed first, so the relay stops its recording and its copies to YouTube
+    and Facebook at its next call (within a minute) and turns the switcher
+    away; then the session that was live is finished as the relay's own end
+    would: the members' room closes now and the sermon draft is made. Safe
+    to press twice: a second press finishes what a failed first left."""
+    biz = _uuid(body.business_id, "business_id")
+    _may_stream(biz, user)
+    if not is_ready():
+        raise _not_ready()
+    import stream_end
+    if not stream_end.available(biz):
+        raise HTTPException(404, "Not found")
+    row = stream_row(biz)
+    if row is None:
+        raise _unavailable()
+    if not row:
+        raise HTTPException(409, "Make your stream key first.")
+    saved = stream_end.close(biz, str(user.id))
+    if saved is None:
+        raise HTTPException(503, "The stream didn't end. Please press End stream again.")
+    rows = sb_clients.sb_get_as_service(
+        f"/stream_sessions?business_id=eq.{_q(biz)}&status=eq.live&select=*&order=started_at.desc&limit=1")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "The stream is closed, but it didn't finish saving. Please press End stream again.")
+    sermon_id = None
+    if rows:
+        try:
+            sermon_id = finalize(rows[0], int(rows[0].get("duration_s") or 0), int(rows[0].get("bytes") or 0))
+        except HTTPException:
+            raise HTTPException(503, "The stream is closed, but it didn't finish saving. "
+                                     "Please press End stream again.")
+    return {"ok": True, "ended": bool(rows), "sermon_id": sermon_id, **stream_end.view(saved)}
+
+
+@router.post("/stream-relay/reopen")
+def stream_reopen(body: BizIn, user: AuthedUser = Depends(require_user)):
+    """Lift the close now (stream_end, M-14), for a church that ended its
+    stream and wants the same switcher back on without waiting."""
+    biz = _uuid(body.business_id, "business_id")
+    _may_stream(biz, user)
+    if not is_ready():
+        raise _not_ready()
+    import stream_end
+    if not stream_end.available(biz):
+        raise HTTPException(404, "Not found")
+    saved = stream_end.reopen(biz)
+    if saved is None:
+        raise HTTPException(503, "That didn't save. Please try again.")
+    return {"ok": True, **stream_end.view(saved)}
 
 
 # ─── the player: who may watch what ─────────────────────────────────
@@ -791,7 +923,13 @@ def _access(sid: str) -> Tuple[Optional[Dict[str, Any]], bool]:
     public = False
     if s:
         if s.get("status") == "live":
-            public = True
+            # Live is public, unless it is being held for a check
+            # (stream_hold, M-14): then only the team's signed link plays it.
+            import stream_hold
+            held = stream_hold.session_held(sid)
+            if held is None:
+                raise HTTPException(503, "Couldn't load just now.")
+            public = not held
         else:
             pub = _published(str(s["business_id"]), sid)
             if pub is None:
@@ -1052,6 +1190,11 @@ def church_from_stream_key(stream_id: str, key: str) -> Dict[str, Any]:
     import plan_pause
     if plan_pause.skip(rows[0].get("business_id")):
         raise HTTPException(403, "this church's plan is paused")
+    # The team ended this stream (stream_end, M-14): the relay stops and the
+    # switcher is turned away until it has gone quiet, or the team reopens.
+    import stream_end
+    if stream_end.refused(rows[0]):
+        raise HTTPException(403, "the team ended this stream")
     return rows[0]
 
 
@@ -1060,7 +1203,27 @@ def relay_verify(body: VerifyIn, x_relay_secret: Optional[str] = Header(default=
     require_relay(x_relay_secret)
     require_switched_on()
     row = church_from_stream_key(body.stream_id, body.key)
-    return {"ok": True, "destinations": destinations_for(row)}
+    return {"ok": True, "destinations": relay_destinations(row)}
+
+
+def relay_destinations(row: Dict[str, Any], held: Optional[bool] = None) -> List[Dict[str, str]]:
+    """Where the relay sends copies right now: nowhere while the church's
+    stream is held for a check (stream_hold, M-14), so YouTube and Facebook
+    start only once it is on air. `held` when the caller already knows.
+
+    When it can't be told, the answer is NOWHERE, as a 200 (the cross-review's
+    M2). Only a church that holds can get here unread, and it loses nothing
+    by starting with no copies: the next heartbeat hands them over. A 503
+    would be worse than no answer: on a 503 the relay falls back to the
+    destinations it remembers, which are last Sunday's YouTube and Facebook,
+    and a standing YouTube stream is public on its first frame."""
+    if held is None:
+        import stream_hold
+        held = stream_hold.church_holding(row)
+        if held is None:
+            print("[stream_relay] hold unread: answering held, no copies", flush=True)
+            held = True
+    return [] if held else destinations_for(row)
 
 
 @router.post("/stream-relay/relay/confirm")
@@ -1113,15 +1276,34 @@ def relay_started(body: StartIn, x_relay_secret: Optional[str] = Header(default=
         raise HTTPException(400, "bad run id")
     sid = session_id_for(biz, run)
     s = _claim(biz, sid, body)
+    held = False
     if s.get("status") == "live" and not body.ending:
-        _ensure_live_service(biz, s)
+        # Held for a check (stream_hold, M-14): no live service, no alert and
+        # no copies until someone presses Go live or today's service starts.
+        import stream_hold
+        was_held = stream_hold.is_held(s)
+        now_held = stream_hold.held_now(biz, row, s)
+        if now_held is None:
+            # It should be held and that couldn't be saved or read. Answered
+            # as held, with no copies and nothing opened (M2): never a 503,
+            # which the relay reads as "the backend is down, use what you
+            # remember". The next heartbeat marks it.
+            print("[stream_relay] hold unsaved: answering held", flush=True)
+            now_held = True
+        held = now_held
+        if not held:
+            if was_held:
+                with _cache.lock:
+                    _cache.access.pop(sid, None)        # on air by itself: public now, not in ten seconds
+            _ensure_live_service(biz, s)
     _beat(sid, body.recorded_s, body.bytes)
     return {
         "ok": True,
         "session_id": sid,
         "business_id": biz,
         "playlist_path": s.get("playlist_path") or playlist_path(biz, sid),
-        "destinations": destinations_for(row),
+        "destinations": relay_destinations(row, held),
+        "held": held,
     }
 
 
@@ -1279,9 +1461,16 @@ def finalize(s: Dict[str, Any], duration_s: int, size: int) -> Optional[str]:
     (Codex B3-F2). The draft's id is the session's own, so any number of
     finalizers make one."""
     sid, biz = str(s["id"]), str(s["business_id"])
+    # A stream that stayed held to its end was a check, not a service
+    # (stream_hold, M-14): however long it ran, it leaves no draft.
+    import stream_hold
+    check = stream_hold.was_check(sid)
+    if check is None:
+        raise HTTPException(503, "read failed")
+    min_s = stream_hold.NEVER if check else DRAFT_MIN_SECONDS
     out = _rpc("stream_relay_close", {"p_session": sid, "p_watch_prefix": watch_prefix(),
                                       "p_duration_s": max(int(duration_s or 0), 0),
-                                      "p_bytes": max(int(size or 0), 0), "p_min_s": DRAFT_MIN_SECONDS})
+                                      "p_bytes": max(int(size or 0), 0), "p_min_s": min_s})
     if out is None or out["outcome"] not in ("ending", "ended"):
         raise HTTPException(503, "live service didn't close")
     with _cache.lock:
@@ -1290,12 +1479,12 @@ def finalize(s: Dict[str, Any], duration_s: int, size: int) -> Optional[str]:
     if out["outcome"] == "ended" and not cur.get("draft_owed"):
         return cur.get("sermon_id")
     length = int(cur.get("duration_s") or 0)
-    fin = _finish(sid, _sermon_draft(biz, cur) if length >= DRAFT_MIN_SECONDS else None)
+    fin = _finish(sid, _sermon_draft(biz, cur) if length >= min_s else None, min_s)
     if fin["outcome"] == "needs_draft":
         # Another end raised the saved length past the line after this one
         # looked: once more, with the draft's title and date.
         now = fin.get("session") if isinstance(fin.get("session"), dict) else {}
-        fin = _finish(sid, _sermon_draft(biz, {**cur, **now}))
+        fin = _finish(sid, _sermon_draft(biz, {**cur, **now}), min_s)
     if fin["outcome"] != "ended":
         raise HTTPException(503, "session didn't close")
     done = fin.get("session") if isinstance(fin.get("session"), dict) else {}
@@ -1316,11 +1505,11 @@ def _after_recording(biz: str, sid: str) -> None:
         print(f"[stream_relay] storage check skipped: {type(e).__name__}", flush=True)
 
 
-def _finish(sid: str, draft: Optional[Dict[str, str]]) -> Dict[str, Any]:
+def _finish(sid: str, draft: Optional[Dict[str, str]], min_s: int = DRAFT_MIN_SECONDS) -> Dict[str, Any]:
     out = _rpc("stream_relay_finish", {
         "p_session": sid, "p_sermon": derived_id("sermon", sid),
         "p_title": (draft or {}).get("title"), "p_preached_on": (draft or {}).get("preached_on"),
-        "p_video_url": (draft or {}).get("video_url"), "p_min_s": DRAFT_MIN_SECONDS})
+        "p_video_url": (draft or {}).get("video_url"), "p_min_s": min_s})
     if out is None:
         raise HTTPException(503, "draft didn't save")
     return out
