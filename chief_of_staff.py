@@ -13800,7 +13800,7 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         # read back: it is read back now, not run. Measured 2026-11-30 on the call's own prompt: a held
         # reminder, "go ahead", and the model wrote a text instead, 4 of 4 times.
         _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get()
-                             and bool(chief_holds.waiting(_hold_user, _hold_biz)))
+                             and bool(chief_holds.waiting(_hold_user, _hold_biz, last_read_back=True)))
         if turn_needs_spoken_confirmation() or _not_the_held_one:
             chief_holds.remember(_hold_user, _hold_biz, atype, action)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):

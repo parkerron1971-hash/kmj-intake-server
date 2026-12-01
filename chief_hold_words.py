@@ -130,7 +130,9 @@ def waiting_block(user_id: Any, business_id: Any) -> str:
     when nothing waits."""
     try:
         import chief_holds
-        held = chief_holds.waiting(str(user_id or ""), str(business_id or ""))
+        # Only what the last reply read back, and only while a bare go-ahead can still mean it: an older
+        # hold he walked away from is never put in front of the model as "they have just said yes to that".
+        held = chief_holds.waiting(str(user_id or ""), str(business_id or ""), last_read_back=True)
     except Exception:  # noqa: BLE001
         held = []
     if not held:
