@@ -13241,9 +13241,18 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
     # INV-14) I need your go-ahead ...", not three near-identical ones.
     held_groups: Dict[tuple, List[str]] = {}
     held_plain: Dict[str, int] = {}
+    # Holds that say what they will do in plain words (chief_hold_words) and share one ask are ONE sentence
+    # in the order they will run: "Before I add you to Greeters, and then ask you to serve on Greeters this
+    # coming Sunday, I need your spoken go-ahead ...", not the ask said twice.
+    said_plain: Dict[str, List[str]] = {}
     for t in taken or []:
         label = t.get("label") or ""
         if not (t.get("needs_confirmation") and isinstance(label, str) and label.strip()):
+            continue
+        if t.get("hold_plain") and t.get("hold_what") and t.get("hold_ask"):
+            whats = said_plain.setdefault(t["hold_ask"], [])
+            if t["hold_what"] not in whats:
+                whats.append(t["hold_what"])
             continue
         if t.get("hold_what") and t.get("hold_ask"):
             targets = held_groups.setdefault((t["hold_what"], t["hold_ask"]), [])
@@ -13254,6 +13263,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 targets.append("")
         else:
             held_plain[label.strip()] = held_plain.get(label.strip(), 0) + 1
+    for ask, whats in said_plain.items():
+        chunks.append("Before I " + ", and then ".join(whats) + ask)
     for (what, ask), targets in held_groups.items():
         named = [x for x in targets if x]
         if named:
@@ -13828,7 +13839,7 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
                     + " I need your spoken go-ahead — nothing has run yet. "
                     "Say \"go ahead\" or \"send it\" and I will do it."),
                 "needs_confirmation": True,
-                "hold_what": what if plain else what.lower(), "hold_target": target,
+                "hold_what": what if plain else what.lower(), "hold_target": target, "hold_plain": bool(plain),
                 "hold_ask": ("," if plain else "") + " I need your spoken go-ahead — nothing has run yet. "
                             "Say \"go ahead\" or \"send it\" and I will do it.",
                 "nav": None, "failed": True,
