@@ -20,11 +20,15 @@ the search behind the type-ahead that replaced it:
     leaves the household blank; it never fails the search.
   · A failed read is a 503, never an empty list (an empty list would say
     "no one by that name").
+  · `?ids=a,b` instead names people already chosen (a Zelle row or a sheet
+    line matched on the server), so the box shows who the gift will go
+    to, not the bank's or the sheet's spelling. Only this church's.
 """
 from __future__ import annotations
 
 import logging
 import re
+import uuid
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -101,6 +105,30 @@ def households_of(business_id: str, contact_ids: List[str]) -> Dict[str, str]:
     except Exception as e:  # households are a nicety; the names still come back
         logger.warning(f"[giving_people] household read failed: {type(e).__name__}")
         return {}
+
+
+def _uuid(v: str) -> Optional[str]:
+    try:
+        return str(uuid.UUID(str(v).strip()))
+    except (ValueError, AttributeError):
+        return None
+
+
+def lookup(business_id: str, ids: str) -> Dict[str, Any]:
+    """The people named by id (at most MAX_LIMIT), only this church's."""
+    wanted = sorted({u for u in (_uuid(v) for v in str(ids or "").split(",")[:MAX_LIMIT]) if u})
+    if not wanted:
+        return {"people": [], "has_more": False, "offset": 0, "q": ""}
+    rows = sb_clients.sb_get_as_service(
+        f"/contacts?business_id=eq.{_q(business_id)}&id=in.({','.join(wanted)})"
+        f"&select=id,name,email&limit={MAX_LIMIT}", redact=True)
+    if not isinstance(rows, list):
+        raise HTTPException(503, "Your people couldn't be read just now. Please try again.")
+    homes = households_of(business_id, [str(r["id"]) for r in rows if r.get("id")])
+    return {"people": [{
+        "id": str(r["id"]), "name": str(r.get("name") or "").strip(),
+        "email": str(r.get("email") or "").strip(), "household": homes.get(str(r["id"]), ""),
+    } for r in rows if r.get("id")], "has_more": False, "offset": 0, "q": ""}
 
 
 def search(business_id: str, q: Optional[str] = None, limit: Any = DEFAULT_LIMIT,

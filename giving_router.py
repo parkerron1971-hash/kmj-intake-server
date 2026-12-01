@@ -1634,7 +1634,7 @@ def giving_ways_menu(business_id: str, user: AuthedUser = Depends(require_user))
 
 
 @router.get("/giving/{business_id}/people")
-def giving_people_search(business_id: str, q: str = "", limit: int = 20, offset: int = 0,
+def giving_people_search(business_id: str, q: str = "", limit: int = 20, offset: int = 0, ids: str = "",
                          user: AuthedUser = Depends(require_user)):
     """The giver type-ahead (giving_people.py): this church's people whose
     name or email has every typed word, a page at a time, with each one's
@@ -1644,6 +1644,8 @@ def giving_people_search(business_id: str, q: str = "", limit: int = 20, offset:
     import giving_people
     require_finance(business_id, user)
     church_keys.wall(business_id, user, "giving_money")
+    if ids:
+        return giving_people.lookup(business_id, ids)
     return giving_people.search(business_id, q, limit, offset)
 
 

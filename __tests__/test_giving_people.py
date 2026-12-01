@@ -60,12 +60,15 @@ class FakeSB:
             if self.fail:
                 return None
             rows = [p for p in self.people if p["business_id"] == biz]
+            if "id" in qs:
+                ids = qs["id"][0].removeprefix("in.(").removesuffix(")").split(",")
+                rows = [p for p in rows if p["id"] in ids]
             if "and" in qs:
                 words = re.findall(r'name\.ilike\."\*(.+?)\*"', qs["and"][0])
                 rows = [p for p in rows if all(
                     w.lower() in p["name"].lower() or w.lower() in p["email"].lower() for w in words)]
             rows.sort(key=lambda p: (p["name"], p["id"]))
-            off, lim = int(qs["offset"][0]), int(qs["limit"][0])
+            off, lim = int(qs.get("offset", ["0"])[0]), int(qs["limit"][0])
             return [{k: p[k] for k in ("id", "name", "email")} for p in rows[off:off + lim]]
         if self.households_fail:
             raise RuntimeError("households table missing")
@@ -192,3 +195,44 @@ def test_the_route_refuses_before_reading(monkeypatch):
     with pytest.raises(HTTPException) as e:
         giving_router.giving_people_search(BIZ, q="ann", user=SimpleNamespace(user_id="u2"))
     assert e.value.status_code == 403
+
+
+U1 = "aaaaaaaa-0000-4000-8000-000000000001"
+U2 = "aaaaaaaa-0000-4000-8000-000000000002"
+U3 = "aaaaaaaa-0000-4000-8000-000000000003"
+
+
+def test_ids_name_the_people_already_chosen_only_this_churchs(monkeypatch):
+    fake = FakeSB(people=[_person(0, "John Smith", "js@example.org") | {"id": U1},
+                          _person(0, "Ann Lee") | {"id": U2},
+                          _person(0, "Not Ours", biz=OTHER) | {"id": U3}])
+    fake.links = [{"contact_id": U1, "household_id": "h1", "business_id": BIZ}]
+    monkeypatch.setattr(giving_people, "sb_clients", fake)
+    out = giving_people.lookup(BIZ, f"{U1},{U3}, not-a-uuid ,{U1}")
+    assert [(p["id"], p["name"], p["household"]) for p in out["people"]] == [(U1, "John Smith", "The Smith family")]
+    # Only well-formed ids reach the filter.
+    assert "not-a-uuid" not in fake.paths[0] and f"business_id=eq.{BIZ}" in fake.paths[0]
+
+
+def test_ids_with_nothing_valid_read_nothing(monkeypatch):
+    fake = FakeSB()
+    monkeypatch.setattr(giving_people, "sb_clients", fake)
+    assert giving_people.lookup(BIZ, "x,(y),*")["people"] == [] and fake.paths == []
+
+
+def test_a_failed_lookup_is_a_503(monkeypatch):
+    monkeypatch.setattr(giving_people, "sb_clients", FakeSB(fail=True))
+    with pytest.raises(HTTPException) as e:
+        giving_people.lookup(BIZ, U1)
+    assert e.value.status_code == 503
+
+
+def test_the_route_looks_up_ids_behind_the_same_doors(monkeypatch):
+    import giving_records
+    asked = []
+    monkeypatch.setattr(giving_records, "require_finance", lambda b, u, need="see": asked.append("finance") or "owner")
+    monkeypatch.setattr(giving_router.church_keys, "wall", lambda b, u, key: asked.append("wall"))
+    fake = FakeSB(people=[_person(0, "Ann Lee") | {"id": U2}])
+    monkeypatch.setattr(giving_people, "sb_clients", fake)
+    out = giving_router.giving_people_search(BIZ, ids=U2, user=SimpleNamespace(user_id="u1"))
+    assert [p["name"] for p in out["people"]] == ["Ann Lee"] and asked == ["finance", "wall"]
