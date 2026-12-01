@@ -660,7 +660,7 @@ def _receipt_lines(taken: Iterable[Any]) -> List[str]:
         effect = action_registry.effect(kind)
         if effect not in (action_registry.WRITE, action_registry.UI):
             continue
-        label = re.sub(r"\s+", " ", str(item.get("label") or item.get("result") or ""))[:160]
+        label = re.sub(r"\s+", " ", str(item.get("say") or item.get("label") or item.get("result") or ""))[:200]
         out.append("%s (%s): %s" % (kind, "a view opened" if effect == action_registry.UI else
                                     "a draft or note" if _DRAFT_TYPE.match(kind) else "done", label))
     return out
@@ -768,6 +768,86 @@ def _judged(sentence: str, judged: List[str]) -> bool:
     return False
 
 
+# --- a sentence the receipt covers ----------------------------------------------------------------------------
+# Kevin's seventh test call (2026-11-30): he said "go ahead", the reminder was scheduled, and the judge listed
+# "Instead I'm setting a reminder that goes to your phone as a push notification and in the app." as work the
+# receipts did not show. The receipt in front of it read "Scheduled: Reminder: staff meeting ...". The
+# sentence was true, and it and the three after it were cut, the one that said when the reminder would come
+# among them. So the judge's word alone no longer cuts a sentence the turn's own receipt covers.
+#
+# COVERS means all three, each read from the words and the receipt, with no model:
+#   1. the words find a claim of work in the sentence, and ONE receipt of the turn is of every kind it claims
+#      (a message needs a message receipt, money a money receipt: the strict reading is unchanged, and a
+#      thing scheduled for later is neither a message sent nor money moved);
+#   2. the sentence and one such receipt name the same thing: they share a word that is not a day, a time or
+#      a filler ("reminder", "phone", "greeters");
+#   3. the sentence names nobody and nothing the receipts don't: "I texted Minnie" beside a receipt for a
+#      reminder is still cut, because Minnie is in no receipt.
+# A sentence in which the words find no claim ("The worship team knows.") is still the judge's to decide.
+
+_FILLER = frozenset("""
+about after again also been before being both could does doing done each even ever every from going have
+having here into just know like made make more most much need only other over right same should some such
+than that their them then there these they this those through today tomorrow tonight very want well were what
+when where which while will with would your yours instead already still once soon later next last time times
+morning afternoon evening night week weeks month months year years hour hours minute minutes
+monday tuesday wednesday thursday friday saturday sunday january february march april june july august
+september october november december thing things something anything everything
+""".split())
+_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]{3,}")
+_PROPER = re.compile(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]{2,})\b")
+
+
+def _stem(word: str) -> str:
+    w = re.sub(r"['’]s$", "", word.lower())
+    for end in ("ing", "ed", "es", "s"):
+        if w.endswith(end) and len(w) - len(end) >= 4:
+            return w[: -len(end)]
+    return w
+
+
+def _naming_words(text: str) -> Set[str]:
+    return {_stem(w) for w in _WORD.findall(text or "") if w.lower() not in _FILLER}
+
+
+def _receipt_words(item: Dict[str, Any]) -> str:
+    return " ".join(str(item.get(k) or "") for k in ("say", "label", "result")) + " " + \
+        str(item.get("type") or "").replace("_", " ") + " " + str(item.get("scheduled_type") or "").replace("_", " ")
+
+
+def covered(sentence: str, taken: Iterable[Any], message: str = "") -> bool:
+    """Does a receipt of this turn cover the work this sentence says was done? See the three rules above."""
+    said = claims(sentence, message)
+    if not said:
+        return False
+    try:
+        import action_registry
+        import chief_of_staff as chief
+    except Exception:  # noqa: BLE001 — cannot read the receipts: nothing is covered
+        return False
+    done = [t for t in (taken or []) if isinstance(t, dict) and not chief._action_failed(t)
+            and not t.get("needs_confirmation")
+            and action_registry.effect(str(t.get("type") or "")) == action_registry.WRITE]
+    if not done:
+        return False
+    every = " ".join(_receipt_words(t) for t in done).lower()
+    for name in _PROPER.findall(sentence or ""):
+        if name.lower() not in _FILLER and name.lower() not in every:
+            return False            # it names someone or something no receipt does
+    words = _naming_words(sentence)
+    return any(words & _naming_words(_receipt_words(t)) and said <= _covers(t) for t in done)
+
+
+def _covers(item: Dict[str, Any]) -> Set[str]:
+    """The kinds of work one receipt covers when it is set against the judge. Something scheduled for later
+    is a change that was made; it is not a message that went or money that moved, so "I sent you the text"
+    beside a scheduled reminder is still cut."""
+    kinds = receipt_families([item])
+    if str(item.get("type") or "") == "schedule_action":
+        kinds -= {MESSAGE, MONEY}
+    return kinds
+
+
 class CallProver:
     """What `_SentenceStreamer` asks before saying a sentence. On a call a sentence is said at once unless it
     claims work was done. Such a sentence waits for the end of the turn, when the receipts are all in
@@ -807,9 +887,16 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     taken = [t for t in (taken or []) if isinstance(t, dict)]
     have = receipt_families(taken)
 
+    kept: List[str] = []
+
     def claims_unshown(text: str) -> bool:
         if judged is not None:
-            return _judged(text, judged)
+            if not _judged(text, judged):
+                return False
+            if covered(text, taken, message):
+                kept.append(text.strip())       # the judge listed it; the turn's own receipt covers it
+                return False
+            return True
         said = claims(text, message)
         return bool(said) and not said <= have
     pieces = [p for p in re.split(r"((?<=[.!?])[\"”’)]?\s+|\n+)", reply) if p]
@@ -822,14 +909,15 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
             at = i
             break
     if at is None:
-        return reply, {"status": "call", "sources": [], "cuts": 0}
+        return reply, {"status": "call", "sources": [], "cuts": 0, **({"kept_by_receipt": kept} if kept else {})}
     cut = [p.strip() for p in pieces[at:] if p.strip()]
     text = "".join(pieces[:at])
     # The clauses of that sentence that come before the claim, when they stand on their own.
     lead = []
     for clause in _CLAUSE.split(pieces[at].strip()):
         said = claims(clause, message)
-        if (said and not said <= have) or (judged is not None and _judged(clause, judged)):
+        if (said and not said <= have) or (judged is not None and _judged(clause, judged)
+                                           and not covered(clause, taken, message)):
             break
         lead.append(clause.strip())
     else:
@@ -853,7 +941,8 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
         line = "" if text else NO_RECORD_OF_IT
     out = (text + (" " if text and line else "") + line.strip()).strip()
     return out, {"status": "call", "sources": [], "cuts": len(cut), "cut_sentences": cut,
-                 "reason": "work said done with no receipt", "judged": judged is not None}
+                 "reason": "work said done with no receipt", "judged": judged is not None,
+                 **({"kept_by_receipt": kept} if kept else {})}
 
 
 async def finish_turn(client, reply: str, taken: Iterable[Any], message: str, *,
