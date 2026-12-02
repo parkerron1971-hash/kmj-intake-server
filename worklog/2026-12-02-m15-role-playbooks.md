@@ -4,7 +4,7 @@ date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "Go ahead with mission M-15 steps 2-3 yourself (the who's-who lookup and role playbooks, then teach-me-my-role and the guided new-church setup)"
 status: in review
-prs: []
+prs: [kmj-intake-server#2225]
 migrations: []
 left_undone: ["the church's own wording: the small role-notes table (an APPLY SQL for Kevin) and draft/save verbs are the next PR", "teach me my role (the church skill, offered once after a role is given) builds on whos_who {me: true, playbook: true}", "the guided new-church 'who does what' pass", "Sunday team leaders' Chief verbs are still narrower than the page (M-7 scope, the loose-ends PR)"]
 decisions: ["no new verb: playbook: true on whos_who, so Chief's tool list and chief_of_staff.py don't change (KAI: keep chief_of_staff.py edits small)", "no model call: put together from the duty catalog, the church's own roles and their jobs, M-8's group kinds, M-7's Sunday roles, serving places and the who's who's answers-to", "a playbook names a Chief verb only where it exists and its switch is open at the church (chief_truth._switched_off), and for the asker's own playbook only verbs their lane allows", "CHIEF_ROLE_PLAYBOOKS defaults to owner (Love City) and needs CHIEF_WHOS_WHO open too; push list row 8"]
