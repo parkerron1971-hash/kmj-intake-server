@@ -4,7 +4,7 @@ date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "carry on with the build order (the Help Center next)"
 status: in review
-prs: []
+prs: [kmj-intake-server#2233]
 migrations: []
 left_undone: ["the Help Center screens in solutionist-studio (the front page, chapter pages with their stable ids, the guided-questions card, What's New `chapter:` and the frontend's check on chapter ids): the frontend half of PR 4, outside this desk's folder until KAI says otherwise", "Start here's progress (2 of 5) isn't kept on the server yet; the screen can keep it per person, and the office team page showing it to whoever is over them needs a place to keep it", "reading time is a word count over every how-to in the chapter, not only this login's"]
 decisions: ["one switch: the Help Center rides CHIEF_GUIDEBOOK (one book for people and Chief); off, the front page says {on: false} and the app keeps today's Help Center", "plain words for every chapter verb live in guidebook/plain.json and CI holds every chapter verb to a line there (short, no verb names)", "walls are the guidebook's own (church_guidebook.readable / how_items), so the screen and Chief's lookup can't disagree; a chapter that isn't this login's is left off the front page and answers 403", "Start here: your-week first, then the chapters this login has questions in, then the chapters whose `for` names its seat (pastor, office, team leader, member), at most four reads; then the questions; then Teach me my role", "the front page's question counts come from one read of the answers, the groups and what the login leads (targets() takes them when already read)"]
