@@ -52,9 +52,12 @@ churches do on Sunday ("New here? Text NEW to ..."), done our way:
                guest's hold holds every text here too, and none goes past
                the week's limits (run_scheduled asks guest_path_weeks).
 
-Who: NEW_HERE = off | owner | on; unset is "owner", the platform's own
-church (member_asks.platform_church). A church also turns it on itself
-(settings.new_here.on), and it needs its own active number.
+Who: NEW_HERE = off | owner | on; unset is "on", every church (since
+2026-12-01: the Welcome Path went on for every church on 2026-11-22, and
+its texts need New here). "owner" is the platform's own church only
+(member_asks.platform_church). Either way a church turns it on itself
+(settings.new_here.on), and it needs its own active number: nothing is
+texted until both.
 
 Costs: the welcome is the TwiML reply, metered like every text; each
 scheduled text is one more. A guest's own texts aren't metered.
@@ -171,7 +174,7 @@ def _parse(v: Any) -> Optional[datetime]:
 # ─── the switch and the church's words ────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -60,6 +60,13 @@ for _name, _was in (("SUNDAY_HUB", "off"), ("GUEST_PATH", "owner"), ("CHURCH_MOV
                     ("CHIEF_COMPUTER_DECISIONS", "off")):
     os.environ.setdefault(_name, _was)
 
+# Pushed to every church on 2026-12-01 (kai/reviews/love-city-only-switches.md,
+# group a): their code defaults became on. The suite was written while they
+# defaulted as below, so it keeps that; each switch's own test pins that unset
+# is now on.
+for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSAVVY_BILLING", "off")):
+    os.environ.setdefault(_name, _was)
+
 # The member app's main alert kinds are on by default for every church from
 # member_push.DEFAULT_ON_FROM (Kevin, 2026-11-24). The many tests written
 # against "a kind is on only where the church turned it on" run that way
