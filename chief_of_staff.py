@@ -3668,6 +3668,29 @@ def _ready_to(what: str, question: str) -> str:
     return f"I'm ready to {what}{end}{SPOKEN_NOT_YET.lstrip('. ')}{question}"
 
 
+def _read_back_again(biz: Any, held: List[Dict[str, Any]]) -> str:
+    """The read-back of what still waits (chief_hold_words.still_waiting), in the same words _gate_class_c
+    used: "I'm ready to schedule a text to you for Tuesday, December 8 at 8:00 AM (“…”). Nothing has run yet.
+    Want me to set it?" Several are one sentence with one question. Reads the business's clock; call off the
+    loop."""
+    import chief_hold_words
+    whats: List[str] = []
+    asks: List[str] = []
+    for h in held or []:
+        action = {**(h.get("action") or {}), "type": h.get("type") or (h.get("action") or {}).get("type")}
+        what = chief_hold_words.says(biz, action)
+        if not what:
+            target = _confirmation_subject(action)
+            what = _humanize_action_type(str(action.get("type") or "")).lower() + (f" ({target})" if target else "")
+        if what and what not in whats:
+            whats.append(what)
+            asks.append(chief_hold_words.question(action))
+    if not whats:
+        return ""
+    return _ready_to(", and then ".join(whats),
+                     asks[0] if len(whats) == 1 else chief_hold_words.question_for_all(len(whats)))
+
+
 # The action-tag reminder, appended to the SYSTEM prompt's uncached tail
 # on every acting turn (see the chat handler). Never in the user turn.
 ACTION_TAG_REMINDER = (
@@ -16926,12 +16949,20 @@ async def chief_chat(
             import chief_spoken_yes
             _said_yes = (chief_spoken_yes.heard()[0] if _is_voice_turn
                          else _is_voice_confirmation(req.message or ""))
+            # STILL WAITING (chief_hold_words.still_waiting): on a call, the turn right after a read-back that is
+            # not its yes. The model answers what was asked; the reply then ends on that same read-back
+            # (_read_back_again below), so the caller's next plain yes is a yes to a read-back.
+            _reask: List[Dict[str, Any]] = []
             if _said_yes:
                 # WHAT THIS YES IS TO (chief_hold_words.waiting_block): the action that was read back and
                 # held, word for word, so the model writes the same one again and speaks of the same one.
                 # What runs is the held one whatever it writes (_gate_class_c).
                 import chief_hold_words
                 system += chief_hold_words.waiting_block(str(user_session.user.id), biz.get("id"))
+            elif _is_voice_turn:
+                import chief_hold_words
+                _reask = chief_hold_words.still_waiting(str(user_session.user.id), biz.get("id"), req.message or "")
+                system += chief_hold_words.still_waiting_block(_reask)
             _trunc_token = _TRUNCATED_TAGS.set(0)
             _voice_token = _TURN_IS_VOICE.set(_is_voice_turn)
             if turn_scope.get():
@@ -17432,6 +17463,14 @@ async def chief_chat(
             if _voice_bridge is not None and _voice_bridge.text:
                 response_text = _voice_bridge.stitch(response_text)
             response_text = _speech.final_reply(response_text, req.message)
+            # What still waits is read back once more, after the answer (chief_hold_words.still_waiting). Not
+            # when this turn held something of its own: its reply already ends on that read-back.
+            if _reask and response_text.strip() and not any(
+                    isinstance(t, dict) and t.get("needs_confirmation") for t in (taken or [])):
+                _again = await asyncio.to_thread(_read_back_again, biz, _reask)
+                import chief_holds as _holds_again
+                if _again and _holds_again.read_back_again(str(user_session.user.id), biz.get("id")):
+                    response_text = response_text.rstrip() + " " + _again
             # A church's reply that calls its people clients is counted (never the words themselves), so
             # the next time Kevin hears it there is a line to find.
             try:
