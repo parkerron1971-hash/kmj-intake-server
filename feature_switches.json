@@ -1,0 +1,806 @@
+{
+  "_read_me": [
+    "Every three-way switch (off / owner / on), one row each. CI holds the code to it: __tests__/test_feature_switches.py.",
+    "The code default is the record: a push for every church is a PR that changes the default to on. Railway is the rollback lever.",
+    "intent: every_church (after Kevin tries it) | owner_by_design | opt_in | not_yet. owner_since: the day it went to Love City only.",
+    "test: the one thing Kevin should try before he says push. needs: switches that must be on at least as widely."
+  ],
+  "switches": [
+    {
+      "name": "BANK_STATEMENTS",
+      "words": "Bank statements before the bank feed",
+      "modules": [
+        "bank_statements.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CANCEL_FLOW",
+      "words": "The cancel sheet: why, a pause, a smaller plan",
+      "modules": [
+        "plan_cancel.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-30",
+      "test": "Check the 2026-11-30 plan-cancellations SQL is applied; walk the cancel sheet once at Love City.",
+      "needs": []
+    },
+    {
+      "name": "CARE_MONTH",
+      "words": "A month free for a church in a hard season",
+      "modules": [
+        "care_month.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-30",
+      "test": "Check the 2026-11-30 care-months SQL is applied; walk the cancel sheet once at Love City.",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_BANK_SEARCH",
+      "words": "Chief searches the bank and adds it up",
+      "modules": [
+        "chief_transactions.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_CHURCH_SKILLS",
+      "words": "Chief's written steps for church giving jobs",
+      "modules": [
+        "church_skills.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-26",
+      "test": "The with/without comparison (it bills production; give it its own cap).",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_FLOW",
+      "words": "Chief's natural call flow",
+      "modules": [
+        "chief_flow.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-28",
+      "test": "One call that passes W15's four checks (first sentence, turn splits, turn 1 length, dates).",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_GROUP_LEADS",
+      "words": "Chief names a group's leaders",
+      "modules": [
+        "chief_group_leads.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-29",
+      "test": "\"Make Maria the leader of Parking Team\", then Undo it from the activity feed.",
+      "needs": [
+        "GROUP_LEADS"
+      ]
+    },
+    {
+      "name": "CHIEF_LOG_REFUSED",
+      "words": "Log the sentence Chief's check held (Kevin's test calls)",
+      "modules": [
+        "chief_truth.py"
+      ],
+      "intent": "owner_by_design",
+      "owner_since": "2026-11-28",
+      "test": "A diagnostic for Kevin's own test calls; other churches' logs stay content-free.",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_SERVING_SPOTS",
+      "words": "Chief fills an open serving spot",
+      "modules": [
+        "chief_serving_spots.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-26",
+      "test": "\"Fill the open camera spot this Sunday.\" The app's own copy (SERVING_SPOTS in chiefGoStarts.ts) changes with it.",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_SUNDAY_HUB",
+      "words": "Chief works This Sunday",
+      "modules": [
+        "chief_sunday_hub.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-29",
+      "test": "Ask Chief \"who's on the stream this Sunday?\" and \"make Maria the greeter lead this Sunday\".",
+      "needs": [
+        "SUNDAY_HUB"
+      ]
+    },
+    {
+      "name": "CHIEF_TONE_NOTES",
+      "words": "Chief marks how a spoken reply should sound",
+      "modules": [
+        "chief_tone.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-10-18",
+      "test": "Listen to a few spoken replies at Love City: push it or set it off.",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_WHATS_NEW",
+      "words": "Chief knows what changed in the app lately",
+      "modules": [
+        "chief_whats_new.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHIEF_WHOS_WHO",
+      "words": "Chief's who's who: who does what at a church",
+      "modules": [
+        "chief_whos_who.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-02",
+      "test": "Ask Chief \"who does background checks here?\" at Love City.",
+      "needs": []
+    },
+    {
+      "name": "CHURCHSAVVY_BILLING",
+      "words": "ChurchSavvy's own plans and checkout",
+      "modules": [
+        "churchsavvy_billing.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCHSAVVY_SUNDAY_TOOLS",
+      "words": "ChurchSavvy's Sunday tools",
+      "modules": [
+        "worship_router.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_AREAS",
+      "words": "Church areas: every part belongs to one area",
+      "modules": [
+        "church_areas.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_ASSIGNMENTS",
+      "words": "Who is over whom, and handing out work",
+      "modules": [
+        "church_over.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-12",
+      "test": "Hand someone a task from My week; open a job description.",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_BOARD",
+      "words": "Board & minutes",
+      "modules": [
+        "church_board.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_CHECKS",
+      "words": "Check requests",
+      "modules": [
+        "church_checks.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_COVENANT",
+      "words": "The office covenant to sign",
+      "modules": [
+        "church_covenant.py"
+      ],
+      "intent": "owner_by_design",
+      "owner_since": "2026-11-06",
+      "test": "Another church needs its own covenant words as data first.",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_DUTIES",
+      "words": "What each office login does",
+      "modules": [
+        "church_duties.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_EVENT_VOLUNTEERS",
+      "words": "An event's serving dates",
+      "modules": [
+        "serve_dates.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_HELP",
+      "words": "Help requests (benevolence)",
+      "modules": [
+        "church_help.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_KEYS",
+      "words": "Keepers and keys",
+      "modules": [
+        "church_keys.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_LEADERS_NOTE",
+      "words": "The Monday leaders note",
+      "modules": [
+        "church_leaders_note.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_LEADER_TASKS",
+      "words": "My tasks, for leaders",
+      "modules": [
+        "church_leader_tasks.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_MAP",
+      "words": "The leaders map: who answers to whom",
+      "modules": [
+        "church_map.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_MEMBER_ASKS",
+      "words": "Ask the church, from the member app",
+      "modules": [
+        "member_asks.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_MONEY_TICKS",
+      "words": "Giving as its own tick for an office login",
+      "modules": [
+        "church_money_ticks.py"
+      ],
+      "intent": "not_yet",
+      "owner_since": "2026-11-18",
+      "test": "Apply the 2026-11-20 gift-thankyou-events SQL and rule on the open book questions first.",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_MONTHLY_REPORT",
+      "words": "The monthly report",
+      "modules": [
+        "church_monthly_report.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_MOVE_IN",
+      "words": "The Move-in room",
+      "modules": [
+        "church_move_in.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_PAID_SIGNUPS",
+      "words": "Paid sign-ups for events, with a waitlist",
+      "modules": [
+        "church_event_signups.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_PLEDGES",
+      "words": "The Giving door's office pages",
+      "modules": [
+        "church_pledges.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_REGISTER",
+      "words": "The church register",
+      "modules": [
+        "church_register.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_REPORTS",
+      "words": "The Reports pack",
+      "modules": [
+        "church_reports.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_ROLL",
+      "words": "The roll: the People page",
+      "modules": [
+        "church_roll.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_ROLL_EDIT",
+      "words": "Editing the roll in place",
+      "modules": [
+        "church_roll_edit.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_SCHEDULE",
+      "words": "The leaders schedule and time away",
+      "modules": [
+        "church_schedule.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-18",
+      "test": "Ask for a date away as a leader; approve it.",
+      "needs": [
+        "CHURCH_ASSIGNMENTS"
+      ]
+    },
+    {
+      "name": "CHURCH_SERVING",
+      "words": "Serving hours and background checks",
+      "modules": [
+        "church_serving.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_SPACES",
+      "words": "Rooms & spaces, with rentals",
+      "modules": [
+        "church_spaces.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_STORAGE",
+      "words": "A church plan's storage allowance",
+      "modules": [
+        "church_storage.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_STORAGE_SMALL_COPY",
+      "words": "A smaller copy of each recording",
+      "modules": [
+        "recording_copy.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_TEAM_ROLLUP",
+      "words": "The team's week, for whoever leads it",
+      "modules": [
+        "church_team_week.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_TELLS",
+      "words": "The next person in the office hears it's their turn",
+      "modules": [
+        "church_tells.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_THREADS",
+      "words": "App notes that read like texts",
+      "modules": [
+        "church_threads.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_WEEK",
+      "words": "The week: every department's volunteers",
+      "modules": [
+        "church_week.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-20",
+      "test": "Open Volunteers, The week.",
+      "needs": []
+    },
+    {
+      "name": "EVENT_SIGNUP_LINKS",
+      "words": "One sign-up link per event",
+      "modules": [
+        "event_signup_links.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "EVENT_VOLUNTEERS",
+      "words": "An event's volunteers",
+      "modules": [
+        "event_volunteers.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "FUNDS",
+      "words": "Funds for the year",
+      "modules": [
+        "funds.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "GIVING_DEPOSITS",
+      "words": "The Sunday match: gifts to the bank deposit",
+      "modules": [
+        "giving_deposits.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "GIVING_SERVICES",
+      "words": "Ways to give",
+      "modules": [
+        "giving_ways.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "GROUP_LEADS",
+      "words": "A group's leader and co-leaders",
+      "modules": [
+        "church_follow_up.py",
+        "church_group_leads.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "GUEST_PATH",
+      "words": "The Welcome Path",
+      "modules": [
+        "guest_path.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": [
+        "NEW_HERE"
+      ]
+    },
+    {
+      "name": "HOUSING_ALLOWANCE",
+      "words": "A minister's housing allowance",
+      "modules": [
+        "housing_allowance.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "INBOUND_SAFETY",
+      "words": "Needs a look: risky cards are held",
+      "modules": [
+        "inbound_risk.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "LIVE_FLOW",
+      "words": "The Live room as one flow",
+      "modules": [
+        "stream_attendance.py",
+        "stream_end.py",
+        "stream_health.py",
+        "stream_hold.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-30",
+      "test": "One real Sunday at Love City on the new Live room.",
+      "needs": []
+    },
+    {
+      "name": "LIVE_ROOM",
+      "words": "Live in the member app",
+      "modules": [
+        "member_portal_live.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "MEMBER_JOIN",
+      "words": "New here? Join, in the member app",
+      "modules": [
+        "member_join.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "MEMBER_LUMEN",
+      "words": "The member app's new look",
+      "modules": [
+        "member_lumen.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "MEMBER_MINI_PLAYER",
+      "words": "The member app's mini player",
+      "modules": [
+        "member_mini.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "NEW_HERE",
+      "words": "New here: guests text NEW",
+      "modules": [
+        "new_here.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "PAYMENTS_OVERVIEW",
+      "words": "The Payments page's Overview",
+      "modules": [
+        "payments_overview.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "PAYROLL_REMINDERS",
+      "words": "The nudge before a payroll date",
+      "modules": [
+        "payroll_reminders.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "PAYROLL_STUB_EMAIL",
+      "words": "Pay statements by email",
+      "modules": [
+        "payroll_stubs.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "SERMON_PICTURES",
+      "words": "Series covers, sermon pictures and the Library",
+      "modules": [
+        "sermon_art.py",
+        "sermon_draft_names.py",
+        "sermon_pictures.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "SERVICE_CLIPS",
+      "words": "Find my best clips in a service",
+      "modules": [
+        "service_clips.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-24",
+      "test": "One real service through Find my best clips (each run costs money).",
+      "needs": []
+    },
+    {
+      "name": "SITE_KIT",
+      "words": "Websites built from finished sections",
+      "modules": [
+        "site_kit.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-11-11",
+      "test": "Kevin's pricing call; one ministry or event page graded.",
+      "needs": []
+    },
+    {
+      "name": "STUDIO_LIGHT_TABLE",
+      "words": "The Studio's flyer flow",
+      "modules": [
+        "studio_light_table.py"
+      ],
+      "intent": "owner_by_design",
+      "owner_since": "2026-11-10",
+      "test": "The app shows the Studio tab to the platform owner only; parked with the Studio redesign.",
+      "needs": []
+    },
+    {
+      "name": "SUNDAY_HUB",
+      "words": "This Sunday: the one hub",
+      "modules": [
+        "church_duties.py",
+        "sunday_hub.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "SUNDAY_PLANNING",
+      "words": "Sunday planning",
+      "modules": [
+        "sunday_planning.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    },
+    {
+      "name": "WORSHIP_SONGS",
+      "words": "Worship songs",
+      "modules": [
+        "worship_router.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "",
+      "needs": []
+    }
+  ]
+}
