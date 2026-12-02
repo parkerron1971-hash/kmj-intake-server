@@ -4,7 +4,7 @@ date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "carry on with the build order"; section 8a of kai/reviews/M-15-chief-guidebook.md (Kevin, 12-02: people with only the member app get their playbook and guided questions there)
 status: in review
-prs: []
+prs: [kmj-intake-server#2234]
 migrations: []
 left_undone: ["the role course's progress on the card comes with the role courses (PR 6)", "\"Not now\" is kept on the phone (a cookie, a week), not on the server", "a person-type question picks from the group's members (group_members); a serving team whose people aren't in group_members shows no one to pick and says the office can add them", "playbook part 4 (where it's done, what Chief can do) is left out: those are office pages and Chief for logins"]
 decisions: ["one save: the member app calls church_guide_answers.save as a Member seat by their contact (no login: answered_by is empty and their name comes with them), so the walls are the office's: only a team or group they lead", "a co-leader answer is saved, then the page offers the Lead tab's own add-a-co-leader (which tells the person); the answer never makes it so", "the card is drawn once per request in member_portal_lead._context (ROLE_CARD) and shown beside the doors on every Lead page, and passed as a door to My serving", "CHURCH_APP_PLAYBOOKS (owner) needs CHIEF_GUIDEBOOK and CHURCH_GUIDE_ANSWERS; with the answers off the card shows the playbook only"]
