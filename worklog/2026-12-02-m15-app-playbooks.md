@@ -2,7 +2,7 @@
 title: A member-app leader's role and their team's guided questions (M-15 guidebook PR 5)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
-asked: "carry on with the build order"; section 8a of kai/reviews/M-15-chief-guidebook.md (Kevin, 12-02: people with only the member app get their playbook and guided questions there)
+asked: "carry on with the build order (section 8a: people with only the member app get their playbook and guided questions there)"
 status: in review
 prs: [kmj-intake-server#2234]
 migrations: []

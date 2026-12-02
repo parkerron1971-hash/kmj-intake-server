@@ -277,18 +277,24 @@ def questions_html(items: List[Dict[str, Any]], people: Dict[str, List[Tuple[str
 
 
 def _later(request: Optional[Request]) -> bool:
-    if request is None:
-        return False
     try:
-        until = datetime.fromisoformat(str(request.cookies.get(LATER_COOKIE) or ""))
+        until = datetime.fromisoformat(str((getattr(request, "cookies", None) or {}).get(LATER_COOKIE) or ""))
         return until > datetime.now(timezone.utc)
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
         return False
 
 
 def card(biz: Dict[str, Any], me: Dict[str, Any], request: Optional[Request] = None) -> str:
     """The cards for the top of the Lead tab and My serving, or "" (switched off, nothing recorded, or a read
     that failed: the page reads as it did)."""
+    try:
+        return _card(biz, me, request)
+    except Exception as e:  # noqa: BLE001 — a card that fails is no card, never a broken page
+        print(f"[member_playbook] card not drawn: {type(e).__name__}", flush=True)
+        return ""
+
+
+def _card(biz: Dict[str, Any], me: Dict[str, Any], request: Optional[Request]) -> str:
     if not church_open(biz):
         return ""
     try:
