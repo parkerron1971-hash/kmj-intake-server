@@ -1149,6 +1149,10 @@ app.include_router(platform_scoreboard_router)
 # "needs you" queue + pulse + overnight in one owner-only read.
 from platform_today import router as platform_today_router
 app.include_router(platform_today_router)
+# Mission Control → Switches (2026-12-02): every three-way switch, and the
+# owner's Push for every church (feature_switches.json, platform_switches.py).
+from platform_switches import router as platform_switches_router
+app.include_router(platform_switches_router)
 # Money → Taxes (2026-11-30): the sales-tax check and the estimated-tax dates. Owner-only.
 from platform_money_taxes import router as platform_money_taxes_router
 app.include_router(platform_money_taxes_router)
@@ -2032,6 +2036,12 @@ async def startup():
             import ops_desk as _ops_desk
             scheduler.add_job(g("scope_keeper", _ops_desk.keeper_tick), "cron",
                               hour=10, minute=30, id="scope_keeper")
+            # The Monday switches reminder (platform_switches.py): what has been
+            # Love City only for over a week, one Today card. 12:30 UTC Monday,
+            # before Kevin's morning queue.
+            import platform_switches as _platform_switches
+            scheduler.add_job(g("switches_reminder", _platform_switches.switches_tick), "cron",
+                              day_of_week="mon", hour=12, minute=30, id="switches_reminder")
             import money_auditor as _money
             scheduler.add_job(g("money_auditor", _money.audit_tick), "cron",
                               hour=10, minute=0, id="money_auditor")
