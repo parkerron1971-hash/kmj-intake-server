@@ -209,6 +209,9 @@ TICKS = {
     # Not business-scoped: reads the app's whatsNew.ts from GitHub and adds
     # platform-wide update rows (platform_updates); no business is read or told.
     "whats_new_ledger": "whats_new_ledger:sync_tick",
+    # Not business-scoped: reads the switch list (feature_switches.json) and
+    # this process's env, and adds one platform_changelog finding for Kevin.
+    "switches_reminder": "platform_switches:switches_tick",
 }
 # Not run here, with the reason. None of them touches a business.
 NOT_RUN = {
