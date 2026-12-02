@@ -336,7 +336,7 @@ def test_approval_and_a_waiting_number_are_both_moved_along(monkeypatch):
         given.append(row["status"])
         return True
 
-    async def check(biz, row):
+    async def check(biz, row, notes=None):
         return "approved"
 
     rows = iter([{"status": "campaign_pending", "twilio": {"brand_sid": "BN1"}},

@@ -48,7 +48,38 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-logger = logging.getLogger("texting_isv")
+_PHONE = re.compile(r"(?<![\w+])\+?1?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+
+
+def masked(text: Any) -> str:
+    """Phone numbers down to their last four, for anything written to the log."""
+    return _PHONE.sub(lambda m: "…" + re.sub(r"\D", "", m.group())[-4:], str(text))
+
+
+class _Masked(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return masked(super().format(record))
+
+
+def visible_logger(name: str) -> logging.Logger:
+    """A logger whose lines reach Railway's log.
+
+    platform_watchdog hangs its error ring on the ROOT logger, so Python's
+    last-resort printer never runs: a module logger with no handler of its
+    own reaches that in-memory ring and nothing else. On 2026-12-01 a
+    church's brand was approved and its campaign never sent, and the sweep
+    said why only to the worker's memory. Its own handler prints the line
+    (phone numbers masked); it still propagates to the ring."""
+    log = logging.getLogger(name)
+    if not log.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(_Masked(f"%(asctime)s [%(levelname)s] {name}: %(message)s"))
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+    return log
+
+
+logger = visible_logger("texting_isv")
 
 API = "https://api.twilio.com/2010-04-01"
 TRUSTHUB = "https://trusthub.twilio.com/v1"
