@@ -24,7 +24,7 @@ rollback beside it. Nothing here needs a migration unless it says so.
 | 3 | `CHIEF_GROUP_LEADS` | owner | `on` | Chief names group leads and co-leaders (the page is already on everywhere) | `owner` |
 | 4 | `CHIEF_SUNDAY_HUB` | owner | `on` | This Sunday and who does what on Sunday, through Chief (the hub page is on) | `owner` |
 | 5 | `CHIEF_SERVING_SPOTS` | owner | `on` | Chief asks people to serve and fills spots (after the M-7 team-leader scope fix) | `owner` |
-| 6 | `CHURCH_SCHEDULE` | owner | `on` | who is away, time-off asks, the volunteers' week (needs its migration, applied) | `owner` |
+| 6 | `CHURCH_SCHEDULE` | owner | `on` | who is away, time-off asks, the volunteers' week (its migration must be applied first: check docs/MIGRATIONS.md) | `owner` |
 | 7 | `CHIEF_FLOW` | owner | `on` | Chief's natural flow on calls (M-9) | `owner` |
 
 Later entries in this list (playbooks, teach me my role, the guided setup) add their own switch as they
