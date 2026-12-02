@@ -3,10 +3,10 @@ title: The guidebook CI check and the Guidebook PR line (M-15 guidebook PR 2)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "build in order after #2227: the guidebook core, the CI check, the notes and answers table, the Help Center, ... Small PRs, tests, merged after green with Kevin's confirm"
-status: in review
+status: merged
 prs: [kmj-intake-server#2231]
 migrations: []
-left_undone: ["the frontend half of rule 5: whatsNew.ts entries carry chapter: and the frontend's check holds the ids (with the Help Center, PR 4)", "the guided answers' table church_guide_answers and its save (PR 3, an APPLY SQL for Kevin)", "the nightly test reads the sync's stale chapters into the owner desks' list (PR 7)"]
+left_undone: ["the frontend half of rule 5: whatsNew.ts entries carry chapter: and the frontend's check holds the ids (with the Help Center, PR 4)", "the nightly test reads the sync's stale chapters into the owner desks' list (PR 7)"]
 decisions: ["coverage counts the church's abilities (chief_areas.VERBS, 277) and every route in chief_impact.json; 37 church-hosted abilities and 13 route prefixes went into the chapter whose page hosts them (Meetings page bookings in Web, the Store and Giving health in Giving, Bills and inventory in Building, the accountant pack and budgets in Books, Goals in Office team, the strategy track in Planning, Square and About your business in Account)", "the rest went to guidebook/outside.json with a reason each (17 abilities: internal display blocks and a practitioner's billable time, balances, sessions and contracts; 14 route prefixes: wallets, sign-up, sourcing, superbills), and it only shrinks (31 lines)", "What's New entries live in the frontend, so rules 5 and 6 run on the entries the sync reads: whats_new_ledger.guidebook_notes reports an unknown chapter and a chapter older than its newest entry, and never holds an entry back", "rule 7 (Spanish) is in place with no Spanish chapters yet: each must name its English chapter and the date it was made from, and a newer English chapter lists it to refresh"]
 related: [2026-12-02-m15-guidebook-core.md]
 ---

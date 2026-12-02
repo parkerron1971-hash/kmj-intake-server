@@ -264,6 +264,19 @@
       "needs": []
     },
     {
+      "name": "CHURCH_GUIDE_ANSWERS",
+      "words": "A church's own answers to each guidebook chapter's guided questions, in At our church",
+      "modules": [
+        "church_guide_answers.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-02",
+      "test": "As a team leader, say yes to Chief's offer after \"teach me my role\" and answer two questions; then ask Chief \"what time do greeters arrive?\" at Love City.",
+      "needs": [
+        "CHIEF_GUIDEBOOK"
+      ]
+    },
+    {
       "name": "CHURCH_HELP",
       "words": "Help requests (benevolence)",
       "modules": [

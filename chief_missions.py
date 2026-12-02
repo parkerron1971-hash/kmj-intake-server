@@ -104,6 +104,8 @@ _FORBIDDEN_VERBS = {
     # Naming a group's leaders (chief_group_leads): the person's own word on who leads which group, in the turn
     # they say it; a lead and a co-leader get a note at once.
     "set_group_lead", "add_group_co_leader", "set_group_answers_to",
+    # A church's answers to the guided questions (chief_guide_answer): only on the person's own word.
+    "guide_answer",
 }
 
 _TERMINAL = ("completed", "abandoned")
