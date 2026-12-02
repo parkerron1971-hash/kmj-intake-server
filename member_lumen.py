@@ -7,7 +7,8 @@ church's colour on buttons and the current tab, full-bleed photos, Home ·
 Watch · Bible · Connect · Give, Messages from a bubble at the top. It is
 built in steps behind this one switch, so nobody sees a half-built page.
 
-THE SWITCH. MEMBER_LUMEN = off | preview | owner | on, preview by default.
+THE SWITCH. MEMBER_LUMEN = off | preview | owner | on, on by default (since
+2026-12-01; Railway had it on for every church).
 
   off ...... nobody. Every page is the look members have today.
   preview .. only the platform owner, and only at a church the platform
@@ -42,7 +43,7 @@ from typing import Any, Dict, Mapping, Optional
 
 ENV = "MEMBER_LUMEN"
 MODES = ("off", "preview", "owner", "on")
-DEFAULT = "preview"
+DEFAULT = "on"
 
 # The page being drawn: whether it wears the new look. member_portal.serve
 # sets it per request; a page drawn anywhere else (a POST's reply, the

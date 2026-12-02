@@ -21,7 +21,7 @@
 # The Sunday tools (canvas 3pdndYa6gYJCPy4W9EHRyi; Kevin 2026-11-14: "build
 # and merge everything"): a countdown that runs for minutes or starts by
 # itself, sermon notes typed as an outline, and fonts and backgrounds made
-# for screens. CHURCHSAVVY_SUNDAY_TOOLS = off | owner | on (default owner)
+# for screens. CHURCHSAVVY_SUNDAY_TOOLS = off | owner | on (default on since 2026-12-01)
 # opens their editing; /status says `sunday_tools`. What they saved shows on
 # every screen whatever the switch, since only someone it let in made it.
 #
@@ -88,7 +88,7 @@ def open_to(user: AuthedUser) -> bool:
 
 
 def sunday_tools_mode() -> str:
-    m = (os.environ.get("CHURCHSAVVY_SUNDAY_TOOLS") or "owner").strip().lower()
+    m = (os.environ.get("CHURCHSAVVY_SUNDAY_TOOLS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -106,7 +106,8 @@ def _setting(name: str, default: float, low: float, high: float) -> float:
 
 def configuration(business_id: str) -> dict:
     provider = (os.environ.get("CHIEF_DECISIONS_PROVIDER") or "vercel").strip().lower()
-    enabled = (os.environ.get("CHIEF_DECISIONS") or "off").strip().lower() == "on"
+    # On by default since 2026-12-01 (Railway had it on); CHIEF_DECISIONS_BUSINESSES still decides who.
+    enabled = (os.environ.get("CHIEF_DECISIONS") or "on").strip().lower() == "on"
     allowed = {v.strip() for v in os.environ.get("CHIEF_DECISIONS_BUSINESSES", "").split(",") if v.strip()}
     if provider not in PROVIDERS:
         return {"status": "invalid_provider", "provider": "", "model": "", "revision": REVISION}

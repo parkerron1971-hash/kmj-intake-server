@@ -65,8 +65,8 @@ it; the warnings say "Make room or add storage" once the price is set
 
 THE SWITCH
 ----------
-CHURCH_STORAGE: off (the default) | owner (the platform owner's churches
-only, member_asks.platform_church) | on. Off for a business: the storage
+CHURCH_STORAGE: off | owner (the platform owner's churches
+only, member_asks.platform_church) | on (the default since 2026-12-01). Off for a business: the storage
 page answers {"enabled": false}, a delete is a 404, no warnings, no
 removals, and the plan cards don't mention storage (those wait for "on").
 Warnings and removals also wait for the key that may delete
@@ -162,7 +162,7 @@ def _int(v: Any) -> int:
 # ─── The switch ──────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_STORAGE") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_STORAGE") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
