@@ -82,7 +82,19 @@ Kevin runs the company alone, so how much gets built at once is capped
 (`docs/OPERATIONS.md`, Mission Control → Build → Plan). **Fix** needs no
 slot. A new feature must be one of the two items in **Build**. If it
 isn't, ask Kevin or file it in **Try** instead of building it. At most
-three build sessions run at a time. Features switch on on Thursdays.
+three build sessions run at a time.
+
+## Switches (every feature behind one)
+
+A feature ships at `owner` (Kevin's own churches, Love City). Kevin tries it,
+and on his "push for everyone" a small PR changes the **code default** to
+`on`, never a Railway edit: the default is the record, and Railway is only the
+rollback lever (`X=owner` or `X=off` on both services). Every three-way
+switch has a row in `feature_switches.json` (plain words, intent, the day it
+went to owner, the one thing Kevin should try, what it needs), and
+`__tests__/test_feature_switches.py` fails a PR that adds a switch without
+one. The push PR also brings the What's New entry and any frontend copy of
+the switch. Mission Control → Switches lists what's waiting.
 
 ## Work log (every session, Claude Code and Codex)
 
