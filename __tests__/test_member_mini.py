@@ -54,7 +54,7 @@ def _get(fake, monkeypatch, path, mini="on"):  # noqa: F811
 # ─── the switch ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("raw,want", [(None, "preview"), ("", "preview"), ("on", "on"), (" ON ", "on"),
+@pytest.mark.parametrize("raw,want", [(None, "on"), ("", "on"), ("on", "on"), (" ON ", "on"),
                                       ("off", "off"), ("preview", "preview"), ("owner", "off"), ("yes", "off")])
 def test_the_switch(monkeypatch, raw, want):
     if raw is None:
@@ -113,7 +113,7 @@ def test_preview_is_the_platform_owner_only(monkeypatch):
 
 
 def test_preview_on_a_real_page(church, fake, monkeypatch):  # noqa: F811
-    monkeypatch.delenv("MEMBER_MINI_PLAYER", raising=False)
+    monkeypatch.setenv("MEMBER_MINI_PLAYER", "preview")
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", "pastor@example.test")
     c = _client(fake, monkeypatch)
     assert "data-lm-media" not in c.get(MSG).text                       # Ana isn't the platform owner

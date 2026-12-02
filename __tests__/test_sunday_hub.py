@@ -2,7 +2,8 @@
 decisions church-office-1, 2026-11-27).
 
 Pins:
-  * SUNDAY_HUB: off by default, owner only for the platform owner, on for
+  * SUNDAY_HUB: on by default (2026-12-01; the suite keeps it off in
+    conftest), owner only for the platform owner, on for
     every church; a typo reads as off; off adds nothing to /worship/status
   * the day-one roles, from what a church already gave each login, so
     nobody loses access: owner and Admin -> every role; Planner part or
@@ -40,7 +41,7 @@ from sunday_hub_fixture import BIZ, LEE, PEOPLE, PRODUCTION, WELCOME, WORSHIP, c
 # ─── the switch ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value,owner,other", [
-    (None, False, False), ("off", False, False), ("owner", True, False), ("on", True, True),
+    (None, True, True), ("off", False, False), ("owner", True, False), ("on", True, True),
     ("ON ", True, True), ("onn", False, False)])
 def test_the_switch(monkeypatch, value, owner, other):
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", PEOPLE["owner"].email)
@@ -216,7 +217,8 @@ def test_the_word_route_is_dark_while_the_switch_is_off(church, monkeypatch):
 # ─── the duty ─────────────────────────────────────────────────────────
 
 def test_with_the_switch_off_the_duty_is_nowhere():
-    # CI runs with SUNDAY_HUB unset: every duty list is exactly today's.
+    # The suite runs with SUNDAY_HUB=off (conftest): every duty list is the one
+    # before the hub.
     assert "ministry_ops" not in cd.CATALOG and "ministry_ops" not in cd.ALL
     assert "ministry_ops" not in cd.STARTER["sunday_serving"] and len(cd.STARTER["sunday_serving"]) == 8
     import church_my_week

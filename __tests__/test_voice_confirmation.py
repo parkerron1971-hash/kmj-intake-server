@@ -108,11 +108,12 @@ def test_a_spoken_class_c_action_holds_instead_of_firing():
     verdict, res = _gate(_a_class_c_verb(), voice=True)
     assert verdict == "handled"
     assert res["failed"] is True
-    assert "spoken" in res["label"].lower()
+    # The read-back ends on a yes-or-no question (Kevin, 2026-12-01).
+    assert "nothing has run yet" in res["label"].lower() and res["label"].endswith("?")
     # The model must be told NOT to narrate success — the single worst
     # outcome here is Chief saying "sent" over an action that was held.
     assert "not tell them it is done" in res["result"].lower()
-    assert "send it" in res["result"]
+    assert "Should I go ahead?" in res["result"], "the model is told the question it ends on"
 
 
 def test_the_held_message_reads_back_who_and_how_much():

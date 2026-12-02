@@ -24,7 +24,7 @@ Elevation of Grace (business ed756afb…). Read from `sms_numbers`, `texting_reg
   church's own number came eight minutes later).
 - 19:08 the church got its own number (active, on the messaging service). 19:10 its registration was sent
   (`brand_pending`).
-- 19:28 and 19:35, typed: "Help me write a text to Jennifer Jewett". Chief drafted.
+- 19:28 and 19:35, typed: "Help me write a text to" a member, by name. Chief drafted.
 - 19:40 to 19:45, **on a call**: "I want it to go out right now", then "That sounds great. Go ahead and send
   it out ... Isn't it going already?", then **"Go ahead. Go ahead."** Chief answered each with "Before I text
   that contact ..., I need your spoken go-ahead — nothing has run yet." The router had marked the 19:42:44

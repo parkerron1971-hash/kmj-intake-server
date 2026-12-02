@@ -3,10 +3,10 @@
 # structure.md). The switch, who holds which Sunday role, and the question
 # the read wall asks.
 #
-# SUNDAY_HUB = off | owner | on (default off). One launch: everything merges
-# dark, then `on` turns the hub, the roles and every wall on for every church
-# at the same moment. Off answers exactly as before, and stays the safety
-# switch after launch.
+# SUNDAY_HUB = off | owner | on (default on: launched for every church
+# 2026-11-28 by Railway, and the code default since 2026-12-01 so a lost
+# Railway variable can't turn it off). Off answers exactly as before, and
+# stays the safety switch after launch.
 #
 # The roles are built from what a church already gives out, never from
 # title words (test_church_no_title_words): seats (business_users), duties
@@ -75,7 +75,7 @@ WALL = "Sunday plans open to the church's Sunday roles."
 
 
 def mode() -> str:
-    m = (os.environ.get("SUNDAY_HUB") or "off").strip().lower()
+    m = (os.environ.get("SUNDAY_HUB") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

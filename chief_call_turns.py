@@ -44,11 +44,12 @@ LIVE_S = 180.0
 
 
 class Turn:
-    __slots__ = ("key", "request_id", "started", "task", "changed", "superseded", "done")
+    __slots__ = ("key", "request_id", "started", "task", "changed", "superseded", "done", "words")
 
-    def __init__(self, key: Tuple[str, str], request_id: str) -> None:
+    def __init__(self, key: Tuple[str, str], request_id: str, words: str = "") -> None:
         self.key = key
         self.request_id = request_id
+        self.words = words
         self.started = time.monotonic()
         self.task: Optional["asyncio.Task[Any]"] = None
         self.changed = False
@@ -71,14 +72,14 @@ def _hold_s() -> float:
         return HOLD_S
 
 
-def begin(user_id: Any, business_id: Any, request_id: Any, *, voice: bool) -> Optional[Turn]:
+def begin(user_id: Any, business_id: Any, request_id: Any, *, voice: bool, words: Any = "") -> Optional[Turn]:
     """Note a call turn as it arrives, and supersede the one this login was still waiting on here.
     None for a typed chat, with the switch off, or without a login."""
     if not voice or not on() or not user_id or not business_id:
         return None
     key = (str(user_id), str(business_id))
     prev = _LIVE.get(key)
-    turn = Turn(key, str(request_id or ""))
+    turn = Turn(key, str(request_id or ""), words if isinstance(words, str) else "")
     _LIVE[key] = turn
     if prev is not None and not prev.done and time.monotonic() - prev.started < LIVE_S:
         _supersede(prev)
@@ -91,6 +92,26 @@ def _supersede(prev: Turn) -> None:
     if not prev.changed and prev.task is not None and not prev.task.done():
         prev.task.cancel()
         stopped = True
+    if not prev.changed and (prev.task is None or stopped) and _gives_back(prev.words):
+        # A yes or a bare acknowledgment that changed nothing and is never said gives its turn number back, so
+        # the rest is still the caller's next turn after a read-back ("Yes." ... "Go ahead." is one answer;
+        # chief_spoken_yes). Anything else ("Actually, make it nine", "No, wait") keeps its number: the yes
+        # after it is not the answer to the read-back.
+        try:
+            import chief_holds
+            chief_holds.turn_withdrawn(prev.key[0], prev.key[1], prev.request_id)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _gives_back(words: str) -> bool:
+    try:
+        import chief_spoken_yes
+        import chief_of_staff
+        return bool(words) and (chief_spoken_yes.plain_yes(words) or chief_of_staff._is_voice_confirmation(words)
+                                or bare_ack(words))
+    except Exception:  # noqa: BLE001
+        return False
     logger.info("[chief call] turn superseded %s", {
         "request_id": prev.request_id, "after_ms": int((time.monotonic() - prev.started) * 1000),
         "stopped": stopped, "changed": prev.changed})

@@ -67,9 +67,9 @@ def _gate(action, *, message, voice=True, user="user-1"):
 def test_the_hold_says_what_when_and_for_whom():
     verdict, held, _ = _gate(HELD, message=ASK)
     assert verdict == "handled" and held["needs_confirmation"]
-    assert held["label"] == ("Before I schedule a reminder to your phone and the app for Tuesday, December 1 at "
-                             "9:00 AM (“Staff meeting at 10 this morning”), I need your spoken go-ahead — nothing "
-                             "has run yet. Say \"go ahead\" or \"send it\" and I will do it.")
+    # It ends on a yes-or-no question (Kevin, 2026-12-01), which a plain yes answers (chief_spoken_yes).
+    assert held["label"] == ("I'm ready to schedule a reminder to your phone and the app for Tuesday, December 1 at "
+                             "9:00 AM (“Staff meeting at 10 this morning”). Nothing has run yet. Want me to set it?")
     assert "schedule action" not in held["label"] and "UTC" not in held["label"]
     assert cos._deterministic_fallback_reply([held]) == held["label"], "that is the line he hears"
 
@@ -103,8 +103,8 @@ def test_a_verb_with_no_plain_words_reads_as_it_did(action):
 def test_an_invoice_hold_still_names_its_invoice():
     verdict, held, _ = _gate({"type": "void_invoice", "invoice_id": "i-12", "invoice_number": "INV-2026-012"},
                              message="void that invoice")
-    assert verdict == "handled" and held["label"].startswith("Before I void invoice (")
-    assert "INV-2026-012" in held["label"] and ") I need your spoken go-ahead" in held["label"]
+    assert verdict == "handled" and held["label"].startswith("I'm ready to void invoice (")
+    assert "INV-2026-012" in held["label"] and held["label"].endswith("). Nothing has run yet. Should I go ahead?")
 
 
 def test_a_long_message_is_cut_with_its_end_marked():
@@ -170,7 +170,7 @@ def test_a_go_ahead_does_not_run_another_kind_of_action():
     verdict, res, _ = _gate({"type": "send_sms", "to": "me", "message": "Staff meeting is Tuesday at 10."},
                             message="Go ahead.")
     assert verdict == "handled" and res["needs_confirmation"]
-    assert res["label"].startswith("Before I text you “Staff meeting is Tuesday at 10.”,")
+    assert res["label"].startswith("I'm ready to text you “Staff meeting is Tuesday at 10.” Nothing has run yet.")
     # ... and his next go-ahead is a yes to that text.
     verdict, _, ran = _gate({"type": "send_sms", "to": "me", "message": "Staff meeting, Tuesday at 10!"},
                             message="Go ahead.")
@@ -340,7 +340,7 @@ def test_the_go_ahead_runs_the_add_and_reads_back_the_ask_he_already_made():
     (ran, _, _), (held, res, _) = _turn([ADD, SUNDAY], message="Go ahead.")
     assert ran == "execute", "the add was read back and he said yes to it"
     assert held == "handled" and res["needs_confirmation"], "the ask was never read back: it is now"
-    assert res["label"].startswith("Before I ask you to serve on Usher, Sunday, December 6 at 10:30am,")
+    assert res["label"].startswith("I'm ready to ask you to serve on Usher, Sunday, December 6 at 10:30am.")
     # ... and his next go-ahead is the yes to that ask.
     assert _turn([SUNDAY], message="Go ahead.")[0][0] == "execute"
 

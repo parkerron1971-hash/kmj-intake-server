@@ -176,7 +176,7 @@ def test_voice_gate_keeps_sms_channel_and_requires_confirmation(setup):
             assert held['needs_confirmation'] and 'Ada' in held['result']
             assert 'USD 125.00' in held['result'] and '0100' in held['result']
             assert chief._deterministic_fallback_reply([held]) == held['label']
-            assert 'Say "send it"' in held['label']
+            assert 'Want me to send it?' in held['label']
             chief._TURN_CONFIRMED.set(True)
             state, _ = await chief._gate_class_c(None, BIZ, 'send_invoice', action, 0)
             assert state == 'execute'
@@ -208,7 +208,7 @@ def test_chat_tag_reaches_sms_handler_through_normal_approval_boundary(setup, mo
     if surface == 'voice' and not confirmed:
         setup[3].assert_not_awaited()
         assert result['actions_taken'][0]['needs_confirmation']
-        assert 'USD 125.00' in result['response'] and 'Say "send it"' in result['response']
+        assert 'USD 125.00' in result['response'] and 'Want me to send it?' in result['response']
     else:
         setup[3].assert_awaited_once()
         assert result['actions_taken'][0]['sms_sent']

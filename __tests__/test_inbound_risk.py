@@ -233,7 +233,10 @@ def test_the_switch(monkeypatch):
     monkeypatch.setattr(sample_church, "is_sample", lambda b: False)
     monkeypatch.setattr(member_asks, "platform_church", lambda b: b == "11111111-1111-4111-8111-111111111111")
     own, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+    # Unset is on (2026-12-01): M-5 put it on for every church.
     monkeypatch.delenv("INBOUND_SAFETY", raising=False)
+    assert R.mode() == "on" and R.switched_on(own) and R.switched_on(other)
+    monkeypatch.setenv("INBOUND_SAFETY", "off")
     assert R.mode() == "off" and not R.switched_on(own) and not R.checked(own)
     monkeypatch.setenv("INBOUND_SAFETY", "watch")
     assert not R.switched_on(own) and R.checked(other)

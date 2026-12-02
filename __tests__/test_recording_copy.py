@@ -331,6 +331,8 @@ def _start_one(world, n=1, **kw):
 def test_off_does_nothing_at_all(world, monkeypatch):
     d, bucket, clip = world
     monkeypatch.delenv("CHURCH_STORAGE_SMALL_COPY")
+    assert rc.mode() == "on"                       # the default since 2026-12-01
+    monkeypatch.setenv("CHURCH_STORAGE_SMALL_COPY", "off")
     d.session(1)
     assert rc.mode() == "off" and not rc.switched_on(BIZ) and not rc.downloads_on(BIZ)
     assert _tick() == {k: 0 for k in _tick()}

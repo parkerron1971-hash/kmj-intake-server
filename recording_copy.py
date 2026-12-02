@@ -75,8 +75,8 @@ CLIPS
   stretch asked for is too big at full quality.
 
 THE SWITCH
-  CHURCH_STORAGE_SMALL_COPY: off (the default) | owner (the platform owner's
-  churches, member_asks.platform_church) | on, and only where CHURCH_STORAGE
+  CHURCH_STORAGE_SMALL_COPY: off | owner (the platform owner's
+  churches, member_asks.platform_church) | on (the default since 2026-12-01), and only where CHURCH_STORAGE
   is on too. Making copies also needs the write key, the clip service
   (CLIPPER_URL, CLIPPER_TOKEN) and, on the clip service, CLIPPER_COPY_HOSTS
   (the bucket's host). Off: nothing is made or removed, can_download is
@@ -175,7 +175,7 @@ def _say_once(what: str, text: str) -> None:
 # ─── The switch, and what it needs ───────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_STORAGE_SMALL_COPY") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_STORAGE_SMALL_COPY") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
