@@ -471,6 +471,8 @@ from church_team_week import router as church_team_week_router
 app.include_router(church_team_week_router)
 from church_guide_answers import router as church_guide_answers_router  # the guided questions' answers (M-15)
 app.include_router(church_guide_answers_router)
+from church_help_center import router as church_help_center_router  # the Help Center reads the guidebook (M-15)
+app.include_router(church_help_center_router)
 # Church assignments (/church/assignments*, /church/duty-days): whoever is over
 # people starts them, hands them work and sees it move; each login picks the
 # days its weekly jobs fall on (2026-11-12; CHURCH_ASSIGNMENTS off | owner | on).

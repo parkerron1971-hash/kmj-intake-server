@@ -42,6 +42,17 @@ def test_every_church_ability_is_in_a_chapter_or_outside_with_a_reason():
                          f"guidebook/outside.json with a reason: {missing}")
 
 
+def test_every_chapter_ability_has_plain_words_for_people():
+    """The Help Center's "What Chief can do here" says each ability in plain words (guidebook/plain.json)."""
+    words = json.loads((ROOT / "guidebook" / "plain.json").read_text(encoding="utf-8"))["verbs"]
+    placed = _chapter_verbs()
+    missing = sorted(v for v in placed if not str(words.get(v) or "").strip())
+    assert not missing, f"add plain words for each to guidebook/plain.json: {missing}"
+    assert not sorted(set(words) - placed), "plain.json names a verb no chapter has: remove it"
+    long = [v for v, w in words.items() if len(w) > 70 or "_" in w]
+    assert not long, f"plain words are short and in words, not verb names: {long}"
+
+
 def test_the_outside_list_is_honest_and_only_shrinks():
     import chief_of_staff
     out = gb.outside()

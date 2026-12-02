@@ -3,7 +3,7 @@ title: A church's answers to its guidebook's guided questions, and Chief's guide
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "build in order after #2227: the guidebook core, the CI check, the notes and answers table (APPLY SQL for Kevin), the Help Center, ... Small PRs, tests, merged after green with Kevin's confirm"
-status: in review
+status: merged
 prs: [kmj-intake-server#2232]
 migrations: [supabase/APPLY-2026-12-02-church-guide-answers.sql]
 left_undone: ["Kevin applies APPLY-2026-12-02-church-guide-answers.sql; until then the guidebook reads as today and a save answers 503", "the Help Center's questions and Change our answers (PR 4, frontend) call GET /church/guide/{chapter} and PUT /church/guide/{chapter}/answers", "the members app's questions for app-only leaders (PR 5) use the same save", "the pastor's church-wide questions on the first day are the guided new-church setup (M-15 step 4, later)", "an answer that contradicts the records is not yet flagged to the pastor; the prompt says the records win"]
@@ -32,4 +32,4 @@ the guided questions' save, and Chief's offer of the questions when a role is gi
 - **The guidebook lookup** fills "At our church" from the answers; **teach me my role** ends with the offer.
 - **`CHURCH_GUIDE_ANSWERS`** (owner) on the switches list and the push list, with Kevin's test.
 
-**Status:** in review; the SQL goes to Kevin. Tests: 27 new; 344 around them pass locally.
+**Status:** merged 12-02 (#2232); Kevin applied the SQL the same day, checked read-only. Tests: 27 new; 344 around them pass locally.

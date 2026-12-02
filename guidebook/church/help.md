@@ -56,7 +56,7 @@ not_yet: []
 
 ## What it is
 
-Where you go when you're stuck or curious: the Help Center, writing to us, booking a call, and what's new.
+Where you go when you're stuck or curious: the Help Center, writing to us, booking a call, and what's new. The Help Center is this guidebook: one chapter for each part of the church's system, each in the same order (what it is, who uses it, at our church, how to, common questions, what Chief can do, off-limits, related), showing only the chapters for your areas. "Start here" lists the ones for your seat in order. Chief reads the same chapters.
 
 ## Off-limits
 
