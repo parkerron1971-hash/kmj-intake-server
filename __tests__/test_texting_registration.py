@@ -428,7 +428,7 @@ def test_the_sweep_resumes_a_stalled_send_but_not_a_running_one(monkeypatch):
     assert len(resumed) == 1
 
     monkeypatch.setattr(tr, "_read", lambda path: [{"business_id": BIZ, "status": "brand_pending"}])
-    monkeypatch.setattr(tr, "advance", lambda bid: _done("campaign_pending"))
+    monkeypatch.setattr(tr, "advance", lambda bid, notes=None: _done("campaign_pending"))
     assert run(tr.sweep_tick()) == {"checked": 1, "moved": 1}
 
 

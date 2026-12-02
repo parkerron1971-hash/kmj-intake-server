@@ -43,6 +43,30 @@ os.environ.setdefault("CHURCH_MAP", "owner")
 # platform owner's church; a test about it sets GROUP_LEADS itself.
 os.environ.setdefault("GROUP_LEADS", "owner")
 
+# Switches whose code default became `on` on 2026-12-01 to match production
+# (Railway had each of them on; kai/reviews/love-city-only-switches.md, section
+# 3), so a lost Railway variable can't roll a launched feature back. The suite
+# was written while each still defaulted to the value below, so it keeps that
+# value: exactly what these tests ran before. A test about the switch itself
+# deletes or sets it (its own test pins that unset is now on). Moving the older
+# tests onto production's values is follow-up work, like CHURCH_MAP above.
+# SUNDAY_HUB matters most: church_duties builds its catalog at import from it,
+# and the suite's counts are the catalog without ministry_ops.
+for _name, _was in (("SUNDAY_HUB", "off"), ("GUEST_PATH", "owner"), ("CHURCH_MOVE_IN", "owner"),
+                    ("GIVING_SERVICES", "owner"), ("CHURCHSAVVY_SUNDAY_TOOLS", "owner"),
+                    ("CHURCH_STORAGE", "off"), ("CHURCH_STORAGE_SMALL_COPY", "off"),
+                    ("MEMBER_LUMEN", "preview"), ("MEMBER_MINI_PLAYER", "preview"),
+                    ("INBOUND_SAFETY", "off"), ("CHIEF_DECISIONS", "off"),
+                    ("CHIEF_COMPUTER_DECISIONS", "off")):
+    os.environ.setdefault(_name, _was)
+
+# Pushed to every church on 2026-12-01 (kai/reviews/love-city-only-switches.md,
+# group a): their code defaults became on. The suite was written while they
+# defaulted as below, so it keeps that; each switch's own test pins that unset
+# is now on.
+for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSAVVY_BILLING", "off")):
+    os.environ.setdefault(_name, _was)
+
 # The member app's main alert kinds are on by default for every church from
 # member_push.DEFAULT_ON_FROM (Kevin, 2026-11-24). The many tests written
 # against "a kind is on only where the church turned it on" run that way

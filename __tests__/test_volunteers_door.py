@@ -94,7 +94,7 @@ def church(monkeypatch):
     monkeypatch.setattr(sb_clients, "sb_delete_as_service", db.delete)
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", OWNER_EMAIL)
     monkeypatch.setenv("SUNDAY_PLANNING", "on")
-    monkeypatch.delenv("CHURCHSAVVY_BILLING", raising=False)
+    monkeypatch.setenv("CHURCHSAVVY_BILLING", "off")     # written when off was the default
     monkeypatch.setattr(wt, "role_of", lambda biz, uid: SEATS.get(uid))
     monkeypatch.setattr(business_marketing, "business_tz", lambda row: ZONE)
     monkeypatch.setattr(sp, "_now", lambda: NOW)

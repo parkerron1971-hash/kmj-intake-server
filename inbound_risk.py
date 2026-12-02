@@ -31,11 +31,13 @@ THE PARTS
     check(...)            all of it, for a door: None where the switch is off
 
 THE SWITCH (INBOUND_SAFETY on kmj-intake-server)
-    off        (the default) nothing is checked, nothing is held
+    off        nothing is checked, nothing is held
     watch      every door is checked and the verdict recorded, nothing is held:
                for tuning the weights against real cards before switching on
     owner      on for the platform owner's own businesses (Love City first)
-    on         on for every business
+    on         on for every business (the default since 2026-12-01: M-5 put
+               it on for every church on the web service; the worker,
+               which writes the midday brief, read it unset as off)
     <ids>      a comma-separated list of business ids, on for those only
 INBOUND_SECOND_OPINION=off turns the model check off (on by default).
 INBOUND_RDAP=on looks up how old a sender's domain is (off by default: the
@@ -548,7 +550,7 @@ def fingerprints(card: Card) -> Dict[str, str]:
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("INBOUND_SAFETY") or "off").strip().lower()
+    m = (os.environ.get("INBOUND_SAFETY") or "on").strip().lower()
     if m in ("off", "watch", "owner", "on"):
         return m
     return "ids" if re.search(r"[0-9a-f]{8}-", m) else "off"

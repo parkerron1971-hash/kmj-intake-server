@@ -68,7 +68,7 @@ def api(monkeypatch):
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", OWNER_EMAIL)
     monkeypatch.setenv("WORSHIP_SONGS", "on")
     monkeypatch.setenv("SUNDAY_PLANNING", "on")
-    monkeypatch.delenv("CHURCHSAVVY_BILLING", raising=False)
+    monkeypatch.setenv("CHURCHSAVVY_BILLING", "off")     # the tests were written with off as the default
     for k, v in PRICES.items():
         monkeypatch.setenv(f"STRIPE_PRICE_ID_{k}", v)
     monkeypatch.setattr(wt, "role_of", lambda biz, uid: SEATS.get((uid, biz)))
@@ -339,7 +339,7 @@ def test_the_sweep_skips_a_church_without_planning(monkeypatch):
         return [dict(r) for r in rows]
 
     monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
-    monkeypatch.delenv("CHURCHSAVVY_BILLING", raising=False)
+    monkeypatch.setenv("CHURCHSAVVY_BILLING", "off")
     assert sorted(b["id"] for b in ssa._churches()) == ["a", "b", "c"]
     monkeypatch.setenv("CHURCHSAVVY_BILLING", "on")
     assert sorted(b["id"] for b in ssa._churches()) == ["b", "c"]
@@ -376,3 +376,9 @@ def test_churchsavvy_alone_carries_no_ai_tank(monkeypatch):
     monkeypatch.setenv("STRIPE_PRICE_ID_CHURCH_GROWING", "price_growing")
     church = {"subscription_status": "active", "subscription_plan": "price_growing"}
     assert feature_gates.limit_for(church, "chief_messages_monthly") > 0
+
+
+def test_unset_is_on(monkeypatch):
+    # Kevin's 2026-11-13 decision, the code default since 2026-12-01.
+    monkeypatch.delenv("CHURCHSAVVY_BILLING", raising=False)
+    assert csb.mode() == "on"

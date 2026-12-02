@@ -71,7 +71,8 @@ data-lm-media, with data-title, data-sub, data-thumb and data-href (on the
 <audio>, <video> or <iframe> itself, or on a box around one). This module
 marks the message page's player itself (mark()) until the Watch page does.
 
-THE SWITCH. MEMBER_MINI_PLAYER = off | preview | on, preview by default.
+THE SWITCH. MEMBER_MINI_PLAYER = off | preview | on, on by default (since
+2026-12-01; Railway had it on for every church).
 
   off ...... nobody: every page and every header is what it was.
   preview .. only the platform owner, on a page in the new look (their
@@ -112,7 +113,7 @@ from typing import Any, Mapping, Optional
 
 ENV = "MEMBER_MINI_PLAYER"
 MODES = ("off", "preview", "on")
-DEFAULT = "preview"
+DEFAULT = "on"
 
 # Whether the member page being drawn carries the mini player (decide()).
 CURRENT: contextvars.ContextVar[bool] = contextvars.ContextVar("member_mini", default=False)

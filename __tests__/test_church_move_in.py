@@ -177,8 +177,14 @@ def test_off_hides_the_room(db, monkeypatch):
     assert client("owner").get(f"/church/move-in?business_id={BIZ}").status_code == 404
 
 
-def test_unset_opens_it_to_the_platforms_own_church_only(db, monkeypatch):
+def test_unset_opens_it_to_every_church(db, monkeypatch):
+    # The code default since 2026-12-01 (Railway had it on).
     monkeypatch.delenv("CHURCH_MOVE_IN")
+    assert mi.mode() == "on"
+
+
+def test_owner_opens_it_to_the_platforms_own_church_only(db, monkeypatch):
+    monkeypatch.setenv("CHURCH_MOVE_IN", "owner")
     monkeypatch.setattr(member_asks, "platform_church", lambda biz: str(biz) == OTHER)
     assert status("owner")["enabled"] is False
     assert status("other_owner", OTHER)["enabled"] is True
