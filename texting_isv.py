@@ -191,8 +191,23 @@ class Api:
 
 def _http(method: str, url: str, **kw: Any) -> httpx.Response:
     """The one network call (tests replace it)."""
+    kw["data"] = _form(kw.get("data"))
     with httpx.Client(timeout=TIMEOUT) as c:
         return c.request(method, url, **kw)
+
+
+def _form(data: Any) -> Any:
+    """A form with repeated keys (the campaign's MessageSamples), as httpx
+    sends one: a dict of lists. httpx takes a list of pairs for raw body
+    bytes and fails before anything is sent ("expected a bytes-like object,
+    tuple found"). That kept a church's campaign from going in on every
+    sweep from 2026-12-01 19:11 UTC, the brand approved and nothing charged."""
+    if not isinstance(data, (list, tuple)):
+        return data
+    out: Dict[str, List[str]] = {}
+    for key, value in data:
+        out.setdefault(str(key), []).append(value)
+    return out
 
 
 def _short(url: str) -> str:
