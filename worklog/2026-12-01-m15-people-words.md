@@ -4,7 +4,7 @@ date: 2026-12-01
 agent: Claude Code (Claude Opus 5.5)
 asked: "Remove the Love City names from the shared instructions, and fix the 8 contradictions you found."
 status: in progress
-prs: [kmj-intake-server#TBD]
+prs: [kmj-intake-server#2217]
 migrations: []
 left_undone: ["contradiction 2 (six sources of 'answers to') is answered by the whos_who lookup, M-15 PR 3-4", "the per-church roles summary (church_roles.chief_lines) still reads a team's leader from the role row; the WHO'S WHO directory replaces it"]
 decisions: ["the shared manual's example people are a fixed made-up few (a test holds it)", "the office-overseer lane is 'Over the office', not 'Executive Pastor'", "Chief's What's New needs Chief's own switch for group leaders and the Sunday hub"]
