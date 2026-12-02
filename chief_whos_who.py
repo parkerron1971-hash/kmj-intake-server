@@ -8,13 +8,18 @@ and "what am I responsible for?" had no read at all (kai/reviews/M-15-chief-peop
     whos_who {person} ...... what someone does: their roles, duties, teams, who they answer to
     whos_who {me: true} .... the same for the one asking: "what am I responsible for?", "who do I answer to?"
     whos_who {topic} ....... who to go to: "who do I go to about a broken door?"
+    whos_who {..., playbook: true}
+                             the role's playbook (church_playbooks): what it's responsible for, its week, where it's
+                             done and what Chief can do there, who they answer to, what isn't theirs. "Teach me my
+                             role" is {me: true, playbook: true}
 
 A read for anyone signed in to the church: the assembled who's who (church_whos_who) as this login may see it,
 filtered before Chief sees it, sized to fit one result. Its result is the receipt the answer check reads, so a
 true "Della leads Welcome" is never cut. Names in it are the church's words: defused like every church read.
 
-The switch: CHIEF_WHOS_WHO off | owner | on (default owner: the platform owner's own churches, for Kevin's
-testing). "Push for everyone" is setting it to on (docs/M-15-PUSH-LIST.md).
+The switches: CHIEF_WHOS_WHO off | owner | on (default owner: the platform owner's own churches, for Kevin's
+testing), and CHIEF_ROLE_PLAYBOOKS the same for the playbook (it needs the who's who on too). "Push for
+everyone" is setting each to on (docs/M-15-PUSH-LIST.md).
 """
 from __future__ import annotations
 
@@ -43,7 +48,11 @@ TOOL = {
         "thing": {"type": "string", "description": "A group, team, place, ministry, role, duty or everyday word"},
         "person": {"type": "string", "description": "Someone's name, as said"},
         "me": {"type": "boolean", "description": "true for the person asking: their roles, duties, who they answer to"},
-        "topic": {"type": "string", "description": "What they need help with, for who to go to"}}},
+        "topic": {"type": "string", "description": "What they need help with, for who to go to"},
+        "playbook": {"type": "boolean", "description": (
+            "true for the role's playbook: what it's responsible for, its week, where it's done and what you can "
+            "do there, who they answer to, what isn't theirs. \"Teach me my role\" and \"what am I supposed to "
+            "do?\" are me: true with this; \"what does a greeter do?\" is thing with this")}}},
 }
 
 PROGRESS = {VERB: "reading who does what"}
@@ -59,6 +68,29 @@ def church_open(business_id: Any) -> bool:
     church. A read that fails is a no."""
     m = mode()
     if m == "off" or not business_id:
+        return False
+    if m == "on":
+        return True
+    try:
+        import member_asks
+        return bool(member_asks.platform_church(business_id))
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
+def _switch(name: str) -> str:
+    m = (os.environ.get(name) or "owner").strip().lower()
+    return m if m in ("off", "owner", "on") else "off"
+
+
+def playbooks_mode() -> str:
+    return "off" if mode() == "off" else _switch("CHIEF_ROLE_PLAYBOOKS")
+
+
+def playbooks_open(business_id: Any) -> bool:
+    """The playbook: its own switch, read the way church_open reads the who's who's; both must be open."""
+    m = playbooks_mode()
+    if m == "off" or not business_id or not church_open(business_id):
         return False
     if m == "on":
         return True
@@ -135,6 +167,11 @@ def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[st
     mine = action.get("me") in (True, "true", "yes", 1) or person.lower() in ("me", "myself", "i")
     if not (thing or person or topic or mine):
         return _fail("say what or who to look up: a thing, a person, me, or a topic.")
+    if action.get("playbook") in (True, "true", "yes", 1):
+        if not playbooks_open(business["id"]):
+            return _fail("role playbooks aren't switched on for Chief here yet. Answer from who does what "
+                         "(whos_who without playbook) instead.")
+        return _playbook(business, pic, me, thing=thing or topic, person="" if mine else person, mine=mine)
     ans = ww.answer(pic, me, thing=thing, person="" if mine else person, mine=mine, topic=topic)
     for gap in ans["gaps"]:
         # The weekly "Chief couldn't answer" list reads these (M-15 §6); names stay out of the log.
@@ -142,6 +179,74 @@ def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[st
     said = thing or person or topic or "me"
     return {"type": VERB, "result": untrusted_text.defuse(ans["text"]),
             "label": f"Who does what: {said}"[:80], "nav": NAV_LEADERS, "found": ans["found"]}
+
+
+def _allowed_for_turn():
+    """The asker's own lane (chief_areas): a verb their login can't use isn't offered in their playbook."""
+    try:
+        import chief_areas
+        scope = chief_areas.current()
+    except Exception:  # noqa: BLE001
+        return None
+    if scope is None:
+        return None
+    return lambda verb: chief_areas.refusal(verb, {}, scope) is None
+
+
+def _playbook(business: Dict[str, Any], pic: Any, me: Dict[str, Any], *, thing: str, person: str,
+              mine: bool) -> Dict[str, Any]:
+    """The playbook for a thing, a person or the asker, as this login may see it."""
+    import church_over as co
+    import church_playbooks as pb
+    import church_whos_who as ww
+    import untrusted_text
+    bid = business["id"]
+    try:
+        defs = co.Church(business).defs or []
+    except Exception:  # noqa: BLE001 — without the role library a role's playbook is left out, not the rest
+        defs = []
+    church = ww._plain(business.get("name")) or "the church"
+    said = thing or person or "me"
+    text, found = "", 0
+    if mine:
+        p = pic.people.get(me["key"]) if me.get("key") else None
+        if not p:
+            text = ("Your login isn't tied to a person on the church's roll yet, so no role of yours is recorded. "
+                    "The owner or an Admin can link it in Logins & areas.")
+        else:
+            got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church,
+                                     allowed=_allowed_for_turn(), you=True)
+            text, found = got["text"], got["found"]
+    elif person:
+        hits = ww.find_people(pic, person)
+        if not hits:
+            text = f"No one named “{person}” is in the church's who's who, so there's no playbook to read."
+        elif len(hits) > 1:
+            text = (f"{len(hits)} people match “{person}”: " + ", ".join(h["name"] for h in hits[:ww.SHOW_NAMES])
+                    + ". Ask with their whole name.")
+        else:
+            p = hits[0]
+            if not ww._may_see_duties(me, p):
+                p = {**p, "duties": [], "seat": None}     # another's office duties stay with the office
+            got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church)
+            text, found = got["text"], got["found"]
+    else:
+        blocks = [b for b in (pb.playbook(pic, t, business_id=bid, defs=defs, church=church)
+                              for t in ww.find_things(pic, thing, top=2)) if b]
+        if not blocks:
+            g = pb.generic(thing)
+            if g:
+                g["answers"].append("nobody here is recorded in it by that name; who to go to: "
+                                    + "; ".join(pb._around(pic)))
+                blocks = [pb.render(g, pb.chief_can(g["verbs"], bid))]
+        text = pb._fit(blocks) if blocks else (
+            f"No role, group, team, Sunday role or office duty called “{thing}” is recorded here, so there's no "
+            "playbook for it yet. The owner or an Admin can give the role on Leaders & roles.")
+        found = len(blocks)
+    if not found:
+        print(f"[whos_who] no playbook at {str(bid)[:8]}: {said[:60]}", flush=True)
+    return {"type": VERB, "result": untrusted_text.defuse(text), "label": f"Playbook: {said}"[:80],
+            "nav": NAV_LEADERS, "found": found}
 
 
 async def handle(client, biz, action) -> Dict[str, Any]:
@@ -169,6 +274,9 @@ BLOCK_HEAD = (
     "responsible for or who they answer to, and who to go to about something, call whos_who FIRST: one read, "
     "everyday words work, and it is filtered for this login. Don't chain list_map, everyone_who_leads, job_of "
     "and whose_job for those; use them to drill in or before a change. \"Nobody is recorded\" is an answer.")
+PLAYBOOK_LINE = (
+    " Playbooks are on here too: for \"teach me my role\", \"what am I supposed to do?\" or \"what does a greeter "
+    "do?\", call whos_who with playbook: true (me: true for the asker) and walk them through it a part at a time.")
 
 
 def turn_line(business: Dict[str, Any], user_id: Any) -> str:
@@ -184,7 +292,8 @@ def turn_line(business: Dict[str, Any], user_id: Any) -> str:
         import untrusted_text
         directory = ww.directory(ww.picture(business), max_chars=900)
         tail = f"\nWho leads what (from the church's records): {untrusted_text.defuse(directory)}" if directory else ""
-        return BLOCK_HEAD + tail + "\n"
+        head = BLOCK_HEAD + (PLAYBOOK_LINE if playbooks_open((business or {}).get("id")) else "")
+        return head + tail + "\n"
     except Exception as e:  # noqa: BLE001 — a read that fails leaves it out, never the turn
         print(f"[chief_whos_who] the turn's block wasn't read: {type(e).__name__}", flush=True)
         return ""
