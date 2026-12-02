@@ -403,7 +403,7 @@ def test_the_owner_and_an_admin_can_too(app):
 def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
     app.who["id"] = NAIYA
     r = app.get(f"/church/monthly-report?business_id={BIZ}")
-    assert r.status_code == 403 and "Executive Pastor's job" in r.json()["detail"]
+    assert r.status_code == 403 and "job of whoever is over the office" in r.json()["detail"]
     assert app.put("/church/monthly-report", json={"business_id": BIZ, "notes": {}}).status_code == 403
     assert _send(app).status_code == 403
     app.who["id"] = MEMBER

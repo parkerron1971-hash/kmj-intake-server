@@ -95,7 +95,10 @@ def test_the_toolbox_is_the_mcp_read_surface_minus_display():
                                          "serving_spot",
                                          # Group leaders (chief_group_leads): who leads what, behind the
                                          # leaders page's own gates for the signed-in login.
-                                         "everyone_who_leads", "group_leaders"}
+                                         "everyone_who_leads", "group_leaders",
+                                         # Who does what (chief_whos_who, M-15): the assembled who's who,
+                                         # filtered for the signed-in login before Chief sees it.
+                                         "whos_who"}
     assert all(not action_registry.may_expose_to_agent(n) for n in chief_only)
     assert names == (exposed - {"show_view"}) | chief_only, (
         "The only extra reads are Chief's private ones: coordination tools (bots cannot see one "

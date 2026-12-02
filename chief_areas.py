@@ -124,6 +124,8 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # A group's leaders (chief_group_leads): who may name them is the leaders page's own (church_group_leads.
         # level; Everyone who leads, a manager seat), never an area's.
         "everyone_who_leads", "group_leaders", "set_group_lead", "add_group_co_leader", "set_group_answers_to",
+        # Who does what (chief_whos_who, M-15): any login; church_whos_who.answer walls what each sees.
+        "whos_who",
         # Church job descriptions (chief_church_jobs): whose job something is, someone's job, a draft, and
         # writing one. Who may read or write whose is church_over's, never an area's.
         "whose_job", "job_of", "draft_job_description", "set_job_description", "undo_job_description",
@@ -747,14 +749,20 @@ def signature(sig: Any) -> Any:
     return {**sig, "name": who.get("name") or "", "title": ""}
 
 
+SEAT_WORDS: Dict[str, str] = {"member": "a Member login", "viewer": "a Viewer login"}
+
+
 def talking_with(who: Dict[str, Any], biz: Optional[Dict[str, Any]] = None) -> str:
     owner = owner_name(biz) or "the owner"
     church = _plain((biz or {}).get("name")) or "the church"
+    # M-15 (2026-12-01): a Member seat is a leader or volunteer, not office staff; its card says "a Member
+    # login", so this line says the same (it said "an office login" for every seat).
+    kind = SEAT_WORDS.get(str(who.get("role") or ""), "an office login")
     if who.get("name"):
         first = who.get("first_name") or who["name"]
-        return (f"TALKING WITH: {who['name']}, an office login on {owner}'s team. This is not {owner}. Call them "
+        return (f"TALKING WITH: {who['name']}, {kind} on {owner}'s team. This is not {owner}. Call them "
                 f"{first}, never {owner}. Anything you write or send for them is from {who['name']}: sign it with "
                 f"their name, not {owner}'s.")
-    return (f"TALKING WITH: someone with an office login on {owner}'s team. This is not {owner}. Their name isn't "
+    return (f"TALKING WITH: someone with {kind} on {owner}'s team. This is not {owner}. Their name isn't "
             f"on file, so use no name for them and never call them {owner}. Sign anything you write for them "
             f"from {church}, not from {owner}.")

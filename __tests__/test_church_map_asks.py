@@ -271,7 +271,7 @@ def test_my_work_says_each_logins_work_at_each_church(db):
                             "Sees: People & care, Kids & youth and Groups & classes.\nJobs (10, as My week walks them):")
     assert "Kids (Sundays)" in tiara and "Shepherding (Thursdays)" in tiara and "Checked with you: not yet." in tiara
     assert "Helps, as the office: Prayer (Prayer), Outreach & Welcome (First-time guests and welcome calls) and Youth " \
-           "(Youth and Teen Bible Study)." in tiara
+           "(The youth ministry)." in tiara
     minnie = ok(run(db, "my_work", {}, LC, "minnie"))
     assert "Jobs: as an Admin they may do every duty here, as the owner does. The church gave them: The Sunday " \
            "deposit (Sundays and Mondays); The books" in minnie["result"], "an Admin's jobs are never none"

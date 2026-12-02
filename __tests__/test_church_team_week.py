@@ -339,7 +339,7 @@ def test_the_owner_and_an_admin_see_every_manager_including_her(app):
     _as(app, OWNER)
     rows = {r["user_id"]: r for r in _team(app)["team"]}
     assert set(rows) == {JESS, NAIYA, MARCUS_SEAT} and ADMIN not in rows
-    assert rows[JESS]["name"] == "Jessica McCloud" and rows[JESS]["lane"] == "Executive Pastor"
+    assert rows[JESS]["name"] == "Jessica McCloud" and rows[JESS]["lane"] == "Over the office"
     _as(app, ADMIN)
     assert set(r["user_id"] for r in _team(app)["team"]) == {JESS, NAIYA, MARCUS_SEAT}
 
@@ -347,7 +347,7 @@ def test_the_owner_and_an_admin_see_every_manager_including_her(app):
 def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
     _as(app, NAIYA)
     r = app.get(f"/church/my-week/team?business_id={BIZ}")
-    assert r.status_code == 403 and "Executive Pastor's job" in r.json()["detail"]
+    assert r.status_code == 403 and "job of whoever is over the office" in r.json()["detail"]
     app.who.update(id=MEMBER, email="helper@lovecity.org")
     assert app.get(f"/church/my-week/team?business_id={BIZ}").status_code == 404, "below a manager seat"
 

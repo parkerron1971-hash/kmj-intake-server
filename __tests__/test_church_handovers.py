@@ -139,7 +139,7 @@ def test_love_city_a_manager_sends_for_the_departments_it_helps(app, db):
     as_(app, LOVE_CITY, "tiara")
     got = leaders(app, LOVE_CITY)
     assert set(got) == {"Andre", "Eve", "Paul", "Ruth", "Tasha", "Yolanda"}
-    assert got["Yolanda"]["why"] == "Leads Youth · you help it as Youth and Teen Bible Study"
+    assert got["Yolanda"]["why"] == "Leads Youth · you help it as the youth ministry"
     assert got["Paul"]["why"] == "Oversees Prayer · you help it as Prayer"
     for h in ("naiya", "laquesha", "shapretta"):
         as_(app, LOVE_CITY, h)
@@ -150,7 +150,7 @@ def test_grace_the_secretary_sends_the_youth_minister_and_its_deacon_overseer(ap
     as_(app, GRACE, "sharon")
     got = leaders(app, GRACE)
     assert set(got) == {"Daniel", "Yvette"}
-    assert got["Daniel"]["why"] == "Oversees Youth · you help it as Youth and Teen Bible Study"
+    assert got["Daniel"]["why"] == "Oversees Youth · you help it as the youth ministry"
     as_(app, GRACE, "thelma")
     assert {"Daniel", "Doris", "Dwight", "Della", "Samuel", "Yvette"} <= set(leaders(app, GRACE))
 
@@ -159,7 +159,7 @@ def test_new_hope_by_duty_or_by_area_and_each_says_which(app, db):
     as_(app, NEW_HOPE, "kira")                                  # areas: kids & youth
     got = leaders(app, NEW_HOPE)
     assert set(got) == {"Amara", "Kara", "Yusuf"}
-    assert got["Amara"]["why"] == ("Oversees Youth · you help it as Youth and Teen Bible Study; "
+    assert got["Amara"]["why"] == ("Oversees Youth · you help it as the youth ministry; "
                                    "Oversees Kids · you help it as Kids")
     as_(app, NEW_HOPE, "sunny")                                 # Sunday & serving: Worship is in its area
     got = leaders(app, NEW_HOPE)

@@ -648,6 +648,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     # Who a group answers to is A: no note, and undo puts back who it was.
     "everyone_who_leads": {**_r("reads Leaders & roles' Everyone who leads: every role holder and group leader, who each answers to, and the groups with no leader; for a manager seat and up; leaders by name", sensitive=True),
                            "chief_only": True},
+    # Who does what at a church (chief_whos_who, M-15): the assembled who's who, filtered for the login before
+    # Chief sees it (a Member login gets who leads what, never another person's office duties). Chief's alone.
+    "whos_who": {**_r("reads the church's who's who: who leads or does something, what someone does, what the asker is responsible for and who they answer to, who to go to; names, titles and duty labels only, never contact details, care, giving or kids' details", sensitive=True), "chief_only": True},
     "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
     "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
                        "chief_only": True},
