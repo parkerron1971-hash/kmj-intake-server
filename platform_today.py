@@ -132,6 +132,11 @@ def classify_finding(g: Dict[str, Any]) -> Dict[str, Any]:
         # move on the Plan page, not a question for Chief.
         item.update(source="Scope keeper", room="build", tone="blue",
                     action={"label": "Open Plan", "nav": "platform-plan"})
+    elif agent == "switches":
+        # The Monday reminder (platform_switches.py): features meant for every
+        # church, Love City only for over a week. Push or keep is on the page.
+        item.update(source="Switches", room="build", tone="blue", detail=g.get("detail") or "",
+                    action={"label": "Open Switches", "nav": "platform-switches"})
     elif "missing env keys" in low or "not configured" in low:
         item.update(parked=True, tone="blue",
                     detail="A setup item, not a fault. It waits here until you want it.",
