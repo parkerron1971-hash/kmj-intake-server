@@ -269,6 +269,7 @@ import chief_church_assignments as _church_assign  # church assignments: whoever
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
+import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
 import chief_inbound as _inbound  # needs a look: a held card is a real person, or not a guest (inbound_hold)
 import chief_event_volunteers as _event_volunteers  # an event's volunteers and flyer: the serving teams' ask, how full
 import chief_sunday_hub as _sunday_hub_chief  # This Sunday, Sunday roles, live changes (the Sunday hub's routes)
@@ -441,6 +442,7 @@ _ACTION_PHRASES = {
     **_sunday_hub_chief.PROGRESS,
     **_serving_spots.PROGRESS,
     **_group_leads.PROGRESS,
+    **_whos_who.PROGRESS,
     **_inbound.PROGRESS,
     **_church_jobs.PROGRESS,
     **_church_sheet.PROGRESS,
@@ -12803,6 +12805,8 @@ ACTION_HANDLERS = {
     **_serving_spots.HANDLERS,
     # A group's leaders (chief_group_leads, M-8): the leaders page's own read and save, as the signed-in login.
     **_group_leads.HANDLERS,
+    # Who does what at a church (chief_whos_who, M-15): one read of the assembled who's who, walled per login.
+    **_whos_who.HANDLERS,
     # Needs a look (chief_inbound): Real person / Not a guest for a held card, and putting either back.
     **_inbound.HANDLERS,
     **_church_jobs.HANDLERS,
@@ -16622,6 +16626,12 @@ async def chief_chat(
                 _login_block += await asyncio.to_thread(_serving_spots.turn_line, biz, str(user_session.user.id))
                 # Group leaders (chief_group_leads): where Chief may name them for this church, an office seat.
                 _login_block += await asyncio.to_thread(_group_leads.turn_line, biz, str(user_session.user.id))
+                # Who's who (chief_whos_who, M-15): where its switch is open for this church, any login. The
+                # directory in it is proof for the answer check, like a lookup's receipt.
+                _whos_line = await asyncio.to_thread(_whos_who.turn_line, biz, str(user_session.user.id))
+                if _whos_line:
+                    chief_truth.record('context:whos_who', _whos_line, kind='context')
+                    _login_block += _whos_line
             # NEEDS A LOOK (inbound_hold): cards held before anything ran, with their plain reasons, so Chief
             # never suggests welcoming one. Only where the switch is on and someone waits; the tail, never a
             # cached segment. A read that fails adds nothing.
