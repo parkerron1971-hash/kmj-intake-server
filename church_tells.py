@@ -28,7 +28,8 @@ Rules every finder keeps:
   * a lock screen line never carries an amount or a private note;
   * a read that fails returns [] (the next sweep tries again), never raises.
 
-Switch CHURCH_TELLS = off | owner | on (default owner: only the platform's
+Switch CHURCH_TELLS = off | owner | on (default on since 2026-12-01: every
+church, the plan Kevin approved 2026-11-21; owner is only the platform's
 own church). Quiet hours hold a church's tells until they're over. A sample
 church is never told anything.
 
@@ -87,7 +88,7 @@ def _iso(d: datetime) -> str:
 
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

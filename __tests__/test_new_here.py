@@ -620,3 +620,13 @@ def test_put_back_their_texts_still_ahead_are_queued_again(db, monkeypatch):
     assert "id=eq.s1" in p and "status=eq.cancelled" in p and r == {"status": "queued", "last_error": None}
     monkeypatch.setattr(nh, "_rows", lambda path: None)
     assert nh.rejoin_path(BIZ, GUEST) is None
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # The Welcome Path is on for every church (Kevin 2026-11-22) and its texts
+    # need New here: the code default since 2026-12-01. A church still turns it
+    # on itself and needs its own number.
+    monkeypatch.delenv("NEW_HERE", raising=False)
+    assert nh.mode() == "on" and nh.switched_on("any-church")
+    monkeypatch.setenv("NEW_HERE", "off")
+    assert not nh.switched_on("any-church")

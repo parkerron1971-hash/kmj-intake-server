@@ -36,7 +36,7 @@ def _church():
 
 def test_switch_modes(monkeypatch):
     monkeypatch.delenv(ct.SWITCH, raising=False)
-    assert ct.mode() == "owner"
+    assert ct.mode() == "on"                 # every church since 2026-12-01
     monkeypatch.setenv(ct.SWITCH, "ON")
     assert ct.mode() == "on"
     monkeypatch.setenv(ct.SWITCH, "maybe")

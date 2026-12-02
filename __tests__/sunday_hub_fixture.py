@@ -100,7 +100,7 @@ def church(monkeypatch):
     monkeypatch.setenv("SUNDAY_PLANNING", "on")
     monkeypatch.setenv("WORSHIP_SONGS", "on")
     monkeypatch.setenv("SUNDAY_HUB", "on")
-    monkeypatch.delenv("CHURCHSAVVY_BILLING", raising=False)
+    monkeypatch.setenv("CHURCHSAVVY_BILLING", "off")     # written when off was the default
     monkeypatch.setattr(wt, "role_of", lambda biz, uid: SEATS.get(str(uid)) if biz == BIZ else None)
     monkeypatch.setattr(business_marketing, "business_tz", lambda row: ZONE)
     monkeypatch.setattr(sp, "_now", lambda: NOW)
