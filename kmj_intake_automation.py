@@ -2818,8 +2818,13 @@ async def startup():
     # registration on its way to Twilio, moved along and the owner told.
     try:
         import texting_registration as _texting_reg
+        # A run that starts late still runs (APScheduler's default grace is one
+        # second, and sixteen 15-minute jobs fire at the same instant): on
+        # 2026-12-01 a church's campaign sat unsent for hours with no sign
+        # of a run. Each run now says what it did (texting sweep: ... lines).
         scheduler.add_job(g("texting_registration_sweep", _texting_reg.sweep_tick),
-                          "interval", minutes=15, id="texting_registration_sweep")
+                          "interval", minutes=15, id="texting_registration_sweep",
+                          misfire_grace_time=600, coalesce=True, max_instances=1)
         # A church a week past getting its number with no registration sent:
         # its owner told once (2026-11-22; TEXTING_REGISTRATION_REMINDER=off).
         scheduler.add_job(g("texting_registration_reminder", _texting_reg.remind_tick),

@@ -77,7 +77,7 @@ import sb_clients
 import texting_isv
 from business_access import business_access
 
-logger = logging.getLogger("texting_registration")
+logger = texting_isv.visible_logger("texting_registration")
 
 router = APIRouter(prefix="/texting", tags=["texting"])
 
@@ -1183,19 +1183,27 @@ async def _send(business: Dict[str, Any], row: Dict[str, Any]) -> str:
     return "brand_pending"
 
 
-async def _check(business: Dict[str, Any], row: Dict[str, Any]) -> str:
-    """Ask Twilio where a sent registration stands and move it along."""
+async def _check(business: Dict[str, Any], row: Dict[str, Any], notes: Optional[List[str]] = None) -> str:
+    """Ask Twilio where a sent registration stands and move it along. `notes`
+    collects what happened, for the sweep's line in the log."""
     bid = str(business["id"])
     t = dict(row.get("twilio") or {})
     status = str(row.get("status"))
+    had_campaign = bool(t.get("campaign_sid"))
     try:
         res = await asyncio.to_thread(texting_isv.check, t, _saver(bid))
     except texting_isv.TwilioRefused as e:
         logger.warning("texting check refused for %s: %s", bid[:8], e)
+        _note(notes, f"Twilio refused the next step ({e})")
         return status
     except (texting_isv.TwilioDown, RuntimeError) as e:
         logger.warning("texting check for %s paused: %s", bid[:8], e)
+        _note(notes, f"paused, Twilio or our database didn't answer ({e})")
         return status
+    if not had_campaign and t.get("campaign_sid"):
+        _note(notes, "brand approved: the campaign was sent to Twilio")
+    _note(notes, _STAGE_SAYS.get(res["stage"], res["stage"])
+          + (f": {'; '.join(res['reasons'])}" if res.get("reasons") else ""))
     if res["stage"] == "confirm":
         # A sole proprietor's brand is approved; Twilio has texted the owner's
         # cell and waits for YES. Told once (the screen shows it until then).
@@ -1217,23 +1225,40 @@ async def _check(business: Dict[str, Any], row: Dict[str, Any]) -> str:
     moved = await asyncio.to_thread(_patch, bid, fields, when=(status,))
     if moved:
         await _tell_owner(business, new, res.get("reasons"))
+    else:
+        _note(notes, "the registration changed meanwhile, so it wasn't updated")
     return new
 
 
-async def advance(business_id: str) -> Optional[str]:
+# What Twilio's answer means, for the sweep's line in the log.
+_STAGE_SAYS = {"brand": "Twilio: the brand is still in review", "confirm": "waiting on the owner's YES to Twilio's text",
+               "campaign": "Twilio: the campaign is in the carriers' review", "approved": "Twilio: approved",
+               "failed": "Twilio: not approved"}
+
+
+def _note(notes: Optional[List[str]], text: str) -> None:
+    if notes is not None:
+        notes.append(text)
+
+
+async def advance(business_id: str, notes: Optional[List[str]] = None) -> Optional[str]:
     """Move one registration along: resume a cut-short send, or ask Twilio
-    where it stands. Returns the status it ends in."""
+    where it stands. Returns the status it ends in. `notes` collects why it
+    stopped where it did, for the log (every way out says something)."""
     try:
         row = await asyncio.to_thread(registration, business_id)
         business = await asyncio.to_thread(_business, business_id)
     except RuntimeError:
+        _note(notes, "couldn't read its registration or the business")
         return None
     if not row or not business:
+        _note(notes, "no registration" if not row else "no such business")
         return None
     # A sample church registers nothing with the carriers and buys no number
     # (sample_church.py, BE-3; BE-1 refuses the send that would start one).
     import sample_church
     if await sample_church.is_sample_async(business_id):
+        _note(notes, "a sample church: never registered")
         return None
     status = row.get("status")
     if status == "submitted":
@@ -1244,20 +1269,44 @@ async def advance(business_id: str) -> Optional[str]:
         except ValueError:
             fresh = False
         if fresh:
+            _note(notes, "a send is under way")
             return status      # a send is (or just was) running
+        _note(notes, "resumed a send that stopped")
         return await _send(business, row)
-    if status in ("brand_pending", "campaign_pending") and (row.get("twilio") or {}).get("brand_sid"):
-        new = await _check(business, row)
+    if status in ("brand_pending", "campaign_pending") and not (row.get("twilio") or {}).get("brand_sid"):
+        _note(notes, "no brand on record to ask Twilio about")
+        return status
+    if status in ("brand_pending", "campaign_pending"):
+        new = await _check(business, row, notes)
         if new != "approved":
             return new
         try:
             row = await asyncio.to_thread(registration, business_id) or row
         except RuntimeError:
+            _note(notes, "approved; couldn't read the registration again to set up the number")
             return new
         status = new
     if status == "approved" and not (row.get("twilio") or {}).get("number_ready"):
-        await _give_number(business, row)
+        ready = await _give_number(business, row)
+        _note(notes, "the number is set up" if ready else "the number isn't set up yet (the warning above says why)")
+    elif status not in ("approved",):
+        _note(notes, f"{status}: nothing for the sweep to do")
     return status
+
+
+async def _advance_and_say(business_id: str, by: str, before: Optional[str] = None) -> Optional[str]:
+    """advance(), with one line in the log: which registration, where it
+    went, and why it stopped there. A failure is said and never raised (one
+    registration never stops the rest); it ends where it began."""
+    notes: List[str] = []
+    try:
+        new = await advance(business_id, notes)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("texting %s failed for %s: %s", by, str(business_id)[:8], e)
+        return before
+    logger.info("texting %s: %s %s -> %s: %s", by, str(business_id)[:8], before or "?", new,
+                "; ".join(notes) or "nothing said")
+    return new
 
 
 @router.post("/registration/{business_id}/send")
@@ -1358,7 +1407,7 @@ async def twilio_status(request: Request):
     now = time.monotonic()
     if bid and now - _POKED.get(bid, 0.0) >= POKE_SECONDS:
         _POKED[bid] = now
-        _background(advance(bid))
+        _background(_advance_and_say(bid, "status ping"))
     return Response(status_code=204)
 
 
@@ -1371,14 +1420,14 @@ async def sweep_tick() -> Dict[str, Any]:
                    f"and(status.eq.approved,twilio->>number_ready.is.null))"
                    f"&select=business_id,status&order=updated_at.asc&limit={SWEEP_LIMIT}")
     except RuntimeError:
+        logger.warning("texting sweep: couldn't read the registrations")
         return {"read": False}
+    # One line a run, so a run that never happens is seen too.
+    logger.info("texting sweep: %d registration(s) on their way", len(rows))
     moved = 0
     for r in rows:
-        try:
-            if await advance(str(r["business_id"])) != r.get("status"):
-                moved += 1
-        except Exception as e:
-            logger.warning("texting sweep failed for %s: %s", str(r.get("business_id"))[:8], e)
+        if await _advance_and_say(str(r["business_id"]), "sweep", r.get("status")) != r.get("status"):
+            moved += 1
     return {"checked": len(rows), "moved": moved}
 
 
