@@ -244,7 +244,8 @@ def test_the_turn_adds_that_block_only_on_a_go_ahead():
     import inspect
     src = inspect.getsource(cos)
     at = src.index("chief_hold_words.waiting_block(")
-    assert "_is_voice_confirmation(req.message" in src[at - 700:at]
+    assert "if _said_yes:" in src[at - 500:at]
+    assert "_is_voice_confirmation(req.message" in src[at - 1400:at]
 
 
 # ─── A go-ahead means the LAST read-back, never an older hold he walked away from ────────────────────────

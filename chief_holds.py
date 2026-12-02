@@ -329,6 +329,47 @@ def waiting(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] 
             and (not last_read_back or h['at'] >= began)]
 
 
+def to_read_again(user_id: Optional[str], biz_id: Optional[str],
+                  now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """The newest read-back's holds made for a spoken yes and not yet read back a second time: [{type, action}].
+    Read only. chief_hold_words.still_waiting asks it on the caller's next turn when that turn isn't the yes."""
+    if not user_id or not biz_id:
+        return []
+    now = time.time() if now is None else now
+    key = (str(user_id), str(biz_id))
+    began = _batch_began.get(key, 0.0)
+    if now - began > FRESH_S:
+        return []
+    return [{'type': h['type'], 'action': copy.deepcopy(h['action'])}
+            for h in _pending.get(key, [])
+            if now - h['at'] < TTL_S and h['at'] >= began and h.get('spoken') and not h.get('again')
+            and isinstance(h.get('action'), dict)]
+
+
+def read_back_again(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None) -> int:
+    """THIS TURN READS THEM BACK ONCE MORE (Kevin's ninth test call, 2026-12-02). A reminder was read back; he
+    asked the date first; Chief asked about the reminder again in its own words, and his "Yes." to that was not
+    a yes to a read-back, so nothing ran and the same read-back came round again. Now the turn after a read-back
+    that isn't its yes ends on that same read-back, and this marks it: the holds `to_read_again` returns are
+    remembered again on this turn, exactly as if they had been held again here, so the caller's next turn may
+    answer them. Each is read back a second time once, never on every turn after. Returns how many."""
+    if not user_id or not biz_id:
+        return 0
+    now = time.time() if now is None else now
+    key = (str(user_id), str(biz_id))
+    began = _batch_began.get(key, 0.0)
+    if now - began > FRESH_S:
+        return 0
+    again = [h for h in _pending.get(key, [])
+             if now - h['at'] < TTL_S and h['at'] >= began and h.get('spoken') and not h.get('again')
+             and isinstance(h.get('action'), dict)]
+    for h in again:
+        remember(user_id, biz_id, h['type'], h['action'], now, spoken=True)
+    for h in again:
+        h['again'] = True                   # the same entry remember() refreshed (same type, same fields)
+    return len(again)
+
+
 def clear() -> None:
     """Tests only."""
     _pending.clear()

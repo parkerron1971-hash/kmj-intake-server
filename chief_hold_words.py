@@ -13,14 +13,21 @@ Two things live here, both read from the held action itself, never from the mode
     waiting_block(user, biz) ... on the turn that says "go ahead": the held action, word for word, for the
                                  model, with the plain order to write the same one again. What runs is the
                                  held one whatever it writes (chief_of_staff._gate_class_c).
+    still_waiting(user, biz, words) / still_waiting_block(held)
+                                 on a call, the turn right after a read-back that is NOT its yes (he asked
+                                 something else first): what still waits, and the model's note to answer
+                                 him and leave the asking to the server, which ends the reply on the same
+                                 read-back once more (chief_of_staff._read_back_again, chief_holds
+                                 .read_back_again), so his next plain yes counts.
 
 Times are said on the business's own clock (chief_strategy_actions.when_words), in words.
 """
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 WORDS_MAX = 140
 # Kevin's eighth test call (2026-12-01): "Can you put me on the greeter team for this Sunday?" Only adding
@@ -182,3 +189,45 @@ def waiting_block(user_id: Any, business_id: Any) -> str:
               "back, whatever you write, so speak of it as it stands above, and say every time on the church's "
               "own clock.\n"
               + NEXT_STEP + "\n")
+
+
+# KEVIN'S NINTH TEST CALL (2026-12-02). The reminder text was read back ("Want me to set it?"); he asked the date
+# first. Chief answered and then asked about the text in its own words ("Want me to … set the 8 AM text?"). His
+# "Yes." was a yes to Chief's own words, not to a read-back, so by the call's rule (chief_spoken_yes: only the turn
+# right after a read-back) nothing ran, the same read-back came round again, and the text was never set.
+# A no, or leaving it, is never read back again.
+_NO = re.compile(r"\b(?:no|nope|nah|don['’]?t|do not|never ?mind|cancel|stop|leave it|forget (?:it|that|about it)|"
+                 r"not now|hold off|skip (?:it|that)|wait)\b", re.I)
+
+
+def still_waiting(user_id: Any, business_id: Any, words: Any, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """On a call, on the turn right after a read-back when this turn is not its yes: the read-back's spoken holds
+    that wait, to be read back once more at the end of this turn's answer. [] when nothing waits, when they were
+    already read back a second time, or when what he said is a no."""
+    try:
+        if _NO.search(str(words or "")):
+            return []
+        import chief_holds
+        uid, bid = str(user_id or ""), str(business_id or "")
+        if not chief_holds.next_after_read_back(uid, bid, now):
+            return []
+        return chief_holds.to_read_again(uid, bid, now)
+    except Exception:  # noqa: BLE001 — nothing read back again; the hold waits as before
+        return []
+
+
+def still_waiting_block(held: List[Dict[str, Any]]) -> str:
+    """For the model, on that turn: what still waits, and to leave the asking to the server. '' when none."""
+    if not held:
+        return ""
+    lines = []
+    for h in held[-5:]:
+        action = {k: v for k, v in (h.get("action") or {}).items() if not str(k).startswith("_")}
+        action.setdefault("type", h.get("type"))
+        lines.append("  [ACTION:" + json.dumps(action, ensure_ascii=False, default=str) + "]")
+    return ("\n\nSTILL WAITING FOR THEIR YES (you read this back on your last reply; they asked something else "
+            "first; nothing has run):\n" + "\n".join(lines)
+            + "\nAnswer what they asked now. Don't write that action again and don't ask about it in your own "
+              "words: right after your answer it is read back to them once more, word for word, with its own "
+              "yes-or-no question. If what they said changes it (another time, other words, another person), "
+              "write the changed action instead; it will be read back for their yes.\n")
