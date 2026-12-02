@@ -1,0 +1,75 @@
+---
+id: member-app
+title: The member app
+group: People and care
+order: 19
+covers: Turning the app on, its look and sign-in, news and celebrations, devotionals, the reading plan, member chat
+  and its safety
+for:
+- pastor
+- office
+- member
+owner: member-app
+checked: '2026-12-02'
+spoken: 'The member app is your church in members'' pockets: news, devotionals, the reading plan, giving and chat.
+  You choose what''s on and how it looks.'
+pages:
+- build:member-app
+- operate:news
+- operate:messaging
+- build:devotionals
+- build:reading-plan
+verbs:
+- set_member_app
+routes:
+- /member-portal
+- /church/news
+- /messaging
+- /church/devotionals
+- /church/reading-plans
+never: []
+related:
+- messages
+- groups
+- live
+questions:
+- id: news-posts
+  ask: Who posts news in the app?
+  kind: person
+  for: church
+  saves: ours
+- id: chat
+  ask: Who may start a chat in the app?
+  kind: choice
+  for: church
+  saves: ours
+  options:
+  - Members
+  - Leaders only
+  - No member chat
+- id: devotional
+  ask: Do you send a daily devotional?
+  kind: yesno
+  for: church
+  saves: ours
+- id: celebrate
+  ask: Which moments do you celebrate in the app?
+  kind: text
+  for: church
+  saves: ours
+not_yet:
+- does: Post news or a celebration
+  page: operate:news
+---
+
+## What it is
+
+Everything members see in the app: turning it on, its look and sign-in, news and celebrations, devotionals, the reading plan, and member chat with its safety rules.
+
+## Off-limits
+
+- Member chat follows its safety rules.
+
+## Common questions
+
+(Grown from what people ask: the misses list adds them.)

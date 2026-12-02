@@ -86,6 +86,17 @@
       ]
     },
     {
+      "name": "CHIEF_GUIDEBOOK",
+      "words": "Chief's guidebook: the system chapter by chapter, one lookup a chapter",
+      "modules": [
+        "church_guidebook.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-02",
+      "test": "Ask Chief \"how do I offer a spot to the whole team?\" and \"what can you do in Giving?\" at Love City.",
+      "needs": []
+    },
+    {
       "name": "CHIEF_LOG_REFUSED",
       "words": "Log the sentence Chief's check held (Kevin's test calls)",
       "modules": [

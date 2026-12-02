@@ -270,6 +270,7 @@ import chief_church_schedule as _church_schedule  # the leaders schedule: who is
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
+import chief_guidebook as _guidebook  # the guidebook, one chapter a read (M-15)
 import chief_inbound as _inbound  # needs a look: a held card is a real person, or not a guest (inbound_hold)
 import chief_event_volunteers as _event_volunteers  # an event's volunteers and flyer: the serving teams' ask, how full
 import chief_sunday_hub as _sunday_hub_chief  # This Sunday, Sunday roles, live changes (the Sunday hub's routes)
@@ -443,6 +444,7 @@ _ACTION_PHRASES = {
     **_serving_spots.PROGRESS,
     **_group_leads.PROGRESS,
     **_whos_who.PROGRESS,
+    **_guidebook.PROGRESS,
     **_inbound.PROGRESS,
     **_church_jobs.PROGRESS,
     **_church_sheet.PROGRESS,
@@ -12820,6 +12822,8 @@ ACTION_HANDLERS = {
     **_group_leads.HANDLERS,
     # Who does what at a church (chief_whos_who, M-15): one read of the assembled who's who, walled per login.
     **_whos_who.HANDLERS,
+    # The guidebook (chief_guidebook, M-15): one chapter or section a read, walled per login like the screens.
+    **_guidebook.HANDLERS,
     # Needs a look (chief_inbound): Real person / Not a guest for a held card, and putting either back.
     **_inbound.HANDLERS,
     **_church_jobs.HANDLERS,

@@ -1271,6 +1271,13 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
         church_menu_block = church_findway.menu_block(biz)
     except Exception:  # noqa: BLE001 — no menu means today's Chief
         church_menu_block = ""
+    # THE GUIDEBOOK's table of contents (church_guidebook, M-15): the same for every login of a church, so it
+    # caches with the menu. Empty unless its switch is open for this church.
+    try:
+        import church_guidebook
+        church_menu_block += church_guidebook.toc_block(biz)
+    except Exception:  # noqa: BLE001 — no table means today's Chief
+        pass
     # THE OFFICE (chief_office): every office login's duties and job, the same
     # for everyone on a church's team (chief_office.shown keeps it from a
     # Member or a Viewer), so it caches with the church's menu. Read before the

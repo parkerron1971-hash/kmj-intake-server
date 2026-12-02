@@ -50,3 +50,19 @@ unset is now `on` (the #2219 pattern). After that PR merges, the Railway variabl
   claims an ability that's off. `chief_serving_spots` gains it in M-15's loose-ends PR.
 - **Watch for a week:** the `[whos_who] not recorded` lines in the logs (things nobody is named for)
   and the answer check's held replies on people questions. Re-count them a week after the push.
+
+## The guidebook (M-15 build order, Kevin approved 12-02)
+
+Each guidebook PR adds its switch here. All are `owner` (Love City) until Kevin says "push for everyone".
+
+| Variable | Now (default) | Push | What it turns on for every church | Rollback |
+|---|---|---|---|---|
+| `CHIEF_GUIDEBOOK` | owner | `on` | the guidebook's table of contents in Chief's instructions and the `guidebook` lookup (a chapter or one section, walled like the screens) | `owner` |
+
+What Kevin tests at Love City:
+
+1. Ask "how do I offer a spot to the whole team?", "what can you do in Giving?" and "what's the Live room
+   for?". Each should come from one `guidebook` read (the activity line says "reading the guidebook"),
+   with the place door first and an offer to open the page.
+2. Signed in as a kids-area login, ask "how do giving statements work?": Chief should say that isn't
+   part of their areas and that the pastor or an Admin handles it, without describing the page.
