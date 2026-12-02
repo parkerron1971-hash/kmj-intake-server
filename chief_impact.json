@@ -170,6 +170,7 @@
    "add_group_co_leader",
    "set_group_answers_to"
   ],
+  "PUT /church/guide/{chapter}/answers": "guide_answer",
   "PUT /church/jobs/person": "set_job_description",
   "PUT /church/jobs/{key}": "save_church_job",
   "PUT /church/map/answers-to": "apply_map_change",

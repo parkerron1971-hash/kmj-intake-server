@@ -660,6 +660,8 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "add_group_co_leader": {**_w("C", "adds a co-leader to a group (at most four) through the leaders page's own save; the page tells them at once by phone or email"), "chief_only": True},
     "set_group_answers_to": {**_w("A", "sets (or clears) the one person a group answers to, someone holding a role here, through the leaders page's own save; no note goes to anyone, and undo puts back who it was"),
                              "chief_only": True},
+    "guide_answer": {**_w("A", "saves (or takes back) the church's answer to one guided question of a guidebook chapter, through the Help Center's own save and walls; a fact the system keeps is the record's own verb, asked separately, and undo puts back the answer before"),
+                     "chief_only": True},
     "serving_week": {**_r("reads one week of a church's volunteers by department (church_week: who is on, open "
                           "places, away; hours and checks only where church_serving lets this login); volunteers by "
                           "name", sensitive=True), "chief_only": True},

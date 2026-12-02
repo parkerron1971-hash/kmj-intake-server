@@ -180,8 +180,18 @@ def toc_block(biz: Optional[Dict[str, Any]]) -> str:
         "  How to use it: when someone asks how a part of the system works, what it's for, who uses it, or what you "
         "can do there, call guidebook with the chapter's id (and a section for one part). It is filtered to this "
         "login's walls; say what it says, give the place door first, and offer to open the page or do the step. "
-        "For who does what at this church, whos_who stays the lookup.\n"
+        "For who does what at this church, whos_who stays the lookup.\n" + _answers_prompt(biz)
     )
+
+
+def _answers_prompt(biz: Dict[str, Any]) -> str:
+    """How to save a church's answer, where the guided questions are switched on (chief_guide_answer)."""
+    try:
+        import church_guide_answers
+        import chief_guide_answer
+        return (chief_guide_answer.PROMPT.strip() + "\n") if church_guide_answers.church_open(biz.get("id")) else ""
+    except Exception:  # noqa: BLE001 — no line means the questions aren't offered
+        return ""
 
 
 # ─── One chapter, as this login may see it ────────────────────────────
@@ -303,13 +313,13 @@ def _not_yet(ch: Dict[str, Any]) -> List[str]:
     return out
 
 
-def _part(ch: Dict[str, Any], sec: str, *, scope, duties, business_id, handlers, allowed) -> str:
+def _part(ch: Dict[str, Any], sec: str, *, scope, duties, business_id, handlers, allowed, ours="") -> str:
     if sec == "what":
         return ch.get("what") or ""
     if sec == "who":
         return who_part(ch)
     if sec == "ours":
-        return ""  # the church's answers to the guided questions arrive with church_guide_answers (M-15 PR 3)
+        return ours  # the church's answers to the guided questions (church_guide_answers.ours_for)
     if sec == "how":
         items = how_items(ch, scope, duties)
         if not items:
@@ -350,15 +360,16 @@ TITLES = {"what": "What it is", "who": "Who uses it", "ours": "At our church", "
 
 def chapter_text(ch: Dict[str, Any], section: Optional[str] = None, *, scope: Optional[Dict[str, Any]] = None,
                  duties: Any = None, business_id: Any = None, handlers: Optional[Dict[str, Any]] = None,
-                 allowed: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
+                 allowed: Optional[Callable[[str], bool]] = None, ours: str = "") -> Dict[str, Any]:
     """{text, found, section}: the whole chapter in its fixed order, or one section ("how", "chief") or one
-    how-to ("how/offer-an-open-spot"), as this login may see it. Not this login's: found False and who to ask."""
+    how-to ("how/offer-an-open-spot"), as this login may see it. Not this login's: found False and who to ask.
+    `ours`: the church's answers and this login's open questions (church_guide_answers.ours_for)."""
     if not readable(ch, scope, duties):
         return {"found": False, "section": None,
                 "text": (f"“{ch['title']}” isn't part of this login's areas. Say so plainly and that the pastor or "
                          "an Admin handles it; don't describe its pages or steps.")}
     sec = (section or "").strip().lower().lstrip("#")
-    kw = dict(scope=scope, duties=duties, business_id=business_id, handlers=handlers, allowed=allowed)
+    kw = dict(scope=scope, duties=duties, business_id=business_id, handlers=handlers, allowed=allowed, ours=ours)
     head = f"GUIDEBOOK · {ch['title']} (#{ch['id']}, checked {ch.get('checked')})"
     if sec.startswith("how/"):
         want = sec[4:]

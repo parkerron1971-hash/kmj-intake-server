@@ -300,6 +300,21 @@ TEACH_OFFER = (
     "reply and after their question, offer to walk them through it (\"Want me to teach you your role? Five short "
     "parts.\"). On a yes, whos_who with me: true, playbook: true, step: 1. Don't offer again if they pass.")
 
+QUESTIONS_OFFER = (
+    " After the last part (or if they pass on it), offer once to save their team's answers to their chapter's guided "
+    "questions (\"Want to save a few answers about how your team does things, so I can tell people?\"): the "
+    "questions are in guidebook {chapter, section: \"ours\"}, one at a time, each saved with guide_answer.")
+
+
+def questions_offer(business_id: Any) -> str:
+    """The guided questions' offer, after "teach me my role", where they're switched on (church_guide_answers)."""
+    try:
+        import church_guide_answers
+        return QUESTIONS_OFFER if church_guide_answers.church_open(business_id) else ""
+    except Exception:  # noqa: BLE001 — no offer is today's Chief
+        return ""
+
+
 OFFER_DAYS = 30            # a role given longer ago than this is not new
 STARTS_SECONDS = 600       # a login's latest role start, kept per replica
 _STARTS: Dict[Tuple[str, str], Tuple[float, Optional[str]]] = {}
@@ -380,7 +395,7 @@ def turn_line(business: Dict[str, Any], user_id: Any) -> str:
         books = playbooks_open((business or {}).get("id"))
         head = BLOCK_HEAD + (PLAYBOOK_LINE if books else "")
         if books and teach_offer(business, user_id, pic):
-            head += TEACH_OFFER
+            head += TEACH_OFFER + questions_offer((business or {}).get("id"))
             print(f"[whos_who] teach-me offered at {str(business['id'])[:8]}", flush=True)
         return head + tail + "\n"
     except Exception as e:  # noqa: BLE001 — a read that fails leaves it out, never the turn

@@ -330,6 +330,18 @@ INVERSES: Dict[str, Inverse] = {
                        {"type": "set_group_answers_to", "group_id": r["group_id"], "clear": True})
                       if isinstance(r.get("group_id"), str) and r["group_id"] and "before" in r
                       and not r.get("failed") else None)),
+    # A church's answer to a guided question (chief_guide_answer, M-15): back to the answer before, or taken
+    # back when there was none.
+    "guide_answer": Inverse(
+        "guide_answer",
+        "put back the church's answer before",
+        lambda a, r: (({"type": "guide_answer", "chapter": r["chapter"], "question": r["question"],
+                        "for": r.get("for_id") or "", "answer": r["before"]}
+                       if r.get("before") is not None else
+                       {"type": "guide_answer", "chapter": r["chapter"], "question": r["question"],
+                        "for": r.get("for_id") or "", "clear": True})
+                      if isinstance(r.get("chapter"), str) and isinstance(r.get("question"), str) and "before" in r
+                      and not r.get("failed") else None)),
     # A person's job description (chief_church_jobs): its undo is the log's
     # own, and only while that change is still the person's last.
     "set_job_description": Inverse(

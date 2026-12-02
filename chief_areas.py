@@ -129,6 +129,9 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # The guidebook (chief_guidebook, M-15): any login; church_guidebook walls each chapter and how-to by the
         # screens' own `sees`.
         "guidebook",
+        # A church's answers to the guided questions (chief_guide_answer, M-15): any login; church_guide_answers
+        # checks who answers what on every save (the pastor and Admins any, a Manager its chapters, a leader its team).
+        "guide_answer",
         # Church job descriptions (chief_church_jobs): whose job something is, someone's job, a draft, and
         # writing one. Who may read or write whose is church_over's, never an area's.
         "whose_job", "job_of", "draft_job_description", "set_job_description", "undo_job_description",

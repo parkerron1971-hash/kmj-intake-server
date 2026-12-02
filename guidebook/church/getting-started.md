@@ -20,6 +20,7 @@ verbs:
 - move_in_status
 - draft_church_structure
 - church_structure_status
+- guide_answer
 routes:
 - /church/move-in
 - /church/structure

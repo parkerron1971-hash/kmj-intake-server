@@ -100,7 +100,12 @@ def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[st
     if scope is not None:
         import chief_areas
         allowed = lambda verb: chief_areas.refusal(verb, {}, scope) is None  # noqa: E731
-    out = gb.chapter_text(ch, section, scope=scope, duties=duties, business_id=business["id"], allowed=allowed)
+    ours = ""
+    if (not section or section.lower().lstrip("#") == "ours") and gb.readable(ch, scope, duties):
+        import church_guide_answers
+        ours = church_guide_answers.ours_for(business, uid, ch)
+    out = gb.chapter_text(ch, section, scope=scope, duties=duties, business_id=business["id"], allowed=allowed,
+                          ours=ours)
     if not out["found"]:
         print(f"[guidebook] not found at {str(business['id'])[:8]}: {ch['id']}#{section[:40]}", flush=True)
     label = f"Guidebook: {ch['title']}" + (f" › {out['section']}" if out.get("section") else "")

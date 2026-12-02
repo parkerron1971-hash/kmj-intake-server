@@ -469,6 +469,8 @@ app.include_router(church_my_week_router)
 # week in counts, for whoever is over the lanes (2026-11-02; CHURCH_TEAM_ROLLUP).
 from church_team_week import router as church_team_week_router
 app.include_router(church_team_week_router)
+from church_guide_answers import router as church_guide_answers_router  # the guided questions' answers (M-15)
+app.include_router(church_guide_answers_router)
 # Church assignments (/church/assignments*, /church/duty-days): whoever is over
 # people starts them, hands them work and sees it move; each login picks the
 # days its weekly jobs fall on (2026-11-12; CHURCH_ASSIGNMENTS off | owner | on).
