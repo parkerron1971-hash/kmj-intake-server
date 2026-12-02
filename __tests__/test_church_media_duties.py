@@ -381,7 +381,7 @@ def test_the_team_list_names_each_office_login_with_its_lane_and_parts(db):
         ("Naiya Clark", "manager", "Office & Leadership", []),
         ("Tiara Adams", "manager", "People & Care", []),
         ("Laquesha Bailey-Smith", "manager", "Sunday & Serving", ["scheduler"]),
-        ("Jessica McCloud", "manager", "Executive Pastor", ["planner", "booth", "media", "admin", "scheduler"]),
+        ("Jessica McCloud", "manager", "Over the office", ["planner", "booth", "media", "admin", "scheduler"]),
         ("Shapretta McClain", "manager", "Media & Communications", ["planner", "booth", "media", "admin"]),
     ]
     assert "scheduler" in got[4][3], "Laquesha's list says she schedules"

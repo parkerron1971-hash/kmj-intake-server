@@ -483,8 +483,8 @@ def _rule(jobs_on: bool, movers: List[str], paths: bool = True) -> str:
         # never say you can't see it", and whose_job then answered "not on". The church's own line wins: it
         # names what is open here and where a ministry's leader is read instead.
         rule = ("Whose job is it: an office duty → THE OFFICE, by name (list_duties for the lane-by-lane detail); "
-                "a ministry's or a team's leader → church_people section=leaders (who holds each role). whose_job "
-                "and job_of aren't open at this church yet, so for other work no record names, say the records "
+                "a ministry's or a team's leader → church_people section=leaders (who holds each role). The job "
+                "lookups aren't open at this church yet, so for other work no record names, say the records "
                 "don't name anyone for it yet and that the owner or an admin can say.")
     rule = where + rule
     who = "the owner or an admin" + (f", and {_join(movers)} for the Managers under them" if movers else "")

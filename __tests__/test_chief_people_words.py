@@ -76,11 +76,12 @@ def test_the_manual_promises_the_office_block_only_where_it_is_carried():
 def test_off_the_job_switches_the_office_rule_names_a_read_instead_of_i_dont_know():
     off = chief_office._rule(False, [])
     assert "say you don't know" not in off
-    assert "church_people section=leaders" in off and "aren't open at this church yet" in off
+    assert "church_people section=leaders" in off and "The job lookups aren't open at this church yet" in off
+    assert "whose_job" not in off                      # a closed verb isn't named where it's closed
     on = chief_office._rule(True, [])
     assert "→ whose_job" in on and "→ job_of" in on
     # The manual defers to the church's own rule where it says those reads are closed.
-    assert "Where THE OFFICE's own rule says whose_job and job_of aren't open at a church" in _manual()
+    assert "Where THE OFFICE's own rule says the job lookups aren't open at a church" in _manual()
 
 
 def test_the_people_rooms_name_the_reads_that_came_with_m7_and_m8():
