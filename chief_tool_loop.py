@@ -242,6 +242,8 @@ def read_tool_definitions() -> List[Dict[str, Any]]:
     out.append(chief_serving_spots.TOOL)  # one service's spots and who could take one: the page's gates, the same
     import chief_group_leads
     out += list(chief_group_leads.TOOLS)  # who leads what, one group's leaders: the page's gates, the same
+    import chief_whos_who
+    out.append(chief_whos_who.TOOL)  # who does what, one read, walled per login (M-15): its handler says where it's off
     import chief_church_jobs
     out += list(chief_church_jobs.TOOLS)  # whose job it is, someone's job, a draft: the same
     import chief_church_sheet
@@ -529,7 +531,9 @@ async def execute_tool_use(client, biz: Dict[str, Any],
                                               # __tests__/test_chief_offered_lookups_run.py holds the two lists
                                               # together now.
                                               "this_sunday", "sunday_roles", "everyone_who_leads",
-                                              "group_leaders")):
+                                              "group_leaders",
+                                              # Who does what, one read (chief_whos_who, M-15).
+                                              "whos_who")):
         return True, (f"'{name}' is not a mid-turn lookup. Reads only here; "
                       f"operations go through [ACTION:] tags in your reply.")
     if effect != action_registry.READ:
