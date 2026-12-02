@@ -214,8 +214,32 @@ def test_an_update_that_waits_on_a_switch_is_news_only_where_it_is_on(monkeypatc
     assert "For every church" in mine and "For every church" in theirs
     assert "Waits on nothing we know" not in mine + theirs        # a key the server doesn't know: nobody's
     monkeypatch.setenv("SUNDAY_HUB", "on")
+    monkeypatch.setenv("CHIEF_SUNDAY_HUB", "on")
     W.forget()
     assert "This Sunday, step by step" in W.block_for(OTHER_CHURCH, now=NOW)
+
+
+def test_chiefs_list_follows_chiefs_switch_too_not_only_the_pages(monkeypatch):
+    """M-15 contradiction 8: news about group leaders reached churches where Chief can't name one. The page's
+    switch on for everyone, Chief's still at owner: only the owner's church's Chief hears it."""
+    _serve(monkeypatch, [
+        up("2026-11-28-leads", date="2026-11-28", kinds=["ministry"], needs="group_leads", title="Every group has a leader"),
+        up("2026-11-28-funds", date="2026-11-28", needs="funds", title="Funds for the year"),
+    ])
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid == CHURCH["id"])
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "owner")
+    monkeypatch.setenv("FUNDS", "on")
+    mine, theirs = W.block_for(CHURCH, now=NOW), W.block_for(OTHER_CHURCH, now=NOW)
+    assert "Every group has a leader" in mine and "Every group has a leader" not in theirs
+    assert "Funds for the year" in mine and "Funds for the year" in theirs     # no Chief side: the page's alone
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "on")
+    W.forget()
+    assert "Every group has a leader" in W.block_for(OTHER_CHURCH, now=NOW)
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "off")
+    W.forget()
+    assert "Every group has a leader" not in W.block_for(CHURCH, now=NOW)
 
 
 def test_the_switches_are_read_once_an_hour_so_the_block_holds_still(monkeypatch):

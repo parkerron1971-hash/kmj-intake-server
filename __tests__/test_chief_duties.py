@@ -115,7 +115,7 @@ def test_the_verbs_are_wired_classified_placed_and_in_the_prompt():
     assert not {"move_duty", "undo_duty"} & ca.OWNERS
     src = chief_source()
     assert "list_duties" in src and '"type":"move_duty"' in src and '"type":"undo_duty"' in src
-    assert "Jessica does the monthly report now" in src
+    assert "Sam does the monthly report now" in src
     # undo_last's inverse of a move names the change it puts back.
     assert ai.build_inverse("move_duty", {}, {"changed": True, "duty": "weekly_text", "change_id": "c1"}) == {
         "type": "undo_duty", "duty": "weekly_text", "change_id": "c1"}
@@ -283,7 +283,7 @@ def test_list_duties_by_lane_with_who_does_each_and_what_needs_someone(church):
     assert lines[0].startswith("Who does what at Love City Church. The owner and every Admin login do every duty")
     heads = [ln for ln in lines if ln.endswith(":") and not ln.startswith("-")]
     assert heads == ["Office & Leadership:", "People & Care:", "Sunday & Serving:", "Media & Communications:",
-                     "Treasurer:", "Executive Pastor:"]
+                     "Treasurer:", "Over the office:"]
     # Each with where it is done on the church's menu (chief_office.place, 2026-11-18).
     assert ("- The weekly text and email (weekly_text; Wed): lanes: Naiya Clark, Jessica McCloud. Done in: "
             "Messages › Texts → Announcement.") in lines
@@ -301,7 +301,7 @@ def test_list_duties_by_lane_with_who_does_each_and_what_needs_someone(church):
     assert any(ln.startswith("Needs someone (") and ln.endswith(": Rooms.") for ln in lines)
     assert lines[-1].startswith("Office logins: Pastor Kevin (owner); Minnie Tatum (Admin, Treasurer); ")
     assert "Naiya Clark (Manager, Office & Leadership)" in lines[-1]
-    assert "Jessica McCloud (Manager, Executive Pastor)" in lines[-1]
+    assert "Jessica McCloud (Manager, Over the office)" in lines[-1]
     assert "web@lovecity.org" not in lines[-1], "a Member login does no duties"
     assert out["needs_someone"] == ["rooms"] and out["moved"] == ["rooms"]
     assert out["label"] == "Who does what · 1 need someone" and out["nav"] == chd.NAV
@@ -346,7 +346,7 @@ def test_a_church_login_is_told_its_jobs(church, monkeypatch):
     assert chd.jobs_line(BIZ, TIARA).startswith(
         "Their jobs here: The weekly text and email; First-time guests and welcome calls; Care and visits; "
         "Prayer; Help requests; Shepherding; Groups and classes; Member records and the directory; Kids; "
-        "Youth and Teen Bible Study; Devotionals and the reading plan.")
+        "The youth ministry; Devotionals and the reading plan.")
 
     # In the THIS LOGIN block, after the lane's words; and without a lane too.
     who = {"role": "manager", "name": "Naiya Clark", "first_name": "Naiya", "jobs": line}

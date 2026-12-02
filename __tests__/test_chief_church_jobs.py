@@ -286,7 +286,7 @@ def test_a_draft_is_four_plain_sections_from_what_the_system_holds_and_saves_not
     assert "Sunday: Sunday attendance" in laq and ("On Sunday\nSunday attendance.\n" + cjd.SUNDAY_TIMES) in laq
     tiara = drafted(run(db, LOVE_CITY, "jessica", "draft_job_description", who="Tiara"))
     assert "Supports, as the office: Prayer (Prayer), Outreach & Welcome (First-time guests and welcome calls) and " \
-           "Youth (Youth and Teen Bible Study)." in tiara
+           "Youth (The youth ministry)." in tiara
     elder = drafted(run(db, LOVE_CITY, "jessica", "draft_job_description", who="Marcus"))
     assert elder.startswith("Summary\nElders. Answers to Jessica McCloud.\nThe Elders pray for the church and watch "
                             "over it with the pastor.\n\nWhat they own\nNothing in the system names a duty")

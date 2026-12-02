@@ -479,8 +479,13 @@ def _rule(jobs_on: bool, movers: List[str], paths: bool = True) -> str:
                 "(list_duties for the lane-by-lane detail, and before move_duty); other work (the van, the fire "
                 "extinguishers) or someone outside the office → whose_job; someone's whole job → job_of.")
     else:
+        # M-15 (2026-12-01): this said "anything else, say you don't know" while the manual said "use whose_job,
+        # never say you can't see it", and whose_job then answered "not on". The church's own line wins: it
+        # names what is open here and where a ministry's leader is read instead.
         rule = ("Whose job is it: an office duty → THE OFFICE, by name (list_duties for the lane-by-lane detail); "
-                "anything else, say you don't know and that the owner or an admin can say.")
+                "a ministry's or a team's leader → church_people section=leaders (who holds each role). whose_job "
+                "and job_of aren't open at this church yet, so for other work no record names, say the records "
+                "don't name anyone for it yet and that the owner or an admin can say.")
     rule = where + rule
     who = "the owner or an admin" + (f", and {_join(movers)} for the Managers under them" if movers else "")
     rule += f" Who moves a duty: {who}."
@@ -912,7 +917,7 @@ TEAM_TOOL = {
     "description": (
         "A church's office team this week, as its Office team page shows it: each Manager login's late and open "
         "tasks, what's due this week from their duties and whether each is done, not yet or late, and last week's "
-        "result. For whoever is over the office's lanes (the Executive Pastor), the owner and the admins: \"how "
+        "result. For whoever is over the office's lanes, the owner and the admins: \"how "
         "are the admins doing?\", \"who's behind?\". No money."),
     "input_schema": {"type": "object", "properties": {}},
 }
@@ -921,7 +926,7 @@ REPORT_TOOL = {
     "description": (
         "A church's monthly report from the office's lanes, as its page drafts it: each lane's numbers the app "
         "keeps (never money), the note written for each lane, whether it's sent and when it's due. For whoever "
-        "gathers it (the Executive Pastor), the owner and the admins. Sending stays on its page."),
+        "gathers it (whoever is over the lanes), the owner and the admins. Sending stays on its page."),
     "input_schema": {"type": "object", "properties": {
         "month": {"type": "string", "description": "YYYY-MM; left out, last month (the one gathered now)"}}},
 }

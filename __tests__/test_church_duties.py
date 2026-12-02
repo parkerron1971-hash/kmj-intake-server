@@ -440,7 +440,7 @@ def test_require_says_whose_job_it_is(db):
                                   "The owner or an admin can give it to you in Logins & areas.")
     with pytest.raises(HTTPException) as e:
         cd.require(BIZ, _u(NAIYA), "monthly_report")
-    assert e.value.detail.startswith("“The monthly report” is the Executive Pastor's job here.")
+    assert e.value.detail.startswith("“The monthly report” is the job of whoever is over the office here.")
     with pytest.raises(HTTPException) as e:
         cd.require(BIZ, _u(NAIYA), "books")
     assert e.value.detail == "“The books” is a money job, so it stays with the owner and the admins."
