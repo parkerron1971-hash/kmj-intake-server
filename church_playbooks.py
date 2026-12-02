@@ -43,6 +43,7 @@ CAN_MAX = 6                # what Chief can do, named in one playbook
 # chief_of_staff.ACTION_HANDLERS (test_church_playbooks pins it); a verb switched off at a church is left out.
 VERB_SAYS: Dict[str, str] = {
     "whos_who": "say who does what and who to go to",
+    "my_work": "read what's yours this week",
     "church_people": "read first-time guests, who's drifting and attendance",
     "everyone_who_leads": "list everyone who leads, and what has no leader",
     "list_map": "read the leaders map",
@@ -537,6 +538,70 @@ def person_playbook(pic: Any, p: Dict[str, Any], *, business_id: Any, defs: Sequ
     head = f"{who}" + (f", {p['title']}" if p.get("title") and p["title"] != p["name"] else "") + \
         f": {len(blocks)} part{'s' if len(blocks) != 1 else ''} to {'your' if you else 'their'} role."
     return {"text": head + "\n\n" + _fit(texts, tail), "found": len(blocks)}
+
+
+# ─── "Teach me my role": the asker's playbook, one part at a time ──────
+#
+# Five parts, one a turn, in the chat or on a call (kai/reviews/M-15-chief-people-roles.md section 4). No store
+# for where they are: each part's result names the next, and the turn's WHO'S WHO block tells Chief how to
+# ask for it, so a "yes" three turns later still finds the next part.
+
+LESSON = {1: "the role", 2: "your week", 3: "where it's done", 4: "one real thing now", 5: "who to go to"}
+PLATE_VERBS = ("my_work", "this_sunday", "serving_spot", "serving_week", "team_week")
+
+
+def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Sequence[Dict[str, Any]] = (),
+           church: str = "", allowed: Optional[Callable[[str], bool]] = None,
+           handlers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """{text, found}: one part of the asker's own role, with what to say and the next part to offer."""
+    step = step if step in LESSON else 1
+    blocks = _person_blocks(pic, p, defs, church)
+    if not blocks:
+        return {"text": "Nothing you lead or hold is recorded yet, so there's no role to walk through. The owner or "
+                        "an Admin can give you a role on Leaders & roles, or name you a group's leader.", "found": 0}
+    lines = [f"TEACH ME MY ROLE, part {step} of 5: {LESSON[step]}. Say it in your own words, warmly; on a call two "
+             "or three sentences."]
+    if step == 1:
+        for b in blocks:
+            owns = "; ".join(list(dict.fromkeys(b["owns"]))[:3])
+            lines.append(f"- {b['title']}: {b['short']}" + (f" Theirs: {owns}." if owns else ""))
+        up = p.get("answers_to") or ("no one: the top of every chain" if p.get("seat") == "owner"
+                                     else "not recorded yet")
+        lines.append(f"They answer to: {up}.")
+    elif step == 2:
+        week = list(dict.fromkeys(w for b in blocks for w in b["week"]))[:WEEK_MAX]
+        lines.append("Their week: " + ("; ".join(week) if week else
+                                      "no set days are recorded; it follows the Sundays and gatherings they're "
+                                      "given") + ".")
+        mine = [v for b in blocks for v in b["verbs"] if v in PLATE_VERBS]
+        plate = chief_can(["my_work"] + mine, business_id, handlers=handlers, allowed=allowed)
+        if plate:
+            lines.append("To say what's on their plate right now, read it first with: " + ", ".join(plate) +
+                         ". Say only what that read shows.")
+    elif step == 3:
+        where = list(dict.fromkeys(w for b in blocks for w in b["where"] if w))[:WHERE_MAX]
+        lines.append("Where it's done: " + ("; ".join(where) if where else "this app and the member app's Lead tab")
+                     + ". Offer to open the first one for them (navigate).")
+    elif step == 4:
+        can = chief_can([v for b in blocks for v in b["verbs"]], business_id, handlers=handlers, allowed=allowed)
+        if can:
+            lines.append(_can_line(can))
+            lines.append("Offer one real thing from that list to do together now. Read back exactly what you'll do "
+                         "and wait for their yes (on a call, a plain yes) before doing it.")
+        else:
+            lines.append("Nothing in this role is something Chief can do for them here yet. Say so plainly, and "
+                         "offer to open the page where they do it.")
+    else:
+        lines.append("Who to go to: " + "; ".join(_around(pic, p.get("key") or "")) + ".")
+        never = list(dict.fromkeys(n for b in blocks for n in b["never"]))
+        if never:
+            lines.append("Not theirs: " + "; ".join(never) + ".")
+    if step < 5:
+        lines.append(f"Next: part {step + 1}, {LESSON[step + 1]}. Ask if they're ready; on their yes call whos_who "
+                     f"with me: true, playbook: true, step: {step + 1}.")
+    else:
+        lines.append("This was the last part. Tell them they can ask about any part again, any time.")
+    return {"text": "\n".join(lines), "found": len(blocks)}
 
 
 def generic(word: str) -> Optional[Dict[str, Any]]:

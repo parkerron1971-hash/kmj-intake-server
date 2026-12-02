@@ -12,6 +12,10 @@ and "what am I responsible for?" had no read at all (kai/reviews/M-15-chief-peop
                              the role's playbook (church_playbooks): what it's responsible for, its week, where it's
                              done and what Chief can do there, who they answer to, what isn't theirs. "Teach me my
                              role" is {me: true, playbook: true}
+    whos_who {me: true, playbook: true, step: 1-5}
+                             "teach me my role", one part a turn (church_playbooks.lesson): the role, your week,
+                             where it's done, one real thing now, who to go to. Each part names the next. Offered
+                             once, unasked, on someone's first chat after a role is given (teach_offer)
 
 A read for anyone signed in to the church: the assembled who's who (church_whos_who) as this login may see it,
 filtered before Chief sees it, sized to fit one result. Its result is the receipt the answer check reads, so a
@@ -26,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -52,7 +57,10 @@ TOOL = {
         "playbook": {"type": "boolean", "description": (
             "true for the role's playbook: what it's responsible for, its week, where it's done and what you can "
             "do there, who they answer to, what isn't theirs. \"Teach me my role\" and \"what am I supposed to "
-            "do?\" are me: true with this; \"what does a greeter do?\" is thing with this")}}},
+            "do?\" are me: true with this; \"what does a greeter do?\" is thing with this")},
+        "step": {"type": "integer", "description": (
+            "With me: true and playbook: true, teach their role one part at a time: 1 the role, 2 their week, "
+            "3 where it's done, 4 one real thing now, 5 who to go to. Each part says the next")}}},
 }
 
 PROGRESS = {VERB: "reading who does what"}
@@ -171,7 +179,12 @@ def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[st
         if not playbooks_open(business["id"]):
             return _fail("role playbooks aren't switched on for Chief here yet. Answer from who does what "
                          "(whos_who without playbook) instead.")
-        return _playbook(business, pic, me, thing=thing or topic, person="" if mine else person, mine=mine)
+        try:
+            step = int(action.get("step") or 0)
+        except (TypeError, ValueError):
+            step = 0
+        return _playbook(business, pic, me, thing=thing or topic, person="" if mine else person, mine=mine,
+                         step=step if mine and 1 <= step <= 5 else 0)
     ans = ww.answer(pic, me, thing=thing, person="" if mine else person, mine=mine, topic=topic)
     for gap in ans["gaps"]:
         # The weekly "Chief couldn't answer" list reads these (M-15 §6); names stay out of the log.
@@ -194,7 +207,7 @@ def _allowed_for_turn():
 
 
 def _playbook(business: Dict[str, Any], pic: Any, me: Dict[str, Any], *, thing: str, person: str,
-              mine: bool) -> Dict[str, Any]:
+              mine: bool, step: int = 0) -> Dict[str, Any]:
     """The playbook for a thing, a person or the asker, as this login may see it."""
     import church_over as co
     import church_playbooks as pb
@@ -213,6 +226,10 @@ def _playbook(business: Dict[str, Any], pic: Any, me: Dict[str, Any], *, thing: 
         if not p:
             text = ("Your login isn't tied to a person on the church's roll yet, so no role of yours is recorded. "
                     "The owner or an Admin can link it in Logins & areas.")
+        elif step:
+            got = pb.lesson(pic, p, step, business_id=bid, defs=defs, church=church, allowed=_allowed_for_turn())
+            text, found = got["text"], got["found"]
+            said = f"teach me my role, part {step}"
         else:
             got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church,
                                      allowed=_allowed_for_turn(), you=True)
@@ -276,7 +293,74 @@ BLOCK_HEAD = (
     "and whose_job for those; use them to drill in or before a change. \"Nobody is recorded\" is an answer.")
 PLAYBOOK_LINE = (
     " Playbooks are on here too: for \"teach me my role\", \"what am I supposed to do?\" or \"what does a greeter "
-    "do?\", call whos_who with playbook: true (me: true for the asker) and walk them through it a part at a time.")
+    "do?\", call whos_who with playbook: true (me: true for the asker). To teach their role, call it with me: "
+    "true, playbook: true, step: 1, then step 2 to 5 as they say yes to each part, one part a turn.")
+TEACH_OFFER = (
+    " NEW IN A ROLE: this person was given a role recently and this is their first chat since. Once, early in your "
+    "reply and after their question, offer to walk them through it (\"Want me to teach you your role? Five short "
+    "parts.\"). On a yes, whos_who with me: true, playbook: true, step: 1. Don't offer again if they pass.")
+
+OFFER_DAYS = 30            # a role given longer ago than this is not new
+STARTS_SECONDS = 600       # a login's latest role start, kept per replica
+_STARTS: Dict[Tuple[str, str], Tuple[float, Optional[str]]] = {}
+
+
+def _latest_start(business_id: str, contact_id: str) -> Optional[str]:
+    """When this person was last given a role: a leader role said yes to (or given), or made a group's leader.
+    None when nothing or a read fails. Kept ten minutes."""
+    import time
+    from urllib.parse import quote
+    import sb_clients
+    key = (business_id, contact_id)
+    hit = _STARTS.get(key)
+    if hit and time.monotonic() - hit[0] < STARTS_SECONDS:
+        return hit[1]
+    b, c = quote(business_id, safe=""), quote(contact_id, safe="")
+    roles = sb_clients.sb_get_as_service(f"/church_leader_roles?business_id=eq.{b}&contact_id=eq.{c}"
+                                         "&status=eq.active&select=invited_at,answered_at&limit=50")
+    leads = sb_clients.sb_get_as_service(f"/group_members?business_id=eq.{b}&contact_id=eq.{c}&role=eq.leader"
+                                         "&select=created_at&limit=50")
+    if not isinstance(roles, list) or not isinstance(leads, list):
+        return None                                 # can't tell: not kept, asked again next turn
+    times = [str(r.get("answered_at") or r.get("invited_at") or "") for r in roles]
+    times += [str(r.get("created_at") or "") for r in leads]
+    latest = max((t for t in times if t), default=None)
+    if len(_STARTS) > 500:
+        _STARTS.clear()
+    _STARTS[key] = (time.monotonic(), latest)
+    return latest
+
+
+def _when(v: Any) -> Optional[datetime]:
+    try:
+        at = datetime.fromisoformat(str(v or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def teach_offer(business: Dict[str, Any], user_id: Any, pic: Any, now: Optional[datetime] = None) -> bool:
+    """Whether to offer "teach me my role" on this turn: a role given in the last OFFER_DAYS, and no saved turn of
+    this login's since it was given. No store: this turn is saved, so the next one has a turn after the start and
+    the offer isn't made again. Any read that fails is no offer."""
+    try:
+        key = pic.by_login.get(str(user_id or "")) or ""
+        p = pic.people.get(key) if key else None
+        if not p or not p.get("contact_id"):
+            return False
+        start = _when(_latest_start(str(business["id"]), str(p["contact_id"])))
+        now = now or datetime.now(timezone.utc)
+        if not start or not (timedelta(0) <= now - start <= timedelta(days=OFFER_DAYS)):
+            return False
+        import church_skills
+        rows = church_skills._saved_turns(business["id"], user_id, 1)
+        if rows is None:
+            return False
+        last = church_skills._ended(rows[0]) if rows else None
+        return last is None or last < start
+    except Exception as e:  # noqa: BLE001 — no offer is today's Chief
+        print(f"[chief_whos_who] the offer wasn't read: {type(e).__name__}", flush=True)
+        return False
 
 
 def turn_line(business: Dict[str, Any], user_id: Any) -> str:
@@ -290,9 +374,14 @@ def turn_line(business: Dict[str, Any], user_id: Any) -> str:
             return ""
         import church_whos_who as ww
         import untrusted_text
-        directory = ww.directory(ww.picture(business), max_chars=900)
+        pic = ww.picture(business)
+        directory = ww.directory(pic, max_chars=900)
         tail = f"\nWho leads what (from the church's records): {untrusted_text.defuse(directory)}" if directory else ""
-        head = BLOCK_HEAD + (PLAYBOOK_LINE if playbooks_open((business or {}).get("id")) else "")
+        books = playbooks_open((business or {}).get("id"))
+        head = BLOCK_HEAD + (PLAYBOOK_LINE if books else "")
+        if books and teach_offer(business, user_id, pic):
+            head += TEACH_OFFER
+            print(f"[whos_who] teach-me offered at {str(business['id'])[:8]}", flush=True)
         return head + tail + "\n"
     except Exception as e:  # noqa: BLE001 — a read that fails leaves it out, never the turn
         print(f"[chief_whos_who] the turn's block wasn't read: {type(e).__name__}", flush=True)
