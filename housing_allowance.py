@@ -86,8 +86,8 @@ Who may: the business owner alone, on the screen and through Chief. A
 minister's housing costs are personal records; the board needs only the
 amount, which its own decision already holds.
 
-Switched by HOUSING_ALLOWANCE: off | owner | on, owner when unset (the
-businesses the platform owner owns, until a Thursday flip). Before the
+Switched by HOUSING_ALLOWANCE: off | owner | on, on when unset since
+2026-12-01 (every church; owner is the businesses the platform owner owns). Before the
 migration the routes answer 503 and Chief says the records aren't set up.
 """
 from __future__ import annotations
@@ -154,7 +154,7 @@ class Unavailable(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("HOUSING_ALLOWANCE") or "owner").strip().lower()
+    m = (os.environ.get("HOUSING_ALLOWANCE") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

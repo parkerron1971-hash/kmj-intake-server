@@ -56,8 +56,8 @@ to be readable by anyone. Only addresses in that folder are ever written
 the app's own logins (APPLY-2026-11-30-sermon-pictures.sql), so no login
 can point a public page at an address of its choosing.
 
-Behind SERMON_PICTURES = off | owner | on (default owner: the platform
-owner's own churches). Off, or before the SQL file is applied, the routes
+Behind SERMON_PICTURES = off | owner | on (default on since 2026-12-01;
+owner: the platform owner's own churches). Off, or before the SQL file is applied, the routes
 answer 404 and GET says {"on": false}; nothing else reads these columns.
 """
 from __future__ import annotations
@@ -126,7 +126,7 @@ def _q(v: Any) -> str:
 
 
 def mode() -> str:
-    m = (os.environ.get("SERMON_PICTURES") or "owner").strip().lower()
+    m = (os.environ.get("SERMON_PICTURES") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

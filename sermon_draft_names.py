@@ -32,8 +32,8 @@ stream when there are several. The message is the plan's longest words
 item and the passage its first Scripture item, as the hub reads them. A
 placeholder left from a template ("Sermon", "Message") is not a title.
 
-Behind SERMON_PICTURES = off | owner | on (default owner: the platform
-owner's own churches), M-13's one switch. Off, the draft is named for the
+Behind SERMON_PICTURES = off | owner | on (default on since 2026-12-01;
+owner: the platform owner's own churches), M-13's one switch. Off, the draft is named for the
 day as it always was.
 """
 from __future__ import annotations
@@ -56,7 +56,7 @@ def _q(v: Any) -> str:
 
 
 def mode() -> str:
-    m = (os.environ.get("SERMON_PICTURES") or "owner").strip().lower()
+    m = (os.environ.get("SERMON_PICTURES") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

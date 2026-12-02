@@ -37,8 +37,8 @@ ONE PAYLOAD, TWO USES. Mid-turn it is a read the model answers from. As an
 [ACTION:] tag the same payload is a show_view card (type show_view, view
 transactions), so the table lands under Chief's words.
 
-Switched by CHIEF_BANK_SEARCH: off | owner | on, owner when unset (the
-businesses the platform owner owns, until a Thursday flip).
+Switched by CHIEF_BANK_SEARCH: off | owner | on, on when unset since
+2026-12-01 (every business; owner is the businesses the platform owner owns).
 
 FILED IS NOT MATCHED (2026-11-03). Kevin asked why the rows Chief filed were
 "still under all transactions like we didn't do any transaction". Chief
@@ -132,7 +132,7 @@ class _Unavailable(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_BANK_SEARCH") or "owner").strip().lower()
+    m = (os.environ.get("CHIEF_BANK_SEARCH") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -504,9 +504,13 @@ def test_switched_off_the_page_is_not_there(db, stripe, monkeypatch):
     assert stripe.calls == []
 
 
-def test_the_default_is_the_platform_owners_church_only(db, stripe, monkeypatch):
+def test_the_default_is_every_church(monkeypatch):
     monkeypatch.delenv("PAYMENTS_OVERVIEW", raising=False)
-    assert po.mode() == "owner"
+    assert po.mode() == "on"                 # since 2026-12-01
+
+
+def test_owner_is_the_platform_owners_church_only(db, stripe, monkeypatch):
+    monkeypatch.setenv("PAYMENTS_OVERVIEW", "owner")
     assert overview(OWNER)["connected"] is True
     assert status_of(overview, OTHER_OWNER, OTHER) == 404
     monkeypatch.setenv("PAYMENTS_OVERVIEW", "on")

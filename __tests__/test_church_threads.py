@@ -383,7 +383,7 @@ def test_a_refused_chunk_never_stops_the_push(fake, monkeypatch):
 
 def test_the_switch(fake, monkeypatch):
     monkeypatch.delenv("CHURCH_THREADS")
-    assert ct.mode() == "owner"
+    assert ct.mode() == "on"                 # every church since 2026-12-01
     monkeypatch.setenv("CHURCH_THREADS", "nonsense")
     assert ct.mode() == "off" and not ct.switch_open(BIZ)
     monkeypatch.setenv("CHURCH_THREADS", "owner")

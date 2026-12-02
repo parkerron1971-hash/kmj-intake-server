@@ -409,3 +409,9 @@ def test_the_verbs_are_wired():
     import chief_prompt
     src = open(chief_prompt.__file__, encoding="utf-8").read().replace("{{", "{")
     assert all(f'"type":"{v}"' in src for v in ("match_giving_deposits", "unmatch_giving_deposits"))
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # Pushed to every church on 2026-12-01; owner is the platform owner's only.
+    monkeypatch.delenv("GIVING_DEPOSITS", raising=False)
+    assert gd.mode() == "on"

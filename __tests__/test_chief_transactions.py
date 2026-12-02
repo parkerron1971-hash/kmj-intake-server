@@ -226,7 +226,7 @@ def test_the_screens_reader_gate_decides(monkeypatch):
 
 @pytest.mark.parametrize("value,owned,expected", [
     ("on", False, True), ("owner", True, True), ("owner", False, False), (None, True, True),
-    (None, False, False), ("off", True, False), ("nonsense", True, False)])
+    (None, False, True), ("off", True, False), ("nonsense", True, False)])   # unset: on since 2026-12-01
 def test_the_switch(monkeypatch, value, owned, expected):
     import member_asks
     if value is None:

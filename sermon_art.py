@@ -28,8 +28,8 @@ bucket (ours()): the tables refuse those columns from the app's logins, and
 this is the second lock, so no screen ever loads a picture from anywhere
 else on a column's say-so.
 
-Behind SERMON_PICTURES = off | owner | on (default owner: the platform
-owner's own churches), the same switch sermon_pictures reads. Off, or
+Behind SERMON_PICTURES = off | owner | on (default on since 2026-12-01;
+owner: the platform owner's own churches), the same switch sermon_pictures reads. Off, or
 before supabase/APPLY-2026-11-30-sermon-pictures.sql is applied, nothing
 here asks for the new columns and every screen draws exactly what it drew:
 series_cols() and sermon_cols() answer '', and every caller's old path runs.
@@ -56,7 +56,7 @@ class Art(NamedTuple):
 
 
 def mode() -> str:
-    m = (os.environ.get("SERMON_PICTURES") or "owner").strip().lower()
+    m = (os.environ.get("SERMON_PICTURES") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

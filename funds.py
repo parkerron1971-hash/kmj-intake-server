@@ -30,8 +30,8 @@ the owner, an accountant, a team seat; a church's finance gate and Giving
 wall); the owner alone changes (plaid_router._require_owner). The same for
 Chief, as the person talking.
 
-Switched by FUNDS: off | owner | on, owner when unset (the platform owner's
-businesses, until a Thursday flip). Tables:
+Switched by FUNDS: off | owner | on, on when unset since 2026-12-01 (every
+church; owner is the platform owner's businesses only). Tables:
 supabase/APPLY-2026-10-31-funds-for-the-year.sql; before it, the routes
 answer 503 and Chief says the funds aren't set up.
 """
@@ -79,7 +79,7 @@ class Unavailable(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("FUNDS") or "owner").strip().lower()
+    m = (os.environ.get("FUNDS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
