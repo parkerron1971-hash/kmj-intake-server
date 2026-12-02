@@ -323,9 +323,16 @@ def list_requests(business_id: str, caller: Optional[CareCaller] = None) -> Dict
     for ns in notes.values():
         for n in ns:
             n["author_name"] = names.get(str(n.get("author_id") or ""), "")
+    # Who prayed, the note sent, the answer (care_respond): read on their
+    # own, so the list loads the same before their columns are there.
+    try:
+        import care_respond
+        responds = bool(care_respond.attach(rows, biz, names))
+    except Exception:
+        responds = False
     out: Dict[str, Any] = {
         "requests": [dict(r, notes=notes.get(str(r.get("id")), [])) for r in rows],
-        "actions": True, "scope": scope, "team": [],
+        "actions": True, "scope": scope, "team": [], "responds": responds,
     }
     if not mine:
         waiting: Dict[str, int] = {}
@@ -460,6 +467,12 @@ def update_request(business_id: str, request_id: str, *, status: Optional[str] =
     if not isinstance(rows, list) or not rows:
         raise HTTPException(503, "That didn't save. Nothing was changed — try again.")
     row = rows[0]
+    if prayed is not None and caller is not None and bool(prayed) != bool(current.get("prayed_at")):
+        # Who marked it (care_respond). On its own and best-effort: before
+        # APPLY-2026-12-02-care-respond.sql there's no column, and marking
+        # it prayed stands either way.
+        sb_clients.sb_patch_as_service(f"/ministry_care_requests?id=eq.{rid}&business_id=eq.{biz}",
+                                       {"prayed_by": caller.user_id if prayed else None})
     if prayed and not current.get("prayed_at"):
         # The person who asked can hear that the church prayed (their
         # "Prayer" notification, if the church and they have it on).
