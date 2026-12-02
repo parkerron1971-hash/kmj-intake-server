@@ -395,3 +395,74 @@ def chapter_text(ch: Dict[str, Any], section: Optional[str] = None, *, scope: Op
     if len(text) > RESULT_MAX:
         text = text[:RESULT_MAX - 60].rsplit("\n", 1)[0] + "\n…(cut to fit: ask for one section by its id)"
     return {"found": True, "section": sec or None, "text": text}
+
+
+# ─── Staying current (the CI check, __tests__/test_guidebook.py, and the What's New sync) ─────────────
+
+OUTSIDE = Path(__file__).with_name("guidebook") / "outside.json"
+ES_DIR = DIR / "es"          # Spanish chapters, when the Spanish setup adds them (CHURCH_LANGUAGES)
+
+
+def outside() -> Dict[str, Dict[str, str]]:
+    """Abilities and route groups that belong in no church chapter, each with its reason."""
+    try:
+        data = json.loads(OUTSIDE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return {"verbs": {}, "routes": {}}
+    return {k: dict(data.get(k) or {}) for k in ("verbs", "routes")}
+
+
+def chapter_for_route(route: str) -> Optional[str]:
+    """The chapter whose area holds a "METHOD /path" route (its routes or never prefixes), or None."""
+    path = route.split(" ", 1)[-1]
+    for ch in chapters().values():
+        if _under(path, list(ch.get("routes") or []) + list(ch.get("never") or [])):
+            return ch["id"]
+    return None
+
+
+def _day(value: Any) -> str:
+    return str(value or "")[:10]
+
+
+def stale_chapters(entries: Any) -> List[Tuple[str, str, str]]:
+    """(chapter, its checked date, the newest What's New entry's date) for each chapter a What's New entry
+    points at (`chapter:`) after the chapter was last checked. The chapter needs a re-read until its
+    `checked` date moves."""
+    newest: Dict[str, str] = {}
+    for e in entries or []:
+        cid, day = (e or {}).get("chapter"), _day((e or {}).get("date"))
+        if isinstance(cid, str) and day and day > newest.get(cid, ""):
+            newest[cid] = day
+    chs = chapters()
+    return sorted((cid, _day(chs[cid].get("checked")), day) for cid, day in newest.items()
+                  if cid in chs and _day(chs[cid].get("checked")) < day)
+
+
+def unknown_chapters(entries: Any) -> List[Tuple[str, str]]:
+    """(entry id, chapter) for each What's New entry naming a chapter that doesn't exist."""
+    chs = chapters()
+    return [(str(e.get("id")), str(e.get("chapter"))) for e in entries or []
+            if isinstance(e, dict) and e.get("chapter") is not None and e.get("chapter") not in chs]
+
+
+def translations(es_dir: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
+    """Each Spanish chapter by its id, parsed like the English ones. It names the English chapter it
+    translates (`translates`) and the English `checked` date it was made from (`from_checked`)."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for path in sorted((es_dir or ES_DIR).glob("*.md")):
+        ch = _parse(path.read_text(encoding="utf-8"))
+        out[str(ch.get("id") or path.stem)] = ch
+    return out
+
+
+def to_refresh(es_dir: Optional[Path] = None) -> List[Tuple[str, str, str]]:
+    """(Spanish chapter, the English date it was made from, the English chapter's newer date): the
+    translations a newer English version has left behind."""
+    chs = chapters()
+    out = []
+    for cid, es in translations(es_dir).items():
+        en = chs.get(str(es.get("translates") or ""))
+        if en and _day(es.get("from_checked")) < _day(en.get("checked")):
+            out.append((cid, _day(es.get("from_checked")), _day(en.get("checked"))))
+    return sorted(out)

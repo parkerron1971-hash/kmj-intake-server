@@ -34,6 +34,19 @@ verbs:
 - propose_brand_kit_from_context
 - capture_website_references
 - start_design_session
+- create_booking
+- reschedule_booking
+- cancel_booking
+- create_recurring_booking
+- cancel_recurring_booking
+- list_availability
+- set_availability_day
+- set_availability_override
+- set_lead_time
+- set_slot_granularity
+- add_block_range
+- remove_block_range
+- rehearse_booking_plan
 routes:
 - /composer
 - /sites
@@ -43,6 +56,8 @@ routes:
 - /director
 - /booking-page
 - /events-public
+- /availability
+- /concierge
 never: []
 related:
 - reach

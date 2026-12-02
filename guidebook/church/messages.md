@@ -46,6 +46,7 @@ verbs:
 - save_email_template
 - cancel_scheduled
 - list_scheduled
+- undo_inbound_decision
 routes:
 - /church-mail
 - /sms

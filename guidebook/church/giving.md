@@ -33,11 +33,27 @@ verbs:
 - match_giving_deposits
 - unmatch_giving_deposits
 - set_giving
+- create_offering
+- update_offering
+- archive_offering
+- list_offerings
+- offering_readiness
+- setup_store
+- create_product
+- update_product
+- list_products
+- generate_payment_link
+- show_revenue
+- growth_report
+- save_growth_record
 routes:
 - /giving
 - /church/giving
 - /payments
 - /grants
+- /offerings
+- /stripe/create-payment-link
+- /stripe/product-link
 never: []
 related:
 - books

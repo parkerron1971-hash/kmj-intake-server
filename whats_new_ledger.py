@@ -321,7 +321,25 @@ def sync(text: Optional[str] = None) -> Dict[str, Any]:
     if added:
         import platform_updates
         platform_updates.forget_cache()
-    return {"ok": True, "read": len(entries), "added": added, "skipped": skipped}
+    out = {"ok": True, "read": len(entries), "added": added, "skipped": skipped}
+    book = guidebook_notes(entries)
+    if book:
+        out["guidebook"] = book
+    return out
+
+
+def guidebook_notes(entries: List[Dict[str, Any]]) -> Dict[str, List[str]]:
+    """An entry's `chapter` is the guidebook chapter it changes (M-15). The sync never holds an entry back
+    for it; it says which name no chapter that exists and which chapters a newer entry has left needing a
+    re-read (the chapter's `checked` date is older). __tests__/test_guidebook.py holds the same rule."""
+    try:
+        import church_guidebook as gb
+        unknown = [f"{uid}: no chapter called {cid!r}" for uid, cid in gb.unknown_chapters(entries)]
+        stale = [f"{cid}: checked {checked}, What's New {day}" for cid, checked, day in gb.stale_chapters(entries)]
+    except Exception as e:  # noqa: BLE001 — the book's notes never stop the sync
+        logger.warning(f"[ledger] guidebook notes skipped: {type(e).__name__}")
+        return {}
+    return {k: v for k, v in (("unknown", unknown), ("stale", stale)) if v}
 
 
 async def sync_tick() -> None:

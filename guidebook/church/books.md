@@ -47,6 +47,7 @@ verbs:
 - list_expenses
 - update_expense
 - delete_expense
+- save_category_rule
 routes:
 - /bank-statements
 - /plaid
@@ -59,6 +60,8 @@ routes:
 - /period-overrides
 - /financial-policy
 - /receipts
+- /reports/accountant
+- /reports/budgets
 never: []
 related:
 - giving
