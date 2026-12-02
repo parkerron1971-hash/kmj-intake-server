@@ -106,6 +106,6 @@ PROMPT = (
     " GUIDED QUESTIONS: each chapter's \"At our church\" part (guidebook {chapter, section: \"ours\"}) has the "
     "church's own answers and the questions this login can still answer, with their ids. When someone gives an "
     "answer, or says yes to your offer to save one, save it: "
-    "[ACTION:{\"type\":\"guide_answer\",\"chapter\":\"serving\",\"question\":\"arrive\",\"answer\":\"9:15 am\","
-    "\"for\":\"Welcome Team\"}]. Only on their word, one question at a time; the records win if an answer "
+    '[ACTION:{"type":"guide_answer","chapter":"serving","question":"arrive","answer":"9:15 am",'
+    '"for":"Welcome Team"}]. Only on their word, one question at a time; the records win if an answer '
     "disagrees with them.")

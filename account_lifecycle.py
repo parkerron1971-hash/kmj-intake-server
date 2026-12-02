@@ -308,6 +308,9 @@ BUSINESS_CHILD_TABLES: List[str] = [
     # moment, and the moments (which may be for one group) before groups and
     # contacts.
     "church_moment_marks", "church_moments",
+    # A church's answers to its guidebook's guided questions (church_guide_answers): an answer may be for one
+    # group, so before groups.
+    "church_guide_answers",
     # Celebrations (celebrations.py): what each member said yes to, and a
     # couple's anniversary — both before contacts.
     "member_celebrations", "member_anniversaries",
@@ -962,6 +965,8 @@ _IMPORT_SKIP = {
     # A leader's moments cite people and groups by id, and who saw or loved
     # one cites the moment; same reason.
     "church_moments", "church_moment_marks",
+    # A church's guided answers cite a group and a person by id; same reason.
+    "church_guide_answers",
     # Celebrations cite people by id; same reason.
     "member_celebrations", "member_anniversaries",
     # The week's email log cites people by id; same reason.
