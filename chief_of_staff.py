@@ -410,6 +410,7 @@ _STREAM_SINK: "contextvars.ContextVar[Any]" = contextvars.ContextVar(
 STATUS_PREFIX = "\x00status:"
 
 _ACTION_PHRASES = {
+    "create_session": "adding it to the calendar",
     "propose_business_from_idea": "laying out the business",
     "propose_module_from_intake": "drafting the proposal",
     "upgrade_module_archetype": "drafting the upgrade",
@@ -13246,6 +13247,32 @@ def _humanize_action_type(atype: str) -> str:
     return (atype or "action").replace("_", " ")
 
 
+def _on_a_call() -> bool:
+    """This turn is a call. Read from the turn's own mark (_TURN_IS_VOICE, set from the surface for the whole
+    turn), never the model's lane alone: the lane is cleared the moment the model call returns, before the reply
+    is put together. Kevin's ninth test call (2026-12-02) heard "Check the actions panel below" twice for that."""
+    return bool(_TURN_IS_VOICE.get()) or turn_context.lane() == "voice"
+
+
+def _failures_said(failed: List[tuple]) -> List[str]:
+    """On a call, what didn't go through, one sentence per kind: "Adding it to the calendar didn't go through,
+    twice: <reason>". A verb's own name is never said ("The create session didn't go through" was, on the ninth
+    call); a verb with no plain words here is "One thing I tried"."""
+    grouped: Dict[tuple, int] = {}
+    for atype, _, reason in failed:
+        key = (_ACTION_PHRASES.get(atype) or "", (reason or "").strip())
+        grouped[key] = grouped.get(key, 0) + 1
+    out: List[str] = []
+    for (phrase, reason), n in grouped.items():
+        if phrase:
+            said = phrase[:1].upper() + phrase[1:] + " didn't go through" + (
+                "" if n == 1 else ", twice" if n == 2 else f", {n} times")
+        else:
+            said = ("One thing I tried" if n == 1 else f"{n} things I tried") + " didn't go through"
+        out.append(f"{said}: {reason}" if reason else f"{said}.")
+    return out
+
+
 def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
     """C.1.3.1c F1a — context-aware honest reply built from action
     results. Used ONLY when the second-pass LLM call returned empty
@@ -13292,9 +13319,12 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
         return success_text or "No action result was returned."
 
     chunks: List[str] = [success_text] if success_text else []
+    on_call = _on_a_call()
 
     # Failures — name + reason for each.
-    if len(failed) == 1:
+    if failed and on_call:
+        chunks.extend(_failures_said(failed))
+    elif len(failed) == 1:
         atype, _, reason = failed[0]
         phrase = _humanize_action_type(atype)
         if reason:
@@ -13386,7 +13416,7 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 if " I need your spoken go-ahead" in h else f"{h} ({n} of them)"
         chunks.append(h)
 
-    if failed and turn_context.lane() != "voice":
+    if failed and not on_call:
         # A screen line. On a call there is no panel below; the reason above is the whole of it.
         chunks.append("Check the actions panel below for full details.")
     return " ".join(chunks)

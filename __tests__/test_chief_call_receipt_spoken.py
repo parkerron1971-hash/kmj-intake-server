@@ -303,3 +303,60 @@ def test_the_judge_is_shown_the_words_sent_and_who_you_is():
 def test_the_text_handler_says_when_it_went_to_the_person_speaking():
     import inspect
     assert '"to_me": bool(to_me)' in inspect.getsource(cos.handle_send_sms)
+
+
+# ─── Kevin's ninth test call, 2026-12-02: "create session ×2" and the panel line, said aloud ─────────────
+# The calendar add failed twice and the text was held. He heard "2 actions didn't go through: create session ×2
+# (…). … Want me to set it? Check the actions panel below for full details." The guard above read the model's
+# lane, and the lane is cleared as soon as the model call returns, before this reply is put together. What a
+# call is, for the whole turn, is the turn's own mark (_TURN_IS_VOICE, set from the surface).
+
+CALENDAR_FAILED = cos._fail("create_session", "insert failed")
+TEXT_HELD = {
+    "type": "schedule_action", "result": "Failed: HELD FOR A SPOKEN YES — ...", "failed": True, "nav": None,
+    "label": cos._ready_to("schedule a text to you for Tuesday, December 8 at 8:00 AM", "Want me to set it?"),
+    "needs_confirmation": True, "hold_what": "schedule a text to you for Tuesday, December 8 at 8:00 AM",
+    "hold_target": "", "hold_plain": True, "hold_ask": cos.SPOKEN_NOT_YET, "hold_question": "Want me to set it?",
+}
+
+
+def _said_on_a_call(taken):
+    assert turn_context.lane() == ""                  # as in production: the lane mark is already cleared
+    token = cos._TURN_IS_VOICE.set(True)
+    try:
+        return cos._deterministic_fallback_reply([dict(t) for t in taken])
+    finally:
+        cos._TURN_IS_VOICE.reset(token)
+
+
+def test_call_nines_turn_is_said_in_plain_words():
+    said = _said_on_a_call([CALENDAR_FAILED, CALENDAR_FAILED, TEXT_HELD])
+    assert said.startswith("Adding it to the calendar didn't go through, twice: ")
+    assert "create session" not in said and "actions didn't go through" not in said
+    assert "actions panel" not in said
+    assert said.endswith("Nothing has run yet. Want me to set it?")
+
+
+def test_one_failure_is_said_once_without_a_count():
+    said = _said_on_a_call([CALENDAR_FAILED, TEXT_HELD])
+    assert said.startswith("Adding it to the calendar didn't go through: ") and "twice" not in said
+    assert "actions panel" not in said
+
+
+def test_a_verb_with_no_plain_words_is_never_named_on_a_call():
+    odd = {"type": "frobnicate_widget", "failed": True, "label": "frobnicate_widget", "result": "Failed: Nothing changed."}
+    said = _said_on_a_call([odd])
+    assert said == "One thing I tried didn't go through: Nothing changed."
+    assert _said_on_a_call([odd, odd]) == "2 things I tried didn't go through: Nothing changed."
+
+
+def test_a_call_marked_only_by_the_turn_still_hears_the_reason():
+    said = _said_on_a_call(FAILED)
+    assert "isn't on Welcome" in said and "actions panel" not in said and "ask to serve" not in said
+
+
+def test_a_screen_keeps_its_words_and_the_panel_line():
+    assert not cos._TURN_IS_VOICE.get()
+    said = cos._deterministic_fallback_reply([dict(CALENDAR_FAILED), dict(CALENDAR_FAILED), dict(TEXT_HELD)])
+    assert said.startswith("2 actions didn't go through: create session ×2 (")
+    assert said.endswith("Want me to set it? Check the actions panel below for full details.")
