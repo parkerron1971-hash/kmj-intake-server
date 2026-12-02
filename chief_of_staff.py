@@ -5246,6 +5246,10 @@ async def handle_draft_and_send(client, biz, action) -> Dict:
     }
 
 
+SESSION_NEEDS_A_PERSON = ("a calendar session is always with one person, and none was named, so nothing was added. "
+                          "A meeting of your own goes on the calendar as a task on its day.")
+
+
 async def handle_create_session(client, biz, action) -> Dict:
     contact_id = action.get("contact_id")
     contact_name = action.get("contact_name")
@@ -5267,6 +5271,16 @@ async def handle_create_session(client, biz, action) -> Dict:
         elif isinstance(rows, list) and len(rows) > 1:
             options = ", ".join(r.get("name", "") for r in rows[:5])
             return _fail("create_session", f"Multiple contacts match '{contact_name}': {options}. Specify contact_id.")
+
+    if not contact:
+        # A SESSION IS WITH ONE PERSON: the database won't keep one without (sessions.contact_id is required).
+        # Kevin's ninth test call (2026-12-02): "put it on my calendar", for his own staff meeting, was written as
+        # a session with nobody three times; each failed at the database as "insert failed" and was said to him
+        # as "try again in a moment". Nothing is written; the words say why, and where his own meeting goes.
+        if contact_name:
+            return _fail("create_session", f"nobody named “{str(contact_name).strip()[:80]}” is in your contacts, "
+                                           "so nothing was added to the calendar.")
+        return _fail("create_session", SESSION_NEEDS_A_PERSON)
 
     title = action.get("title") or "New session"
     scheduled_for = action.get("scheduled_for") or action.get("date")
