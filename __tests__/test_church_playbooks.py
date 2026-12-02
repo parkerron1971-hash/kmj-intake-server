@@ -168,3 +168,87 @@ def test_no_church_s_own_words_in_the_tables():
         assert word not in text
     assert not re.search(r"[\w.]+@[\w.]+", text)
 
+
+
+# ─── "Teach me my role": five parts, one a turn, offered once ─────────
+
+def _della_signs_in(chief):
+    db = chief["db"]
+    w = db.who[GRACE]
+    chief["who"]["uid"] = "2a000000-0000-4000-8000-0000000000d1"
+    db.t["business_users"].append({
+        "business_id": GRACE, "user_id": chief["who"]["uid"], "role": "member", "status": "active",
+        "contact_id": w["della"], "invited_email": "della@gracebaptist.org", "name": "Della Hart", "areas": [],
+        "lane": None})
+    return w["della"]
+
+
+def test_teach_me_my_role_is_five_parts_each_naming_the_next(chief):
+    _della_signs_in(chief)
+    parts = [ask(me=True, step=n)["result"] for n in range(1, 6)]
+    for n, text in enumerate(parts, 1):
+        assert text.startswith(f"TEACH ME MY ROLE, part {n} of 5")
+        if n < 5:
+            assert f"step: {n + 1}" in text and "Ask if they're ready" in text
+    assert "Welcome Team" in parts[0] and "They answer to:" in parts[0]
+    assert "Sun:" in parts[1]
+    assert "Who serves when" in parts[2] and "navigate" in parts[2]
+    assert "wait for their yes" in parts[3]
+    assert "Who to go to:" in parts[4] and "Not theirs:" in parts[4] and "last part" in parts[4]
+    assert ask(me=True, step=1)["label"] == "Playbook: teach me my role, part 1"
+
+
+def test_a_step_is_only_for_the_askers_own_role(chief):
+    assert "TEACH ME MY ROLE" not in ask(person="Sharon Wells", step=2)["result"]
+    assert "TEACH ME MY ROLE" not in ask(me=True, step=9)["result"]            # out of range: the whole playbook
+
+
+def _lead_since(chief, cid, when):
+    for m in chief["db"].t["group_members"]:
+        if m["contact_id"] == cid and m["role"] == "leader":
+            m["created_at"] = when
+
+
+def test_offered_once_on_the_first_chat_after_a_role_is_given(chief, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import church_skills
+    cid = _della_signs_in(chief)
+    now = datetime.now(timezone.utc)
+    _lead_since(chief, cid, (now - timedelta(days=2)).isoformat())
+    cww._STARTS.clear()
+    saved = {"rows": []}
+    monkeypatch.setattr(church_skills, "_saved_turns", lambda b, u, n: saved["rows"])
+    biz = church(chief["db"], GRACE)
+    pic = ww.picture(biz)
+    assert cww.teach_offer(biz, chief["who"]["uid"], pic)                       # never chatted since
+    assert "NEW IN A ROLE" in cww.turn_line(biz, chief["who"]["uid"])
+    saved["rows"] = [{"ended_at": (now - timedelta(days=3)).isoformat()}]
+    assert cww.teach_offer(biz, chief["who"]["uid"], pic)                       # last chat was before the role
+    saved["rows"] = [{"ended_at": (now - timedelta(hours=1)).isoformat()}]
+    assert not cww.teach_offer(biz, chief["who"]["uid"], pic)                   # offered on that chat already
+    assert "NEW IN A ROLE" not in cww.turn_line(biz, chief["who"]["uid"])
+    saved["rows"] = None
+    assert not cww.teach_offer(biz, chief["who"]["uid"], pic)                   # can't read the turns: no offer
+
+
+def test_an_old_role_or_no_role_is_never_offered(chief, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import church_skills
+    cid = _della_signs_in(chief)
+    monkeypatch.setattr(church_skills, "_saved_turns", lambda b, u, n: [])
+    biz = church(chief["db"], GRACE)
+    _lead_since(chief, cid, (datetime.now(timezone.utc) - timedelta(days=60)).isoformat())
+    cww._STARTS.clear()
+    assert not cww.teach_offer(biz, chief["who"]["uid"], ww.picture(biz))
+    chief["who"]["uid"] = "2a000000-0000-4000-8000-0000000000ff"              # a login with no person
+    assert not cww.teach_offer(biz, chief["who"]["uid"], ww.picture(biz))
+    monkeypatch.setenv("CHIEF_ROLE_PLAYBOOKS", "off")
+    assert "NEW IN A ROLE" not in cww.turn_line(biz, church(chief["db"], GRACE)["owner_id"])
+
+
+def test_the_skill_carries_the_steps_and_names_only_whos_who():
+    import church_skills as cs
+    s = next(s for s in cs.skills() if s["name"] == "teach-me-my-role")
+    assert s["actions"] == ["whos_who"] and s["needs"] == ["role_playbooks"]
+    assert [x["name"] for x in cs.matching("can you teach me my role?")][:1] == ["teach-me-my-role"]
+    assert "step: 1" in s["body"] and "One part a turn" in s["body"]
