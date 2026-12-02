@@ -41,7 +41,7 @@ KEEPER_WORKS = {"areas": ["office", "giving_money"], "role": "manager", "lane": 
                 "money": {"level": "work", "can_work": True}}
 KEEPER_SEES = {"areas": ["office", "giving_money"], "role": "manager", "lane": "office",
                "money": {"level": "see", "can_work": False}}
-ALL_ON = {"giving_services": True, "giving_deposits": True, "serving_spots": True}
+ALL_ON = {"giving_services": True, "giving_deposits": True, "serving_spots": True, "role_playbooks": True}
 
 
 def turn(biz=CHURCH, on=True, ready=None):
@@ -63,7 +63,7 @@ def steps(message, scope=None, t=None):
 
 def test_the_starting_skills_parse_and_name_only_chiefs_own_actions():
     assert [s["name"] for s in cs.skills()] == ["fill-a-serving-spot", "giving-bank-match", "sunday-giving-count",
-                                                "year-end-giving-statements"]
+                                                "teach-me-my-role", "year-end-giving-statements"]
     for s in cs.skills():
         assert s["use_when"] and s["triggers"] and s["actions"]
         for v in s["actions"]:
@@ -140,6 +140,9 @@ def test_a_login_without_the_key_to_the_job_is_handed_nothing():
     for s in cs.skills():
         if s["name"] == "fill-a-serving-spot":
             continue        # who schedules a team is the serving page's, by duties, never a lane: below
+        if s["name"] == "teach-me-my-role":
+            assert cs.allowed(s, CARE, ALL_ON)      # anyone may learn their own role: whos_who walls the rest
+            continue
         assert not cs.allowed(s, CARE, ALL_ON), s["name"]
     assert steps("record Sunday's offering", CARE) == "" and steps("run the giving statements", CARE) == ""
 
@@ -178,8 +181,12 @@ def test_features_on_reads_each_feature_and_cant_tell_is_off(monkeypatch):
     monkeypatch.setattr(giving_deposits, "switched_on", lambda bid: (_ for _ in ()).throw(RuntimeError("down")))
     import chief_serving_spots
     monkeypatch.setattr(chief_serving_spots, "turn_ready", lambda bid: True)
-    assert cs.features_on(CHURCH) == {"giving_services": True, "giving_deposits": False, "serving_spots": True}
-    assert cs.features_on(None) == {"giving_services": False, "giving_deposits": False, "serving_spots": False}
+    import chief_whos_who
+    monkeypatch.setattr(chief_whos_who, "playbooks_open", lambda bid: True)
+    assert cs.features_on(CHURCH) == {"giving_services": True, "giving_deposits": False, "serving_spots": True,
+                                      "role_playbooks": True}
+    assert cs.features_on(None) == {"giving_services": False, "giving_deposits": False, "serving_spots": False,
+                                    "role_playbooks": False}
 
 
 def test_the_lookup_by_name_has_the_same_gate():

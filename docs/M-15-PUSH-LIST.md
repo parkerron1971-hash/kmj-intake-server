@@ -15,7 +15,11 @@ rollback beside it. Nothing here needs a migration unless it says so.
 3. Ask "teach me my role" and "what does a greeter do?": a playbook in six parts (in short, yours, your
    week, where it's done and what Chief can do, who you answer to, not yours), from one `whos_who` read
    with `playbook: true`. Chief should only offer what it can do at that church.
-4. Ask about something nobody leads ("who handles parking?"): Chief should say nobody is recorded and
+4. Give a test login a group to lead, then sign in as them: Chief should offer once to teach the role, and
+   "yes" walks five parts, one a turn, each asking before the next. The next chat shouldn't offer again.
+   (The written steps also need `CHIEF_CHURCH_SKILLS`, already `owner` in production; the five parts work
+   without them.)
+5. Ask about something nobody leads ("who handles parking?"): Chief should say nobody is recorded and
    who can name someone, never a guessed name.
 
 ## The push, in order
@@ -29,7 +33,7 @@ rollback beside it. Nothing here needs a migration unless it says so.
 | 5 | `CHIEF_SERVING_SPOTS` | owner | `on` | Chief asks people to serve and fills spots (after the M-7 team-leader scope fix) | `owner` |
 | 6 | `CHURCH_SCHEDULE` | owner | `on` | who is away, time-off asks, the volunteers' week (its migration must be applied first: check docs/MIGRATIONS.md) | `owner` |
 | 7 | `CHIEF_FLOW` | owner | `on` | Chief's natural flow on calls (M-9) | `owner` |
-| 8 | `CHIEF_ROLE_PLAYBOOKS` | owner | `on` | each role's playbook through `whos_who {…, playbook: true}`; needs #1 on | `owner` |
+| 8 | `CHIEF_ROLE_PLAYBOOKS` | owner | `on` | each role's playbook through `whos_who {…, playbook: true}`, and "teach me my role" (five parts, `step: 1-5`, offered once on someone's first chat after a role is given); needs #1 on | `owner` |
 
 Later entries in this list (playbooks, teach me my role, the guided setup) add their own switch as they
 merge. After a push, the What's New entries that wait on these switches reach every church by themselves.

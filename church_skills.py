@@ -74,7 +74,13 @@ def _serving_spots(bid: Any) -> bool:
     return bool(chief_serving_spots.turn_ready(bid))
 
 
-NEEDS = {"giving_services": _giving_services, "giving_deposits": _giving_deposits, "serving_spots": _serving_spots}
+def _role_playbooks(bid: Any) -> bool:
+    import chief_whos_who
+    return bool(chief_whos_who.playbooks_open(bid))
+
+
+NEEDS = {"giving_services": _giving_services, "giving_deposits": _giving_deposits, "serving_spots": _serving_spots,
+         "role_playbooks": _role_playbooks}
 
 # This turn's church and login lane, for the action_guide lookup (set in chief_chat).
 _TURN: contextvars.ContextVar[Optional[Tuple[Dict[str, Any], Any]]] = contextvars.ContextVar(
