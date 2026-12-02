@@ -4,7 +4,7 @@ date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin, through KAI, after a church''s brand was approved and its campaign never sent: "open the small logging PR now (each sweep run logs what it checked and why it stopped, with no phone numbers or secrets), and fix the reason it silently skips that church if you can find it. DON''T submit the campaign by hand yet."'
 status: "#2222 merged and live 10:47 UTC; the cause it showed is fixed in the follow-up PR (merge on green, Kevin's yes on the campaign given)"
-prs: [kmj-intake-server #2222, kmj-intake-server (the campaign form fix)]
+prs: [kmj-intake-server#2222, kmj-intake-server#2226]
 migrations: []
 left_undone:
   - "After the fix deploys: the first sweep (15 minutes after the worker starts) should say 'brand approved: the campaign was sent to Twilio'. Then the carriers' review, a few days to 2-3 weeks."
