@@ -47,6 +47,9 @@ routes:
 - /module-check
 - /rules
 - /entities
+- /strategy
+- /foundation
+- /business-track
 never: []
 related:
 - office-team

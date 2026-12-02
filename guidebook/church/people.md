@@ -23,6 +23,7 @@ verbs:
 - contact_deep_dive
 - mark_real_person
 - log_activity
+- update_contact_health
 routes:
 - /church/roll
 - /church/families

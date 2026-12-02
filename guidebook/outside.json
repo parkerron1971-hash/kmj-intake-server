@@ -1,0 +1,38 @@
+{
+  "_why": "Chief abilities and route groups that belong in no church chapter, each with a reason a reviewer can read. __tests__/test_guidebook.py holds every church ability (chief_areas.VERBS) and every route in chief_impact.json to a chapter or a line here. Seeded 2026-12-02; it only shrinks: a new ability or route goes in its chapter, and a line moves into a chapter the day a church page hosts it.",
+  "verbs": {
+    "guidebook": "the lookup that reads the book itself",
+    "get_weather": "a display block in Chief's answer, not something a church page does",
+    "note_gap": "Chief's own note of something it couldn't do, for the platform's list",
+    "notify_practitioner": "Chief's own nudge to the owner, not a church page",
+    "show_plan": "puts a plan on screen inside Chief's answer, not a church page",
+    "show_readout": "puts several blocks on screen inside Chief's answer, not a church page",
+    "recall_business_knowledge": "Chief reading its own notes about the account, not a church page",
+    "bill_time_to_retainer": "a practitioner's billable time; no church page has it",
+    "log_time": "a practitioner's billable time; no church page has it",
+    "unbilled_time": "a practitioner's billable time; no church page has it",
+    "write_off_time": "a practitioner's billable time; no church page has it",
+    "check_balance": "a client's prepaid balance with a practitioner; no church page has it",
+    "consume_balance": "a client's prepaid balance with a practitioner; no church page has it",
+    "grant_balance": "a client's prepaid balance with a practitioner; no church page has it",
+    "create_session": "a practitioner's client session; no church page has it",
+    "update_session": "a practitioner's client session; no church page has it",
+    "draft_contract": "a practitioner's engagement letter for a client; no church page has it"
+  },
+  "routes": {
+    "/access": "creating an account, at sign-up, before any church menu exists",
+    "/agentcard": "Chief's spending wallet, set up by the platform; no church page has it",
+    "/lane": "Chief's spending wallet, set up by the platform; no church page has it",
+    "/link": "Chief's spending wallet, set up by the platform; no church page has it",
+    "/balances": "a client's prepaid balance with a practitioner; no church page has it",
+    "/brain": "a business's written rules for Chief, on the practitioner side; no church page has it",
+    "/sourcing": "finding suppliers and peers for a business; no church page has it",
+    "/enrichment": "filling in a business's records from outside sources; no church page has it",
+    "/conflicts": "a practitioner's conflict-of-interest check; no church page has it",
+    "/practitioner-profile": "a practitioner's public profile; no church page has it",
+    "/offers": "a business's offers and refer-a-friend links; no church page has it",
+    "/workflows": "confirming a step of Chief's own running workflow, inside Chief's answer",
+    "/reports/customer-statement": "a business's statement to a customer; a church's giving statements are Giving's own",
+    "/reports/superbill": "a practitioner's insurance superbill; no church page has it"
+  }
+}

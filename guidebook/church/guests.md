@@ -24,6 +24,7 @@ verbs:
 - create_client_form
 - update_client_form
 - list_client_forms
+- draft_nurture
 routes:
 - /church/follow-ups
 - /new-here

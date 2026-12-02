@@ -39,10 +39,12 @@ verbs:
 - create_project
 - update_project
 - list_projects
+- send_report
 routes:
 - /church/handovers
 - /church/leaders-note
 - /church/monthly-report
+- /growth-objectives
 never: []
 related:
 - your-week

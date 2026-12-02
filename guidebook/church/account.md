@@ -30,6 +30,8 @@ routes:
 - /workspace
 - /consent
 - /billing
+- /business-learning
+- /square
 never:
 - /account
 - /billing

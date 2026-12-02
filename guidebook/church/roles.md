@@ -45,6 +45,7 @@ verbs:
 - everyone_who_leads
 - people_under
 - assignments_of
+- suggest_work_change
 routes:
 - /church/areas
 - /church/roles

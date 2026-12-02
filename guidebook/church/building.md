@@ -24,6 +24,11 @@ verbs:
 - send_invoice
 - mark_invoice_paid
 - void_invoice
+- archive_invoice
+- delete_invoice
+- restore_invoice
+- cancel_recurring_invoice
+- set_reorder_plan
 routes:
 - /church/spaces
 - /church/keys

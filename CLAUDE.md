@@ -130,6 +130,22 @@ week, and Chief had no verb for either.
 - Chief reads the What's New list every turn (`chief_whats_new.py`), so a
   user-facing change also needs its What's New entry.
 
+## Guidebook (every PR, Claude Code and Codex)
+
+Kevin, 2026-12-02: the Help Center is the guidebook, one book for people and
+for Chief (`guidebook/church/*.md`, 26 chapters; `church_guidebook.py`).
+
+- **A user-facing PR updates its chapter in the same PR** (a page, a how-to,
+  a verb, a route prefix) and says so on its own line, beside Chief impact:
+  `Guidebook: <chapter> (<what changed>) | not needed because <reason>`.
+  Move the chapter's `checked:` date when you re-read it.
+- **CI holds it** (`__tests__/test_guidebook.py`): every church ability
+  (`chief_areas.VERBS`) and every route in `chief_impact.json` is in a
+  chapter, or in `guidebook/outside.json` with a reason (that list only
+  shrinks). A What's New entry names its chapter (`chapter: 'serving'`); the
+  What's New sync reports a name that matches no chapter, and a chapter
+  older than the newest entry pointing at it.
+
 ## Local test load (every session, Claude Code and Codex)
 
 Kevin's PC runs several sessions at once and is short on memory; CI is
