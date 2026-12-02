@@ -1,0 +1,40 @@
+# M-15: turning Chief's people and roles on for every church
+
+Kevin, 2026-12-01: build it switched on at Love City for his testing; "turn on for every church" happens
+when he tests it and says **push for everyone**, not on a schedule. This is the list for that day. Each
+switch is a Railway variable, set on **both services** (the web service and the worker), and each has its
+rollback beside it. Nothing here needs a migration unless it says so.
+
+## What Kevin tests at Love City first
+
+1. Ask Chief, typed and on a call: "who leads the greeters?", "what does [an admin] do?", "what am I
+   responsible for?", "who do I go to about the van?", "who's over the youth?". Each should come from
+   one `whos_who` read (the activity line says "reading who does what"), with no "couldn't confirm".
+2. Signed in as an office Manager and as a Member-seat leader, ask the same: the Member seat should see
+   who leads what, never another person's office duties.
+3. Ask about something nobody leads ("who handles parking?"): Chief should say nobody is recorded and
+   who can name someone, never a guessed name.
+
+## The push, in order
+
+| # | Variable | Now (default) | Push | What it turns on for every church | Rollback |
+|---|---|---|---|---|---|
+| 1 | `CHIEF_WHOS_WHO` | owner | `on` | the one who's-who lookup and its short directory in the turn | `owner` |
+| 2 | `CHURCH_ASSIGNMENTS` | owner | `on` | job descriptions, whose job, someone's job, people under someone (and THE OFFICE's job lines) | `owner` |
+| 3 | `CHIEF_GROUP_LEADS` | owner | `on` | Chief names group leads and co-leaders (the page is already on everywhere) | `owner` |
+| 4 | `CHIEF_SUNDAY_HUB` | owner | `on` | This Sunday and who does what on Sunday, through Chief (the hub page is on) | `owner` |
+| 5 | `CHIEF_SERVING_SPOTS` | owner | `on` | Chief asks people to serve and fills spots (after the M-7 team-leader scope fix) | `owner` |
+| 6 | `CHURCH_SCHEDULE` | owner | `on` | who is away, time-off asks, the volunteers' week (needs its migration, applied) | `owner` |
+| 7 | `CHIEF_FLOW` | owner | `on` | Chief's natural flow on calls (M-9) | `owner` |
+
+Later entries in this list (playbooks, teach me my role, the guided setup) add their own switch as they
+merge. After a push, the What's New entries that wait on these switches reach every church by themselves.
+
+## Before the push
+
+- **Every switch is set the same on both services.** A switch on in one service and not the other
+  gives different answers on different turns.
+- **The answer check follows each switch already.** Every verb above carries `open_here`, so Chief never
+  claims an ability that's off. `chief_serving_spots` gains it in M-15's loose-ends PR.
+- **Watch for a week:** the `[whos_who] not recorded` lines in the logs (things nobody is named for)
+  and the answer check's held replies on people questions. Re-count them a week after the push.
