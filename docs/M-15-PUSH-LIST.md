@@ -64,6 +64,8 @@ Each guidebook PR adds its switch here. All are `owner` (Love City) until Kevin 
 | `CHIEF_GUIDEBOOK` | owner | `on` | the guidebook's table of contents in Chief's instructions and the `guidebook` lookup (a chapter or one section, walled like the screens) | `owner` |
 | `CHURCH_GUIDE_ANSWERS` | owner | `on` | each chapter's guided questions and the church's answers in At our church, saved by the pastor, the office or a team's leader, and Chief's `guide_answer` (APPLY-2026-12-02-church-guide-answers.sql must be applied first); needs `CHIEF_GUIDEBOOK` on | `owner` |
 
+The Help Center reading the guidebook (PR 4) rides `CHIEF_GUIDEBOOK`: one book, one switch. Off, `GET /church/guidebook` says `{"on": false}` and the app keeps today's Help Center.
+
 What Kevin tests at Love City:
 
 1. Ask "how do I offer a spot to the whole team?", "what can you do in Giving?" and "what's the Live room
@@ -72,3 +74,4 @@ What Kevin tests at Love City:
 2. Signed in as a kids-area login, ask "how do giving statements work?": Chief should say that isn't
    part of their areas and that the pastor or an Admin handles it, without describing the page.
 3. After the answers' SQL is applied, as a team leader: say yes to Chief's offer after "teach me my role", answer two of your team's questions, then ask "what time do greeters arrive?": Chief should say your answer and whose it is. A Member seat that leads no team should get no questions.
+4. Open Help as yourself and as a team leader (once the Help Center screens ship): the leader's front page leaves out Giving and the books, "Start here" lists their chapters, their team's questions and "Teach me my role", and Serving's "What Chief can do here" is in plain words.

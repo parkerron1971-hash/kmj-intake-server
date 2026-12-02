@@ -131,8 +131,9 @@ def login(business: Dict[str, Any], uid: str) -> Dict[str, Any]:
 
 
 def targets(business_id: str, me: Dict[str, Any], ch: Dict[str, Any], q: Dict[str, Any],
-            groups: Optional[Tuple[Dict[str, str], set]] = None) -> List[Dict[str, str]]:
-    """What this login may answer one question for: [{id, name}], where id "" is the whole church. Empty: none."""
+            groups: Optional[Tuple[Dict[str, str], set]] = None, led: Optional[set] = None) -> List[Dict[str, str]]:
+    """What this login may answer one question for: [{id, name}], where id "" is the whole church. Empty: none.
+    `groups` and `led` (the groups this login leads) when already read, for many questions at once."""
     import church_guidebook as gb
     seat = me.get("seat")
     if seat in ALL_SEATS:
@@ -146,7 +147,9 @@ def targets(business_id: str, me: Dict[str, Any], ch: Dict[str, Any], q: Dict[st
     if q["for"] == "church":
         return [{"id": "", "name": "the whole church"}] if whole else []
     names, teams = groups or _groups(business_id)
-    pool = set(names) if whole else _led(business_id, str(me.get("contact_id") or "")) & set(names)
+    if not whole and led is None:
+        led = _led(business_id, str(me.get("contact_id") or ""))
+    pool = set(names) if whole else (led or set()) & set(names)
     want = (lambda g: g in teams) if q["for"] == "team" else (lambda g: g not in teams)  # noqa: E731
     return [{"id": g, "name": names[g]} for g in sorted(pool, key=lambda g: names[g].lower()) if want(g)]
 
