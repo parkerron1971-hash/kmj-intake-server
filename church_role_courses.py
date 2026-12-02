@@ -449,6 +449,8 @@ def sweep(now: Optional[datetime] = None) -> Dict[str, Any]:
         sigs = given(now - timedelta(days=RECENT_DAYS))
         if sigs is None:
             return {**out, "ok": False}
+        import sample_church
+        sigs = sample_church.drop_samples(sigs)       # a sample church is never written to
         by: Dict[str, List[Dict[str, Any]]] = {}
         for s in sigs:
             by.setdefault(s["business_id"], []).append(s)
