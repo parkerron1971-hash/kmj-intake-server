@@ -200,6 +200,7 @@
   "POST /access/referrals/redeem": "redeeming a referral is the person's own sign-up step",
   "POST /billing/care/accept": "taking the care month is the owner's own decision on the Billing page, with the words in front of them; Chief says where it is",
   "POST /billing/care/tell": "telling Solutionist's team what's happening is the owner's own words on the Billing page, never Chief's",
+  "POST /intake/private-care/{business_id}/{request_id}/reply": "a note to someone who asked for prayer is sent from Prayer & care, behind the pastor's own password (the care lock), which Chief never holds; Chief reads no private care and says where Respond is",
   "POST /platform/billing/care/grant": "Solutionist's own support team granting a care month in Mission Control, not a practitioner's work in their business",
   "POST /link/wallet/{business_id}/complete": "a wallet's passkey approval only the owner can give (Link's own page)",
   "POST /lane/wallet/{business_id}/verify": "a wallet's passkey approval only the owner can give",

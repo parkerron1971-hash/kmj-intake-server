@@ -990,6 +990,16 @@ class CareRequestPatch(BaseModel):
     assigned_to: Optional[str] = None
     # A member of the prayer team (contact id), for a shared prayer.
     leader_contact_id: Optional[str] = None
+    # The prayer was answered (care_respond): true marks it and finishes
+    # the request; false takes the mark off.
+    answered: Optional[bool] = None
+
+
+class CareReplyIn(BaseModel):
+    # One of care_respond.NOTES: prayed | praying | answered.
+    kind: str
+    # A line of the sender's own, under the note. Optional.
+    line: Optional[str] = None
 
 
 class CareNoteIn(BaseModel):
@@ -1010,8 +1020,35 @@ def private_care_update(business_id: str, request_id: str, body: CareRequestPatc
         extra["assigned_to"] = body.assigned_to
     if "leader_contact_id" in body.model_fields_set:
         extra["leader_contact_id"] = body.leader_contact_id
-    return private_care.update_request(business_id, request_id, status=body.status,
-                                       prayed=body.prayed, caller=caller, **extra)
+    if body.answered is True:
+        import care_respond
+        return care_respond.mark_answered(business_id, request_id, True, caller)
+    out = private_care.update_request(business_id, request_id, status=body.status,
+                                      prayed=body.prayed, caller=caller, **extra)
+    if body.answered is False:
+        # "Open it again" takes an answer off too. Before the columns are
+        # there there's no answer to take off.
+        import care_respond
+        try:
+            got = care_respond.mark_answered(business_id, request_id, False, caller)
+            out.setdefault("request", {}).update(answered_at=None, answered_by=None,
+                                                 answered_by_name=got["request"].get("answered_by_name", ""))
+        except HTTPException as e:
+            if e.status_code != 503:
+                raise
+    return out
+
+
+# Answer a prayer request: email the person one of three kind notes from
+# the church (care_respond). Whoever may act on the request may send one.
+@router.post("/intake/private-care/{business_id}/{request_id}/reply")
+async def private_care_reply(business_id: str, request_id: str, body: CareReplyIn, request: Request,
+                             user: AuthedUser = Depends(require_user)):
+    import care_respond
+    import private_care
+    caller = await asyncio.to_thread(private_care.care_access, business_id, user)
+    await asyncio.to_thread(private_care.require_open, request, business_id, user)
+    return await care_respond.send_note(business_id, request_id, body.kind, body.line, caller)
 
 
 @router.post("/intake/private-care/{business_id}/{request_id}/notes")
