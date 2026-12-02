@@ -359,7 +359,7 @@ def with_ministry_ops(catalog: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str,
 
 
 def _hub_lists_ministry_ops() -> bool:
-    return (os.environ.get("SUNDAY_HUB") or "off").strip().lower() in ("owner", "on")
+    return (os.environ.get("SUNDAY_HUB") or "on").strip().lower() in ("owner", "on")
 
 
 if _hub_lists_ministry_ops():

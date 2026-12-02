@@ -54,8 +54,9 @@ WHO
   (church_move_setup.py).
 
 SWITCH
-  CHURCH_MOVE_IN = off | owner | on. Unset is "owner": the platform's own
-  church only. Tables: supabase/APPLY-2026-11-11-church-move-in.sql;
+  CHURCH_MOVE_IN = off | owner | on. Unset is "on": every church (the code
+  default since 2026-12-01; Railway had it on). "owner" is the platform's
+  own church only. Tables: supabase/APPLY-2026-11-11-church-move-in.sql;
   until they are there the room says it is closed.
 """
 from __future__ import annotations
@@ -290,7 +291,7 @@ MOVED_IN = "_moved_in"
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

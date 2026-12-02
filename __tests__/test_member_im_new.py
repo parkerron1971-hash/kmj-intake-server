@@ -506,8 +506,8 @@ def test_the_redesigns_switch(fake, monkeypatch):
     assert c.get(imn.PATH, follow_redirects=False).headers["location"] == "/my"
     assert _post(c, FORM).headers["location"] == "/my"
     assert not fake.writes
-    # preview (the default): only the platform owner, at their own church.
-    monkeypatch.delenv("MEMBER_LUMEN")
+    # preview: only the platform owner, at their own church.
+    monkeypatch.setenv("MEMBER_LUMEN", "preview")
     assert member_lumen.mode() == "preview"
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", OWNER_EMAIL)
     monkeypatch.setattr(ma, "platform_church", lambda b: True)

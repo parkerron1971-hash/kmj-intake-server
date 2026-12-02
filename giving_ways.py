@@ -39,7 +39,8 @@ Card or bank, never pay-later
   worked out for the way the giver chose.
 
 Switched by GIVING_SERVICES, the same switch as the service counts
-(off / owner / on; owner = the platform church).
+(off / owner / on; owner = the platform church; unset is on, every
+church, since 2026-12-01).
 """
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ SWITCH = "GIVING_SERVICES"
 
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

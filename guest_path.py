@@ -12,9 +12,10 @@ is unique to them", then "build".
 This is the small shared core the path's pieces read, so they agree on
 four things:
 
-  THE SWITCH   GUEST_PATH = off | owner | on. Unset is "owner": only the
-               platform's own church (member_asks.platform_church), the way
-               NEW_HERE started. "off" is the rollback: every door, every
+  THE SWITCH   GUEST_PATH = off | owner | on. Unset is "on": every church
+               (Kevin 2026-11-22, "turn on for every church"; the code
+               default since 2026-12-01). "owner" is the platform's own
+               church only. "off" is the rollback: every door, every
                hand-off and every text behaves exactly as it did before.
   THE DOORS    where a guest was first met (DOORS). New here kept only the
                guests who texted its word; the path keeps every door's.
@@ -67,7 +68,7 @@ GUEST_FORM_KINDS = ("connect", "visit")
 
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

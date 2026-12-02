@@ -170,8 +170,11 @@ def test_the_switch_opens_it_to_the_owner_first(api, monkeypatch):
 def test_the_sunday_tools_switch_opens_to_the_owner_first(api, monkeypatch):
     db, as_ = api
     monkeypatch.setenv("WORSHIP_SONGS", "on")
-    monkeypatch.delenv("CHURCHSAVVY_SUNDAY_TOOLS", raising=False)
     tools = lambda who: as_(who).get(f"/worship/status?business_id={BIZ}").json()["sunday_tools"]
+    # Unset is on for everyone (2026-12-01; Railway had it on).
+    monkeypatch.delenv("CHURCHSAVVY_SUNDAY_TOOLS", raising=False)
+    assert tools("owner") is True and tools("manager") is True
+    monkeypatch.setenv("CHURCHSAVVY_SUNDAY_TOOLS", "owner")
     assert tools("owner") is True and tools("manager") is False
     monkeypatch.setenv("CHURCHSAVVY_SUNDAY_TOOLS", "on")
     assert tools("owner") is True and tools("manager") is True and tools("member") is True

@@ -408,8 +408,14 @@ def test_a_sunday_is_the_churchs_own_average_else_6_gb(db):
 
 # ─── 3 and 4. The switch and the page ────────────────────────────────
 
-def test_switched_off_the_page_is_off_and_delete_is_404(db, r2, monkeypatch):
+def test_unset_is_on(monkeypatch):
+    # On for every church by default since 2026-12-01 (Railway had it on).
     monkeypatch.delenv("CHURCH_STORAGE", raising=False)
+    assert cs.mode() == "on"
+
+
+def test_switched_off_the_page_is_off_and_delete_is_404(db, r2, monkeypatch):
+    monkeypatch.setenv("CHURCH_STORAGE", "off")
     s = db.session(1)
     r2.add(BIZ, s["id"])
     c = _app()
@@ -673,7 +679,7 @@ def _end(db, n=2, size=pct(20)):
 
 
 def test_switched_off_a_recording_end_does_nothing(db, r2, monkeypatch):
-    monkeypatch.delenv("CHURCH_STORAGE", raising=False)
+    monkeypatch.setenv("CHURCH_STORAGE", "off")
     _fill(db)
     s = _end(db)
     assert cs.recording_ended(BIZ, s["id"], now=T0) is None
