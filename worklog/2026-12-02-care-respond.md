@@ -9,7 +9,7 @@ migrations: [supabase/APPLY-2026-12-02-care-respond.sql (NOT applied at writing)
 left_undone:
   - "Apply supabase/APPLY-2026-12-02-care-respond.sql after this merges. Until then the app doesn't offer Send a note or Mark answered (responds=false), and the routes answer 503"
   - "Text instead of email: a person who left only a phone gets a plain reason (call or text them yourself). Texting from the church's number waits on the church's own texting registration"
-  - "Chief has no action for any of this ('respond to Maria's prayer request'): Chief reads no private care today. A chief-desk job: an action that calls care_respond.send_note / mark_answered behind care_access"
+  - "Chief has no action for any of this ('respond to Maria's prayer request'): Chief reads no private care today and never holds the care lock's password. The new reply route is under not_for_chief in chief_impact.json with that reason. If Kevin wants Chief to do it: a chief-desk job, an action that calls care_respond.send_note / mark_answered behind care_access and a fresh care proof"
 decisions:
   - "Recorded on the request (six nullable columns), read in a read of their own (care_respond.attach), so the list's select chain and its fallbacks don't change and the inbox loads the same before the SQL"
   - "Three notes only, in the church's voice: We prayed for you today / We're still praying for you / We're rejoicing with you, plus an optional line of the sender's own (500 chars, escaped). None repeats the request. Signed with the sender's name for the church"
