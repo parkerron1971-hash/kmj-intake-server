@@ -142,7 +142,7 @@ def test_owner_mode_is_the_platform_owners_own_churches(db, monkeypatch):
     monkeypatch.setattr("member_asks.platform_church", lambda b: str(b) == BIZ)
     assert sdn.from_plan(BIZ, SUNDAY)["title"] == "No Condemnation" and sdn.from_plan(OTHER, SUNDAY) == {}
     monkeypatch.delenv("SERMON_PICTURES")
-    assert sdn.mode() == "owner"
+    assert sdn.mode() == "on"                # every church since 2026-12-01
 
 
 # ─── onto the draft ──────────────────────────────────────────────────

@@ -201,7 +201,7 @@ def test_owner_mode_is_the_platform_owners_own_churches(api, monkeypatch):
     monkeypatch.setattr("member_asks.platform_church", lambda business_id: str(business_id) == BIZ)
     assert as_("owner").get(f"/sermons/{BIZ}/pictures").json()["on"] is True
     monkeypatch.delenv("SERMON_PICTURES")
-    assert sp.mode() == "owner"
+    assert sp.mode() == "on"                 # every church since 2026-12-01
     monkeypatch.setenv("SERMON_PICTURES", "everyone")
     assert sp.mode() == "off"
 

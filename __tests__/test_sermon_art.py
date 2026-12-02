@@ -176,7 +176,8 @@ def test_owner_mode_is_the_platform_owners_own_churches(monkeypatch):
     monkeypatch.setattr("member_asks.platform_church", lambda b: str(b) == BIZ_ID)
     assert sa.on(BIZ_ID) is True and sa.on(OTHER) is False
     monkeypatch.delenv("SERMON_PICTURES")
-    assert sa.mode() == "owner"
+    assert sa.mode() == "on"                 # every church since 2026-12-01
+    monkeypatch.setenv("SERMON_PICTURES", "owner")
     monkeypatch.setattr("member_asks.platform_church", lambda b: 1 / 0)
     assert sa.on(BIZ_ID) is False, "a read that fails is a no"
 

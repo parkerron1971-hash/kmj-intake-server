@@ -806,3 +806,9 @@ def test_a_formula_name_is_quoted_in_the_report(bank):
     bank.t["minister_housing_allowances"][0]["minister_name"] = "=HYPERLINK(1)"
     text, _ = ha.report_csv(BIZ, AID)
     assert text.startswith("'=HYPERLINK(1): 2026 housing allowance")
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # Pushed to every church on 2026-12-01; owner is the platform owner's only.
+    monkeypatch.delenv("HOUSING_ALLOWANCE", raising=False)
+    assert ha.mode() == "on"

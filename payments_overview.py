@@ -9,9 +9,10 @@ writes, sends or moves money.
   GET /payments/feed?biz=&period=&filter=all|gifts|store|events|refunded|disputed|on_the_way&q=&starting_after=
   GET /payments/feed.csv?biz=&period=&filter=&q=
 
-THE SWITCH ...... PAYMENTS_OVERVIEW = off | owner (the default: the platform
+THE SWITCH ...... PAYMENTS_OVERVIEW = off | owner (the platform
                   owner's own church, member_asks.platform_church, as
-                  church_money_ticks.open_for reads it) | on. Off for a
+                  church_money_ticks.open_for reads it) | on (the default
+                  since 2026-12-01). Off for a
                   church, and every business that isn't a church: 404, and
                   the app shows today's Overview. The app has no flag of its
                   own: it asks here
@@ -119,7 +120,7 @@ NOT_CONNECTED = "stripe account not connected"
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("PAYMENTS_OVERVIEW") or "owner").strip().lower()
+    m = (os.environ.get("PAYMENTS_OVERVIEW") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

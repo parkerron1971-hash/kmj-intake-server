@@ -91,6 +91,14 @@ os.environ.setdefault("CHURCH_STARTING_JOBS", "on")
 # by unsetting it).
 os.environ.setdefault("BILLING_ENFORCE", "off")
 
+# The proven set, pushed to every church on 2026-12-01
+# (kai/reviews/love-city-only-switches.md, b1): their code defaults became on.
+# The suite was written while they defaulted to owner, so it keeps that; each
+# switch's own test pins that unset is now on.
+for _name in ("FUNDS", "BANK_STATEMENTS", "GIVING_DEPOSITS", "HOUSING_ALLOWANCE", "CHIEF_BANK_SEARCH",
+              "CHURCH_THREADS", "PAYMENTS_OVERVIEW", "SERMON_PICTURES"):
+    os.environ.setdefault(_name, "owner")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop

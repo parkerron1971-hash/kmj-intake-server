@@ -41,7 +41,9 @@ and income is counted once. Who may: the Transactions screen's readers read
 included); the owner, or the church's Admin seat (the treasurer, through
 plaid_router._require_money_writer, the same wall), matches and unmatches.
 Switched by GIVING_DEPOSITS:
-off | owner | on, owner when unset. Tables:
+off | owner | on, on when unset since 2026-12-01 (every church). Changing
+it needs supabase/APPLY-2026-10-31-giving-deposits-repost.sql run again for
+the churches it changes (the ledger re-posts their gifts). Tables:
 supabase/APPLY-2026-10-31-giving-deposits.sql.
 """
 from __future__ import annotations
@@ -97,7 +99,7 @@ class Unavailable(Exception):
 # ─── The switch and the gates ─────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("GIVING_DEPOSITS") or "owner").strip().lower()
+    m = (os.environ.get("GIVING_DEPOSITS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
