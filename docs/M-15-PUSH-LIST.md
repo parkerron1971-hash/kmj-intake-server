@@ -30,6 +30,14 @@ rollback beside it. Nothing here needs a migration unless it says so.
 Later entries in this list (playbooks, teach me my role, the guided setup) add their own switch as they
 merge. After a push, the What's New entries that wait on these switches reach every church by themselves.
 
+## Making it stick (after #2219)
+
+Since #2219, a launched switch's **code default is what is live**: a Railway variable alone can be deleted
+or mistyped and quietly roll a church back. So the push is two steps: set the variables above (on at once,
+both services), then one small PR that changes each pushed switch's code default from `owner` to `on`,
+with `__tests__/conftest.py` keeping the suite at the old value and each switch's own test pinning that
+unset is now `on` (the #2219 pattern). After that PR merges, the Railway variables can be removed.
+
 ## Before the push
 
 - **Every switch is set the same on both services.** A switch on in one service and not the other
