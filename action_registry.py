@@ -651,6 +651,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     # Who does what at a church (chief_whos_who, M-15): the assembled who's who, filtered for the login before
     # Chief sees it (a Member login gets who leads what, never another person's office duties). Chief's alone.
     "whos_who": {**_r("reads the church's who's who: who leads or does something, what someone does, what the asker is responsible for and who they answer to, who to go to, and with playbook a role's plain-word playbook; names, titles and duty labels only, never contact details, care, giving or kids' details", sensitive=True), "chief_only": True},
+    # The guidebook (chief_guidebook, M-15): one chapter or section, walled by the screens' own `sees` before Chief
+    # sees it. Chief's alone.
+    "guidebook": {**_r("reads one chapter or section of the church's guidebook (the Help Center's book): what a part of the system is, who uses it, the how-tos, what Chief can and can't do there, off-limits; no people's details", sensitive=True), "chief_only": True},
     "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
     "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
                        "chief_only": True},

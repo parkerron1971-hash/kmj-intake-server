@@ -1,0 +1,75 @@
+---
+id: account
+title: 'Your account: settings, plan and billing'
+group: Planning, account and help
+order: 24
+covers: Connections, Autopilot, History, the app's words, the plan and bill, pausing and the care month
+for:
+- pastor
+owner: money
+checked: '2026-12-02'
+spoken: Your account is settings, the plan and the bill. The owner changes the plan or pauses it; I can explain
+  the bill and what each setting does.
+pages:
+- build:integrations
+- operate:agents
+- operate:history
+- build:settings
+- build:about-your-business
+verbs:
+- grant_standing_permission
+- revoke_standing_permission
+- rename_term
+- set_business_timezone
+- what_undo
+- undo_last
+routes:
+- /terminology
+- /audit
+- /business-profile
+- /workspace
+- /consent
+- /billing
+never:
+- /account
+- /billing
+- /platform/billing
+related:
+- help
+- roles
+- chief
+questions:
+- id: billing-contact
+  ask: Who should get the bill?
+  kind: person
+  for: church
+  saves: ours
+- id: church-words
+  ask: Are there words your church uses differently?
+  kind: text
+  for: church
+  saves: ours
+- id: autopilot
+  ask: Which things may happen on their own without asking?
+  kind: text
+  for: church
+  saves: ours
+- id: legal-name
+  ask: What is the church's legal name?
+  kind: text
+  for: church
+  saves: ours
+not_yet: []
+---
+
+## What it is
+
+The owner's account work: connections, Autopilot, History, the app's words for your church, the plan and the bill, pausing and the care month.
+
+## Off-limits
+
+- The plan and the bill are the owner's.
+
+## Common questions
+
+(Grown from what people ask: the misses list adds them.)

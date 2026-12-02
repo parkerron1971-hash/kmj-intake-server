@@ -126,6 +126,9 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         "everyone_who_leads", "group_leaders", "set_group_lead", "add_group_co_leader", "set_group_answers_to",
         # Who does what (chief_whos_who, M-15): any login; church_whos_who.answer walls what each sees.
         "whos_who",
+        # The guidebook (chief_guidebook, M-15): any login; church_guidebook walls each chapter and how-to by the
+        # screens' own `sees`.
+        "guidebook",
         # Church job descriptions (chief_church_jobs): whose job something is, someone's job, a draft, and
         # writing one. Who may read or write whose is church_over's, never an area's.
         "whose_job", "job_of", "draft_job_description", "set_job_description", "undo_job_description",
