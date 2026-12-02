@@ -41,10 +41,11 @@ LOOKUPS: Dict[str, Tuple[str, ...]] = {
     "operate:reports": ("monthly_report_draft", "growth_report"),
     "grow:briefing": ("catch_up",),
     # Sunday
-    "operate:sunday-home": ("serving_week", "giving_counts"),
+    # M-7 (2026-11-27): This Sunday is the one Sunday hub; this_sunday reads it, sunday_roles who holds each part.
+    "operate:sunday-home": ("this_sunday", "sunday_roles", "serving_week", "giving_counts"),
     "operate:serve-schedule": ("serving_week",),
     "operate:@roster": ("event_volunteers",),
-    "operate:serve-teams": ("serving_week",),
+    "operate:serve-teams": ("serving_week", "serving_spot"),
     "operate:attendance": ("church_people",),
     "operate:volunteer-week": ("serving_week",),
     "operate:volunteer-teams": ("serving_week",),
@@ -53,13 +54,16 @@ LOOKUPS: Dict[str, Tuple[str, ...]] = {
     # People
     "operate:contacts": ("church_people", "contact_deep_dive"),
     "operate:directory": ("church_people",),
-    "operate:groups": ("church_people",),
+    # M-8 (2026-11-28): every group's leader is the group's own leader row; group_leaders reads it.
+    "operate:groups": ("church_people", "group_leaders"),
     "build:course-studio": ("inspect_course",),
     "grow:funnel": ("church_people",),
     "operate:care": ("church_people",),
+    # church_people section=shepherding reads who shepherds each family and who's drifting.
+    "operate:shepherding": ("church_people",),
     "grow:retention": ("church_people",),
     "build:intake-forms": ("list_client_forms",),
-    "operate:leaders": ("list_map",),
+    "operate:leaders": ("everyone_who_leads", "list_map", "church_people"),
     "operate:leaders-dates": ("who_is_away", "check_dates", "time_off_asks"),
     # Giving
     "operate:bookkeeping": ("giving_summary", "giving_counts", "giving_deposits"),
@@ -112,7 +116,6 @@ NO_LOOKUP: Dict[str, str] = {
     "operate:families": "families",
     "operate:follow-up": "the follow-up board",
     "operate:help": "help requests",
-    "operate:shepherding": "shepherding",
     "build:next-steps": "next steps",
     "operate:recurring-gifts": "recurring gifts",
     "operate:pledges": "pledges and campaigns",

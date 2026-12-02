@@ -384,7 +384,7 @@ churchStructure on module-system).
 | groups | Groups and classes (Groups & classes) | Thu | operate:groups |
 | member_records | Member records and the directory | as needed | operate:directory (one of the doors) |
 | kids | Kids: check-in, pickup, the rooms open (Kids & youth; the workers are Sunday & Serving's) | Sun | operate:kids |
-| youth | Youth and Teen Bible Study (Kids & youth) | weekly | operate:groups |
+| youth | The youth ministry (Kids & youth) | weekly | operate:groups |
 | devotionals | Devotionals and the reading plan | weekly | build:devotionals |
 
 **Sunday & Serving** (Laquesha's lane, the volunteers; area Worship & media unless said): 8
@@ -392,12 +392,12 @@ churchStructure on module-system).
 | Duty | Label | Day | Door | Gates |
 |---|---|---|---|---|
 | serve_schedule | Who serves when (the volunteer teams) | Wed | operate:serve-schedule | ChurchSavvy scheduler part; Volunteers' teams in sunday_planning |
-| serve_teams | Teams and team leaders | monthly | operate:serve-teams | |
+| serve_teams | Teams and their places (the leader is the group's own, M-8) | monthly | operate:serve-teams | |
 | new_volunteers | New volunteers | as needed | operate:serve-teams | |
 | background_checks | Background checks (Kids & youth) | monthly | operate:serving | `church_serving` (recording) |
 | serving_thanks | Serving hours and thank-yous | monthly | operate:serving | |
 | events | Events and sign-ups (Website & outreach) | Thu | build:events-page | `church_event_signups` |
-| outreach_nights | Outreach nights: Love Works and City Serve (Website & outreach) | Thu | operate:serve-schedule | |
+| outreach_nights | Outreach nights (Website & outreach) | Thu | operate:serve-schedule | |
 | attendance | Sunday attendance | Sun | operate:attendance | |
 
 **Media & Communications** (Shapretta's lane: ChurchSavvy and production): 10

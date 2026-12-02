@@ -101,7 +101,7 @@ def test_the_office_names_everyone_their_title_lane_duties_and_job(db):
     assert line_of(text, "Pastor Kevin").endswith("(the owner): over everyone; does every duty, money ones too; "
                                                   "no written job description yet.")
     jess = line_of(text, "Jessica McCloud")
-    assert jess.startswith("- Jessica McCloud: Executive Pastor (Manager): answers to Pastor Kevin; over the lanes: "
+    assert jess.startswith("- Jessica McCloud: Executive Pastor (Manager, Over the office): answers to Pastor Kevin; over the lanes: "
                            "Naiya Clark, Tiara Adams, Laquesha Bailey-Smith and Shapretta McClain; duties: The "
                            "monthly report (Office › Leaders › Monthly report → Send to the pastor); Over the lanes "
                            "(Home › Office team → One-on-one); covers every lane's other duties, never money")
@@ -434,7 +434,7 @@ def test_team_week_is_for_whoever_is_over_the_lanes_the_owner_and_the_admins(db,
         assert "Tiara's week couldn't be read just now." in text
     assert asked[1][0] == jess and asked[0][0] is None, "her own row is My week's"
     out = run(db, LOVE_CITY, "naiya", "team_week")
-    assert out["failed"] and "“Over the lanes” is the Executive Pastor's job here." in out["result"]
+    assert out["failed"] and "“Over the lanes” is the job of whoever is over the office here." in out["result"]
     seat(db, MEMBER, "member", "mem@lovecity.org")
     out = run(db, LOVE_CITY, MEMBER, "team_week")
     assert out["failed"] and "whoever is over the office's lanes, the owner and the admins" in out["result"]
@@ -481,7 +481,7 @@ def test_the_monthly_report_draft_is_for_whoever_gathers_it_the_owner_and_the_ad
         assert out["label"] == "Monthly report · October 2026"
     assert [m for _u, m in asked] == ["2026-10"] * 3
     out = run(db, LOVE_CITY, "naiya", "monthly_report_draft")
-    assert out["failed"] and "“The monthly report” is the Executive Pastor's job here." in out["result"]
+    assert out["failed"] and "“The monthly report” is the job of whoever is over the office here." in out["result"]
     seat(db, MEMBER, "member", "mem@lovecity.org")
     out = run(db, LOVE_CITY, MEMBER, "monthly_report_draft")
     assert out["failed"] and "for the church's owner, its admins and whoever gathers it" in out["result"]

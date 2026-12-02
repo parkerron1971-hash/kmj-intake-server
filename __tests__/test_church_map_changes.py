@@ -127,7 +127,7 @@ def test_the_parts_record_before_and_after_and_read_in_plain_words(db):
         "Tanya Brooks (Elders)", {"answers_to_contact_id": None}, {"answers_to_contact_id": w["jessica"]})
     lines = batch.recent(church(db, LC), "owner")["recent"][0]["lines"]
     assert lines == ["Youth: leader Yolanda Reed → Tasha Williams",
-                     "Youth: office helper Youth and Teen Bible Study → First-time guests and welcome calls",
+                     "Youth: office helper The youth ministry → First-time guests and welcome calls",
                      "Youth: teams, groups and spaces: took off Youth and the youth space",
                      "Tanya Brooks (Elders): who they answer to nobody → Jessica McCloud"]
     apply(db, KINDS["settings"] + KINDS["shepherding"])

@@ -246,6 +246,28 @@ def render(entries: Sequence[Dict[str, Any]], church: bool, cap_tokens: Optional
     return head + "\n" + "\n".join(lines) + "\n" + tail + "\n"
 
 
+# M-15 (2026-12-01): an update can wait on a page's switch while Chief's verbs for that page have their own.
+# Chief's list followed the page's alone, so news about group leaders reached churches where Chief can't name
+# one. For these keys Chief's list needs Chief's switch too (the module's church_open: Chief's own switch, read
+# once a clock hour with the page's; the page's switch is already asked by `needs`). The screens' list is
+# unchanged.
+CHIEF_SIDE: Dict[str, str] = {
+    "group_leads": "chief_group_leads",     # CHIEF_GROUP_LEADS
+    "sunday_hub": "chief_sunday_hub",       # CHIEF_SUNDAY_HUB
+}
+
+
+def _chief_side_on(key: str, business_id: Any) -> bool:
+    name = CHIEF_SIDE.get(key)
+    if not name:
+        return True
+    try:
+        import importlib
+        return bool(importlib.import_module(name).church_open(business_id))
+    except Exception:  # noqa: BLE001 — can't tell is off: the update waits
+        return False
+
+
 def _switches_on(hour: datetime, biz: Dict[str, Any], rows: Sequence[Dict[str, Any]]) -> Tuple[str, ...]:
     """The switches this hour's rows wait on that are on for this business,
     read once a clock hour per business (platform_updates.switch_on: a read
@@ -257,7 +279,7 @@ def _switches_on(hour: datetime, biz: Dict[str, Any], rows: Sequence[Dict[str, A
     if hit is not None:
         return hit
     keys = sorted({str(r["needs"]) for r in rows if r.get("needs")})
-    on = tuple(n for n in keys if platform_updates.switch_on(n, biz["id"]))
+    on = tuple(n for n in keys if platform_updates.switch_on(n, biz["id"]) and _chief_side_on(n, biz["id"]))
     with _LOCK:
         if len(_ON) >= MEMO_MAX:
             _ON.clear()

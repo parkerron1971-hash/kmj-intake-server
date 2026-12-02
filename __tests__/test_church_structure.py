@@ -1077,8 +1077,7 @@ def test_putting_someone_on_a_church_job_keeps_the_duties_their_sheet_showed_by_
     asked = []
     got = cs.change(_biz(db), OWNER, KAY, {"job": job["key"]}, widening=lambda: asked.append(1))
     assert asked == [] and not got["widens"]
-    assert got["summary"] == ("changed Kay Odum's sheet: job: Kids Director; kept “Kids”, “Youth and Teen Bible "
-                              "Study” and “Background checks” by name")
+    assert got["summary"] == ("changed Kay Odum's sheet: job: Kids Director; kept “Kids”, “The youth ministry” and “Background checks” by name")
     assert db.t["church_sheet_changes"][-1]["detail"]["kept_by_name"] == ["kids", "youth", "background_checks"]
     assert _held(db, KAY)[0] == before
     named = {r["duty"] for r in db.t["church_duty_holders"] if r["user_id"] == KAY}
