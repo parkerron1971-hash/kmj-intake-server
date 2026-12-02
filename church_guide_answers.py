@@ -297,9 +297,11 @@ def save(business: Dict[str, Any], uid: str, chapter: str, question: str, answer
     if q["kind"] == "person" and not _person_ok(bid, value):
         return {"ok": False, "status": 400, "why": "pick someone from the church's people."}
     import business_users_router
-    who = (business_users_router.seat_person(bid, uid) or {}) if me.get("seat") != "owner" else {}
+    # A member-app leader has no login (uid ""): their name comes with `me` (member_portal_playbook).
+    who = (business_users_router.seat_person(bid, uid) or {}) if uid and me.get("seat") != "owner" else {}
     row = {"business_id": bid, "chapter": ch["id"], "question_id": q["id"], "for_kind": q["for"], "for_id": for_id,
-           "answer": value, "language": "en", "answered_by": str(uid), "answered_name": str(who.get("name") or "")[:80]
+           "answer": value, "language": "en", "answered_by": str(uid) if uid else None,
+           "answered_name": str(me.get("name") or who.get("name") or "")[:80]
            or ("the pastor" if me.get("seat") == "owner" else ""),
            "answered_at": datetime.now(timezone.utc).isoformat()}
     res = sb_clients.sb_post_as_service(

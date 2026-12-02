@@ -3,7 +3,7 @@ title: The Help Center reads the guidebook, the server half (M-15 guidebook PR 4
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "carry on with the build order (the Help Center next)"
-status: in review
+status: merged
 prs: [kmj-intake-server#2233]
 migrations: []
 left_undone: ["the Help Center screens in solutionist-studio (the front page, chapter pages with their stable ids, the guided-questions card, What's New `chapter:` and the frontend's check on chapter ids): the frontend half of PR 4, outside this desk's folder until KAI says otherwise", "Start here's progress (2 of 5) isn't kept on the server yet; the screen can keep it per person, and the office team page showing it to whoever is over them needs a place to keep it", "reading time is a word count over every how-to in the chapter, not only this login's"]
@@ -35,5 +35,5 @@ section 2), with "Start here" and the guided-questions card. This is the server 
   push list now has the Help Center note and test step 4.
 - **Tests:** `__tests__/test_church_help_center.py` (8 tests) and one new guidebook check.
 
-**Status:** in review. **Chief impact:** not needed, because these are read routes for the Help Center screen
+**Status:** merged 12-02 (#2233). **Chief impact:** not needed, because these are read routes for the Help Center screen
 and Chief already reads the same chapters through `guidebook`.

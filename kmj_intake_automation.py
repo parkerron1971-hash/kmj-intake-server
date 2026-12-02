@@ -676,6 +676,9 @@ app.include_router(member_classes_router)
 # invitation, logs a conversation, marks a step, hands someone back.
 from member_portal_lead import router as member_portal_lead_router
 app.include_router(member_portal_lead_router)
+# A member-app leader's role and their team's guided questions (member_portal_playbook, M-15).
+from member_portal_playbook import router as member_portal_playbook_router
+app.include_router(member_portal_playbook_router)
 # A Sunday team's leader schedules their team (Lead → Sundays; ChurchSavvy Planning).
 from member_portal_leading import router as member_portal_leading_router
 app.include_router(member_portal_leading_router)

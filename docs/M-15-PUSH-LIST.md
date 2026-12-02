@@ -64,6 +64,8 @@ Each guidebook PR adds its switch here. All are `owner` (Love City) until Kevin 
 | `CHIEF_GUIDEBOOK` | owner | `on` | the guidebook's table of contents in Chief's instructions and the `guidebook` lookup (a chapter or one section, walled like the screens) | `owner` |
 | `CHURCH_GUIDE_ANSWERS` | owner | `on` | each chapter's guided questions and the church's answers in At our church, saved by the pastor, the office or a team's leader, and Chief's `guide_answer` (APPLY-2026-12-02-church-guide-answers.sql must be applied first); needs `CHIEF_GUIDEBOOK` on | `owner` |
 
+| `CHURCH_APP_PLAYBOOKS` | owner | `on` | "Your role" (the playbook) on the member app's Lead tab and My serving, and their team's guided questions until answered, for people with only the app; needs `CHIEF_GUIDEBOOK` and `CHURCH_GUIDE_ANSWERS` on | `owner` |
+
 The Help Center reading the guidebook (PR 4) rides `CHIEF_GUIDEBOOK`: one book, one switch. Off, `GET /church/guidebook` says `{"on": false}` and the app keeps today's Help Center.
 
 What Kevin tests at Love City:
@@ -75,3 +77,4 @@ What Kevin tests at Love City:
    part of their areas and that the pastor or an Admin handles it, without describing the page.
 3. After the answers' SQL is applied, as a team leader: say yes to Chief's offer after "teach me my role", answer two of your team's questions, then ask "what time do greeters arrive?": Chief should say your answer and whose it is. A Member seat that leads no team should get no questions.
 4. Open Help as yourself and as a team leader (once the Help Center screens ship): the leader's front page leaves out Giving and the books, "Start here" lists their chapters, their team's questions and "Teach me my role", and Serving's "What Chief can do here" is in plain words.
+5. In the member app as someone who leads a team (no office login): the Lead tab opens with "Your role" and "Your <team>, in your words"; save two answers, "Not now" hides the card for a week on that phone, "Change our answers" opens them all, and the answers show in the office's Serving chapter. A co-leader answer offers "make them a co-leader" and only that makes it so.
