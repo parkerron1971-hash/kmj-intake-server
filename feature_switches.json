@@ -434,6 +434,19 @@
       "needs": []
     },
     {
+      "name": "CHURCH_ROLE_COURSES",
+      "words": "A short course made from each role's playbook (so CHIEF_ROLE_PLAYBOOKS must be open too), for whoever is given the role, in Classes; a serving place's course finished marks them trained",
+      "modules": [
+        "church_role_courses.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-02",
+      "test": "At Love City, give someone a serving place (or a group to lead), wait half an hour, then open Classes: \"Your role: serving as ...\" is there with them enrolled; finish it as them and they show as trained on that place.",
+      "needs": [
+        "CHIEF_WHOS_WHO"
+      ]
+    },
+    {
       "name": "CHURCH_ROLL",
       "words": "The roll: the People page",
       "modules": [

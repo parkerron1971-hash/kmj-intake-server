@@ -65,6 +65,7 @@ Each guidebook PR adds its switch here. All are `owner` (Love City) until Kevin 
 | `CHURCH_GUIDE_ANSWERS` | owner | `on` | each chapter's guided questions and the church's answers in At our church, saved by the pastor, the office or a team's leader, and Chief's `guide_answer` (APPLY-2026-12-02-church-guide-answers.sql must be applied first); needs `CHIEF_GUIDEBOOK` on | `owner` |
 
 | `CHURCH_APP_PLAYBOOKS` | owner | `on` | "Your role" (the playbook) on the member app's Lead tab and My serving, and their team's guided questions until answered, for people with only the app; needs `CHIEF_GUIDEBOOK` and `CHURCH_GUIDE_ANSWERS` on | `owner` |
+| `CHURCH_ROLE_COURSES` | owner | `on` | a short course from each role's playbook (five parts, the first week's checklist, three easy questions) in Classes for whoever is given a leader role, a group or a serving place, and trained on that place when it's finished (APPLY-2026-12-02-church-role-courses.sql must be applied first); needs `CHIEF_ROLE_PLAYBOOKS` on | `owner` |
 
 The Help Center reading the guidebook (PR 4) rides `CHIEF_GUIDEBOOK`: one book, one switch. Off, `GET /church/guidebook` says `{"on": false}` and the app keeps today's Help Center.
 
@@ -78,3 +79,7 @@ What Kevin tests at Love City:
 3. After the answers' SQL is applied, as a team leader: say yes to Chief's offer after "teach me my role", answer two of your team's questions, then ask "what time do greeters arrive?": Chief should say your answer and whose it is. A Member seat that leads no team should get no questions.
 4. Open Help as yourself and as a team leader (once the Help Center screens ship): the leader's front page leaves out Giving and the books, "Start here" lists their chapters, their team's questions and "Teach me my role", and Serving's "What Chief can do here" is in plain words.
 5. In the member app as someone who leads a team (no office login): the Lead tab opens with "Your role" and "Your <team>, in your words"; save two answers, "Not now" hides the card for a week on that phone, "Change our answers" opens them all, and the answers show in the office's Serving chapter. A co-leader answer offers "make them a co-leader" and only that makes it so.
+6. After the role courses' SQL is applied: give a test person a serving place they're learning, wait half an hour,
+   and open Classes: "Your role: serving as <place>" is there with them enrolled (and in their app's Classes).
+   Finish it as them (the questions pass with one right): they show as trained on that place. Give a second
+   person the same place: same course, not a new one. Edit a lesson, and GET /church/role-courses says edited.

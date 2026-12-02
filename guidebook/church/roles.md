@@ -95,6 +95,8 @@ not_yet:
 
 Who does what: each login and the areas it has, the leaders and roles at the church, the office's duties, job descriptions, departments, the leaders map, and each role's playbook.
 
+When someone is given a role (a leader role they said yes to, a group to lead, or a serving place), they get a short course made from that role's playbook in Classes: the role, their week, where it's done, one real thing with a first-week checklist, who to go to, and three easy questions. It's made once per role, so the next person given the same role takes the same course. Change any of it in Course Studio; it's never written over. Finishing a serving place's course marks them trained on that place.
+
 ## Off-limits
 
 - Only the pastor and Admins give or take back logins and areas.
@@ -102,3 +104,6 @@ Who does what: each login and the areas it has, the leaders and roles at the chu
 ## Common questions
 
 (Grown from what people ask: the misses list adds them.)
+
+### Where does a new leader learn the role?
+In Classes: a short course made from the role's playbook is waiting for them, and Chief can walk them through the same parts if they ask "teach me my role".
