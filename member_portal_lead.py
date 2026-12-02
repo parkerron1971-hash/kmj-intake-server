@@ -90,6 +90,9 @@ DATES: ContextVar[Optional[Dict[str, int]]] = ContextVar("lead_dates", default=N
 # the page shows, when that is a guest's welcome call and the path is on;
 # read once per request in serve(). None everywhere else: the file is as it was.
 BRIEF: ContextVar[Optional[Dict[str, Any]]] = ContextVar("lead_brief", default=None)
+# Your role (member_portal_playbook, M-15): the playbook card and their team's guided questions, drawn once
+# per request in _context() and shown at the top beside the doors; "" while switched off or nothing is recorded.
+ROLE_CARD: ContextVar[str] = ContextVar("lead_role_card", default="")
 
 
 def _word() -> str:
@@ -691,7 +694,7 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], my_r
         waiting = sum(1 for p in (prayer or {}).get("requests") or [] if not p.get("prayed_at"))
         seg = _seg("prayer", people, True, waiting, fams, groups)
         body = (f'{flash}{head}{invites}{mps.card(safety)}{_room_door(room)}{savvy_door(PARTS.get().get("team") or [])}'
-                f'{PAID_BACK.get()}{seg}{_prayer_body(prayer, biz, targets or [], now)}')
+                f'{ROLE_CARD.get()}{PAID_BACK.get()}{seg}{_prayer_body(prayer, biz, targets or [], now)}')
         return _shell(biz, site, "Prayer", f'<style>{LEAD_CSS}{mps.SAFETY_CSS}</style><div class="ld-wide">{body}</div>',
                       tab="lead", who=me)
     seg = ""
@@ -704,7 +707,7 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], my_r
         kids = (f'<section class="ld-card"><h3>Kids room</h3><p>You serve in Kids. Your room and its Sundays live in '
                 f'the Kids space.</p><p><a class="ld-btn" href="/my/space?to=kids">Open the Kids room</a></p></section>'
                 if p.get("kids") else "")
-        savvy = savvy_door(p.get("team") or []) + PAID_BACK.get()
+        savvy = savvy_door(p.get("team") or []) + ROLE_CARD.get() + PAID_BACK.get()
         body = (f'{flash}{head}{invites}{savvy}{kids}' if invites or kids or savvy else
                 f'{flash}{head}<section class="ld-card"><p>You don’t lead anything at {_e(church)} yet. When the church '
                 f'asks you to, it shows up here.</p><p><a href="/my">Back to Home</a></p></section>')
@@ -730,7 +733,7 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], my_r
               if shown else '<section class="ld-file"></section>')
     grid = f'<div class="ld-grid{" has-sel" if sel else ""}">{listing}{detail}</div>'
     title = sel["person"]["name"] if sel else "Lead"
-    door = "" if sel else mps.card(safety) + _room_door(room) + savvy_door(PARTS.get().get("team") or []) + PAID_BACK.get()
+    door = "" if sel else mps.card(safety) + _room_door(room) + savvy_door(PARTS.get().get("team") or []) + ROLE_CARD.get() + PAID_BACK.get()
     return _shell(biz, site, title,
                   f'<style>{LEAD_CSS}{mps.SAFETY_CSS}</style><div class="ld-wide">{flash}{head}{invites}{door}{grid}</div>',
                   tab="lead", who=me, back=("/my/lead", _word()) if sel else None)
@@ -769,6 +772,8 @@ async def _context(request: Request, biz: Dict[str, Any], me: Dict[str, Any]) ->
     import member_portal_checks as mpck
     import member_portal_board as mpb
     PAID_BACK.set(mpb.serve_door() + await mpck.door_async(request, biz))
+    import member_portal_playbook
+    ROLE_CARD.set(await member_portal_playbook.card_async(request, biz, me))
     TASKS.set(await asyncio.to_thread(clt.section, biz, str(me["id"])))
     # Church assignments (member_portal_assign): while they're open for the
     # church, the same place is Assignments, for every leader.
@@ -807,6 +812,12 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
     import church_shepherding as shep
     selected = sub[len("/my/lead/"):] if sub.startswith("/my/lead/") else ""
     await _context(request, biz, me)
+    # Their team's guided questions, all of them ("Change our answers", member_portal_playbook).
+    if selected == "questions":
+        import member_portal_playbook
+        out = await member_portal_playbook.serve_questions(request, biz, site, me)
+        if out is not None:
+            return out
     # The tasks the office handed them (church_leader_tasks).
     if selected == "tasks":
         if ASSIGN.get():
@@ -856,7 +867,7 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
             m["hear"] = await asyncio.to_thread(ss.hearing, biz, str(me["id"]))
             m["hours"] = await mps_serving.hours_for(request, biz, me)
             return mps_serving.render_page(biz, site, request, me, m, None,
-                                           door=savvy_door(PARTS.get().get("team") or []) + PAID_BACK.get()), 200
+                                           door=savvy_door(PARTS.get().get("team") or []) + ROLE_CARD.get() + PAID_BACK.get()), 200
     if (TASKS.get() is not None and not selected and tab == "people"
             and not any(r["status"] in ("active", "invited") for r in my_roles)):
         # Only tasks the office handed them: the tab opens on them.
@@ -933,7 +944,7 @@ async def serve_groups(request: Request, biz: Dict[str, Any], site, me: Dict[str
     import group_chat_notify
     css = (f"{LEAD_CSS}{mpg.GROUP_CSS}{group_study.STUDY_CSS}{group_lead.GL_CSS}{mpg.CHAT_CSS}{chat_polls.POLL_CSS}"
            f"{chat_photos.PHOTO_CSS}{group_chat_notify.CONTROL_CSS}{group_desk.DESK_CSS}")
-    rail = f'{mpc._flash(request)}{head}{seg}{PAID_BACK.get()}{group_desk.gathering(g, v, esc=_e, ic=mpg._ic)}{inner}'
+    rail = f'{mpc._flash(request)}{head}{seg}{ROLE_CARD.get()}{PAID_BACK.get()}{group_desk.gathering(g, v, esc=_e, ic=mpg._ic)}{inner}'
     body = group_desk.shell(str(g["id"]), rail, esc=_e, ic=mpg._ic)
     return _shell(biz, site, g.get("name") or "My group", f'<style>{css}</style><div class="ld-wide gl">{body}</div>',
                   tab="lead", who=me, script=group_desk.script(str(g["id"]))), 200

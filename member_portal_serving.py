@@ -1039,7 +1039,9 @@ async def serve(request: Request, church: Dict[str, Any], me: Dict[str, Any], su
             m["dates"] = await asyncio.to_thread(_dates, request, biz, str(me["id"]))
             m["vol"] = await asyncio.to_thread(_vol, biz, str(me["id"]))
             import member_portal_checks as mpck
-            return _page(render_page(biz, site, request, me, m, sub_for, door=await mpck.door_async(request, biz)))
+            import member_portal_playbook as mpp
+            door = await mpp.card_async(request, biz, me) + await mpck.door_async(request, biz)
+            return _page(render_page(biz, site, request, me, m, sub_for, door=door))
         if rest.endswith("/pack"):
             aid = rest[:-5]
             if not _ID.match(aid):
