@@ -753,16 +753,20 @@ WRITE_TOOL_SCHEMAS: Dict[str, Tuple[str, Dict[str, Any]]] = {
 
     # ── calendar ─────────────────────────────────────────────────────
     "create_session": (
-        "Put a session or appointment on the practitioner's calendar. "
-        "Sends NO confirmation to the client — this is the practitioner's "
-        "own record. Returns session_id.",
+        "Put a session or appointment WITH ONE PERSON on the practitioner's "
+        "calendar: a session can't be saved without the person it is with "
+        "(contact_id or contact_name). Sends NO confirmation to the client — "
+        "this is the practitioner's own record. Returns session_id. Their own "
+        "meeting or a block with nobody named is not a session: use "
+        "create_task with due_date that day and the time in its title "
+        "(\"Staff meeting, 10:00 AM\").",
         _obj({"title": {"type": "string"},
               "scheduled_for": _WHEN,
               "duration_minutes": {"type": "integer", "minimum": 5,
                                    "description": "Default 60."},
-              "contact_id": {**_CONTACT_ID, "description": "Optional. Who it is with."},
+              "contact_id": {**_CONTACT_ID, "description": "Who it is with. This or contact_name is needed."},
               "contact_name": {"type": "string",
-                               "description": "Lookup by name when no id."},
+                               "description": "Who it is with, by name, when no id."},
               "session_type": {"type": "string",
                                "description": "e.g. consultation, coaching_session, "
                                               "discovery_call, follow_up, meeting."},
