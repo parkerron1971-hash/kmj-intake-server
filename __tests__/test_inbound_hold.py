@@ -686,7 +686,10 @@ def test_the_send_gate_holds_a_send_to_a_held_person(db, site, monkeypatch):
     assert src.index("chief_holds.held_to_run(_hold_user, _hold_biz, atype, action)") < src.index(
         "_inbound_hold.flagged_recipient") < src.index("if untrusted_taint():\n            logger.warning(\n"
                                                        "                f\"[gate] holding single-target")
-    assert "needs_confirmation" in gate[:1500]
+    # Read before the spoken hold, so a call never holds a flagged send as a plain read-back (chief_spoken_yes);
+    # its own hold follows.
+    assert "and not _flag and not untrusted_taint()" in gate[:600]
+    assert "needs_confirmation" in gate[gate.index("        if _flag:\n"):][:1500]
     assert H.flagged_recipient(A, {"contact_id": sara})
 
 

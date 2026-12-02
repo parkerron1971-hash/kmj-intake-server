@@ -132,6 +132,32 @@ def says(biz: Any, action: Optional[Dict[str, Any]]) -> str:
     return ""
 
 
+def question(action: Optional[Dict[str, Any]]) -> str:
+    """The yes-or-no question a spoken read-back ends on (Kevin, 2026-12-01: "Want me to send it?", "Should
+    I add you?"). Asked of one held action; several held together are asked once (`question_for_all`)."""
+    try:
+        a = action if isinstance(action, dict) else {}
+        kind = str(a.get("type") or "")
+        if kind in ("send_sms", "send_email", "send_invoice", "send_message"):
+            return "Want me to send it?"
+        if kind == "add_to_serving_team":
+            who = _serving_person(a.get("person"))
+            return f"Should I add {'you' if who == 'you' else 'them'}?"
+        if kind == "ask_to_serve":
+            who = _serving_person(a.get("person"))
+            return f"Should I ask {'you' if who == 'you' else 'them'}?"
+        if kind == "schedule_action":
+            return "Want me to set it?"
+    except Exception:  # noqa: BLE001
+        pass
+    return "Should I go ahead?"
+
+
+def question_for_all(count: int) -> str:
+    """One question for several things read back together: one yes covers them all (#2205)."""
+    return "Should I do both?" if count == 2 else "Should I do all of them?"
+
+
 def waiting_block(user_id: Any, business_id: Any) -> str:
     """For the model, on a turn whose whole message is a go-ahead: what was read back and is waiting. ''
     when nothing waits."""

@@ -3648,6 +3648,19 @@ _VOICE_CONFIRM_PHRASES = (
     "approve it", "approve that", "that's approved", "thats approved",
 )
 
+# A spoken hold's read-back: "I'm ready to <what it will do>" + this + its yes-or-no question
+# (chief_hold_words.question). Kevin, 2026-12-01: the read-back ends on a clear yes-or-no question, and a
+# plain yes as the caller's very next turn is the go-ahead (chief_spoken_yes).
+SPOKEN_NOT_YET = ". Nothing has run yet. "
+
+
+def _ready_to(what: str, question: str) -> str:
+    """One spoken read-back: "I'm ready to text you “See you at 10.” Nothing has run yet. Want me to send
+    it?" A quote that already ends its sentence gets no second full stop."""
+    what = (what or "").strip()
+    end = " " if re.search(r"[.!?…][”\"')]?$", what) else ". "
+    return f"I'm ready to {what}{end}{SPOKEN_NOT_YET.lstrip('. ')}{question}"
+
 
 # The action-tag reminder, appended to the SYSTEM prompt's uncached tail
 # on every acting turn (see the chat handler). Never in the user turn.
@@ -13264,6 +13277,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
     # in the order they will run: "Before I add you to Greeters, and then ask you to serve on Greeters this
     # coming Sunday, I need your spoken go-ahead ...", not the ask said twice.
     said_plain: Dict[str, List[str]] = {}
+    # A spoken hold ends on its yes-or-no question; several said together are asked ONCE (chief_hold_words).
+    questions: Dict[Any, List[str]] = {}
     for t in taken or []:
         label = t.get("label") or ""
         if not (t.get("needs_confirmation") and isinstance(label, str) and label.strip()):
@@ -13272,6 +13287,8 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
             whats = said_plain.setdefault(t["hold_ask"], [])
             if t["hold_what"] not in whats:
                 whats.append(t["hold_what"])
+                if t.get("hold_question"):
+                    questions.setdefault(t["hold_ask"], []).append(t["hold_question"])
             continue
         if t.get("hold_what") and t.get("hold_ask"):
             targets = held_groups.setdefault((t["hold_what"], t["hold_ask"]), [])
@@ -13280,16 +13297,40 @@ def _deterministic_fallback_reply(taken: List[Dict[str, Any]]) -> str:
                 targets.append(tgt)
             elif not tgt:
                 targets.append("")
+            if t.get("hold_question"):
+                questions.setdefault((t["hold_what"], t["hold_ask"]), []).append(t["hold_question"])
         else:
             held_plain[label.strip()] = held_plain.get(label.strip(), 0) + 1
+
+    def _asked(key: Any, count: int) -> str:
+        asks = questions.get(key) or []
+        if not asks:
+            return ""
+        import chief_hold_words
+        return asks[0] if count == 1 else chief_hold_words.question_for_all(count)
+
+    # Everything held for a spoken yes on this turn is ONE read-back with ONE question, whatever its kinds: one
+    # yes answers it all, so it is asked once ("Should I do all of them?"), never a question per kind.
+    spoken: List[tuple] = []          # (what is said, how many things, its own question)
     for ask, whats in said_plain.items():
-        chunks.append("Before I " + ", and then ".join(whats) + ask)
+        if questions.get(ask):
+            spoken.append((", and then ".join(whats), len(whats), _asked(ask, len(whats))))
+        else:
+            chunks.append("Before I " + ", and then ".join(whats) + ask)
     for (what, ask), targets in held_groups.items():
         named = [x for x in targets if x]
-        if named:
-            chunks.append(f"Before I {what} ({', '.join(named)}){ask}")
+        said = (f"{what} ({', '.join(named)})" if named
+                else f"{what}" + (f" ({len(targets)} of them)" if len(targets) > 1 else ""))
+        if questions.get((what, ask)):
+            n = max(1, len(targets))
+            spoken.append((said, n, _asked((what, ask), n)))
         else:
-            chunks.append(f"Before I {what}" + (f" ({len(targets)} of them)" if len(targets) > 1 else "") + ask)
+            chunks.append(f"Before I {said}{ask}")
+    if spoken:
+        import chief_hold_words
+        total = sum(n for _, n, _ in spoken)
+        chunks.append(_ready_to(", and then ".join(x for x, _, _ in spoken),
+                                spoken[0][2] if len(spoken) == 1 else chief_hold_words.question_for_all(total)))
     for h, n in held_plain.items():
         if n > 1:
             h = h.replace(" I need your spoken go-ahead", f" ({n} of them) I need your spoken go-ahead", 1) \
@@ -13825,8 +13866,14 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         _not_the_held_one = (_TURN_IS_VOICE.get() and _TURN_GO_AHEAD.get() and (
             bool(chief_holds.waiting(_hold_user, _hold_biz, last_read_back=True))
             or bool(_scope.get('released_a_hold'))))
-        if turn_needs_spoken_confirmation() or _not_the_held_one:
-            chief_holds.remember(_hold_user, _hold_biz, atype, action)
+        # A send to someone whose card waits for a look, or whom the office marked Not a guest or Scam
+        # (inbound_hold), and a turn whose context held instruction-shaped text: those holds below say why and
+        # need the words "go ahead", on a call too. Read first, so a call never holds them as a plain spoken
+        # read-back that a bare "yes" answers (chief_spoken_yes).
+        import inbound_hold as _inbound_hold
+        _flag = await asyncio.to_thread(_inbound_hold.flagged_recipient, _hold_biz, action)
+        if (turn_needs_spoken_confirmation() or _not_the_held_one) and not _flag and not untrusted_taint():
+            chief_holds.remember(_hold_user, _hold_biz, atype, action, spoken=True)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):
                 from chief_invoice_sms import send_invoice_sms
                 return 'handled', await send_invoice_sms(client, biz, action, preview=True)
@@ -13846,6 +13893,9 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
             # spoken label the practitioner heard "emit this same action
             # again" and "Do NOT tell them it is done" read aloud (2026-09-18).
             # needs_confirmation is the flag that path keys on.
+            # It ENDS ON A YES-OR-NO QUESTION (Kevin, 2026-12-01: "Want me to send it?"), and a plain yes as
+            # the caller's very next turn is the go-ahead (chief_spoken_yes).
+            ask = chief_hold_words.question(action)
             return "handled", {
                 "type": atype,
                 "result": (
@@ -13853,26 +13903,18 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
                     f"{_humanize_action_type(atype).lower()} is not reversible. Say back exactly what you are "
                     f"about to do, including who it goes to and any amount"
                     + (f" ({target})" if target else "")
-                    + ", then ask them to say \"send it\" (or \"go ahead\"). "
-                    f"When they do, emit this same action again and it will run. "
+                    + f", then ask \"{ask}\" and nothing else. "
+                    f"When they say yes, emit this same action again and it will run. "
                     f"Do NOT tell them it is done — nothing has happened yet."),
-                "label": (
-                    f"Before I {what if plain else what.lower()}"
-                    + (f" ({target})" if target else "")
-                    + ("," if plain else "")
-                    + " I need your spoken go-ahead — nothing has run yet. "
-                    "Say \"go ahead\" or \"send it\" and I will do it."),
+                "label": _ready_to((what if plain else what.lower()) + (f" ({target})" if target else ""), ask),
                 "needs_confirmation": True,
                 "hold_what": what if plain else what.lower(), "hold_target": target, "hold_plain": bool(plain),
-                "hold_ask": ("," if plain else "") + " I need your spoken go-ahead — nothing has run yet. "
-                            "Say \"go ahead\" or \"send it\" and I will do it.",
+                "hold_ask": SPOKEN_NOT_YET, "hold_question": ask,
                 "nav": None, "failed": True,
             }
         # A send to someone whose card waits for a look, or whom the office
-        # marked Not a guest or Scam (inbound_hold): only the practitioner's own
+        # marked Not a guest or Scam (inbound_hold, read above): only the practitioner's own
         # go-ahead sends it (released above, the same as a tainted turn's).
-        import inbound_hold as _inbound_hold
-        _flag = await asyncio.to_thread(_inbound_hold.flagged_recipient, _hold_biz, action)
         if _flag:
             chief_holds.remember(_hold_user, _hold_biz, atype, action)
             what = _humanize_action_type(atype).lower()
@@ -15413,6 +15455,13 @@ class ChatRequest(BaseModel):
     # The app's id for this chat. Work Chief starts in the background is
     # tied to it, so recent chats can show where that work stands.
     conversation_id: Optional[str] = None
+    # On a call: how sure the transcriber was of these words, 0 to 1 (voice_stream, from the words'
+    # log-probabilities). A yes heard less clearly than chief_spoken_yes.MIN_CONFIDENCE approves nothing.
+    # Absent when the transcriber gave none.
+    voice_confidence: Optional[float] = None
+    # On a call: these words were said while Chief was still thinking or talking (the app queued them, or they
+    # cut the reply off), so they can't be the answer to a question at its end (chief_spoken_yes).
+    voice_over_reply: Optional[bool] = None
 
 
 # What each dial position asks of the turn. Appended to the uncached
@@ -15997,6 +16046,12 @@ async def chief_chat(
     import chief_said_again
     chief_said_again.turn_begins(req.business_id, str(user_session.user.id), req.message or "",
                                  (req.client_surface or "") == "voice")
+    # On a call, whether this turn is the caller's yes to what was just read back: their very next turn, a
+    # plain yes, heard clearly (chief_spoken_yes). Counted here, before every reply path, so every turn counts.
+    import chief_spoken_yes
+    chief_spoken_yes.turn_begins(str(user_session.user.id), req.business_id, req.message or "",
+                                 voice=(req.client_surface or "") == "voice", confidence=req.voice_confidence,
+                                 request_id=req.request_id, over_reply=req.voice_over_reply)
     import chief_truth
     _truth_token = chief_truth.begin(str(user_session.user.id), req.message or '')
     _sentence_streamer = None
@@ -16848,7 +16903,12 @@ async def chief_chat(
             # the check). Whether this turn is itself the go-ahead is
             # judged from the practitioner's own words.
             _is_voice_turn = (req.client_surface or "") == "voice"
-            if _is_voice_confirmation(req.message or ""):
+            # On a call the go-ahead is chief_spoken_yes's verdict (Kevin, 2026-12-01): a plain yes, as the
+            # caller's very next turn after a read-back, heard clearly. Typed, the deliberate words as before.
+            import chief_spoken_yes
+            _said_yes = (chief_spoken_yes.heard()[0] if _is_voice_turn
+                         else _is_voice_confirmation(req.message or ""))
+            if _said_yes:
                 # WHAT THIS YES IS TO (chief_hold_words.waiting_block): the action that was read back and
                 # held, word for word, so the model writes the same one again and speaks of the same one.
                 # What runs is the held one whatever it writes (_gate_class_c).
@@ -16858,9 +16918,8 @@ async def chief_chat(
             _voice_token = _TURN_IS_VOICE.set(_is_voice_turn)
             if turn_scope.get():
                 turn_scope.get()['surface'] = 'voice' if _is_voice_turn else 'desktop'
-            _confirm_token = _TURN_CONFIRMED.set(
-                _is_voice_turn and _is_voice_confirmation(req.message or ""))
-            _go_ahead_token = _TURN_GO_AHEAD.set(_is_voice_confirmation(req.message or ""))
+            _confirm_token = _TURN_CONFIRMED.set(_is_voice_turn and _said_yes)
+            _go_ahead_token = _TURN_GO_AHEAD.set(_said_yes)
             _words_token = _TURN_WORDS.set(str(req.message or ""))
             _sentence_streamer = None
             _errand_confirm_token = _TURN_ERRAND_CONFIRMED.set(_is_errand_confirmation(req.message or ""))
@@ -17424,6 +17483,12 @@ async def chief_chat(
         if isinstance(_sentence_streamer, _SentenceStreamer):
             _sentence_streamer.close()
             await _sentence_streamer.wait_closed()
+        # This turn's reply is written: a read-back in it can be answered by the next turn (chief_spoken_yes).
+        try:
+            import chief_holds as _holds_end
+            _holds_end.turn_ended(str(user_session.user.id), req.business_id)
+        except Exception:  # noqa: BLE001
+            pass
         # Pass RLS-readiness — restore prior user_jwt context. Safe to call
         # even if set_user_jwt's prior call raised after binding (token
         # captured before the try block).
@@ -17606,10 +17671,22 @@ async def chief_chat_stream(
     try:
         call_turn = chief_call_turns.begin(
             getattr(getattr(user_session, "user", None), "id", None), req.business_id, req.request_id,
-            voice=chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice")
+            voice=chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice",
+            words=req.message or "")
     except Exception as e:  # pragma: no cover — never cost the turn
         logger.warning(f"[chat/stream] call turn not noted: {e}")
         call_turn = None
+    # Counted here, after a turn this one talked over gave its number back (chief_call_turns), because the first
+    # track can answer alone and never reach chief_chat: room talk answered by the fast lane is still a turn
+    # between a read-back and a yes. chief_chat takes this same count and verdict (chief_spoken_yes, by request).
+    try:
+        import chief_spoken_yes
+        chief_spoken_yes.turn_begins(str(getattr(getattr(user_session, "user", None), "id", "") or ""),
+                                     req.business_id, req.message or "",
+                                     voice=(req.client_surface or "") == "voice", confidence=req.voice_confidence,
+                                     request_id=req.request_id, over_reply=req.voice_over_reply)
+    except Exception as e:  # noqa: BLE001 — chief_chat counts it, if it runs
+        logger.warning(f"[chat/stream] turn not counted: {e}")
 
     def _start_turn() -> "asyncio.Task":
         """The full turn. Started at once unless the first track may answer
