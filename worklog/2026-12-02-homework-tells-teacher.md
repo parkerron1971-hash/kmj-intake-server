@@ -4,7 +4,7 @@ date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "look at if people can turn in homework and it get to the teacher ... yes do that"
 status: shipped
-prs: [kmj-intake-server#PR, solutionist-studio (classroom calls it + to-read counts)]
+prs: [kmj-intake-server#2240, solutionist-studio (classroom calls it + to-read counts)]
 migrations: []
 left_undone:
   - "The private test class 'Test: turning in homework' (course da5094bf) on Love City is deleted after the live alert test; check it is gone."
