@@ -625,7 +625,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                           sensitive=True), "chief_only": True},
     "ask_to_serve": {**_w("C", "asks one person on a serving team to take a spot at one service through the serving "
                                "page's own ask (on the team, not away, not on another spot then, a yes never "
-                               "overwritten); they get it on the next send and it stays asked until they answer"),
+                               "overwritten); they get it on the next send and it stays asked until they answer. For the "
+                               "person asking: put on with their own yes when they schedule that team (no ask "
+                               "goes out), else that team's leader or scheduler is asked to add them"),
                      "chief_only": True},
     "offer_serving_spot": {**_w("C", "offers one spot at one service to everyone on its team who is trained and "
                                      "free, through the serving page's own offer; the first yes takes it"),
