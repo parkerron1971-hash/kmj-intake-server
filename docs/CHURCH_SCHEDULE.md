@@ -318,7 +318,7 @@ Other facts:
 
 - No per-church service weekday exists. The weekly service is assumed to be Sunday:
   - `sunday_planning._sunday_on_or_after` `:847`;
-  - `POST /planning/sundays` `:1033-1060` (adds `worship_services` rows on Sundays at a typed time, default 10:30);
+  - `POST /planning/sundays` `:1033-1060` (adds `worship_services` rows on Sundays at a typed time, default the church's own first Sunday service from Giving, Services, else 10:30: `first_sunday_time`, 2026-12-03);
   - `church_work_checks.py:213, :307` ("last Sunday");
   - `serve_dates.is_sunday` `:135`.
 - A dated occasion that isn't Sunday is a `worship_services` row with `kind='event'` (`serve_dates.py:1-33`); only the Volunteers' teams serve it (`sunday_planning.serves` `:902-905`).

@@ -1158,6 +1158,10 @@ def test_an_unplanned_sunday_keeps_the_usual_service_times(church):
     assert [t.strftime("%H:%M") for t in sp.usual_sunday_times(BIZ, ZONE)] == ["10:30"]
     assert add("2026-11-29", "11:00", "Hymn sing").status_code == 400
     assert add("2026-11-29", "13:00", "Hymn sing").status_code == 200
+    # ... unless the church has its own Sunday service set up (Giving, Services): then that one.
+    c.db.t.setdefault("giving_services", []).append({"business_id": BIZ, "kind": "weekly", "weekday": 6,
+                                                      "start_time": "11:00:00", "archived_at": None})
+    assert [t.strftime("%H:%M") for t in sp.usual_sunday_times(BIZ, ZONE)] == ["11:00"]
 
 
 def test_the_answer_sees_the_sunday_rule_and_says_its_own_words(church):

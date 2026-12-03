@@ -12,7 +12,8 @@ needs a lookup, and Chief knows which rooms it can't read.
 
 WHAT IS ON IT, each read narrowly from the church's own tables:
     the church clock ........ its time zone
-    services ................ giving_services (each service's day and time)
+    services ................ giving_services (each service's day and time), and
+                              when each Sunday team arrives (serve_teams)
     ministries .............. church_departments, worship_ministries
     groups and classes ...... groups (active), academy_programs
     rooms ................... church_spaces (active)
@@ -177,8 +178,12 @@ def _services(biz: Dict[str, Any], z, cap: int) -> str:
     weekly = [r for r in rows if r.get("kind") == "weekly"]
     once = sorted((r for r in rows if r.get("kind") == "once" and str(r.get("on_date") or "") >= today),
                   key=lambda r: (str(r.get("on_date") or ""), str(r.get("start_time") or "")))
+    try:
+        arrive = _arrive(bid, cap)
+    except _Unread:          # the services are still said; when teams arrive is only left out
+        arrive = ""
     if not weekly and not once:
-        return "Services: none set up yet (under Giving, Services)."
+        return "Services: none set up yet (under Giving, Services)." + arrive
 
     def when(r: Dict[str, Any]) -> str:
         wd = r.get("weekday")
@@ -191,7 +196,25 @@ def _services(biz: Dict[str, Any], z, cap: int) -> str:
         parts.append("every week: " + _names(weekly, "name", when, more_than_read=full, cap=cap))
     if once:
         parts.append("coming once: " + _names(once, "name", when, more_than_read=full, cap=cap))
-    return "Services, " + "; ".join(parts) + "."
+    return "Services, " + "; ".join(parts) + "." + arrive
+
+
+TEAMS_READ = 30
+
+
+def _arrive(bid: str, cap: int) -> str:
+    """' Serving teams arrive on Sundays: "Welcome" by 10:30 AM, "Media Team" by 10:15 AM.': each Sunday team's own
+    arrive-by time (Volunteers, Teams), '' when no team has one. Kevin, 2026-12-03: "Love City's service starts at
+    11:00 AM, and leaders must be there by 10:30 AM". The service is the line before; this is when people come."""
+    rows = _rows(f"/serve_teams?business_id=eq.{_q(bid)}&call_time=not.is.null"
+                 f"&select=call_time,groups(name,active)&limit={TEAMS_READ}")
+    teams = sorted(({"name": r["groups"].get("name"), "at": r.get("call_time")} for r in rows
+                    if isinstance(r.get("groups"), dict) and r["groups"].get("active") is not False
+                    and _clock_time(r.get("call_time"))),
+                   key=lambda t: (str(t["at"]), str(t["name"] or "").lower()))
+    said = _names(teams, "name", lambda t: " by " + _clock_time(t["at"]), more_than_read=len(rows) >= TEAMS_READ,
+                  cap=cap)
+    return f" Serving teams arrive on Sundays: {said}." if said else ""
 
 
 DEPARTMENTS_READ, MINISTRIES_READ = 60, 40

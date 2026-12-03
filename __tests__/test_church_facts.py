@@ -70,6 +70,9 @@ def tables():
         "church_streams": [],
         "church_mailboxes": [{"id": "m1"}],
         "sms_numbers": [{"status": "active"}],
+        "serve_teams": [{"call_time": "10:30:00", "groups": {"name": "Welcome", "active": True}},
+                        {"call_time": "10:15:00", "groups": {"name": "Media Team", "active": True}},
+                        {"call_time": "09:00:00", "groups": {"name": "Old choir", "active": False}}],
     }
 
 
@@ -110,6 +113,30 @@ def test_the_sheet_says_what_the_churchs_own_records_say(world):
             "send goes out from it (its own-name registration with the phone companies is approved); "
             "2 kids check-in stations paired; no stream relay set up; church email addresses are on.") in text
     assert "Rooms you can't read yet" in text and "Order of service" in text
+
+
+def test_the_service_and_when_its_teams_arrive_are_both_said(world):
+    """Kevin, 2026-12-03: "Love City's service starts at 11:00 AM, and leaders must be there by 10:30 AM". Chief
+    had the service and never the arrival, so 10:30 on the schedule read as a second service time."""
+    text = cf.text_for(BIZ)
+    assert ('"Wednesday Bible Study" (Wednesdays, 7:00 PM); coming once: "Christmas Eve" ' in text)
+    assert ' Serving teams arrive on Sundays: "Media Team" by 10:15 AM, "Welcome" by 10:30 AM.' in text
+    assert "Old choir" not in text, "a team that isn't active"
+    world["tables"]["serve_teams"] = []
+    cf.forget()
+    assert "arrive" not in cf.text_for(BIZ)
+    world["tables"]["giving_services"] = []
+    world["tables"]["serve_teams"] = [{"call_time": "10:30:00", "groups": {"name": "Welcome", "active": True}}]
+    cf.forget()
+    assert ('Services: none set up yet (under Giving, Services). Serving teams arrive on Sundays: "Welcome" by '
+            '10:30 AM.') in cf.text_for(BIZ)
+
+
+def test_when_the_teams_cant_be_read_the_services_are_still_said(world):
+    world["fail"] = {"serve_teams"}
+    text = cf.text_for(BIZ)
+    assert '"Second Service" (Sundays, 11:30 AM)' in text and "arrive" not in text
+    assert "Not shown just now" not in text
 
 
 def test_groups_say_when_they_meet_and_leave_out_invite_only_and_youth(world):
@@ -209,7 +236,8 @@ def test_no_money_no_fund_and_no_persons_name(world):
     assert not re.search(r"\$\s?\d|\d+\.\d\d\b", text)
     tables_read = {p.split("?")[0].strip("/") for p in world["paths"]}
     assert tables_read == {"giving_services", "church_departments", "worship_ministries", "groups", "academy_programs",
-                           "church_spaces", "checkin_stations", "church_streams", "church_mailboxes", "sms_numbers"}
+                           "church_spaces", "checkin_stations", "church_streams", "church_mailboxes", "sms_numbers",
+                           "serve_teams"}
     assert all("&limit=" in p and "business_id=eq." + BIZ["id"] in p for p in world["paths"])
     assert len(world["paths"]) == len(set(world["paths"])), "each table read once a build"
 

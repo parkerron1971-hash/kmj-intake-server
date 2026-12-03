@@ -131,6 +131,20 @@ def _when(svc: Dict[str, Any]) -> str:
     return f"{day} at {_clock(svc.get('time') or '')}" + (f" ({title})" if title else "")
 
 
+_TEAM_WORD = re.compile(r"\bteam$", re.I)
+
+
+def _arrive(team: Dict[str, Any]) -> str:
+    """' The Welcome team arrives by 10:30am.' from the team's own arrive-by time (Volunteers, Teams), else ''.
+    Kevin, 2026-12-03: "Love City's service starts at 11:00 AM, and leaders must be there by 10:30 AM"."""
+    at = team.get("call_time")
+    if not at:
+        return ""
+    name = _plain(team.get("name")) or "serving"
+    who = name if _TEAM_WORD.search(name) else name + " team"
+    return f" The {who} arrives by {_clock(at)}."
+
+
 def _short(svc: Dict[str, Any]) -> str:
     try:
         d = date.fromisoformat(svc["day"])
@@ -425,6 +439,7 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
         if not mine:
             raise HTTPException(403, sp._refusal(bid, sp.VOLUNTEERS))
         head = f"Open serving spots, {when}: {n_open}" + ("" if n_open else ", every spot is asked or taken")
+        lines += [_arrive(t).strip() for t in mine if t.get("call_time")]
         return {"result": "\n".join([head + "."] + lines), "label": f"{n_open} open, {_short(svc)}"[:80]}
     team, place = _place(board, svc, action.get("place"))
     sp._place_gate(bid, who, team["group_id"])
@@ -445,7 +460,7 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
                    else f"at {c['load']} of {c['at_most']} Sundays this month")
             cant.append(f"{c['name']} ({why})")
     lines = [f"{place['name']} ({team['name']}), {when}: "
-             + "; ".join(f"spot {s}: {_spot_words(r, names)}" for s, r in spots) + "."]
+             + "; ".join(f"spot {s}: {_spot_words(r, names)}" for s, r in spots) + "." + _arrive(team)]
     if free:
         lines.append("Could take it, best first: " + "; ".join(free[:SHOW_FREE])
                      + (f"; and {len(free) - SHOW_FREE} more" if len(free) > SHOW_FREE else "") + ".")
@@ -509,12 +524,13 @@ def _ask(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     else:
         said = (f"Asked {person['name']} to serve {place['name']} ({team['name']}), {_when(svc)}. {SEND_WORDS}, and "
                 f"until they answer it's asked, not filled: they haven't said yes yet.")
+    said += _arrive(team)
     if warn:
         said += f" Note: {warn}."
     # The label keeps the name: it is what the history and the actions panel show.
     receipt = {"result": said, "label": f"Asked {_first(person['name'])}: {place['name']}, {_short(svc)}"[:80]}
     if me:
-        receipt.update(to_me=True, say=f"I asked you to serve {place['name']}, {_when(svc)}.")
+        receipt.update(to_me=True, say=f"I asked you to serve {place['name']}, {_when(svc)}.{_arrive(team)}")
     return receipt
 
 
@@ -526,7 +542,7 @@ def _offer(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     sp.offer({"business_id": bid, "service_id": svc["id"], "position_id": place["id"], "slot": slot}, user)
     return {"result": (f"Offered {place['name']} ({team['name']}), {_when(svc)}, to everyone on the team who's "
                        f"trained and free. The first yes takes it. {SEND_WORDS}; until someone says yes it's still "
-                       f"open."),
+                       f"open.{_arrive(team)}"),
             "label": f"Offered {place['name']}, {_short(svc)}"[:80]}
 
 
