@@ -192,7 +192,7 @@ def test_teach_me_my_role_is_five_parts_each_naming_the_next(chief):
             assert f"step: {n + 1}" in text and "Ask if they're ready" in text
     assert "Welcome Team" in parts[0] and "They answer to:" in parts[0]
     assert "Sun:" in parts[1]
-    assert "Who serves when" in parts[2] and "navigate" in parts[2]
+    assert "Who serves when" in parts[2] and "Want me to open it?" in parts[2] and "navigate" not in parts[2]
     assert "wait for their yes" in parts[3]
     assert "Who to go to:" in parts[4] and "Not theirs:" in parts[4] and "last part" in parts[4]
     assert ask(me=True, step=1)["label"] == "Playbook: teach me my role, part 1"
@@ -224,7 +224,7 @@ def test_on_a_call_each_part_is_said_not_read_and_never_given_a_count(chief):
     week = next(line for line in said[2].split("\n") if line.startswith("Their week: "))
     assert len(week[len("Their week: "):].split("; ")) <= pb.CALL_WEEK
     where = next(line for line in said[3].split("\n") if line.startswith("Where it's done: "))
-    assert len(where.split(". Offer")[0][len("Where it's done: "):].split("; ")) <= pb.CALL_WHERE
+    assert len(where.rstrip(".")[len("Where it's done: "):].split("; ")) <= pb.CALL_WHERE
     # The office's own list (my_work) is offered only to an office login: it refuses anyone else.
     assert "my_work" not in said[2] and "my_work" not in typed[2]                  # Yvette has no office seat
     sharon = next(p for p in pic.people.values() if p["name"] == "Sharon Wells")
@@ -242,6 +242,25 @@ def test_on_a_call_each_part_is_said_not_read_and_never_given_a_count(chief):
     import church_skills as cs
     steps = next(s for s in cs.skills() if s["name"] == "teach-me-my-role")
     assert not count.search(repr(steps)) and "face to face" in repr(steps)
+
+
+def test_a_page_is_asked_about_and_opened_only_on_a_yes(chief):
+    """Kevin's eleventh call (2026-12-02): part 3 opened Leaders & roles on its own. The part asks ("Want me to
+    open it?") and never hands Chief a verb's name as a go; typed or said, and the skill says the same."""
+    import church_whos_who as ww
+    pic = ww.picture(church(chief["db"], GRACE))
+    yvette = next(p for p in pic.people.values() if p["name"] == "Yvette Long")
+    for call in (False, True):
+        part = pb.lesson(pic, yvette, 3, business_id=GRACE, call=call)["text"]
+        assert "Want me to open it?" in part and "only when they say yes, never on your own" in part, call
+        assert "navigate" not in part.lower() and "Offer to open" not in part, call
+    # Part 4 with nothing Chief can do: the same ask, never an open.
+    bare = pb.lesson(pic, yvette, 4, business_id=GRACE, call=True, allowed=lambda v: False)["text"]
+    assert "Nothing in this role" in bare and "Want me to open it?" in bare and "navigate" not in bare
+    import church_skills as cs
+    steps = repr(next(s for s in cs.skills() if s["name"] == "teach-me-my-role"))
+    assert "Want me to open Leaders & roles?" in steps and "never on your own" in steps
+    assert "offer to open the page; navigate" not in steps
 
 
 def test_a_step_is_only_for_the_askers_own_role(chief):

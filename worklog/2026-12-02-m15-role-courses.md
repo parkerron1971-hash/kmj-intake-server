@@ -3,11 +3,11 @@ title: A short course from each role's playbook, for whoever is given the role (
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, 2026-12-02: "merge #2234, then #1776, then carry on with role courses." Kevin, 2026-12-02 (kai/reviews/M-15-chief-guidebook.md 8b): "When someone is given a role, the system makes a short course from that role''s playbook in the existing Classes & discipleship (Course Studio), and enrolls them."'
-status: in review; APPLY-2026-12-02-church-role-courses.sql waits for Kevin
+status: shipped (server #2238, app #1777); APPLY-2026-12-02-church-role-courses.sql applied by Kevin 2026-12-02, checked read-only
 prs: [kmj-intake-server (this PR)]
 migrations: [supabase/APPLY-2026-12-02-church-role-courses.sql]
 left_undone:
-  - "Kevin applies APPLY-2026-12-02-church-role-courses.sql; until then nothing is built or enrolled (the sweep counts the roles as waiting)"
+  - "(done 2026-12-02) Kevin applied APPLY-2026-12-02-church-role-courses.sql"
   - "The frontend half: Course Studio shows which courses are role courses, edited or not, and 'the playbook has changed since' from GET /church/role-courses; the What's New entry (chapter: roles) comes with it"
   - "Office duties and login seats get no course: business_users has no start time to say when one was given (the same gap as teach me my role)"
   - "A changed playbook is said, never rebuilt into the course; a 'make it again from the playbook' button for an unedited course is a later choice"
