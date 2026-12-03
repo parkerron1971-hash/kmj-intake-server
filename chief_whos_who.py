@@ -245,10 +245,13 @@ def _playbook(business: Dict[str, Any], pic: Any, me: Dict[str, Any], *, thing: 
             p = hits[0]
             if not ww._may_see_duties(me, p):
                 p = {**p, "duties": [], "seat": None}     # another's office duties stay with the office
-            got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church)
+            own = ww._is_me(p.get("key"), me)            # asked by their own name: it's theirs, said as "you"
+            got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church,
+                                     allowed=_allowed_for_turn() if own else None, you=own,
+                                     me_key=me.get("key") or "")
             text, found = got["text"], got["found"]
     else:
-        blocks = [b for b in (pb.playbook(pic, t, business_id=bid, defs=defs, church=church)
+        blocks = [b for b in (pb.playbook(pic, t, business_id=bid, defs=defs, church=church, me_key=me.get("key") or "")
                               for t in ww.find_things(pic, thing, top=2)) if b]
         if not blocks:
             g = pb.generic(thing)
@@ -390,7 +393,9 @@ def turn_line(business: Dict[str, Any], user_id: Any) -> str:
         import church_whos_who as ww
         import untrusted_text
         pic = ww.picture(business)
-        directory = ww.directory(pic, max_chars=900)
+        me = pic.by_login.get(str(user_id)) or (
+            pic.owner_key if str((business or {}).get("owner_id") or "") == str(user_id) else "")
+        directory = ww.directory(pic, max_chars=900, me=me)
         tail = f"\nWho leads what (from the church's records): {untrusted_text.defuse(directory)}" if directory else ""
         books = playbooks_open((business or {}).get("id"))
         head = BLOCK_HEAD + (PLAYBOOK_LINE if books else "")
