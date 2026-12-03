@@ -892,11 +892,13 @@ def covered(sentence: str, taken: Iterable[Any], message: str = "") -> bool:
     return any(all(part & _naming_words(_receipt_words(t)) for part in parts) for t in done if _ran_now(t))
 
 
-# More than the one thing a receipt shows: an added recipient, a group, "as well".
+# More than the one thing a receipt shows: an added recipient, a group, "as well". A group's name before
+# "meeting" names a meeting, not its people: Kevin's tenth test call (2026-12-03) cut "The text went out to
+# you, reminding you that the staff meeting is Tuesday" as "the staff", beside the text that went.
 _MORE = re.compile(
     r"\b(?:also|too|as\s+well|both|another|others?|everyone|everybody|anyone\s+else|all\s+of|whole|rest\s+of|"
     r"each|every|staff|team|teams|group|groups|members|congregation|volunteers|leaders|deacons|elders|"
-    r"families|people|list)\b", re.I)
+    r"families|people|list)\b(?![’']?s?\s+meetings?\b)", re.I)
 
 
 def _says_more(bare: str, receipts: str) -> bool:
@@ -960,6 +962,57 @@ def _beyond_the_receipts(sentence: str, taken: List[Dict[str, Any]], have: Set[s
     return any(part and not part & held for part in parts)
 
 
+def _asked_for_more(taken: List[Dict[str, Any]], message: str = "", unrun: bool = False) -> bool:
+    """Did the person's own words on this turn ask for more than the receipts show ran? Only then is there a
+    "rest" for "The rest isn't done yet." to be about.
+
+    Kevin's tenth test call (2026-12-03): he said yes to a read-back, the text went, and he heard "Text sent
+    to Pastor KMJ. The rest isn't done yet." Then again after the calendar task, and after the ask to serve.
+    Nothing else had been asked any of those times. What had been cut was true, or was the model's own aside,
+    and he never heard it: on a call a sentence that claims work waits for the receipts. A line that points
+    at "the rest" when he asked for nothing more is itself a false claim, and on the next turns Chief doubted
+    its own finished work ("I can't confirm the usher ask actually went out").
+
+    It is so when something tried this turn did not run (it failed, or it is held for a yes), when a yes to
+    a read-back left part of that read-back unrun (`unrun`), or when his words ask for a kind of work no
+    receipt shows ("text Ana" beside a reminder), for more than the receipts show ("and tell the team"), or
+    name someone no receipt names ("text Ana and Ben")."""
+    if unrun:
+        return True
+    try:
+        import chief_of_staff as chief
+        if any(isinstance(t, dict) and (chief._action_failed(t) or t.get("needs_confirmation")) for t in taken):
+            return True
+    except Exception:  # noqa: BLE001 — cannot read the receipts: say nothing more than they show
+        return False
+    if not work_turn(message):
+        return False
+    asked = request_family(message)
+    shown: Set[str] = set()
+    for t in taken:
+        shown |= _covers(t)             # a text scheduled for later is not the text he asked to send
+    if asked and asked not in shown:
+        return True
+    words = " ".join(_receipt_words(t) for t in taken).lower()
+    if _says_more(message or "", words):
+        return True
+    return any(name.lower() not in _FILLER and name.lower() not in words for name in _PROPER.findall(message or ""))
+
+
+def _read_back_left_unrun(business_id: Any) -> bool:
+    """On a yes that released a read-back, is part of that read-back still waiting? (The model writes each
+    held action again on the yes turn; one it did not write is still held, not done.)"""
+    try:
+        from chief_code import turn_scope
+        scope = turn_scope.get() or {}
+        if not scope.get("released_a_hold"):
+            return False
+        import chief_holds
+        return bool(chief_holds.waiting(scope.get("user_id"), business_id, last_read_back=True))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 class CallProver:
     """What `_SentenceStreamer` asks before saying a sentence. On a call a sentence is said at once unless it
     claims work was done. Such a sentence waits for the end of the turn, when the receipts are all in
@@ -986,7 +1039,7 @@ class CallProver:
 
 
 def finish(reply: str, taken: Iterable[Any], message: str = "",
-           judged: Optional[List[str]] = None) -> Tuple[str, Dict[str, Any]]:
+           judged: Optional[List[str]] = None, *, unrun: bool = False) -> Tuple[str, Dict[str, Any]]:
     """The reply as it goes out on a call: every sentence as written, unless one says work was done with
     no receipt for it. Then the reply ends there, with the truth in one plain line: what follows a false
     "I did it" is built on it ("She'll get a note.", "Want me to tell the team too?"), so nothing after it
@@ -994,6 +1047,7 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     "Nobody leads Welcome yet, so I set Minnie as the lead." keeps "Nobody leads Welcome yet."
     `judged`: on a turn that asked for work, the sentences the judge listed (`judge`). When it is given, it
     decides; when it is None (a question turn, or the judge could not be asked), the words do.
+    `unrun`: a yes to a read-back left part of it unrun (`_read_back_left_unrun`).
     Returns (text, grounding)."""
     reply = reply or ""
     taken = [t for t in (taken or []) if isinstance(t, dict)]
@@ -1055,9 +1109,12 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     if CHANGE in have:
         # "THE REST ISN'T DONE YET" IS A CLAIM TOO. On call 8 it was said after a text that had gone, with
         # nothing left to do: what had been cut was about that same text. It is said only when something
-        # that was cut claimed work the receipts don't show, or named someone they don't. And what really
-        # ran is spelled out from the receipts only when no sentence that stood has already said it.
-        owed = any(_beyond_the_receipts(c, taken, have, message) for c in cut if flagged(c))
+        # that was cut claimed work the receipts don't show, or named someone they don't, AND his own words
+        # on this turn asked for more than ran (call 10: it was said three times when nothing more had been
+        # asked). And what really ran is spelled out from the receipts only when no sentence that stood has
+        # already said it.
+        owed = (any(_beyond_the_receipts(c, taken, have, message) for c in cut if flagged(c))
+                and _asked_for_more(taken, message, unrun))
         said_it = bool(kept) or any(covered(x, taken, message) for x in pieces[:at] if x.strip())
         line = ("" if said_it else _what_was_done(taken)) + (" " + REST_NOT_DONE if owed else "")
         line = line.strip()
@@ -1079,15 +1136,16 @@ async def finish_turn(client, reply: str, taken: Iterable[Any], message: str, *,
     caller runs the full check for this one turn: after a request for work the words alone are not enough
     (offline they let through 66 of 100 false claims written by an agent that never saw them)."""
     taken = [t for t in (taken or []) if isinstance(t, dict)]
+    unrun = _read_back_left_unrun(business_id)
     judged = None
     if work_turn(message):
         sentences = [x for x in re.split(r"(?<=[.!?])[\"”’)]?\s+|\n+", reply or "") if x.strip()]
         if any(not sure_safe(x, message) for x in sentences):
             judged = await judge(client, reply, taken, message, business_id=business_id)
             if judged is None:
-                said, grounding = finish(reply, taken, message, None)
+                said, grounding = finish(reply, taken, message, None, unrun=unrun)
                 return said, {**grounding, "judge": "unavailable"}
-    return finish(reply, taken, message, judged)
+    return finish(reply, taken, message, judged, unrun=unrun)
 
 
 def _what_was_done(taken: List[Dict[str, Any]]) -> str:
