@@ -564,3 +564,42 @@ def test_when_the_speakers_record_cant_be_read_the_name_is_said(church, monkeypa
     monkeypatch.setattr(chief_text_me, "own_record", _boom)
     out = run("add_to_serving_team", place="Sound", person="Lee Ford")
     assert not out.get("failed") and out["result"].startswith("Added Lee Ford to Sound (Production)")
+
+
+# ─── Kevin, 2026-12-03: "service at 11, leaders by 10:30" ───────────────────────────────────────────────────
+
+def _arrive_by(church, gid, at):
+    for t in church["db"].t["serve_teams"]:
+        if str(t["group_id"]) == str(gid):
+            t["call_time"] = at
+
+
+def test_each_receipt_says_when_the_team_arrives(church, monkeypatch):
+    """Love City's service is at 11 and its people are there by 10:30: Chief had the service time and never the
+    arrival, so 10:30 read as a second service time."""
+    import chief_text_me
+    from test_sunday_planning import WELCOME
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    _arrive_by(church, WELCOME, "10:00:00")
+    read = run("serving_spot", day=SUN, place="Doors")
+    assert read["result"].split("\n")[0].endswith("The Welcome team arrives by 10:00am.")
+    assert "The Welcome team arrives by 10:00am." in run("serving_spot", day=SUN)["result"]
+    asked = run("ask_to_serve", day=SUN, place="Doors", person="Ana")
+    assert asked["result"].startswith("Asked Ana") and "The Welcome team arrives by 10:00am." in asked["result"]
+    offered = run("offer_serving_spot", day="2026-11-01", place="Doors")
+    assert offered["result"].endswith("The Welcome team arrives by 10:00am.")
+
+
+def test_the_speaker_hears_the_service_and_the_arrival(church, monkeypatch):
+    import chief_text_me
+    from test_sunday_planning import WELCOME
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    _arrive_by(church, WELCOME, "10:00:00")
+    run("take_back_serving_ask", day=SUN, place="Doors", person="me")
+    out = run("ask_to_serve", day="2026-11-01", place="Doors", person="me")
+    assert out["say"] == "I asked you to serve Doors, Sunday, Nov 1 at 10:30am (Sunday service). The Welcome team arrives by 10:00am."
+
+
+def test_a_team_with_no_arrival_time_says_nothing_about_one(church):
+    assert "arrives" not in run("serving_spot", day=SUN, place="Sound")["result"]
+    assert css._arrive({"name": "Media Team", "call_time": "10:15"}) == " The Media Team arrives by 10:15am."

@@ -94,7 +94,8 @@ MAX_WEEKS = 8
 MAX_EVENT_DATES = 30        # event dates still to come at one church
 EVENT_AHEAD_DAYS = 180      # an event date this far ahead at most
 SUNDAY_HOURS = 2            # a Sunday event date starts at least this long from a Sunday service
-SUNDAY_TIME = "10:30"       # Add the next five Sundays' time when none is given
+SUNDAY_TIME = "10:30"       # Add the next five Sundays' time when none is given and the church has no
+                            # Sunday service of its own set up (church_sunday_times)
 USUAL_WEEKS = 8             # a church's usual Sunday times: its Sunday services this many weeks either side of today
 SUNDAY_CLASH = "That's during Sunday's service. Sunday services are already on Who serves when."
 TEEN_UNDER = 18
@@ -1234,7 +1235,7 @@ def add_sundays(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     count = body.get("count", 5)
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= MAX_WEEKS:
         raise HTTPException(400, f"Add 1 to {MAX_WEEKS} Sundays")
-    at = body.get("time") or SUNDAY_TIME
+    at = body.get("time") or first_sunday_time(biz)
     if not isinstance(at, str) or not _HHMM.match(at):
         raise HTTPException(400, "The time is like 10:30")
     zone, first, lo, hi = _window(biz, body.get("start"), count)
@@ -1288,19 +1289,37 @@ def _clashes(starts: datetime, services: Iterable[datetime]) -> bool:
     return any(abs(starts - at) < timedelta(hours=SUNDAY_HOURS) for at in services)
 
 
+def church_sunday_times(biz: str) -> List[str]:
+    """The church's own Sunday service times ("11:00"), earliest first, from its weekly services (Giving, Services:
+    "Sunday Worship, Sundays, 11:00 AM", the services line Chief's fact sheet reads). [] with none, or unread.
+
+    Kevin's tenth test call (2026-12-03): Love City's service is at 11:00, but Add the next five Sundays had put
+    every planned Sunday at SUNDAY_TIME, 10:30, so Chief read 10:30 on the schedule and 11:00 on the church."""
+    rows = sb_clients.sb_get_as_service(f"/giving_services?business_id=eq.{_q(biz)}&archived_at=is.null"
+                                        f"&kind=eq.weekly&weekday=eq.6&select=start_time")
+    got = {str(r.get("start_time") or "")[:5] for r in rows or [] if isinstance(r, dict)}
+    return sorted(t for t in got if _HHMM.match(t))
+
+
+def first_sunday_time(biz: str) -> str:
+    """The time a Sunday is added at when none is given: the church's own first Sunday service, else SUNDAY_TIME."""
+    return (church_sunday_times(biz) or [SUNDAY_TIME])[0]
+
+
 def usual_sunday_times(biz: str, zone) -> List[time]:
     """When this church's Sunday services usually start, for a Sunday that
     isn't planned yet (Sundays are added a few at a time; event dates go
     180 days out): the times of its Sunday services from USUAL_WEEKS before
-    today to USUAL_WEEKS after; with none, SUNDAY_TIME, the time Add the next
-    five Sundays gives them."""
+    today to USUAL_WEEKS after; with none, its own Sunday service times
+    (church_sunday_times), else SUNDAY_TIME."""
     today = _now().astimezone(zone).date()
     lo = datetime.combine(today - timedelta(days=7 * USUAL_WEEKS), time(0), tzinfo=zone)
     hi = datetime.combine(today + timedelta(days=7 * USUAL_WEEKS + 1), time(0), tzinfo=zone)
     got = {at.astimezone(zone).time().replace(second=0, microsecond=0) for at in _sunday_services(biz, lo, hi)
            if at.astimezone(zone).weekday() == 6}
-    hh, mm = (int(x) for x in SUNDAY_TIME.split(":"))
-    return sorted(got) or [time(hh, mm)]
+    if got:
+        return sorted(got)
+    return [time(int(t[:2]), int(t[3:])) for t in church_sunday_times(biz) or [SUNDAY_TIME]]
 
 
 def _that_sunday(day: date, planned: List[datetime], zone, usual) -> List[datetime]:
