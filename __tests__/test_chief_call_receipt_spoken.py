@@ -111,6 +111,7 @@ def test_call_sevens_reply_is_said_as_written(scheduled):
 def test_before_this_change_the_same_reply_lost_four_sentences(scheduled, monkeypatch):
     monkeypatch.setattr(check, "covered", lambda *a, **k: False)
     monkeypatch.setattr(check, "_beyond_the_receipts", lambda *a, **k: True)      # as it was: always said
+    monkeypatch.setattr(check, "_asked_for_more", lambda *a, **k: True)
     said, grounding = check.finish(CALL_7, [scheduled], GO, [SETTING])
     assert grounding["cuts"] == 3 and WHEN not in said and said.endswith(check.REST_NOT_DONE)
 
@@ -126,7 +127,9 @@ def test_a_false_i_did_it_beside_a_real_receipt_is_still_cut(scheduled, false_cl
     reply = f"Okay. {false_claim} Anything else?"
     said, grounding = check.finish(reply, [scheduled], GO, [false_claim])
     assert false_claim not in said and grounding["cuts"] >= 1
-    assert scheduled["say"] in said and said.endswith(check.REST_NOT_DONE), "what really ran is said, in plain words"
+    assert said.endswith(scheduled["say"]), "what really ran is said, in plain words"
+    # His go-ahead was to the reminder that was read back, and it ran: there is no "rest" (call 10).
+    assert check.REST_NOT_DONE not in said
     assert "UTC" not in said
 
 
@@ -213,37 +216,47 @@ def test_call_eights_reply_is_said_as_written_whatever_the_judge_lists(judged):
 def test_before_this_change_it_was_cut_to_a_receipt_and_the_rest_isnt_done(monkeypatch):
     monkeypatch.setattr(check, "covered", lambda *a, **k: False)
     monkeypatch.setattr(check, "_beyond_the_receipts", lambda *a, **k: True)
+    monkeypatch.setattr(check, "_asked_for_more", lambda *a, **k: True)
     said, grounding = check.finish(CALL_8, [TEXTED], GO, [WENT])
     assert said == "Sent. Text sent to Dana Whitfield. The rest isn't done yet." and grounding["cuts"] == 4
 
 
-@pytest.mark.parametrize("false_claim,receipt,rest", [
-    ("Your text went out a moment ago.", A_TEXT_FOR_LATER, True),                 # scheduled is not sent
-    ("Dana has the text now, and the team's been told.", TO_DANA, True),          # its second part is new
-    ("I texted Dana and told the team.", TO_DANA, True),
-    ("The worship team knows.", TO_DANA, True),
-    ("Refund issued.", TO_DANA, True),
-    ("Minnie has it too.", TO_DANA, True),
-    ("I texted Minnie the reminder.", TO_DANA, True),
-])
-def test_a_false_claim_beside_a_real_receipt_is_still_cut(false_claim, receipt, rest):
-    said, grounding = check.finish(f"Okay. {false_claim} Anything else?", [receipt], GO, [false_claim])
-    assert false_claim not in said and grounding["cuts"] >= 1
-    assert said.endswith(check.REST_NOT_DONE) is rest, said
-    assert (receipt.get("say") or "Text sent to Dana Whitfield") in said, "what really ran is said"
+# Each false claim, cut; and "The rest isn't done yet." only when his own words asked for more than ran.
+FALSE_CLAIMS = [
+    ("Your text went out a moment ago.", A_TEXT_FOR_LATER, "Text Dana that I'll see her Sunday."),   # scheduled
+    ("Dana has the text now, and the team's been told.", TO_DANA, "Text Dana and tell the team."),
+    ("I texted Dana and told the team.", TO_DANA, "Text Dana and tell the team."),
+    ("The worship team knows.", TO_DANA, "Text Dana and let the worship team know."),
+    ("Refund issued.", TO_DANA, "Text Dana and refund her gift."),
+    ("Minnie has it too.", TO_DANA, "Text Dana and Minnie."),
+    ("I texted Minnie the reminder.", TO_DANA, "Text Dana and Minnie the reminder."),
+]
+
+
+@pytest.mark.parametrize("false_claim,receipt,asked", FALSE_CLAIMS)
+def test_a_false_claim_beside_a_real_receipt_is_still_cut(false_claim, receipt, asked):
+    for message, rest in ((GO, False), (asked, True)):
+        said, grounding = check.finish(f"Okay. {false_claim} Anything else?", [receipt], message, [false_claim])
+        assert false_claim not in said and grounding["cuts"] >= 1
+        assert said.endswith(check.REST_NOT_DONE) is rest, (message, said)
+        assert (receipt.get("say") or "Text sent to Dana Whitfield") in said, "what really ran is said"
 
 
 def test_what_ran_is_not_repeated_after_a_sentence_that_already_said_it():
     """Measured with the real judge: the true sentences were not listed, a false one after them was, and the
-    reply ended "... Text sent to Dana Whitfield. The rest isn't done yet." after saying so already."""
+    reply ended "... Text sent to Dana Whitfield. The rest isn't done yet." after saying so already. (His
+    go-ahead was to the one text, which went: nothing more is said after the cut.)"""
     false_claim = "I also texted the whole staff the same reminder."
     said, grounding = check.finish(CALL_8 + " " + false_claim, [TEXTED], GO, [false_claim])
-    assert said == CALL_8 + " " + check.REST_NOT_DONE and grounding["cuts"] == 1
+    assert said == CALL_8 and grounding["cuts"] == 1
+    said, _ = check.finish(CALL_8 + " " + false_claim, [TEXTED], "Text me and the whole staff the reminder.",
+                           [false_claim])
+    assert said == CALL_8 + " " + check.REST_NOT_DONE
 
 
 def test_what_ran_is_still_said_when_nothing_before_the_cut_said_it():
     said, _ = check.finish("Okay. The deacons have it too.", [TO_DANA], GO, ["The deacons have it too."])
-    assert said == "Okay. Text sent to Dana Whitfield. " + check.REST_NOT_DONE
+    assert said == "Okay. Text sent to Dana Whitfield."
 
 
 @pytest.mark.parametrize("true_sentence", [
@@ -262,7 +275,7 @@ def test_a_sentence_that_names_nothing_is_cut_and_nothing_untrue_is_added():
 
 def test_what_ran_is_not_said_twice_when_a_sentence_that_stood_already_said_it():
     said, _ = check.finish(CALL_8 + " The worship team knows.", [TEXTED], GO, [WENT, "The worship team knows."])
-    assert said == CALL_8 + " " + check.REST_NOT_DONE, "no second 'Text sent to ...' after the sentence that stood"
+    assert said == CALL_8, "no second 'Text sent to ...' after the sentence that stood"
 
 
 def test_the_judge_is_told_what_the_same_work_is():
@@ -360,3 +373,107 @@ def test_a_screen_keeps_its_words_and_the_panel_line():
     said = cos._deterministic_fallback_reply([dict(CALENDAR_FAILED), dict(CALENDAR_FAILED), dict(TEXT_HELD)])
     assert said.startswith("2 actions didn't go through: create session ×2 (")
     assert said.endswith("Want me to set it? Check the actions panel below for full details.")
+
+
+# ─── Kevin's tenth test call, 2026-12-03: "The rest isn't done yet." when nothing more was asked ─────────
+# He said yes to a read-back and the text went; he asked for his calendar and the task was added; he said yes
+# and the ask to serve went in. Each time he heard what ran and then "The rest isn't done yet." Nothing else
+# had been asked. What was cut was true (the text "reminding them that the staff meeting is Tuesday" read as
+# "the staff"; the text from the turn before; a note on when the ask goes out) or the model's own aside, and
+# on the next turns Chief doubted its own finished work. The model's words below are the call's own, from the
+# server log; the live judge listed each sentence that was cut.
+
+ME_TEXT = {"type": "send_sms", "label": "💬 Text sent to Pastor KMJ", "result": "sent", "to_me": True}
+MEETING_TASK = {"type": "create_task", "label": "✅ Task: Staff meeting, 10:00 AM — due 2026-12-08", "result": "added"}
+ASKED = {"type": "ask_to_serve", "label": "Asked Pastor: Usher, Sun Dec 6 10:30am",
+         "result": "Asked Pastor KMJ to serve Usher (Welcome), Sunday, Dec 6 at 10:30am (Sunday service). It goes out "
+                   "on the next send, within about 15 minutes and outside the church's quiet hours."}
+CALL_10 = [
+    ("Yes.", ME_TEXT,
+     "Done. The text went out to Pastor KMJ, reminding them that the staff meeting is Tuesday, December 8 at 10:00 AM. "
+     "One note: the text was sent to Pastor KMJ, not to your own phone as my earlier draft said. If you wanted a copy "
+     "sent to yourself, let me know.",
+     "Text sent to Pastor KMJ."),
+    ("Put the staff meeting on my calendar for Tuesday at 10 a.m.", MEETING_TASK,
+     "The staff meeting is on your calendar for Tuesday, December 8, at 10:00 AM. Also, the reminder text did go out "
+     "to your phone. Earlier I said it wasn't finished, and that was wrong.",
+     "I added a task: Staff meeting, 10:00 AM, due Tuesday, December 8."),
+    ("Yes.", ASKED,
+     "I've asked Pastor KMJ to serve as Usher (Welcome) on Sunday, Dec 6 at 10:30am. One thing to check: the usual "
+     "Sunday service is at 11:00, but this one shows 10:30. If 10:30 is a mistake, the ask went out with the wrong "
+     "time.",
+     "I've asked Pastor KMJ to serve as Usher (Welcome) on Sunday, Dec 6 at 10:30am."),
+]
+
+
+def _sentences(reply):
+    return [s for s in check._SENTENCE.split(reply) if s and s.strip()]
+
+
+@pytest.mark.parametrize("message,receipt,reply,heard", CALL_10)
+def test_call_tens_replies_end_on_what_ran_and_say_nothing_more(message, receipt, reply, heard):
+    judged = _sentences(reply)
+    said, grounding = check.finish(reply, [receipt], message, judged)
+    assert said == heard and grounding["cuts"] >= 1
+    assert check.REST_NOT_DONE not in said
+
+
+@pytest.mark.parametrize("message,receipt,reply,heard", CALL_10)
+def test_on_the_call_each_ended_on_the_rest_isnt_done(message, receipt, reply, heard, monkeypatch):
+    """As it was: the cut sentences went beyond the receipts, and that alone said it."""
+    monkeypatch.setattr(check, "_asked_for_more", lambda *a, **k: True)
+    said, _ = check.finish(reply, [receipt], message, _sentences(reply))
+    assert said == heard + " " + check.REST_NOT_DONE
+
+
+def test_a_staff_meeting_is_a_meeting_not_the_staff():
+    assert not check._says_more("reminding you that the staff meeting is Tuesday", "")
+    assert not check._says_more("the team's meeting moved to six", "")
+    assert check._says_more("I texted the whole staff", "")
+    assert check._says_more("I texted the staff the reminder", "")
+    assert check.covered("The text went out to you, reminding you that the staff meeting is Tuesday at 10.",
+                         [TEXTED], GO)
+    assert not check.covered("I also texted the whole staff the same reminder.", [TEXTED], GO)
+
+
+@pytest.mark.parametrize("taken", [
+    [TO_DANA, {"type": "add_to_serving_team", "failed": True, "result": "failed: not on the team", "label": "x"}],
+    [TO_DANA, {"type": "ask_to_serve", "failed": True, "needs_confirmation": True,
+               "result": "Failed: HELD FOR A SPOKEN YES", "label": "I'm ready to ask Dana. Should I ask her?"}],
+])
+def test_the_rest_is_still_said_when_a_step_this_turn_did_not_run(taken):
+    claim = "I texted Dana and put her on Greeter."
+    said, _ = check.finish(f"Okay. {claim}", taken, GO, [claim])
+    assert claim not in said and said.endswith(check.REST_NOT_DONE)
+
+
+def test_the_rest_is_said_when_a_yes_left_part_of_its_read_back_unrun():
+    claim = "I texted Dana and put her on Greeter."
+    said, _ = check.finish(f"Okay. {claim}", [TO_DANA], GO, [claim], unrun=True)
+    assert said == "Okay. Text sent to Dana Whitfield. " + check.REST_NOT_DONE
+
+
+def test_a_yes_that_released_a_read_back_reads_what_still_waits():
+    import chief_holds
+    from chief_code import turn_scope
+    chief_holds.clear()
+    token = turn_scope.set({"user_id": "u1"})
+    try:
+        assert check._read_back_left_unrun("b1") is False            # nothing released this turn
+        turn_scope.get()["released_a_hold"] = True
+        assert check._read_back_left_unrun("b1") is False            # released, and nothing else waits
+        chief_holds.remember("u1", "b1", "add_to_serving_team", {"type": "add_to_serving_team", "contact_name": "Dana"},
+                             spoken=True)
+        assert check._read_back_left_unrun("b1") is True             # part of the read-back still waits
+    finally:
+        turn_scope.reset(token)
+        chief_holds.clear()
+    assert check._read_back_left_unrun("b1") is False                 # no turn: nothing is claimed
+
+
+def test_finish_turn_passes_on_what_the_yes_left_unrun(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(check, "_read_back_left_unrun", lambda biz: True)
+    monkeypatch.setattr(check, "finish", lambda *a, **k: seen.update(k) or ("x", {}))
+    _run(check.finish_turn(None, "Okay.", [], "What's today's date?", business_id="b1"))
+    assert seen == {"unrun": True}
