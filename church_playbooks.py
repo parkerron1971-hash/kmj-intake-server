@@ -438,8 +438,10 @@ def thing_parts(pic: Any, t: Dict[str, Any], defs: Sequence[Dict[str, Any]] = ()
 
 def playbook(pic: Any, t: Dict[str, Any], *, business_id: Any, defs: Sequence[Dict[str, Any]] = (),
              church: str = "", allowed: Optional[Callable[[str], bool]] = None,
-             handlers: Optional[Dict[str, Any]] = None) -> str:
-    """One thing's playbook, with who holds it and who they answer to from the who's who."""
+             handlers: Optional[Dict[str, Any]] = None, me_key: str = "") -> str:
+    """One thing's playbook, with who holds it and who they answer to from the who's who. The asker
+    (me_key) is "you" (call 10: never the asker in the third person)."""
+    import church_whos_who as ww
     b = thing_parts(pic, t, defs, church)
     if not b:
         return ""
@@ -447,13 +449,14 @@ def playbook(pic: Any, t: Dict[str, Any], *, business_id: Any, defs: Sequence[Di
     if holders:
         plain = ("leader", "holds it", "does it", "leads it")
         b["answers"].append("Held by " + _join(list(dict.fromkeys(
-            h["name"] + ("" if h.get("how") in plain or str(h.get("how") or "").startswith("leads ")
+            ww._who(h, me_key) + ("" if h.get("how") in plain or str(h.get("how") or "").startswith("leads ")
                          else f" ({h['how']})") for h in holders))[:6]))
         ups = []
         for h in holders:
             p = pic.people.get(h.get("key") or "")
             if p and p.get("answers_to"):
-                ups.append(f"{p['name']} answers to {p['answers_to']}")
+                up = ww._up(pic, p["answers_to"], me_key)
+                ups.append(f"you answer to {up}" if ww._is_me(p.get("key"), me_key) else f"{p['name']} answers to {up}")
         b["answers"] += list(dict.fromkeys(ups))[:4]
     elif t["kind"] != "duty":
         b["answers"].append("Nobody is recorded for it yet; the owner or an Admin can name someone")
@@ -520,7 +523,8 @@ def _person_blocks(pic: Any, p: Dict[str, Any], defs: Sequence[Dict[str, Any]], 
 
 def person_playbook(pic: Any, p: Dict[str, Any], *, business_id: Any, defs: Sequence[Dict[str, Any]] = (),
                     church: str = "", allowed: Optional[Callable[[str], bool]] = None,
-                    handlers: Optional[Dict[str, Any]] = None, you: bool = False) -> Dict[str, Any]:
+                    handlers: Optional[Dict[str, Any]] = None, you: bool = False,
+                    me_key: str = "") -> Dict[str, Any]:
     """{text, found}: one person's playbook, each of their roles in the same six parts, then who they answer
     to and who to go to (the who's who, once)."""
     blocks = _person_blocks(pic, p, defs, church)
@@ -530,7 +534,8 @@ def person_playbook(pic: Any, p: Dict[str, Any], *, business_id: Any, defs: Sequ
                         "owner or an Admin can give a role on Leaders & roles, or name them a group's leader.",
                 "found": 0}
     texts = [render(b, chief_can(b["verbs"], business_id, handlers=handlers, allowed=allowed)) for b in blocks]
-    up = (f"{p['answers_to']}" + (f" ({p['answers_why']})" if p.get("answers_why") else "")) if p.get("answers_to") \
+    import church_whos_who as ww
+    up = (ww._up(pic, p["answers_to"], me_key) + (f" ({p['answers_why']})" if p.get("answers_why") else "")) if p.get("answers_to") \
         else (p.get("answers_fallback") or ("no one: the top of every chain" if p.get("seat") == "owner"
                                             else "not recorded yet (the leaders map or the group sets it)"))
     tail = f"Who {'you answer' if you else 'they answer'} to: {up}. Who to go to: " + "; ".join(

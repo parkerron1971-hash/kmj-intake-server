@@ -137,6 +137,31 @@ def test_me_is_the_one_asking(db):
     assert nobody["found"] == 0 and "isn't tied to a person" in nobody["text"]
 
 
+def test_the_one_asking_is_you_wherever_an_answer_names_them(db):
+    """Kevin's tenth test call (2026-12-02): "Pastor KMJ is the only one on the Greeter team", about himself."""
+    import church_playbooks as pb
+    pic = _pic(db)
+    key = lambda name: next(p["key"] for p in pic.people.values() if p["name"] == name)
+    della = _member(pic, key("Della Hart"))
+    greeters = ww.answer(pic, della, thing="who leads the greeters?")["text"]
+    assert "you (the person asking) (leads Welcome Team)" in greeters and "Della Hart" not in greeters
+    assert "Leon Jordan (serves in it)" in greeters                      # everyone else by name
+    assert ww.answer(pic, della, person="Della Hart")["text"].startswith("You (the person asking): Della Hart")
+    assert "Welcome Team: you (the person asking)" in ww.directory(pic, me=key("Della Hart"))
+    assert "Welcome Team: Della Hart" in ww.directory(pic)               # the block without a login: by name
+    daniel = {"key": key("Daniel Moore"), "seat": "manager", "office": True}
+    youth = ww.answer(pic, daniel, thing="who leads youth?")["text"]
+    assert "Yvette Long answers to you" in youth and "answers to Daniel Moore" not in youth
+    assert "Answers to: you (oversees the Youth department)" in ww.answer(pic, daniel, person="Yvette")["text"]
+    yvette = _member(pic, key("Yvette Long"))
+    assert "you answer to Daniel Moore" in ww.answer(pic, yvette, thing="who leads youth?")["text"]
+    book = pb.playbook(pic, pic.find_thing("place", "Greeter"), business_id=GRACE, me_key=key("Della Hart"))
+    assert "Held by you (the person asking)" in book and "Della Hart" not in book
+    assert "Held by Della Hart" in pb.playbook(pic, pic.find_thing("place", "Greeter"), business_id=GRACE)
+    other = pb.person_playbook(pic, pic.people[key("Yvette Long")], business_id=GRACE, me_key=key("Daniel Moore"))
+    assert "Who they answer to: you" in other["text"]
+
+
 def test_go_to_reads_the_work_too(db):
     pic = _pic(db)
     out = ww.answer(pic, _office(pic), topic="who do I go to about the bulletin and announcements?")

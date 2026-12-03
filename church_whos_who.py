@@ -514,10 +514,32 @@ def _may_see_duties(me: Dict[str, Any], p: Dict[str, Any]) -> bool:
 
 # ─── Answers ──────────────────────────────────────────────────────────
 
-def _names_line(holders: List[Dict[str, Any]]) -> str:
+# The person asking, wherever an answer names them. Kevin's tenth test call (2026-12-02) heard "Pastor KMJ is
+# the only one on the Greeter team" about himself: the reads named his own record by name, so Chief spoke of
+# him in the third person. An answer about the asker says "you" (kai/reviews/chief-progress.md, call 10).
+YOU = "you (the person asking)"
+
+
+def _is_me(key: Any, me: Any) -> bool:
+    mine = me.get("key") if isinstance(me, dict) else me
+    return bool(mine) and bool(key) and key == mine
+
+
+def _who(h: Dict[str, Any], me: Any = None) -> str:
+    return YOU if _is_me(h.get("key"), me) else h["name"]
+
+
+def _up(pic: Picture, name: Any, me: Any) -> str:
+    """Who someone answers to, as said to the asker: "you" when it's the asker by name."""
+    mine = me.get("key") if isinstance(me, dict) else me
+    p = pic.people.get(mine) if mine else None
+    return "you" if p and name and str(name).strip() == str(p.get("name") or "").strip() else str(name or "")
+
+
+def _names_line(holders: List[Dict[str, Any]], me: Any = None) -> str:
     by_how: Dict[str, List[str]] = {}
     for h in holders:
-        by_how.setdefault(h["how"], []).append(h["name"])
+        by_how.setdefault(h["how"], []).append(_who(h, me))
     parts = []
     for how, names in by_how.items():
         shown = names[:SHOW_NAMES]
@@ -526,18 +548,19 @@ def _names_line(holders: List[Dict[str, Any]]) -> str:
     return "; ".join(parts)
 
 
-def _thing_text(pic: Picture, t: Dict[str, Any]) -> str:
+def _thing_text(pic: Picture, t: Dict[str, Any], me: Any = None) -> str:
     label = t["name"] + (f" ({t['of']})" if t.get("of") else "")
     if t["kind"] == "duty":
         label = f"the office duty “{t['name']}”"
     lines = []
     if t["holders"]:
-        lines.append(f"{label}: {_names_line(t['holders'])}.")
+        lines.append(f"{label}: {_names_line(t['holders'], me)}.")
         ups = []
         for h in t["holders"]:
             p = pic.people.get(h["key"]) if h.get("key") else None
             if p and p.get("answers_to") and h["how"] in ("leader", "leads it", "holds it", "does it"):
-                ups.append(f"{p['name']} answers to {p['answers_to']}")
+                ups.append(f"you answer to {_up(pic, p['answers_to'], me)}" if _is_me(p["key"], me)
+                           else f"{p['name']} answers to {_up(pic, p['answers_to'], me)}")
         if ups:
             lines.append("; ".join(dict.fromkeys(ups)) + ".")
     elif t["kind"] == "duty":
@@ -582,7 +605,8 @@ def _person_text(pic: Picture, p: Dict[str, Any], me: Dict[str, Any], *, full: b
         if p.get("covers"):
             out.append("They also cover any lane's work for the office.")
     if p.get("answers_to"):
-        out.append(f"Answers to: {p['answers_to']}" + (f" ({p['answers_why']})" if p.get("answers_why") else "") + ".")
+        out.append(f"Answers to: {_up(pic, p['answers_to'], me)}"
+                   + (f" ({p['answers_why']})" if p.get("answers_why") else "") + ".")
     elif p.get("answers_fallback"):
         out.append(f"Answers to: no one by name; {p['answers_fallback']}.")
     elif p.get("seat") != "owner":
@@ -590,6 +614,11 @@ def _person_text(pic: Picture, p: Dict[str, Any], me: Dict[str, Any], *, full: b
     if not roles and not p["duties"] and p.get("seat") not in ("owner", "admin"):
         out.append("Nothing they lead or hold is recorded yet.")
     return " ".join(out)
+
+
+def _mine_first(p: Dict[str, Any], me: Any) -> str:
+    """Asked about by name, the asker is told it's them."""
+    return "You (the person asking): " if _is_me(p.get("key"), me) else ""
 
 
 def _fit(lines: List[str], tail: str = "") -> str:
@@ -628,7 +657,7 @@ def answer(pic: Picture, me: Dict[str, Any], *, thing: str = "", person: str = "
             lines.append(f"{len(hits)} people match “{_plain(person)}”: "
                          + ", ".join(h["name"] for h in hits[:SHOW_NAMES]) + ". Ask with their whole name.")
         for p in hits[:4]:
-            lines.append(_person_text(pic, p, me, full=len(hits) == 1))
+            lines.append(_mine_first(p, me) + _person_text(pic, p, me, full=len(hits) == 1))
             found += 1
     else:
         said = thing or topic
@@ -636,7 +665,7 @@ def answer(pic: Picture, me: Dict[str, Any], *, thing: str = "", person: str = "
         people = [] if hits or topic else find_people(pic, said)
         if people:
             for p in people[:3]:
-                lines.append(_person_text(pic, p, me, full=False))
+                lines.append(_mine_first(p, me) + _person_text(pic, p, me, full=False))
                 found += 1
         elif not hits:
             gaps.append(f"nothing recorded for {said}")
@@ -644,7 +673,7 @@ def answer(pic: Picture, me: Dict[str, Any], *, thing: str = "", person: str = "
                          "department, Sunday role or office duty by that name. That's a gap to fill, not a "
                          "failure: the owner or an Admin can name someone on Leaders & roles or the group's page.")
         for t in hits:
-            lines.append(_thing_text(pic, t))
+            lines.append(_thing_text(pic, t, me))
             found += 1
             if not t["holders"] and t["kind"] != "duty":
                 gaps.append(f"nobody holds {t['name']}")
@@ -654,8 +683,9 @@ def answer(pic: Picture, me: Dict[str, Any], *, thing: str = "", person: str = "
     return {"text": _fit(lines, tail), "found": found, "gaps": gaps}
 
 
-def directory(pic: Picture, *, max_chars: int = 1800) -> str:
-    """Who leads what, one line a thing, for a church's short WHO'S WHO block (directory level only)."""
+def directory(pic: Picture, *, max_chars: int = 1800, me: Any = None) -> str:
+    """Who leads what, one line a thing, for a church's short WHO'S WHO block (directory level only).
+    The asker (`me`: their key) is "you"."""
     lines = []
     for t in sorted(pic.things, key=lambda t: (_KIND_ORDER.get(t["kind"], 9), t["name"].lower())):
         if t["kind"] in ("duty", "place"):
@@ -663,7 +693,7 @@ def directory(pic: Picture, *, max_chars: int = 1800) -> str:
         leaders = [h for h in t["holders"] if h["how"] not in ("serves in it", "learning it")]
         name = t["name"] + (" (department)" if t["kind"] == "department" else "")
         if leaders:
-            lines.append(f"{name}: " + ", ".join(dict.fromkeys(h["name"] for h in leaders[:4])))
+            lines.append(f"{name}: " + ", ".join(dict.fromkeys(_who(h, me) for h in leaders[:4])))
         elif t.get("gap"):
             lines.append(f"{name}: nobody yet")
     out, used = [], 0
