@@ -6,7 +6,7 @@ actions: whos_who
 needs: role_playbooks
 ---
 STEPS
-1. Read part 1 with whos_who {me: true, playbook: true, step: 1}. Say the role in a few warm sentences: what it is, the three things that are theirs, and who they answer to. On a call, two or three sentences.
+1. Read part 1 with whos_who {me: true, playbook: true, step: 1}. Say the role warmly, in your own words: what it is, what is theirs, and who they answer to. On a call, say the heart of it the way you would tell them face to face; the result is for you, not for reading out, and they can always ask for more.
 2. Ask if they're ready for the next part, and stop there. One part a turn: never read all five at once.
 3. On their yes, read the next part (step: 2, then 3, 4, 5) and say it the same way. Each part's result names the part after it.
 4. Part 2 (their week): where the result names a read for what's on their plate, read it and say only what it shows: "2 of 6 Welcome spots are open Sunday".

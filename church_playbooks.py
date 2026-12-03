@@ -554,37 +554,70 @@ def person_playbook(pic: Any, p: Dict[str, Any], *, business_id: Any, defs: Sequ
 LESSON = {1: "the role", 2: "your week", 3: "where it's done", 4: "one real thing now", 5: "who to go to"}
 PLATE_VERBS = ("my_work", "this_sunday", "serving_spot", "serving_week", "team_week")
 
+# On a call a part is said, not read (Kevin's tenth test call, 2026-12-02: parts of 112, 94, 87 and 90 words,
+# where the line said "on a call two or three sentences"). As for every call answer (Kevin, 2026-11-30), the
+# length is Chief's judgment, never a count and never a cut: the part says how to say it, and hands over
+# only what can be said, so a lead pastor's seven roles are one role and the others by name.
+CALL_SAY = ("This is a call, so say it the way you'd tell them face to face: the heart of this part, in your own "
+            "words, warmly. The lines below are for you, not for reading out; they can always ask for more.")
+CALL_WEEK = 3
+CALL_WHERE = 2
+CALL_NEVER = 2
+
+
+def _on_call() -> bool:
+    """This turn is a call (chief_of_staff's own mark); False outside a turn or on any failure."""
+    try:
+        import chief_of_staff
+        return bool(chief_of_staff._on_a_call())
+    except Exception:  # noqa: BLE001
+        return False
+
 
 def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Sequence[Dict[str, Any]] = (),
            church: str = "", allowed: Optional[Callable[[str], bool]] = None,
-           handlers: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """{text, found}: one part of the asker's own role, with what to say and the next part to offer."""
+           handlers: Optional[Dict[str, Any]] = None, call: Optional[bool] = None) -> Dict[str, Any]:
+    """{text, found}: one part of the asker's own role, with what to say and the next part to offer. On a
+    call (`call`, else the turn's own mark) it hands over what can be said aloud, and says how."""
     step = step if step in LESSON else 1
+    call = _on_call() if call is None else call
     blocks = _person_blocks(pic, p, defs, church)
     if not blocks:
         return {"text": "Nothing you lead or hold is recorded yet, so there's no role to walk through. The owner or "
                         "an Admin can give you a role on Leaders & roles, or name you a group's leader.", "found": 0}
-    lines = [f"TEACH ME MY ROLE, part {step} of 5: {LESSON[step]}. Say it in your own words, warmly; on a call two "
-             "or three sentences."]
+    lines = [f"TEACH ME MY ROLE, part {step} of 5: {LESSON[step]}. "
+             + (CALL_SAY if call else "Say it in your own words, warmly.")]
     if step == 1:
-        for b in blocks:
+        # On a call: the role at the heart of it (a senior pastor's own role, else the first), and the others
+        # only as a number, since the parts to come cover them. Typed, every role.
+        main = next((b for b in blocks if b.get("job") == "senior"), blocks[0])
+        for b in [main] if call else blocks:
             owns = "; ".join(list(dict.fromkeys(b["owns"]))[:3])
             lines.append(f"- {b['title']}: {b['short']}" + (f" Theirs: {owns}." if owns else ""))
+        others = len(blocks) - 1
+        if call and others:
+            lines.append(f"They also hold {others} other role{'s' if others != 1 else ''}. The parts to come cover "
+                         "them, so here it's enough to say there are others.")
         up = p.get("answers_to") or ("no one: the top of every chain" if p.get("seat") == "owner"
                                      else "not recorded yet")
         lines.append(f"They answer to: {up}.")
     elif step == 2:
-        week = list(dict.fromkeys(w for b in blocks for w in b["week"]))[:WEEK_MAX]
+        week = list(dict.fromkeys(w for b in blocks for w in b["week"]))[:CALL_WEEK if call else WEEK_MAX]
         lines.append("Their week: " + ("; ".join(week) if week else
                                       "no set days are recorded; it follows the Sundays and gatherings they're "
                                       "given") + ".")
         mine = [v for b in blocks for v in b["verbs"] if v in PLATE_VERBS]
-        plate = chief_can(["my_work"] + mine, business_id, handlers=handlers, allowed=allowed)
+        # my_work is the office's own list (church_map_asks.OFFICE): offered to anyone else, it refuses, and on
+        # Kevin's tenth call that refusal was said aloud in part 2.
+        office = ["my_work"] if p.get("seat") in ("manager", "admin") else []
+        plate = chief_can(list(dict.fromkeys(office + [v for v in mine if v != "my_work" or office])), business_id,
+                          handlers=handlers, allowed=allowed)
         if plate:
             lines.append("To say what's on their plate right now, read it first with: " + ", ".join(plate) +
-                         ". Say only what that read shows.")
+                         ". Say only what that read shows" + (", and on a call what matters in it for them, not "
+                                                              "each item it lists." if call else "."))
     elif step == 3:
-        where = list(dict.fromkeys(w for b in blocks for w in b["where"] if w))[:WHERE_MAX]
+        where = list(dict.fromkeys(w for b in blocks for w in b["where"] if w))[:CALL_WHERE if call else WHERE_MAX]
         lines.append("Where it's done: " + ("; ".join(where) if where else "this app and the member app's Lead tab")
                      + ". Offer to open the first one for them (navigate).")
     elif step == 4:
@@ -598,7 +631,7 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
                          "offer to open the page where they do it.")
     else:
         lines.append("Who to go to: " + "; ".join(_around(pic, p.get("key") or "")) + ".")
-        never = list(dict.fromkeys(n for b in blocks for n in b["never"]))
+        never = list(dict.fromkeys(n for b in blocks for n in b["never"]))[:CALL_NEVER if call else None]
         if never:
             lines.append("Not theirs: " + "; ".join(never) + ".")
     if step < 5:
