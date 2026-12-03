@@ -74,6 +74,18 @@ OPENAI_TTS_URL = "https://api.openai.com/v1/audio/speech"
 # accurate than whisper-1 on the same /audio/transcriptions endpoint
 # (default json response = same {"text": ...} shape the client reads).
 WHISPER_MODEL = "gpt-4o-mini-transcribe"
+
+
+def transcribe_language(asked: Optional[str]) -> Optional[str]:
+    """The language the transcriber is told to hear. A caller that names one keeps it. One that names none
+    gets the churches' language, English, never a guess: on Kevin's eleventh test call (2026-12-03) the chat's
+    microphone sent none, and a plain "No" came back as "Não", "Yes" as "es" and a short answer as Korean, and
+    Chief answered one turn in Portuguese. The call itself already sends "en" (voice_stream). No church has a
+    language of its own yet. TRANSCRIBE_LANGUAGE sets another default; "auto" lets the transcriber guess."""
+    if isinstance(asked, str) and 2 <= len(asked.strip()) <= 5:
+        return asked.strip().lower()
+    default = (os.environ.get("TRANSCRIBE_LANGUAGE") or "en").strip().lower()
+    return None if default in ("auto", "", "none", "off") else default
 # Voice latency arc 2026-09-08: gpt-4o-mini-tts replaces tts-1 as the
 # standard voice — cheaper per character, more natural prosody, and the
 # same /audio/speech endpoint. Clients that saved "tts-1" in their
@@ -550,8 +562,9 @@ async def transcribe(
 
     files = {"file": (filename, audio_bytes, content_type)}
     data: dict = {"model": WHISPER_MODEL}
-    if language:
-        data["language"] = language
+    hear = transcribe_language(language)
+    if hear:
+        data["language"] = hear
 
     try:
         async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
