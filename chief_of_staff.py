@@ -13958,6 +13958,15 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         # read-back that a bare "yes" answers (chief_spoken_yes).
         import inbound_hold as _inbound_hold
         _flag = await asyncio.to_thread(_inbound_hold.flagged_recipient, _hold_biz, action)
+        # A plain yes to Chief's own offer to put the caller on this place that day is the yes to it: Kevin's
+        # eleventh test call heard "Should I go ahead?", said "Yes.", and was read the same thing back and asked
+        # again (chief_serving_spots.yes_to_my_question: only for the person speaking, the very next turn).
+        if (atype == 'ask_to_serve' and turn_needs_spoken_confirmation() and not _not_the_held_one
+                and not _flag and not untrusted_taint()):
+            import chief_serving_spots
+            if await asyncio.to_thread(chief_serving_spots.yes_to_my_question, biz, action):
+                logger.info("[gate] ask_to_serve runs on a plain yes to Chief's own offer to put the caller on it")
+                return "execute", None
         if (turn_needs_spoken_confirmation() or _not_the_held_one) and not _flag and not untrusted_taint():
             chief_holds.remember(_hold_user, _hold_biz, atype, action, spoken=True)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):
@@ -17543,6 +17552,13 @@ async def chief_chat(
                 response_text = chief_said_again.settled(response_text, req.message)
                 await asyncio.to_thread(chief_said_again.confirm_shown, req.business_id,
                                         str(user_session.user.id), response_text)
+            # The reply as final, for the next turn: a plain yes may answer a question Chief asked in its own
+            # words (chief_serving_spots.yes_to_my_question).
+            try:
+                import chief_holds as _holds_said
+                _holds_said.reply_said(str(user_session.user.id), req.business_id, response_text)
+            except Exception:  # noqa: BLE001 — never costs the reply; the next yes is read back and asked
+                pass
 
             # The turn goes on file (2026-09-04) — every turn, every
             # surface, no model call — so recall_conversation reads a

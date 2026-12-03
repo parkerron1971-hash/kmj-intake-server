@@ -59,6 +59,8 @@ _turn_no: Dict[Tuple[str, str], int] = {}
 _turn_req: Dict[Tuple[str, str], Tuple[int, Optional[str]]] = {}
 _read_back_turn: Dict[Tuple[str, str], int] = {}
 _ended_turn: Dict[Tuple[str, str], int] = {}
+_ended_at: Dict[Tuple[str, str], float] = {}     # when that reply ended (next_after_reply)
+_reply_text: Dict[Tuple[str, str], Tuple[int, str]] = {}   # the turn's final reply (reply_said, last_reply)
 _THIS_TURN: "contextvars.ContextVar[Optional[int]]" = contextvars.ContextVar("chief_holds.this_turn", default=None)
 _THIS_REQ: "contextvars.ContextVar[Optional[str]]" = contextvars.ContextVar("chief_holds.this_req", default=None)
 # Requests whose number was given back, and requests whose reply was written: a withdrawn turn never marks a
@@ -157,7 +159,41 @@ def turn_ended(user_id: Optional[str], biz_id: Optional[str]) -> None:
         return                              # a withdrawn turn: its number is the next turn's now
     key = (str(user_id), str(biz_id))
     _ended_turn[key] = max(_ended_turn.get(key, 0), n)
+    _ended_at[key] = time.time()
     _note(_ended_reqs, rid)
+
+
+def next_after_reply(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None, *,
+                     within_s: float = FRESH_S) -> bool:
+    """Is this turn the caller's very next one after Chief's last reply ended, within `within_s` of it?"""
+    if not user_id or not biz_id:
+        return False
+    key = (str(user_id), str(biz_id))
+    this_turn, ended = _THIS_TURN.get(), _ended_turn.get(key)
+    if this_turn is None or ended is None or this_turn != ended + 1:
+        return False
+    now = time.time() if now is None else now
+    return now - _ended_at.get(key, -1e12) <= within_s
+
+
+def reply_said(user_id: Optional[str], biz_id: Optional[str], text: Any) -> None:
+    """This turn's reply, final: the caller's next turn may answer a question Chief asked in its own words
+    (chief_serving_spots.yes_to_my_question)."""
+    n = _THIS_TURN.get()
+    if not user_id or not biz_id or n is None:
+        return
+    _reply_text[(str(user_id), str(biz_id))] = (n, str(text or "")[:4000])
+
+
+def last_reply(user_id: Optional[str], biz_id: Optional[str], now: Optional[float] = None, *,
+               within_s: float = FRESH_S) -> str:
+    """Chief's reply on the turn just before this one, when this is the caller's very next turn after it ended,
+    within `within_s`; "" otherwise (a turn between them, a reply never written, or too long ago)."""
+    if not next_after_reply(user_id, biz_id, now, within_s=within_s):
+        return ""
+    n, text = _reply_text.get((str(user_id), str(biz_id)), (None, ""))
+    this_turn = _THIS_TURN.get()
+    return text if n is not None and this_turn is not None and n == this_turn - 1 else ""
 
 
 def set_release_scope(scope: Optional[str], user_id: Optional[str] = None, biz_id: Optional[str] = None,
@@ -381,5 +417,7 @@ def clear() -> None:
     _THIS_REQ.set(None)
     _read_back_turn.clear()
     _ended_turn.clear()
+    _ended_at.clear()
+    _reply_text.clear()
     _THIS_TURN.set(None)
     _RELEASE_SCOPE.set(None)
