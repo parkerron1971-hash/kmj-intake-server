@@ -198,6 +198,52 @@ def test_teach_me_my_role_is_five_parts_each_naming_the_next(chief):
     assert ask(me=True, step=1)["label"] == "Playbook: teach me my role, part 1"
 
 
+def test_on_a_call_each_part_is_said_not_read_and_never_given_a_count(chief):
+    """Kevin's tenth test call (2026-12-02): parts of 112, 94, 87 and 90 words, with "on a call two or three
+    sentences" in the part. As for every call answer (2026-11-30), length is judgment: no count, no cut. On a
+    call a part says how to say it and hands over only what can be said."""
+    import re
+    import chief_of_staff
+    import church_whos_who as ww
+    pic = ww.picture(church(chief["db"], GRACE))
+    yvette = next(p for p in pic.people.values() if p["name"] == "Yvette Long")
+    blocks = pb._person_blocks(pic, yvette, [], "Grace Baptist")
+    assert len(blocks) == 2, "two roles to teach"
+    typed = {n: pb.lesson(pic, yvette, n, business_id=GRACE, call=False)["text"] for n in range(1, 6)}
+    said = {n: pb.lesson(pic, yvette, n, business_id=GRACE, call=True)["text"] for n in range(1, 6)}
+    count = re.compile(r"\b(?:\d+|one|two|three|four|five)\s+(?:words|sentences)\b", re.I)
+    for n in range(1, 6):
+        assert not count.search(typed[n]) and not count.search(said[n]), n
+        assert pb.CALL_SAY in said[n] and pb.CALL_SAY not in typed[n]
+        assert f"step: {n + 1}" in said[n] if n < 5 else "last part" in said[n]       # the next part, still
+        assert said[n].replace(pb.CALL_SAY, "").count("; ") <= typed[n].count("; "), n                       # never more to say
+    # Part 1: the first role, and the other by name only.
+    assert typed[1].count("\n- ") == 2 and said[1].count("\n- ") == 1
+    assert "They also hold 1 other role." in said[1] and blocks[1]["title"] not in said[1]
+    # Part 2 and 3: what can be said aloud of their week and where it's done.
+    week = next(line for line in said[2].split("\n") if line.startswith("Their week: "))
+    assert len(week[len("Their week: "):].split("; ")) <= pb.CALL_WEEK
+    where = next(line for line in said[3].split("\n") if line.startswith("Where it's done: "))
+    assert len(where.split(". Offer")[0][len("Where it's done: "):].split("; ")) <= pb.CALL_WHERE
+    # The office's own list (my_work) is offered only to an office login: it refuses anyone else.
+    assert "my_work" not in said[2] and "my_work" not in typed[2]                  # Yvette has no office seat
+    sharon = next(p for p in pic.people.values() if p["name"] == "Sharon Wells")
+    assert "my_work" in pb.lesson(pic, sharon, 2, business_id=GRACE, call=True)["text"]
+    owner = next(p for p in pic.people.values() if p.get("seat") == "owner")
+    assert "my_work" not in pb.lesson(pic, owner, 2, business_id=GRACE, call=True)["text"]
+    # On a real turn the call is read from the turn's own mark.
+    tok = chief_of_staff._TURN_IS_VOICE.set(True)
+    try:
+        assert pb.CALL_SAY in pb.lesson(pic, yvette, 1, business_id=GRACE)["text"]
+    finally:
+        chief_of_staff._TURN_IS_VOICE.reset(tok)
+    assert pb.CALL_SAY not in pb.lesson(pic, yvette, 1, business_id=GRACE)["text"]
+    # The church skill's steps carry no count either.
+    import church_skills as cs
+    steps = next(s for s in cs.skills() if s["name"] == "teach-me-my-role")
+    assert not count.search(repr(steps)) and "face to face" in repr(steps)
+
+
 def test_a_step_is_only_for_the_askers_own_role(chief):
     assert "TEACH ME MY ROLE" not in ask(person="Sharon Wells", step=2)["result"]
     assert "TEACH ME MY ROLE" not in ask(me=True, step=9)["result"]            # out of range: the whole playbook
