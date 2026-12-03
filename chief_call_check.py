@@ -1032,7 +1032,7 @@ def _read_back_left_unrun(business_id: Any) -> bool:
 #   5. when his words asked for a change, it shares no naming word with that request: "Put Sam on parking"
 #      answered by "Parking is covered" is the asked-for work said as done, and a lookup that lists the
 #      parking spot does not make it true.
-_READ_SOURCES = ("tool:", "context:church_facts", "context:whos_who")
+_READ_SOURCES = ("tool:", "context:church_facts", "context:whos_who", "context:earlier_on_call")
 _NUMBER_WORDS = {w: str(i) for i, w in enumerate(
     "zero one two three four five six seven eight nine ten eleven twelve".split())}
 _NUMBER = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?|\b(\d+)\b|\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
