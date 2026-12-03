@@ -216,8 +216,43 @@ def test_good_news_for_the_whole_church_waits_for_a_pastor(world):
     assert r.headers["location"] == "/my/post?done=shared"
     (p,) = _posts(world)
     assert p["kind"] == "good_news" and p["status"] == "waiting" and not p.get("group_id")
-    r = _post(world, tmm.ANA, {"type": "praise", "to": "church", "body": "No kind chosen"})
+    r = _post(world, tmm.ANA, {"type": "praise", "to": "church", "share_kind": "nope", "body": "A made-up kind"})
     assert "err=post_kind" in r.headers["location"]
+
+
+def test_a_praise_report_for_the_whole_church_needs_no_kind_and_reaches_the_pastors(world, monkeypatch):
+    # 2026-12-02: a member's praise with a photo, to the whole church, bounced
+    # as "Choose what happened first" (losing the photo), so nothing reached
+    # the pastor. With no kind picked it goes as a praise report, photo and all.
+    import chat_photos
+    import member_photos
+    import news_approvers
+    monkeypatch.setattr(chat_photos, "prepare", lambda raw: (b"webp", 1200, 900))
+    monkeypatch.setattr(member_photos, "_put", lambda path, data: True)
+
+    async def photo_ok(*a, **k):
+        return "ok"
+    monkeypatch.setattr(member_photos, "screen", photo_ok)
+    asked = []
+    monkeypatch.setattr(news_approvers, "notify", lambda b, row, writer: asked.append(row["id"]) or 1)
+    r = _post(world, tmm.ANA, {"type": "praise", "to": "church", "body": "God healed my mom!"},
+              files=[("photos", ("mom.jpg", b"\xff\xd8 a photo", "image/jpeg"))])
+    assert r.headers["location"] == "/my/post?done=shared"
+    (p,) = _posts(world)
+    assert p["status"] == "waiting" and p["title"] == "A praise report" and p["attach"]["share"] == "praise"
+    assert len(p["attach"]["pics"]) == 1
+    assert asked == [p["id"]]
+
+
+def test_the_composer_picks_a_praise_report_first_and_checks_before_sending(world):
+    html = _page(world, tmm.ANA, "/my/post").text
+    kinds = html.split('name="share_kind"')
+    assert len(kinds) == len(ns.KINDS) + 1
+    assert kinds[1].startswith(' value="praise" checked>') and "A praise report" in kinds[1]
+    assert ns.KINDS[1][0] == "grad"  # Share good news keeps its order (its first pick is KINDS[1])
+    # A fixable mistake is caught on the phone, before the photo uploads and
+    # before a bounce could lose it.
+    assert 'id="lm-pwhy"' in html and "ev.preventDefault()" in html and "Add a photo first." in html
 
 
 def test_a_prayer_for_the_whole_church_goes_to_the_pastors(world, monkeypatch):

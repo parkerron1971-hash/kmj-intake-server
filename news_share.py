@@ -67,6 +67,10 @@ KINDS = (
     ("job", "A new job", "Where, and how God opened the door…"),
     ("bapt", "Baptized or saved", "Your story, in a few lines…"),
     ("pray", "An answered prayer", "What you prayed for, and what God did…"),
+    # A praise report that isn't one of the six: what a member's Praise or
+    # Photo to the whole church goes up as when they pick nothing else
+    # (member_posts.to_church). Last, so Share good news keeps its order.
+    ("praise", "A praise report", "What is God doing? Tell the church…"),
 )
 KIND_KEYS = tuple(k for k, _, _ in KINDS)
 LABEL = {k: label for k, label, _ in KINDS}
