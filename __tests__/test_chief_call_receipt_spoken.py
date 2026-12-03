@@ -476,4 +476,4 @@ def test_finish_turn_passes_on_what_the_yes_left_unrun(monkeypatch):
     monkeypatch.setattr(check, "_read_back_left_unrun", lambda biz: True)
     monkeypatch.setattr(check, "finish", lambda *a, **k: seen.update(k) or ("x", {}))
     _run(check.finish_turn(None, "Okay.", [], "What's today's date?", business_id="b1"))
-    assert seen == {"unrun": True}
+    assert seen == {"unrun": True, "reads": ""}          # no lookup ran on this turn: nothing read

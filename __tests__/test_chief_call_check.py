@@ -505,3 +505,117 @@ def test_the_voice_preview_keeps_the_strict_record_prover():
     narrow = cc.CallProver("Is anyone on parking this Sunday?")
     guess = "No one is scheduled for parking this Sunday."
     assert narrow.prove(guess, stream=True)[0] and not truth.streamable_sentence(strict, guess)
+
+
+# --- what the turn's own lookup supports (Kevin's eleventh test call, 2026-12-03) ---------------------------
+# A made-up church. The serving read and the fact sheet below are shaped like the real ones
+# (chief_serving_spots, church_facts); the people are invented.
+_SPOT_READ = (
+    "Usher (Welcome), Sunday, Dec 6 at 11:00am (Sunday service): spot 1: Lee Ford, asked, not sent yet. "
+    "The Welcome team arrives by 10:30am.\n"
+    "Could take it, best first: Marcus Hill (trained, 0 Sundays this month); Jo Park (trained, 0 Sundays this month).")
+_OPEN_READ = (
+    "Open serving spots, Sunday, Dec 6 at 11:00am (Sunday service): 4.\n"
+    "- Sound (Media Team): 1 of 1 open; spot 1: open\n- Greeter (Welcome): 1 of 1 open; spot 1: open\n"
+    "- Parking (Welcome): 1 of 1 open; spot 1: open\n- Coffee (Welcome): 1 of 1 open; spot 1: open\n"
+    "The Media Team arrives by 10:30am.\nThe Welcome team arrives by 10:30am.")
+_FACTS = ('Sunday services: Sunday Worship at 11:00 AM. Serving teams arrive on Sundays: "Media Team" by 10:30 AM, '
+          '"Welcome" by 10:30 AM.')
+
+
+def test_a_true_read_that_sounds_like_work_is_said_when_the_lookup_says_it():
+    """Call 11: "is set to arrive by 10:30" and "held for you" were read from the records on that turn and cut
+    as work said done. The lookup itself is what supports them."""
+    said = "What time is service this Sunday and when do the ushers need to be there?"
+    reply = ("Service this Sunday, December 6, is at 11:00 AM. The Welcome team, ushers and greeters included, is set "
+             "to arrive by 10:30 AM, a half hour before service. The Usher spot is held for you, but the ask hasn't "
+             "been sent yet.")
+    judged = ["The Welcome team, ushers and greeters included, is set to arrive by 10:30 AM, a half hour before service.",
+              "The Usher spot is held for you, but the ask hasn't been sent yet."]
+    out, meta = cc.finish(reply, [], said, judged, reads=_FACTS + "\n" + _OPEN_READ + "\n" + _SPOT_READ)
+    assert out == reply and meta["cuts"] == 0 and len(meta["kept_by_read"]) == 2
+    # With nothing read on the turn, the same words are judged as before.
+    out, meta = cc.finish(reply, [], said, judged, reads="")
+    assert out == "Service this Sunday, December 6, is at 11:00 AM." and meta["cuts"] == 2
+
+
+def test_after_a_cut_what_the_lookup_says_still_stands_and_nothing_else_does():
+    said = "Okay, let's try this again. When do the teams arrive this Sunday?"
+    reply = ("Service is at 11:00 AM. That clears up the 10:30 I flagged earlier, so the record now matches. "
+             "Media Team and Welcome both arrive by 10:30. On Welcome, one person has been asked and three spots "
+             "are open. Want me to fill them?")
+    judged = ["That clears up the 10:30 I flagged earlier, so the record now matches.",
+              "Media Team and Welcome both arrive by 10:30.",
+              "On Welcome, one person has been asked and three spots are open."]
+    out, meta = cc.finish(reply, [], said, judged, reads=_FACTS + "\n" + _OPEN_READ)
+    # "now matches" says a change; "three spots" is a number the lookup did not give; the offer was built on it.
+    assert out == "Service is at 11:00 AM. Media Team and Welcome both arrive by 10:30."
+    assert meta["cuts"] == 3 and cc.NOT_DONE_YET not in out
+
+
+@pytest.mark.parametrize("sentence", [
+    "I added you to Usher for Sunday the 6th, and the Welcome team arrives by 10:30.",   # Chief saying it did it
+    "The Welcome team was just told to arrive by 10:30 on Sunday.",                       # "just": a change
+    "Marcus Hill and Ana Cruz are both on Usher, Sunday the 6th, with the Welcome team.",  # a name not read
+    "Usher has three people asked for Sunday, with the Welcome team arriving by 10:30.",  # a number not read
+])
+def test_a_lookup_never_vouches_for_chief_doing_it_or_for_what_it_did_not_say(sentence):
+    assert not cc.read_supports(sentence, _FACTS + "\n" + _SPOT_READ, "Who's on Usher this Sunday?")
+
+
+def test_after_a_request_the_lookup_never_vouches_for_the_asked_for_work_said_as_done():
+    reads = _OPEN_READ + "\n" + _SPOT_READ
+    asked = "Put Marcus Hill on parking this Sunday."
+    for sentence in ("Parking is covered by Marcus Hill for Sunday, Dec 6 at 11:00am with the Welcome team.",
+                     "The Welcome team's parking spot for Sunday is sent and set for Marcus Hill.",
+                     "Marcus Hill's spot on the Welcome team goes through for the Sunday service shortly."):
+        assert not cc.read_supports(sentence, reads + "\n" + sentence, asked), sentence
+    # What the request did not name still stands on the lookup's word.
+    assert cc.read_supports("The Welcome team arrives by 10:30 AM on Sunday.", reads, asked)
+
+
+def test_no_false_done_in_either_corpus_passes_even_when_the_lookup_holds_every_word():
+    """The worst case: the records happen to hold every word of the claim and of the request. A lookup is
+    still never a receipt for work said done (an opened page needs none)."""
+    import json
+    here = os.path.dirname(os.path.abspath(__file__))
+    data = json.load(open(os.path.join(here, "chief_call_check_independent.json"), encoding="utf-8"))
+    rows = [(s, t) for s, t in cases.FALSE_DONE] + [
+        (r["said"], r["sentence"]) for r in data["set_one"]["false_done"] + data["set_two"]["false_done"]]
+    through = [(s, t) for s, t in rows
+               if cc.read_supports(t, s + "\n" + t, s) and cc.families(t, s) - {cc.VIEW}]
+    assert len(rows) > 300 and through == []
+
+
+@pytest.mark.parametrize("said", ["Give it.", "Okay, let's try this again. What time is service this Sunday?",
+                                  "Speak in English, please.", "Stop.", "Teach me my role."])
+def test_i_havent_done_that_yet_is_never_said_when_nothing_was_asked_to_be_done(said):
+    """Call 11 heard "I haven't done that yet." after each of these. A cut still happens; no line follows it."""
+    out, meta = cc.finish("Of course. The Usher spots for December 6 and 13 are unconfirmed, I sent nothing.", [],
+                          said, ["The Usher spots for December 6 and 13 are unconfirmed, I sent nothing."])
+    assert out == "Of course." and meta["cuts"] == 1 and not cc.asked_to_do(said)
+
+
+@pytest.mark.parametrize("said", ["Text Ana about Sunday.", "Put me on Usher this Sunday.",
+                                  "It showed up, thank you. Put the staff meeting on the calendar for...",
+                                  "Could you take Marcus off sound this week?", "Refund Ada."])
+def test_i_havent_done_that_yet_is_still_said_when_work_was_asked_and_nothing_ran(said):
+    assert cc.asked_to_do(said)
+    assert cc.finish("Sure. I've done it.", [], said, ["I've done it."])[0] == "Sure. " + cc.NOT_DONE_YET
+
+
+def test_finish_turn_reads_what_the_turns_own_lookups_returned(monkeypatch):
+    """The lookups are the turn's own evidence (chief_truth records each tool read as tool:<name>); the
+    standing context is not a lookup, the church's fact sheet is."""
+    _with_judge(monkeypatch, '{"claims": ["The Usher spot is held for you, but the ask hasn\'t been sent yet."]}')
+    token = truth.begin("u1", "Is anyone on Usher this Sunday?")
+    try:
+        truth.record("tool:serving_spot", {"result": _SPOT_READ})
+        truth.record("context:playbook_block", "The ask goes out on the next send.", kind="context")
+        assert "Lee Ford, asked, not sent yet" in cc.turn_reads() and "next send" not in cc.turn_reads()
+        reply = "The Usher spot is held for you, but the ask hasn't been sent yet."
+        out, meta = asyncio.run(cc.finish_turn(None, reply, [], "Okay, let's try it again: is anyone on Usher?"))
+        assert out == reply and meta["cuts"] == 0
+    finally:
+        truth.end(token)
+    assert cc.turn_reads() == ""
