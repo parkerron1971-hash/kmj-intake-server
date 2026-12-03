@@ -19,8 +19,9 @@ tab's own "add a co-leader" (member_portal_lead.co_leaders), which tells the per
 Where it's done and what Chief can do (playbook part 4) are office pages and Chief for logins, so the member card
 leaves them out.
 
-Switched by CHURCH_APP_PLAYBOOKS: off | owner | on (default owner: Love City, for Kevin's testing). The questions
-also need CHURCH_GUIDE_ANSWERS open and its table; without them the card shows the playbook only.
+Switched by CHURCH_APP_PLAYBOOKS: off | owner | on, on for every church since 2026-12-02 (Kevin's "push for
+everyone"; owner is Love City only, the rollback). The questions also need CHURCH_GUIDE_ANSWERS open and its
+table; without them the card shows the playbook only.
 """
 from __future__ import annotations
 
@@ -90,7 +91,7 @@ def _e(s: Any) -> str:
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_APP_PLAYBOOKS") or "owner").strip().lower()
+    m = (os.environ.get("CHURCH_APP_PLAYBOOKS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -21,9 +21,10 @@ A read for anyone signed in to the church: the assembled who's who (church_whos_
 filtered before Chief sees it, sized to fit one result. Its result is the receipt the answer check reads, so a
 true "Della leads Welcome" is never cut. Names in it are the church's words: defused like every church read.
 
-The switches: CHIEF_WHOS_WHO off | owner | on (default owner: the platform owner's own churches, for Kevin's
-testing), and CHIEF_ROLE_PLAYBOOKS the same for the playbook (it needs the who's who on too). "Push for
-everyone" is setting each to on (docs/M-15-PUSH-LIST.md).
+The switches: CHIEF_WHOS_WHO off | owner | on, and CHIEF_ROLE_PLAYBOOKS the same for the playbook and "teach
+me my role" (it needs the who's who on too). Both on for every church since 2026-12-02 (Kevin's "push for
+everyone" after his tenth and eleventh calls, docs/M-15-PUSH-LIST.md); owner is the platform owner's own
+churches only, the rollback.
 """
 from __future__ import annotations
 
@@ -67,7 +68,7 @@ PROGRESS = {VERB: "reading who does what"}
 
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_WHOS_WHO") or "owner").strip().lower()
+    m = (os.environ.get("CHIEF_WHOS_WHO") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -86,13 +87,11 @@ def church_open(business_id: Any) -> bool:
         return False
 
 
-def _switch(name: str) -> str:
-    m = (os.environ.get(name) or "owner").strip().lower()
-    return m if m in ("off", "owner", "on") else "off"
-
-
 def playbooks_mode() -> str:
-    return "off" if mode() == "off" else _switch("CHIEF_ROLE_PLAYBOOKS")
+    if mode() == "off":
+        return "off"
+    m = (os.environ.get("CHIEF_ROLE_PLAYBOOKS") or "on").strip().lower()
+    return m if m in ("off", "owner", "on") else "off"
 
 
 def playbooks_open(business_id: Any) -> bool:
@@ -292,8 +291,21 @@ HANDLERS = {VERB: handle}
 BLOCK_HEAD = (
     "WHO'S WHO (on here). For who leads or does something, what someone does, what the person asking is "
     "responsible for or who they answer to, and who to go to about something, call whos_who FIRST: one read, "
-    "everyday words work, and it is filtered for this login. Don't chain list_map, everyone_who_leads, job_of "
-    "and whose_job for those; use them to drill in or before a change. \"Nobody is recorded\" is an answer.")
+    "everyday words work, and it is filtered for this login. Don't chain {drill} for those; use them to drill in "
+    "or before a change. \"Nobody is recorded\" is an answer.")
+# job_of and whose_job are job descriptions' verbs (CHURCH_ASSIGNMENTS): named only where they answer, so a church
+# with the who's who and not job descriptions isn't sent to a verb that refuses.
+DRILL = "list_map, everyone_who_leads, job_of and whose_job"
+DRILL_NO_JOBS = "list_map and everyone_who_leads"
+
+
+def _block_head(business: Dict[str, Any]) -> str:
+    try:
+        import church_over
+        jobs = church_over.church_open(business)
+    except Exception:  # noqa: BLE001 — can't tell: leave them out
+        jobs = False
+    return BLOCK_HEAD.format(drill=DRILL if jobs else DRILL_NO_JOBS)
 PLAYBOOK_LINE = (
     " Playbooks are on here too: for \"teach me my role\", \"what am I supposed to do?\" or \"what does a greeter "
     "do?\", call whos_who with playbook: true (me: true for the asker). To teach their role, call it with me: "
@@ -398,7 +410,7 @@ def turn_line(business: Dict[str, Any], user_id: Any) -> str:
         directory = ww.directory(pic, max_chars=900, me=me)
         tail = f"\nWho leads what (from the church's records): {untrusted_text.defuse(directory)}" if directory else ""
         books = playbooks_open((business or {}).get("id"))
-        head = BLOCK_HEAD + (PLAYBOOK_LINE if books else "")
+        head = _block_head(business) + (PLAYBOOK_LINE if books else "")
         if books and teach_offer(business, user_id, pic):
             head += TEACH_OFFER + questions_offer((business or {}).get("id"))
             print(f"[whos_who] teach-me offered at {str(business['id'])[:8]}", flush=True)

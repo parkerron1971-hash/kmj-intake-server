@@ -108,6 +108,19 @@
       "needs": []
     },
     {
+      "name": "CHIEF_ROLE_PLAYBOOKS",
+      "words": "Each role's playbook through Chief, and \"teach me my role\" in five parts",
+      "modules": [
+        "chief_whos_who.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-02",
+      "test": "Ask Chief \"teach me my role\" at Love City: five parts, one a turn, each asking before the next.",
+      "needs": [
+        "CHIEF_WHOS_WHO"
+      ]
+    },
+    {
       "name": "CHIEF_SERVING_SPOTS",
       "words": "Chief fills an open serving spot",
       "modules": [
@@ -188,17 +201,14 @@
     },
     {
       "name": "CHURCH_APP_PLAYBOOKS",
-      "words": "A member-app leader's or volunteer's role (their playbook) and their team's guided questions, on the Lead tab and My serving",
+      "words": "A member-app leader's or volunteer's role (their playbook) on the Lead tab and My serving, and their team's guided questions where the guided answers are on",
       "modules": [
         "member_portal_playbook.py"
       ],
       "intent": "every_church",
       "owner_since": "2026-12-02",
       "test": "In the member app as someone who leads a team at Love City (no office login), open the Lead tab: \"Your role\" sits at the top, and \"Your team, in your words\" until it's answered; save two answers, then see them in the Serving chapter's At our church.",
-      "needs": [
-        "CHIEF_GUIDEBOOK",
-        "CHURCH_GUIDE_ANSWERS"
-      ]
+      "needs": []
     },
     {
       "name": "CHURCH_AREAS",

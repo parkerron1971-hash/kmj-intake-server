@@ -266,7 +266,7 @@ def test_the_switch_owner_mode_is_the_platform_owners_churches(chief, monkeypatc
     monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid == LC)
     assert cww.NOT_ON.rstrip(".") in ask(thing="youth")["result"]          # Grace isn't the owner's
     monkeypatch.delenv("CHIEF_WHOS_WHO")
-    assert cww.mode() == "owner"                                           # Love City first, for Kevin's test
+    assert cww.mode() == "on"                     # every church since 2026-12-02; owner is Love City, the rollback
     assert cww.HANDLERS["whos_who"].open_here is cww.open_here
 
 
@@ -297,3 +297,16 @@ def test_wired_classified_placed_and_offered(chief):
     assert chief_areas.VERBS["whos_who"] == (chief_areas.ALL,)
     assert "whos_who" in chief_lean_brief.CHURCH_VERBS
     assert "whos_who" in {t["name"] for t in chief_tool_loop.read_tool_definitions()}
+
+
+def test_the_block_names_job_descriptions_verbs_only_where_they_answer(chief, monkeypatch):
+    # Pushed to every church 2026-12-02 while job descriptions (CHURCH_ASSIGNMENTS) stay the owner's: a church
+    # without them isn't sent to job_of or whose_job, which would refuse.
+    biz = church(chief["db"], GRACE)
+    monkeypatch.setenv("CHURCH_ASSIGNMENTS", "on")
+    line = cww.turn_line(biz, chief["who"]["uid"])
+    assert "job_of and whose_job" in line and "{drill}" not in line
+    monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
+    line = cww.turn_line(biz, chief["who"]["uid"])
+    assert line.startswith("WHO'S WHO (on here).") and "job_of" not in line and "whose_job" not in line
+    assert "Don't chain list_map and everyone_who_leads for those" in line
