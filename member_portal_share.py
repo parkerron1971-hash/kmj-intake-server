@@ -32,7 +32,7 @@ logger = logging.getLogger("member_portal_share")
 router = APIRouter(tags=["member-portal"])
 
 # The kinds' discs, in the family colours the canvas gives them.
-HUE = {"baby": "coral", "grad": "violet", "love": "acc", "job": "teal", "bapt": "teal", "pray": "gold"}
+HUE = {"baby": "coral", "grad": "violet", "love": "acc", "job": "teal", "bapt": "teal", "pray": "gold", "praise": "gold"}
 ICONS = {
     "baby": ('<path d="M9 12h.01M15 12h.01"/><path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5"/><path d="M19 6.3a9 9 0 0 1 1.8 3.9'
              ' 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"/>'),
@@ -48,6 +48,9 @@ ICONS = {
     "pray": ('<path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4'
              ' 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78'
              ' 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/>'),
+    "praise": ('<path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14'
+               'a.5.5 0 0 1 .96 0l1.58 6.14a2 2 0 0 0 1.44 1.44l6.14 1.58a.5.5 0 0 1 0 .96l-6.14 1.58a2 2 0 0 0-1.44 1.44'
+               'l-1.58 6.14a.5.5 0 0 1-.96 0z"/>'),
     "image": ('<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/>'
               '<path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>'),
     "check": '<path d="M20 6 9 17l-5-5"/>',

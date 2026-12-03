@@ -25,7 +25,8 @@ WHAT A MEMBER CAN POST, AND WHERE IT GOES
   * Prayer request, to one of their groups: the group's own prayer wall
     (group_prayer.ask: its own check, crisis words to a pastor first).
   * To the whole church: Praise or Photo is good news a pastor posts
-    (news_share.share, the existing queue: one photo, what happened);
+    (news_share.share, the existing queue: one photo, what happened,
+    which is "A praise report" unless the member picks another kind);
     Prayer request goes to the pastors and the prayer and care desk
     (member_portal_church.save_prayer, as /my/prayer does).
 
@@ -99,6 +100,9 @@ UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 BDAY_KEY = "member_birthdate"
 BDAY_MAX_AGE = 110
 ISO_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+# What Praise or Photo to the whole church goes up as when the member picks
+# no other kind (news_share.KINDS), and the composer's first, picked chip.
+GENERAL_KIND = "praise"
 
 DONE = {
     "posted": "It's up. Your group can see it now.",
@@ -427,6 +431,10 @@ async def to_church(biz: Dict[str, Any], me: Dict[str, Any], kind: str, text: st
         return (True, "prayer_sent") if ok else (False, "error")
     if kind == "photo" and not photo:
         return False, "post_photo"
+    # A praise report needn't be a baby or a new job: with nothing picked it
+    # goes as one (2026-12-02: a member's praise and photo bounced here as
+    # "Choose what happened first", and the bounce lost their photo).
+    share_kind = share_kind or GENERAL_KIND
     if share_kind not in ns.KIND_KEYS:
         return False, "post_kind"
     ok, code, _pid = await ns.share(biz, me, share_kind, text, "all", photo)
@@ -625,8 +633,10 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], grou
                 'You can still send good news or a prayer request to your pastors.</p>')
     elif not groups:
         note = '<p class="lm-pnote">Join a group to post in it. You can still send good news to your pastors.</p>'
-    kinds = "".join(f'<label class="lm-pchip"><input type="radio" name="share_kind" value="{k}"><span>{_e(label)}</span></label>'
-                    for k, label, _hint in ns.KINDS)
+    general = [x for x in ns.KINDS if x[0] == GENERAL_KIND]
+    kinds = "".join(f'<label class="lm-pchip"><input type="radio" name="share_kind" value="{k}"'
+                    f'{" checked" if k == GENERAL_KIND else ""}><span>{_e(label)}</span></label>'
+                    for k, label, _hint in general + [x for x in ns.KINDS if x[0] != GENERAL_KIND])
     modes = (("on", "Comments on"), ("prayers", "Prayers only"), ("off", "Off"))
     comments = "".join(f'<label class="lm-pchip"><input type="radio" name="comments" value="{k}"{" checked" if k == "on" else ""}>'
                        f'<span>{_e(label)}</span></label>' for k, label in modes)
@@ -666,6 +676,7 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], grou
             f'<fieldset class="lm-pset lm-pcomments"><legend>Comments</legend><div class="lm-pchips">{comments}</div></fieldset>'
             f'<p class="lm-pguard">{lc.ic("shield", 16)}<span>Every post is checked before anyone sees it. '
             f'A prayer request goes on your group\'s prayer wall.</span></p>{bday}'
+            f'<p class="mp-err" id="lm-pwhy" role="alert" hidden></p>'
             f'<button class="lm-cpill pri" type="submit">Post</button></form>')
     # Back: the group it was opened from, else wherever they came from (a
     # pushed page: the browser's history, Home without it).
@@ -685,8 +696,19 @@ function sync(){var t=f.querySelector('input[name=type]:checked'),w=f.querySelec
 var k=t?t.value:'praise',c=w&&w.value==='church';f.classList.toggle('is-church',!!c);f.classList.toggle('is-prayer',k==='prayer');
 var a=f.querySelector('textarea');if(a)a.placeholder=H[k]||'';
 var b=document.getElementById('lm-pbday');if(b){b.hidden=!!c;var d=b.querySelector('input');if(d){d.disabled=!!c;d.required=!c;}}}
-f.addEventListener('change',sync);sync();
-f.addEventListener('submit',function(){var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Posting\\u2026';}});})();</script>"""
+f.addEventListener('change',function(){var y=document.getElementById('lm-pwhy');if(y)y.hidden=true;sync();});sync();
+function why(){var t=f.querySelector('input[name=type]:checked'),w=f.querySelector('input[name=to]:checked');
+var k=t?t.value:'praise',c=w&&w.value==='church',a=f.querySelector('textarea'),x=a&&(a.value||'').trim();
+var p=f.querySelector('input[name=photos]'),n=p&&p.files?p.files.length:0;
+if(k==='photo'&&!n)return "Add a photo first.";
+if(!x&&(c||k==='prayer'||!n))return "Write something first.";
+if(!c&&n>4)return "Add up to 4 photos at a time.";
+for(var i=0;i<n;i++){var q=p.files[i];if(q.size>12582912||!/^image\\/(jpeg|png|webp)$/.test(q.type||''))
+return "One of those files isn't a photo we can use. Choose JPG, PNG or WebP photos under 12 MB.";}
+return '';}
+f.addEventListener('submit',function(ev){var m=why();if(m){ev.preventDefault();var y=document.getElementById('lm-pwhy');
+if(y){y.textContent=m;y.hidden=false;y.scrollIntoView({block:'center'});}return;}
+var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Posting\\u2026';}});})();</script>"""
 
 
 async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any], *, owner: bool = False) -> Tuple[str, int]:
