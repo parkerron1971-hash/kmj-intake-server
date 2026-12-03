@@ -77,6 +77,8 @@ TICKS = {
     "church_texts": "church_texts:bill_tick",
     "msg_retention": "member_portal_messaging:retention_tick",
     "rail_practice_retention": "chief_rail:prune_tick",
+    # Role courses: what it reads goes through drop_samples before any course is made or anyone enrolled.
+    "role_courses": "church_role_courses:sweep_tick",
     "member_push_sweep": "member_push:sweep_tick",
     "stream_relay_sweep": "stream_relay_router:sweep_stale",
     # A church plan's storage: the church rows and held recordings go through drop_samples.

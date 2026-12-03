@@ -98,6 +98,7 @@ HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 # belong here with a reason.
 
 EXPORT_EXCLUDED: Dict[str, str] = {
+    "church_role_courses": "which course was made from which role's playbook (church_role_courses.py): a role key and a course id, which a restore gives new ids, so it can't point anywhere in another business; the courses themselves are exported as ordinary classes with their lessons and enrollments, and the next person given a role at a restored church gets a fresh course. Cascade on business and course deletion",
     "plan_pauses": "the window a paused church is read-only for (plan_pause.py): Solutionist's own billing state, written by the server only and meaningless in another business; a restored business is not paused. The row goes with the business (cascade)",
     "plan_cancellations": "why a plan was cancelled, paused or made smaller (plan_cancel.py): Solutionist's own record of its customer, read only by the platform owner in Mission Control, never the church's own records. It carries no foreign key on purpose, so the reason outlives the business's row: a delete leaves it, holding the business's name, the plan, the reason picked and the note the owner chose to write",
     "platform_update_seen": "What's New (platform_updates.py): which app updates a login has seen in this business, and how. App bookkeeping, not the business's records, and meaningless outside Solutionist; the rows go with the business (cascade)",

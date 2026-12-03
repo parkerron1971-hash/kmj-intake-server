@@ -3,7 +3,7 @@ title: A member-app leader's role and their team's guided questions (M-15 guideb
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "carry on with the build order (section 8a: people with only the member app get their playbook and guided questions there)"
-status: in review
+status: merged (933cffbc)
 prs: [kmj-intake-server#2234]
 migrations: []
 left_undone: ["the role course's progress on the card comes with the role courses (PR 6)", "\"Not now\" is kept on the phone (a cookie, a week), not on the server", "a person-type question picks from the group's members (group_members); a serving team whose people aren't in group_members shows no one to pick and says the office can add them", "playbook part 4 (where it's done, what Chief can do) is left out: those are office pages and Chief for logins"]

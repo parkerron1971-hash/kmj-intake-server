@@ -473,6 +473,8 @@ from church_guide_answers import router as church_guide_answers_router  # the gu
 app.include_router(church_guide_answers_router)
 from church_help_center import router as church_help_center_router  # the Help Center reads the guidebook (M-15)
 app.include_router(church_help_center_router)
+from church_role_courses import router as church_role_courses_router  # a course from each role's playbook (M-15)
+app.include_router(church_role_courses_router)
 # Church assignments (/church/assignments*, /church/duty-days): whoever is over
 # people starts them, hands them work and sees it move; each login picks the
 # days its weekly jobs fall on (2026-11-12; CHURCH_ASSIGNMENTS off | owner | on).
@@ -2060,6 +2062,12 @@ async def startup():
             scheduler.add_job(g("church_texts", _church_texts.bill_tick), "cron",
                               hour=9, minute=15, id="church_texts")
             # Member messages are kept a year (each church can change it).
+            # A course from each role's playbook for whoever was just given the
+            # role, and trained when a serving place's course is finished
+            # (church_role_courses, M-15). CHURCH_ROLE_COURSES=off stops it.
+            import church_role_courses as _role_courses
+            scheduler.add_job(g("role_courses", _role_courses.sweep_tick), "interval",
+                              minutes=30, id="role_courses")
             import member_portal_messaging as _msgs
             scheduler.add_job(g("msg_retention", _msgs.retention_tick), "cron",
                               hour=8, minute=30, id="msg_retention")
