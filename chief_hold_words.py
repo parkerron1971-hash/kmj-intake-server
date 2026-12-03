@@ -117,6 +117,17 @@ def says(biz: Any, action: Optional[Dict[str, Any]]) -> str:
             if kind == "add_to_serving_team":
                 learning = str(a.get("level") or "").strip().lower() == "learning"
                 return f"add {who} to {place}" + (", as still learning it" if learning else "")
+            # The person speaking (Kevin, 2026-12-03): put straight on when they schedule that team, else their
+            # team's leader is asked. Call 10 heard "ask you to serve on Usher", then an ask texted to himself.
+            import chief_serving_spots as css
+            mine = css.for_me(biz, a)
+            if mine and mine["mode"] == "put":
+                return (f"put you on {mine['place']}, {_serving_day(a)}" if mine["on_team"] else
+                        f"add you to {mine['place']} on the {mine['team']} team and put you on it, {_serving_day(a)}")
+            if mine:
+                whom = (f"{mine['leaders'][0]}, who leads {mine['team']}," if len(mine["leaders"]) == 1 else
+                        f"{mine['team']}'s leaders" if mine["leaders"] else f"whoever schedules {mine['team']}")
+                return f"ask {whom} to put you on {mine['place']}, {_serving_day(a)}"
             return f"ask {who} to serve on {place}, {_serving_day(a)}"
         if kind == "schedule_action":
             inner = a.get("action") if isinstance(a.get("action"), dict) else {}
@@ -151,6 +162,10 @@ def question(action: Optional[Dict[str, Any]]) -> str:
             who = _serving_person(a.get("person"))
             return f"Should I add {'you' if who == 'you' else 'them'}?"
         if kind == "ask_to_serve":
+            import chief_serving_spots as css
+            mine = css.seen_for_me(a)
+            if mine:
+                return "Should I put you on?" if mine["mode"] == "put" else "Should I ask them?"
             who = _serving_person(a.get("person"))
             return f"Should I ask {'you' if who == 'you' else 'them'}?"
         if kind == "schedule_action":

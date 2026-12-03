@@ -47,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import time
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -482,7 +483,9 @@ def _mine(bid: str, user: Any, action: Dict[str, Any]):
     board, svc = _service(bid, action)
     who = sp._scheduler(bid, user)
     team, place = _place(board, svc, action.get("place"))
-    sp._place_gate(bid, who, team["group_id"])
+    # The routes' own gate for scheduling one team (ask, offer, take back, fill: schedule=True), so a team's own
+    # leader schedules their team here too, as on the page.
+    sp._place_gate(bid, who, team["group_id"], schedule=True)
     return board, svc, team, place
 
 
@@ -502,9 +505,207 @@ def _is_speaker(bid: str, user: Any, person: Dict[str, Any]) -> bool:
         return False
 
 
+def _me_said(bid: str, user: Any, raw: Any) -> Optional[Dict[str, Any]]:
+    """The speaker's own record when the person said is them ("me", their record's name, or the church's name
+    for this login), else None. Never a search of the church's people (that is for whoever schedules). "me"
+    with no record of their own is said ("I can't tell which of the church's people you are")."""
+    import chief_text_me
+    said = _plain(raw)
+    if not said:
+        return None
+    if said.lower() in chief_text_me.ME:
+        return _church_person(bid, user, said)
+    try:
+        mine = _church_person(bid, user, "me")
+    except HTTPException:
+        return None
+    if _key(said) == _key(mine["name"]):
+        return mine
+    try:
+        import church_over
+        sp = _sp()
+        row = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
+        known_as = church_over.Church(row).login_name(str(getattr(user, "id", "") or ""))
+    except Exception:  # noqa: BLE001 — can't tell: not them
+        return None
+    return mine if known_as not in ("The owner", "An office login") and _key(known_as) == _key(said) else None
+
+
+def _put_me_on(bid: str, user: Any, action: Dict[str, Any], board, svc: Dict[str, Any], team: Dict[str, Any],
+               place: Dict[str, Any], mine: Dict[str, Any]) -> Dict[str, Any]:
+    """Kevin, 2026-12-03: someone who may schedule this team (the pastor, an Admin, its scheduler, its own
+    leader) and asks to be put on it is put on it on the first yes: one read-back, one yes, done, and no ask
+    texted to themselves. Not on the place's team yet: the page's own add first (add_to_serving_team). Away,
+    or on another place then: the page says so and nothing changes. An ask of theirs already there becomes
+    their yes. The page's ask, with their own yes (sunday_planning.ask, "yes": only for their own record)."""
+    sp = _sp()
+    added = ""
+    if not any(str(p.get("contact_id")) == mine["id"] for p in team.get("people") or []):
+        learning = _plain(action.get("level")).lower() == "learning"
+        _add(bid, user, {"place": f"{team['name']}: {place['name']}", "person": "me",
+                         "level": "learning" if learning else "trained"})
+        added = (f"Added you to {place['name']} ({team['name']}), "
+                 f"{'still learning it' if learning else 'trained for it'}, and to the {team['name']} team. ")
+        board, svc, team, place = _mine(bid, user, action)
+    names = _names(team)
+    spots = _spots(board, svc, place)
+    held = next(((n, r) for n, r in spots if r and str(r.get("contact_id")) == mine["id"]
+                 and r.get("status") in ("asked", "yes")), None)
+    if held and held[1].get("status") == "yes":
+        raise HTTPException(409, f"You are already on {place['name']} then, and said yes")
+    slot = held[0] if held else _slot(action, spots, place, names)
+    out = sp.ask({"business_id": bid, "service_id": svc["id"], "position_id": place["id"], "contact_id": mine["id"],
+                  "slot": slot, "yes": True}, user)
+    warn = _plain((out or {}).get("assignment", {}).get("warning"))
+    said = (f"{added}You're on {place['name']} ({team['name']}), {_when(svc)}, with your own yes: no ask goes out "
+            f"to you.{_arrive(team)}" + (f" Note: {warn}." if warn else ""))
+    say = (f"I added you to {place['name']} and put you on it, {_when(svc)}." if added
+           else f"You're on {place['name']}, {_when(svc)}.") + _arrive(team)
+    # The label keeps the name: it is what the history and the actions panel show.
+    return {"result": said, "label": f"Put {_first(mine['name'])} on {place['name']}, {_short(svc)}"[:80],
+            "say": say, "to_me": True}
+
+
+_SEEN: Dict[Tuple[str, str, str, str, str], Tuple[float, Dict[str, Any]]] = {}
+SEEN_SECONDS = 120
+
+
+def _seen_key(uid: str, action: Dict[str, Any]) -> Tuple[str, str, str, str, str]:
+    return (uid, _key(action.get("person")), _key(action.get("place")), _plain(action.get("day")),
+            _key(action.get("time")))
+
+
+def for_me(biz: Any, action: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """For a held ask_to_serve whose person is the one speaking, what it will do, for its read-back:
+    {"mode": "put" (they schedule that team) | "leader" (they don't), "on_team", "team", "place",
+    "leaders": names}. None for anyone else, or when it can't be told (the read-back reads as before). Reads;
+    call off the loop."""
+    try:
+        a = action if isinstance(action, dict) else {}
+        if a.get("type") not in (None, "ask_to_serve"):
+            return None
+        refused, bid, user = _open("ask_to_serve", biz, {})
+        if refused or not bid:
+            return None
+        mine = _me_said(bid, user, a.get("person"))
+        if not mine:
+            return None
+        try:
+            board, svc, team, place = _mine(bid, user, a)
+            mode = "put"
+        except HTTPException as e:
+            if e.status_code != 403:
+                return None
+            board, svc = _service(bid, a)
+            team, place = _place(board, svc, a.get("place"))
+            mode = "leader"
+        people = team.get("people") or []
+        out = {"mode": mode, "team": team["name"], "place": place["name"],
+               "on_team": any(str(p.get("contact_id")) == mine["id"] for p in people),
+               "leaders": [p["name"] for p in people if p.get("leader") and str(p.get("contact_id")) != mine["id"]]}
+        _SEEN[_seen_key(str(user.id), a)] = (time.monotonic(), out)
+        return out
+    except Exception:  # noqa: BLE001 — can't tell: the read-back reads as before
+        return None
+
+
+def seen_for_me(action: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What for_me said of this action a moment ago (the read-back's question is asked of the action alone)."""
+    try:
+        import chief_church_assignments as cca
+        got = _SEEN.get(_seen_key(str(cca._turn_user() or ""), action or {}))
+        return got[1] if got and time.monotonic() - got[0] < SEEN_SECONDS else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _tell_who_schedules(church: Dict[str, Any], uid: str, team: Dict[str, Any], place: Dict[str, Any],
+                        svc: Dict[str, Any], mine: Dict[str, Any]) -> List[str]:
+    """A team with no leader to ask: the office logins that schedule its teams (sunday_planning.OWNER_DUTIES),
+    else the pastor, each told in the office app and by email (church_schedule_tell.to_login). Their names,
+    or "whoever schedules <team>" when the church's names for them can't be said; [] when nobody was reached."""
+    import church_duties as cd
+    import church_over as co
+    import church_schedule_tell as cst
+    sp = _sp()
+    uids: List[str] = []
+    for duty in sp.OWNER_DUTIES.get(team.get("owner"), ()):
+        try:
+            uids = [str(u) for u in cd.manager_holders(str(church["id"]), duty) if u and str(u) != uid]
+        except Exception:  # noqa: BLE001 — unread: the next duty, then the pastor
+            uids = []
+        if uids:
+            break
+    if not uids and church.get("owner_id") and str(church["owner_id"]) != uid:
+        uids = [str(church["owner_id"])]
+    ch = co.Church(church)
+    title = f"{mine['name']} would like to serve {place['name']}"
+    body = (f"{mine['name']} asked to be put on {place['name']}, {_when(svc)}, on {team['name']}. Ask them on "
+            f"Who serves when if it works.")
+    told = []
+    for u in uids:
+        got = cst.to_login(ch, u, title=title, body=body, subject=title, text=body,
+                           ref=f"serve-wants-{svc['id']}-{place['id']}-{mine['id']}-{u}"[:200])
+        if got.get("rang") or got.get("mailed"):
+            told.append(u)
+    if not told:
+        return []
+    said = [ch.login_name(u) for u in told]
+    if all(n and n not in ("The owner", "An office login") for n in said):
+        return said
+    return [f"whoever schedules {team['name']}"]
+
+
+def _ask_their_leader(bid: str, user: Any, action: Dict[str, Any], mine: Dict[str, Any]) -> Dict[str, Any]:
+    """Kevin, 2026-12-03: someone who doesn't schedule the team and asks to be put on it is never put on it.
+    Its own leaders are asked ("I've asked [leader] to add you"), else whoever schedules the team; nothing on
+    the schedule changes, and they decide."""
+    sp = _sp()
+    sp._gate(user)
+    board, svc = _service(bid, action)
+    team, place = _place(board, svc, action.get("place"))
+    names = _names(team)
+    for _n, r in _spots(board, svc, place):
+        if r and str(r.get("contact_id")) == mine["id"] and r.get("status") in ("asked", "yes"):
+            raise HTTPException(409, f"You are already on {place['name']} then: {_spot_words(r, names)}")
+    church = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,settings,owner_id&limit=1") or [None])[0]
+    if not church:
+        raise HTTPException(503, "The church couldn't be read just now")
+    leaders = [p for p in team.get("people") or [] if p.get("leader") and str(p.get("contact_id")) != mine["id"]]
+    told: List[str] = []
+    if leaders:
+        import sunday_leading as sl
+        try:
+            if sl.tell(church, {"id": mine["id"], "name": mine["name"]}, {"group_id": team["group_id"],
+                                                                          "name": team["name"]}, "wants",
+                       {"service_id": svc["id"], "place": place["name"], "at": "",
+                        "id": f"{svc['id']}:{place['id']}:{mine['id']}"}):
+                told = [p["name"] for p in leaders]
+        except Exception:  # noqa: BLE001 — nobody reached that way: whoever schedules the team
+            told = []
+    if not told:
+        told = _tell_who_schedules(church, str(getattr(user, "id", "") or ""), team, place, svc, mine)
+    if not told:
+        raise HTTPException(503, f"Nobody who schedules {team['name']} could be reached just now")
+    whom = _join(told)
+    said = (f"Asked {whom} to put you on {place['name']} ({team['name']}), {_when(svc)}. You aren't on it until "
+            f"they do: you don't schedule {team['name']} yourself.{_arrive(team)}")
+    return {"result": said, "label": f"Asked to serve: {place['name']}, {_short(svc)}"[:80], "to_me": True,
+            "say": f"I've asked {whom} to put you on {place['name']}, {_when(svc)}."}
+
+
 def _ask(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     sp = _sp()
-    board, svc, team, place = _mine(bid, user, action)
+    try:
+        board, svc, team, place = _mine(bid, user, action)
+    except HTTPException as e:
+        mine = _me_said(bid, user, action.get("person")) if e.status_code == 403 else None
+        if not mine:
+            raise
+        return _ask_their_leader(bid, user, action, mine)
+    mine = _me_said(bid, user, action.get("person"))
+    if mine:
+        return _put_me_on(bid, user, action, board, svc, team, place, mine)
     names = _names(team)
     person = _person(team, action.get("person"), bid, user)
     me = _is_speaker(bid, user, person)
@@ -825,6 +1026,11 @@ BLOCK = (
     "learning it; \"person\":\"me\" is the person you are talking with). Only on their word. Someone must be on the "
     "team before ask_to_serve can ask them: for \"put Maria on Greeters this Sunday\", add first, then ask. Adding "
     "asks nobody to serve.\n"
+    "For the person you are talking with (\"put me on Usher this Sunday\"): ONE tag, ask_to_serve with "
+    "\"person\":\"me\", never add_to_serving_team first. If they schedule that team it puts them straight on, "
+    "adding them to the team when they aren't on it, and nothing is sent to them; if they don't, it asks the "
+    "team's leader to. You don't know which ahead of time, so don't guess aloud or explain it: its read-back says "
+    "which, and one yes does it.\n"
     "An ask goes out on the next send (about 15 minutes). Say it is asked and waiting for their answer, never that "
     "the spot is filled.\n")
 

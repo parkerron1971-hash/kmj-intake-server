@@ -190,6 +190,12 @@ def words(what: str, asker: str, team: str, ctx: Dict[str, Any]) -> Dict[str, st
     if what == "take_back":
         return {"title": f"The ask for {ctx.get('place') or 'a place'} was taken back",
                 "body": f"{asker} took back the ask for {ctx.get('place') or 'a place'}, {day}, on {team}."}
+    if what == "wants":
+        # Someone who doesn't schedule the team asked Chief to be put on it (Kevin, 2026-12-03: "I've asked
+        # [leader] to add you"): the leader decides, from their team's Sundays.
+        return {"title": f"{asker} would like to serve {ctx.get('place') or 'on your team'}",
+                "body": f"{asker} asked to be put on {ctx.get('place') or 'a place'}, {day}, on {team}. Ask them "
+                        f"from your team's Sundays if it works."}
     if what == "offer":
         return {"title": f"{ctx['place']} was offered to {team}",
                 "body": f"{asker} offered {ctx['place']}, {day}, to the whole team. The first yes takes it."}

@@ -56,6 +56,9 @@ def church(api, monkeypatch):
     monkeypatch.setattr(wt, "role_of", lambda biz, uid: seats.get((uid, biz)))
     monkeypatch.setattr(wt, "_manager_parts", lambda biz, user: set())
     monkeypatch.setenv("CHIEF_SERVING_SPOTS", "on")
+    # The page's rule for which person a login is, the same rule Chief reads (chief_text_me.own_record).
+    import chief_text_me
+    monkeypatch.setattr(sp, "own_person", lambda biz, user: chief_text_me.own_record({"id": biz}, user.id)[0])
     who = {"uid": "u-owner"}
     monkeypatch.setattr(cca, "_turn_user", lambda: who["uid"])
     import chief_of_staff
@@ -456,15 +459,17 @@ def test_the_turn_is_taught_to_add_before_it_asks():
     assert "add_to_serving_team" in css.WRITES
 
 
-def test_me_on_an_ask_is_the_person_speaking_once_they_are_on_the_team(church, monkeypatch):
+def test_me_not_on_the_team_is_added_and_put_on_with_one_tag(church, monkeypatch):
+    """Kevin, 2026-12-03: one read-back, one yes, done. Call 10 took three yeses: add, then the ask offered, then
+    its read-back. The pastor isn't on Production: one ask_to_serve adds him and puts him on."""
     import chief_text_me
     monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
     out = run("ask_to_serve", day=SUN, place="Sound", person="me")
-    assert out["failed"] and "Lee Ford isn't on Production yet. I can add you to the team first" in out["result"]
-    assert rows(church) == []
-    assert not run("add_to_serving_team", place="Sound", person="me").get("failed")
-    assert not run("ask_to_serve", day=SUN, place="Sound", person="me").get("failed")
-    assert [r["contact_id"] for r in rows(church)] == [LEE]
+    assert not out.get("failed"), out
+    assert out["result"].startswith("Added you to Sound (Production), trained for it, and to the Production team. "
+                                    "You're on Sound (Production), Sunday, Oct 25 at 10:30am")
+    assert out["say"] == "I added you to Sound and put you on it, Sunday, Oct 25 at 10:30am (Sunday service)."
+    assert [(r["contact_id"], r["status"]) for r in rows(church)] == [(LEE, "yes")]
 
 
 def test_one_message_adds_then_asks_in_that_order(church, monkeypatch):
@@ -474,9 +479,10 @@ def test_one_message_adds_then_asks_in_that_order(church, monkeypatch):
     first = run("add_to_serving_team", place="Sound", person="me")
     then = run("ask_to_serve", day=SUN, place="Sound", person="me")
     assert not first.get("failed") and not then.get("failed")
-    assert then["result"].startswith("Asked you to serve Sound (Production)")
-    assert "until you answer it's asked, not filled: you haven't said yes yet." in then["result"]
-    assert then["label"].startswith("Asked Lee: Sound") and then["to_me"] and then["say"].startswith("I asked you to serve Sound")
+    assert then["result"] == ("You're on Sound (Production), Sunday, Oct 25 at 10:30am (Sunday service), with your "
+                              "own yes: no ask goes out to you.")
+    assert then["label"].startswith("Put Lee on Sound") and then["to_me"] and then["say"].startswith("You're on Sound")
+    assert [(r["contact_id"], r["status"], r["notified_at"]) for r in rows(church)] == [(LEE, "yes", None)]
 
 
 def test_two_held_actions_are_read_back_as_one_sentence_in_the_order_they_run():
@@ -544,8 +550,8 @@ def test_the_speaker_named_by_their_records_own_name_is_you(church, monkeypatch)
     assert out["result"].startswith("Added you to Sound (Production), still learning it. You're on the Production")
     assert out["label"] == "Added Lee: Sound" and out["to_me"]
     asked = run("ask_to_serve", day=SUN, place="Sound", person="Lee Ford")
-    assert asked["result"].startswith("Asked you to serve Sound (Production)") and asked["to_me"]
-    assert "Lee Ford" not in asked["result"] and asked["label"].startswith("Asked Lee: Sound")
+    assert asked["result"].startswith("You're on Sound (Production)") and asked["to_me"]
+    assert "Lee Ford" not in asked["result"] and asked["label"].startswith("Put Lee on Sound")
 
 
 def test_anyone_else_is_still_named(church, monkeypatch):
@@ -597,9 +603,170 @@ def test_the_speaker_hears_the_service_and_the_arrival(church, monkeypatch):
     _arrive_by(church, WELCOME, "10:00:00")
     run("take_back_serving_ask", day=SUN, place="Doors", person="me")
     out = run("ask_to_serve", day="2026-11-01", place="Doors", person="me")
-    assert out["say"] == "I asked you to serve Doors, Sunday, Nov 1 at 10:30am (Sunday service). The Welcome team arrives by 10:00am."
+    assert out["say"] == "You're on Doors, Sunday, Nov 1 at 10:30am (Sunday service). The Welcome team arrives by 10:00am."
 
 
 def test_a_team_with_no_arrival_time_says_nothing_about_one(church):
     assert "arrives" not in run("serving_spot", day=SUN, place="Sound")["result"]
     assert css._arrive({"name": "Media Team", "call_time": "10:15"}) == " The Media Team arrives by 10:15am."
+
+
+# ─── Kevin, 2026-12-03: putting yourself on, by what you may do ───────────────────────────────────────────
+# "when the asker asks to be put on a team or spot for themselves and is ALLOWED to (pastor, admin, a
+# scheduler, the team's leader), Chief adds them on the FIRST yes ... A volunteer without scheduling rights
+# asking for themselves gets an ask sent to that team's leader or scheduler ("I've asked [leader] to add
+# you"), never a direct add. When adding someone else, default to asking that person."
+# Welcome (Doors) is the Volunteers' team: the owner, an Admin and a serve_schedule Manager schedule it.
+# Production (Sound, Slides) is ChurchSavvy's: not the serve_schedule Manager's.
+
+ME = {"u-owner": LEE, "u-admin": MARCUS, "u-mgr": ANA, "u-lead": JO, "u-vol": KENDRA}
+
+
+@pytest.fixture
+def seats(church, monkeypatch):
+    """Five logins, each its own person: the pastor (Lee), an Admin (Marcus), the volunteer scheduler (Ana),
+    Welcome's own leader (Jo, with the one Sunday hub), and a volunteer with a member seat (Kendra)."""
+    import chief_text_me
+    import church_duties
+    import sunday_hub
+    standing = {"u-owner": {"role": "owner", "duties": frozenset()},
+                "u-admin": {"role": "admin", "duties": frozenset()},
+                "u-mgr": {"role": "manager", "duties": frozenset({"serve_schedule"})},
+                "u-lead": {"role": "manager", "duties": frozenset()},
+                "u-vol": {"role": None, "duties": frozenset()}}
+    monkeypatch.setattr(church_duties, "standing", lambda biz, uid: standing.get(uid, {"role": None}))
+    roles = {"u-owner": "owner", "u-admin": "admin", "u-mgr": "manager", "u-lead": "manager", "u-vol": "member"}
+    monkeypatch.setattr(wt, "role_of", lambda biz, uid: roles.get(uid))
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (ME.get(uid), "") if uid in ME else (None, "x"))
+    # Welcome's leader is Jo; the hub tells the page which teams a login leads.
+    from test_sunday_planning import WELCOME
+    church["db"].t.setdefault("group_members", []).append({"business_id": BIZ, "group_id": WELCOME,
+                                                           "contact_id": JO, "role": "leader"})
+    monkeypatch.setattr(sp, "_hub_on", lambda user: True)
+    monkeypatch.setattr(sunday_hub, "standing", lambda biz, user: {
+        "leads": [{"group_id": WELCOME}] if user.id == "u-lead" else [], "duties": frozenset(),
+        "contact_id": ME.get(user.id)})
+    told = {"leaders": [], "office": []}
+    import sunday_leading as sl
+    import church_schedule_tell as cst
+
+    def _tell(biz, me, team, what, ctx):
+        told["leaders"].append((what, me["id"], team["name"], ctx["place"]))
+        return 1
+    monkeypatch.setattr(sl, "tell", _tell)
+    monkeypatch.setattr(cst, "to_login", lambda ch, uid, **k: told["office"].append((uid, k["title"])) or {"rang": 1})
+    church["told"] = told
+    return church
+
+
+def as_login(church, uid):
+    church["who"]["uid"] = uid
+
+
+def placed(church):
+    return sorted((r["contact_id"], r["status"]) for r in rows(church))
+
+
+@pytest.mark.parametrize("uid", ["u-owner", "u-admin", "u-mgr", "u-lead"])
+def test_whoever_may_schedule_the_team_is_put_on_with_their_own_yes(seats, uid):
+    as_login(seats, uid)
+    out = run("ask_to_serve", day=SUN, place="Doors", person="me")
+    assert not out.get("failed"), (uid, out["result"])
+    assert "You're on Doors (Welcome), Sunday, Oct 25 at 10:30am (Sunday service), with your own yes" in out["result"]
+    assert placed(seats) == [(ME[uid], "yes")], "on it, said yes: no ask is sent to themselves"
+    assert seats["told"] == {"leaders": [], "office": []}
+
+
+@pytest.mark.parametrize("uid", ["u-owner", "u-admin", "u-mgr", "u-lead"])
+def test_anyone_else_is_asked_not_put_on(seats, uid):
+    as_login(seats, uid)
+    other = LEE if uid != "u-owner" else ANA
+    name = {LEE: "Lee Ford", ANA: "Ana Cruz"}[other]
+    out = run("ask_to_serve", day=SUN, place="Doors", person=name)
+    assert not out.get("failed"), (uid, out["result"])
+    assert out["result"].startswith(f"Asked {name} to serve Doors (Welcome)") and "they haven't said yes yet" in out["result"]
+    assert placed(seats) == [(other, "asked")]
+
+
+def test_a_volunteer_asking_for_themselves_asks_the_teams_leader(seats):
+    as_login(seats, "u-vol")
+    out = run("ask_to_serve", day=SUN, place="Doors", person="me")
+    assert not out.get("failed"), out["result"]
+    assert out["result"].startswith("Asked Jo Park to put you on Doors (Welcome), Sunday, Oct 25 at 10:30am")
+    assert "You aren't on it until they do" in out["result"]
+    assert out["say"] == "I've asked Jo Park to put you on Doors, Sunday, Oct 25 at 10:30am (Sunday service)."
+    assert placed(seats) == [], "never put on"
+    assert seats["told"]["leaders"] == [("wants", KENDRA, "Welcome", "Doors")]
+
+
+def test_a_volunteer_asking_for_someone_else_is_refused(seats):
+    as_login(seats, "u-vol")
+    out = run("ask_to_serve", day=SUN, place="Doors", person="Lee Ford")
+    assert out["failed"] and "Nothing changed" in out["result"]
+    assert placed(seats) == [] and seats["told"] == {"leaders": [], "office": []}
+
+
+def test_a_team_with_no_leader_asks_whoever_schedules_it(seats, monkeypatch):
+    """Production has no leader: the logins that schedule ChurchSavvy's teams, else the pastor, are told."""
+    import church_duties as cd
+    monkeypatch.setattr(cd, "manager_holders", lambda biz, duty: [])
+    import church_over
+    monkeypatch.setattr(church_over.Church, "login_name", lambda self, uid: "Pat Rivers")
+    as_login(seats, "u-vol")
+    out = run("ask_to_serve", day=SUN, place="Slides", person="me")
+    assert not out.get("failed"), out["result"]
+    assert out["result"].startswith("Asked Pat Rivers to put you on Slides (Production)")
+    assert [t[1] for t in seats["told"]["office"]] == ["Kendra Lane would like to serve Slides"]
+    assert placed(seats) == []
+
+
+def test_the_scheduler_on_a_team_they_dont_schedule_asks_its_leader_too(seats, monkeypatch):
+    """Ana schedules the Volunteers' teams, not ChurchSavvy's: for Sound she is the volunteer."""
+    import church_duties as cd
+    monkeypatch.setattr(cd, "manager_holders", lambda biz, duty: ["u-owner"])
+    as_login(seats, "u-mgr")
+    out = run("ask_to_serve", day=SUN, place="Sound", person="me")
+    assert not out.get("failed") and out["result"].startswith("Asked ") and "to put you on Sound" in out["result"]
+    assert placed(seats) == []
+
+
+def test_an_ask_of_your_own_already_there_becomes_your_yes(seats):
+    as_login(seats, "u-owner")
+    assert run("ask_to_serve", day=SUN, place="Doors", person="Lee Ford")["result"].startswith("You're on")
+    again = run("ask_to_serve", day=SUN, place="Doors", person="me")
+    assert again["failed"] and "You are already on Doors then, and said yes" in again["result"]
+    assert placed(seats) == [(LEE, "yes")]
+
+
+def test_away_that_sunday_is_said_and_nothing_changes(seats):
+    away(seats["db"], LEE, SUN, SUN)
+    out = run("ask_to_serve", day=SUN, place="Doors", person="me")
+    assert out["failed"] and "away that Sunday" in out["result"] and placed(seats) == []
+
+
+def test_only_your_own_yes_is_given_by_the_page(seats):
+    """The page's own check, under Chief's: "yes" is only for the person asking."""
+    from fastapi import HTTPException
+    as_login(seats, "u-owner")
+    board = sp._Board(BIZ, SUN, 1)
+    svc = next(s for s in board.services if s["day"] == SUN)
+    from auth_supabase import AuthedUser
+    with pytest.raises(HTTPException) as e:
+        sp.ask({"business_id": BIZ, "service_id": svc["id"], "position_id": seats["doors"], "contact_id": ANA,
+                "slot": 1, "yes": True}, AuthedUser(id="u-owner", email="", role="authenticated"))
+    assert e.value.status_code == 403 and placed(seats) == []
+
+
+def test_the_read_back_says_which(seats):
+    import chief_hold_words as chw
+    held = {"type": "ask_to_serve", "day": SUN, "place": "Doors", "person": "me"}
+    as_login(seats, "u-owner")
+    assert chw.says({"id": BIZ}, dict(held)) == "put you on Doors, Sunday, October 25"
+    assert chw.question(dict(held)) == "Should I put you on?"
+    sound = dict(held, place="Sound")
+    assert chw.says({"id": BIZ}, sound) == "add you to Sound on the Production team and put you on it, Sunday, October 25"
+    as_login(seats, "u-vol")
+    assert chw.says({"id": BIZ}, dict(held)) == "ask Jo Park, who leads Welcome, to put you on Doors, Sunday, October 25"
+    assert chw.question(dict(held)) == "Should I ask them?"
+    other = dict(held, person="Lee Ford")
+    assert chw.says({"id": BIZ}, other) == "ask Lee Ford to serve on Doors, Sunday, October 25"

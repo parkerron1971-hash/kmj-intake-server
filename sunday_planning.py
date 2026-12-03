@@ -1750,7 +1750,11 @@ def _put(biz: str, board: _Board, sid: str, pid: str, slot: int, fields: Dict[st
 @router.post("/ask")
 def ask(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     """Ask someone on the team to take a place. The ask goes out on the
-    next sweep, with the church's quiet hours kept."""
+    next sweep, with the church's quiet hours kept. "yes": true puts the
+    person asking on it with their own yes, and nothing goes out: only for
+    their own record (Kevin, 2026-12-03: whoever may schedule a team and asks
+    to be put on it is put on it on the first yes, with no ask texted to
+    themselves)."""
     _gate(user)
     body = body or {}
     biz = _uuid(body.get("business_id"))
@@ -1760,7 +1764,10 @@ def ask(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     place = _place_row(biz, pid)
     gid = str(place["group_id"])
     _place_gate(biz, who, gid, schedule=True)
-    out = do_ask(biz, sid, pid, body.get("slot", 1), cid, _asker(biz, user))
+    yes = body.get("yes") is True
+    if yes and own_person(biz, user) != cid:
+        raise HTTPException(403, "Only your own yes is given here. Ask them, and their answer is theirs.")
+    out = do_ask(biz, sid, pid, body.get("slot", 1), cid, _asker(biz, user), yes=yes)
     if _borrowed(who, _team_row(biz, gid)["owner"], gid):
         a = out["assignment"]
         _tell_team(biz, user, who, gid, "ask", {"service_id": sid, "place": place.get("name"), "id": a["id"],
@@ -1768,8 +1775,20 @@ def ask(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     return out
 
 
-def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str) -> Dict[str, Any]:
-    """The ask itself, for the office or a team's own leader (sunday_leading)."""
+def own_person(biz: str, user: AuthedUser) -> Optional[str]:
+    """The church's person this login is (church_over: its rule for which record a login is); None unknown."""
+    import church_over
+    rows = _read(f"/businesses?id=eq.{_q(biz)}&select=id,name,type,owner_id,settings&limit=1")
+    if not rows:
+        return None
+    cid = church_over.Church(rows[0]).login_person.get(str(user.id))
+    return str(cid) if cid else None
+
+
+def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str, yes: bool = False) -> Dict[str, Any]:
+    """The ask itself, for the office or a team's own leader (sunday_leading). `yes`: the person is putting
+    themselves on (the route checks it is their own record), so it is theirs with their yes and no ask goes
+    out; an ask of theirs already there becomes that yes."""
     place = _place_row(biz, pid)
     board = _service_board(biz, sid)
     _serves_gate(board, sid, pid)
@@ -1781,7 +1800,10 @@ def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str) -> Dic
         raise HTTPException(409, f"{pick['name']} is away that Sunday")
     if pick["clash"]:
         raise HTTPException(409, f"{pick['name']} is already on {pick['clash']} at that service")
-    row = _put(biz, board, sid, pid, slot, {"contact_id": cid, "status": "asked", "asked_by": asker})
+    fields = {"contact_id": cid, "status": "asked", "asked_by": asker}
+    if yes:
+        fields.update(status="yes", answered_at=_now().isoformat())
+    row = _put(biz, board, sid, pid, slot, fields)
     out = _assignment_out(row, {cid: {"name": pick["name"]}})
     if pick["at_most"] and pick["load"] >= pick["at_most"]:
         out["warning"] = f"That's more than {pick['at_most']} Sundays this month for {pick['name']}"
