@@ -471,26 +471,51 @@ def _mine(bid: str, user: Any, action: Dict[str, Any]):
     return board, svc, team, place
 
 
+def _is_speaker(bid: str, user: Any, person: Dict[str, Any]) -> bool:
+    """Is this person the one Chief is talking with (chief_text_me.own_record)? Then the receipt says "you":
+    Kevin's tenth test call heard "I've asked Pastor KMJ to serve" and "Added Pastor KMJ", said to Pastor KMJ.
+    Can't tell: no (the name is said, as before)."""
+    if person.get("me"):
+        return True
+    try:
+        import chief_text_me
+        sp = _sp()
+        row = (sp._read(f"/businesses?id=eq.{sp._q(bid)}&select=id,name,type,owner_id,settings&limit=1") or [{}])[0]
+        cid, _why = chief_text_me.own_record(row, getattr(user, "id", ""))
+        return bool(cid) and str(cid) == str(person.get("id"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _ask(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     sp = _sp()
     board, svc, team, place = _mine(bid, user, action)
     names = _names(team)
     person = _person(team, action.get("person"), bid, user)
+    me = _is_speaker(bid, user, person)
     spots = _spots(board, svc, place)
     already = next((s for s, r in spots if r and str(r.get("contact_id")) == person["id"]
                     and r.get("status") in ("asked", "yes")), None)
     if already:
-        raise HTTPException(409, f"{person['name']} is already on {place['name']} then: "
+        raise HTTPException(409, f"{'You are' if me else person['name'] + ' is'} already on {place['name']} then: "
                                  f"{_spot_words(dict(spots)[already], names)}")
     slot = _slot(action, spots, place, names)
     out = sp.ask({"business_id": bid, "service_id": svc["id"], "position_id": place["id"], "contact_id": person["id"],
                   "slot": slot}, user)
     warn = _plain((out or {}).get("assignment", {}).get("warning"))
-    said = (f"Asked {person['name']} to serve {place['name']} ({team['name']}), {_when(svc)}. {SEND_WORDS}, and "
-            f"until they answer it's asked, not filled: they haven't said yes yet.")
+    if me:
+        said = (f"Asked you to serve {place['name']} ({team['name']}), {_when(svc)}. {SEND_WORDS}, and until you "
+                f"answer it's asked, not filled: you haven't said yes yet.")
+    else:
+        said = (f"Asked {person['name']} to serve {place['name']} ({team['name']}), {_when(svc)}. {SEND_WORDS}, and "
+                f"until they answer it's asked, not filled: they haven't said yes yet.")
     if warn:
         said += f" Note: {warn}."
-    return {"result": said, "label": f"Asked {_first(person['name'])}: {place['name']}, {_short(svc)}"[:80]}
+    # The label keeps the name: it is what the history and the actions panel show.
+    receipt = {"result": said, "label": f"Asked {_first(person['name'])}: {place['name']}, {_short(svc)}"[:80]}
+    if me:
+        receipt.update(to_me=True, say=f"I asked you to serve {place['name']}, {_when(svc)}.")
+    return receipt
 
 
 def _offer(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
@@ -701,10 +726,12 @@ def _add(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     if level not in ("trained", "learning"):
         raise HTTPException(400, "They are added as trained, or as learning")
     person = _church_person(bid, user, action.get("person"))
+    me = _is_speaker(bid, user, person)
     have = {str(p["contact_id"]): p.get("level") or "trained" for p in place.get("people") or []}
     if have.get(person["id"]) == level:
-        return {"result": (f"{person['name']} is already on {place['name']} ({team['name']}), {level}. Nothing "
-                           f"changed."), "label": f"Already on {place['name']}"[:80]}
+        return {"result": (f"{'You are' if me else person['name'] + ' is'} already on {place['name']} "
+                           f"({team['name']}), {level}. Nothing changed."), "label": f"Already on {place['name']}"[:80],
+                **({"to_me": True} if me else {})}
     was = have.get(person["id"])
     have[person["id"]] = level
     out = sp.set_trained(place["id"], {"business_id": bid, "people": [{"contact_id": c, "level": lv}
@@ -713,16 +740,19 @@ def _add(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     if person["id"] not in now_on:
         raise HTTPException(503, "That didn't save. Try again.")
     how = "trained for it" if level == "trained" else "still learning it"
-    who = "you" if person.get("me") else person["name"]
+    who = "you" if me else person["name"]
     if was:
-        said = f"{person['name']} is now marked {how} on {place['name']} ({team['name']})."
+        said = f"{'You are' if me else person['name'] + ' is'} now marked {how} on {place['name']} ({team['name']})."
         say = f"I marked {who} {how} on {place['name']}."
     else:
-        said = (f"Added {person['name']} to {place['name']} ({team['name']}), {how}. They're on the {team['name']} "
+        they = "You're" if me else "They're"
+        said = (f"Added {who} to {place['name']} ({team['name']}), {how}. {they} on the {team['name']} "
                 f"team now and will hear its news. Nobody has been asked to serve: that is a separate ask.")
         say = f"I added {who} to {place['name']}, on the {team['name']} team."
-    # `say`: the one plain sentence a call reads out when the receipt itself is spoken (chief_receipts).
-    return {"result": said, "label": f"Added {_first(person['name'])}: {place['name']}"[:80], "say": say}
+    # `say`: the one plain sentence a call reads out when the receipt itself is spoken (chief_receipts). The
+    # label keeps the name: it is what the history and the actions panel show.
+    return {"result": said, "label": f"Added {_first(person['name'])}: {place['name']}"[:80], "say": say,
+            **({"to_me": True} if me else {})}
 
 
 BODIES = {"serving_spot": _read_spot, "ask_to_serve": _ask, "offer_serving_spot": _offer,

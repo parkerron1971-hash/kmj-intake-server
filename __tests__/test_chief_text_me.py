@@ -87,6 +87,8 @@ def test_text_me_goes_to_the_speakers_own_record(world):
     assert world["sent"] == [{"to": "5555550142", "contact_id": "c-pastor", "business_id": "b1",
                               "message": "Staff meeting is Tuesday at 10."}]
     assert res["label"] == "💬 Text sent to Dana Whitfield", "the receipt names whose record it went to"
+    # ... for the history; what is said to the person who asked is "you" (Kevin's tenth test call).
+    assert res["to_me"] is True and res["say"] == "Text sent to you."
     read = [p for p in world["paths"] if p.startswith("/contacts?id=eq.")]
     assert read and all("business_id=eq.b1" in p for p in read), "the record is read inside this church only"
 
@@ -177,6 +179,7 @@ def test_a_text_to_a_named_person_is_untouched(world):
     finally:
         mp.undo()
     assert res["result"] == "sent" and world["sent"][0]["contact_id"] == "c-pastor"
+    assert "say" not in res and not res["to_me"], "a text to a named person is said with their name"
 
 
 def test_chief_is_told_text_me_needs_no_number():
@@ -185,3 +188,32 @@ def test_chief_is_told_text_me_needs_no_number():
     src = inspect.getsource(chief_prompt)
     assert '"type":"send_sms","to":"me"' in src
     assert "You never need their number and never ask for it" in src
+
+
+# ─── Kevin's tenth test call, 2026-12-03: "Text sent to Pastor KMJ.", said to Pastor KMJ ────────────────────
+# He heard his own name in the third person, and the reply written after the text took "Pastor KMJ" for
+# someone else: "the text was sent to Pastor KMJ, not to your own phone as my earlier draft said".
+
+CALL_10_TEXT = {"type": "send_sms", "result": "sent", "label": "💬 Text sent to Pastor KMJ", "to_me": True,
+                "say": "Text sent to you.", "contact_id": "c-pastor", "preview": "Reminder, staff meeting is Tuesday."}
+
+
+def test_a_text_to_the_speaker_is_spoken_as_you():
+    import chief_receipts
+    import chief_truth
+    assert chief_receipts.receipt_text(CALL_10_TEXT) == "Text sent to you."
+    assert chief_truth._receipts_said(chief_receipts.receipt_lines([CALL_10_TEXT])).strip() == "Text sent to you."
+
+
+def test_the_reply_written_after_the_text_is_told_the_person_is_you():
+    block = cos._format_action_results_for_reply([CALL_10_TEXT])
+    assert "send_sms: Text sent to you." in block and "Pastor KMJ" not in block
+    assert 'that person is the one you are talking with: say "you", never their name' in block
+    other = dict(CALL_10_TEXT, to_me=False, label="💬 Text sent to Dana Whitfield")
+    assert "talking with" not in cos._format_action_results_for_reply([other])
+
+
+def test_the_call_check_hears_the_receipt_as_you():
+    import chief_call_check as check
+    said, _ = check.finish("Done. Off it goes.", [CALL_10_TEXT], "Yes.", ["Done.", "Off it goes."])
+    assert said.startswith("Text sent to you.")
