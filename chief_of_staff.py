@@ -11744,6 +11744,9 @@ async def handle_send_sms(client, biz, action) -> Dict:
         "result": "sent",
         "label": f"💬 Text sent to {contact_name or 'contact'}",
         "to_me": bool(to_me),            # it went to the person Chief is talking with (chief_text_me)
+        # Said to that person as "you" (Kevin's tenth test call: he heard "Text sent to Pastor KMJ", and the
+        # reply written after it took Pastor KMJ for someone else). The label keeps the name for the history.
+        **({"say": "Text sent to you."} if to_me else {}),
         "contact_id": contact_id or None,
         "to": contact_phone,
         "preview": message[:160],
@@ -13520,8 +13523,12 @@ def _format_action_results_for_reply(taken: List[Dict[str, Any]]) -> str:
         parts.append("")
         parts.append("RESULTS (use the exact state; queued/running is not completed, and held/draft is not sent):")
         for atype, label, result, t in succeeded:
+            if t.get("to_me") and t.get("say"):
+                label = t["say"]            # "Text sent to you.": the label's name is for the history
             parts.append(f"  • {atype}: {label}")
             parts.append(f"      result: {result or '(no detail returned)'}")
+            if t.get("to_me"):
+                parts.append('      (that person is the one you are talking with: say "you", never their name)')
             # Read verbs (show_view) return a `speak` digest of the rows
             # they fetched. Forwarding it is what lets the second pass
             # SAY the values ("Marcus owes the most at $520") instead of

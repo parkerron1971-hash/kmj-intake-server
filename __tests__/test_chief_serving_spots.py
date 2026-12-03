@@ -415,9 +415,11 @@ def test_me_is_the_person_speaking(church, monkeypatch):
     import chief_text_me
     monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, "") if uid == "u-owner" else (None, chief_text_me.NOT_KNOWN))
     out = run("add_to_serving_team", place="Doors", person="me")
-    assert not out.get("failed") and "Lee Ford is already on Doors" in out["result"]
+    assert not out.get("failed") and "You are already on Doors" in out["result"] and out["to_me"]
     out = run("add_to_serving_team", place="Sound", person="me")
-    assert out["result"].startswith("Added Lee Ford to Sound (Production)")
+    # Said to the person speaking as "you" (Kevin's tenth test call); the label keeps the name for the history.
+    assert out["result"].startswith("Added you to Sound (Production), trained for it. You're on the Production team")
+    assert out["label"] == "Added Lee: Sound" and out["say"] == "I added you to Sound, on the Production team."
     church["who"]["uid"] = "u-mgr"
     out = run("add_to_serving_team", place="Doors", person="me")
     assert out["failed"] and "can't tell which of the church's people you are" in out["result"]
@@ -472,7 +474,9 @@ def test_one_message_adds_then_asks_in_that_order(church, monkeypatch):
     first = run("add_to_serving_team", place="Sound", person="me")
     then = run("ask_to_serve", day=SUN, place="Sound", person="me")
     assert not first.get("failed") and not then.get("failed")
-    assert then["result"].startswith("Asked Lee Ford to serve Sound (Production)")
+    assert then["result"].startswith("Asked you to serve Sound (Production)")
+    assert "until you answer it's asked, not filled: you haven't said yes yet." in then["result"]
+    assert then["label"].startswith("Asked Lee: Sound") and then["to_me"] and then["say"].startswith("I asked you to serve Sound")
 
 
 def test_two_held_actions_are_read_back_as_one_sentence_in_the_order_they_run():
@@ -515,7 +519,7 @@ def test_the_speaker_named_by_their_own_name_is_the_speaker(church, monkeypatch)
     monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
     monkeypatch.setattr(church_over.Church, "login_name", lambda self, uid: "Pat Rivers")
     out = run("add_to_serving_team", place="Sound", person="Pat Rivers")
-    assert not out.get("failed") and out["result"].startswith("Added Lee Ford to Sound (Production)")
+    assert not out.get("failed") and out["result"].startswith("Added you to Sound (Production)")
     asked = run("ask_to_serve", day=SUN, place="Sound", person="pat rivers")
     assert not asked.get("failed") and [r["contact_id"] for r in rows(church)] == [LEE]
 
@@ -528,3 +532,35 @@ def test_someone_elses_name_is_still_looked_up_by_that_name(church, monkeypatch)
     out = run("add_to_serving_team", place="Sound", person="Marcus Hill")
     assert out["result"].startswith("Added Marcus Hill to Sound")
     assert run("ask_to_serve", day=SUN, place="Sound", person="Kendra")["result"].startswith("Asked Kendra Lane")
+
+
+# ─── Kevin's tenth test call, 2026-12-03: "I've asked Pastor KMJ to serve", said to Pastor KMJ ─────────────
+
+def test_the_speaker_named_by_their_records_own_name_is_you(church, monkeypatch):
+    """The model may name the speaker's record ("Lee Ford") rather than say "me": still the person speaking."""
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: (LEE, ""))
+    out = run("add_to_serving_team", place="Sound", person="Lee Ford", level="learning")
+    assert out["result"].startswith("Added you to Sound (Production), still learning it. You're on the Production")
+    assert out["label"] == "Added Lee: Sound" and out["to_me"]
+    asked = run("ask_to_serve", day=SUN, place="Sound", person="Lee Ford")
+    assert asked["result"].startswith("Asked you to serve Sound (Production)") and asked["to_me"]
+    assert "Lee Ford" not in asked["result"] and asked["label"].startswith("Asked Lee: Sound")
+
+
+def test_anyone_else_is_still_named(church, monkeypatch):
+    import chief_text_me
+    monkeypatch.setattr(chief_text_me, "own_record", lambda biz, uid: ("c-someone-else", ""))
+    out = run("add_to_serving_team", place="Sound", person="Lee Ford")
+    assert out["result"].startswith("Added Lee Ford to Sound (Production)") and "to_me" not in out
+    assert out["say"] == "I added Lee Ford to Sound, on the Production team."
+
+
+def test_when_the_speakers_record_cant_be_read_the_name_is_said(church, monkeypatch):
+    import chief_text_me
+
+    def _boom(biz, uid):
+        raise RuntimeError("down")
+    monkeypatch.setattr(chief_text_me, "own_record", _boom)
+    out = run("add_to_serving_team", place="Sound", person="Lee Ford")
+    assert not out.get("failed") and out["result"].startswith("Added Lee Ford to Sound (Production)")
