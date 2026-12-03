@@ -563,6 +563,9 @@ from academy_calendar import router as academy_calendar_router
 app.include_router(academy_calendar_router)
 from academy_work import router as academy_work_router
 app.include_router(academy_work_router)
+# The teacher hears when a student turns work in (academy_tell_teacher.py).
+from academy_tell_teacher import router as academy_tell_teacher_router
+app.include_router(academy_tell_teacher_router)
 app.include_router(module_spec_router)
 app.include_router(module_check_router)
 # Phase C.1 — Bookings archetype
