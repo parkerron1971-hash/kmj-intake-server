@@ -11,7 +11,7 @@ for:
 - team leader
 - volunteer
 owner: church-office
-checked: '2026-12-03'
+checked: '2026-12-04'
 spoken: Serving is where Sunday's spots get filled. Each team has places like greeter or usher, and the people trained
   for them. I can show you the open spots, offer one to the whole team, or fill the next few weeks for you.
 pages:
@@ -85,6 +85,8 @@ not_yet: []
 Every Sunday team (greeters, ushers, parking, worship, the booth) has places, and people trained or learning in each. Who serves when fills those places for the coming Sundays and for events. People say yes or no in the member app, and who is away is part of the picture.
 
 Putting yourself on: whoever schedules a team (the pastor, an Admin, its scheduler, its own leader) who says "put me on Usher this Sunday" is put on with one yes, and no ask is texted to them. Anyone else who asks for themselves isn't put on: Chief asks that team's leader, or whoever schedules it, to add them. Someone else is always asked, and the spot stays open until they say yes. Each team's arrive-by time is said with the service ("Sunday at 11:00, the Welcome team arrives by 10:30").
+
+Your own serving: ask Chief "when am I serving?" to hear every Sunday in the next few weeks you've been asked for, answered or not, the ones you said yes to, and the places you're on. Reading this Sunday's open spots also says your own spot that day, even when its place has no open spot left.
 
 ## Off-limits
 

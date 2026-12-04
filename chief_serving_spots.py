@@ -8,7 +8,9 @@ takes an ask back and fills the coming weeks. These are those buttons, from a ch
     serving_spot .......... {day?, time?, place?}: one service's spots for a place, who holds each, and
                             who on the team could take one, best first (the page's own order: free and not
                             away, trained before learning, fewest Sundays that month). No place: the open
-                            spots that day on the teams this login schedules. Changes nothing.
+                            spots that day on the teams this login schedules, and the speaker's own spots
+                            that day. {me: true, weeks?}: the speaker's own serving in the coming weeks.
+                            Changes nothing.
     ask_to_serve .......... {day?, time?, place, person, slot?}: ask one person on the team.
     offer_serving_spot .... {day?, time?, place, slot?}: offer it to everyone on the team who's trained
                             and free; the first yes takes it.
@@ -71,13 +73,19 @@ TOOL = {
     "name": "serving_spot",
     "description": ("Only where the turn's SERVING SPOTS line shows: one service's serving spots for a place (who "
                     "holds each: open, asked, said yes) and who on the team could take an open one, best first, as "
-                    "Who serves when shows them. With no place: the open spots that day. Changes nothing. For "
-                    "\"who could do sound Sunday?\" or \"what's still open this Sunday?\"."),
+                    "Who serves when shows them. With no place: the open spots that day, and your own. With me: "
+                    "true, the person you are talking with's own serving in the coming weeks: every Sunday they're "
+                    "asked for, answered or not, or said yes to, and the places they're on. Changes nothing. For "
+                    "\"who could do sound Sunday?\", \"what's still open this Sunday?\", or (me: true) \"when am I "
+                    "serving?\" and a role lesson's \"your week\"."),
     "input_schema": {"type": "object", "properties": {
         "day": {"type": "string", "description": "The service's day, YYYY-MM-DD; the coming Sunday unless said"},
         "time": {"type": "string", "description": "The service's time, as 9:00am, when that day has more than one"},
-        "place": {"type": "string", "description": "The spot, as Sound or Greeters, or \"Team: Place\""}}},
+        "place": {"type": "string", "description": "The spot, as Sound or Greeters, or \"Team: Place\""},
+        "me": {"type": "boolean", "description": "true: the asker's own serving, from today, instead of one service"},
+        "weeks": {"type": "integer", "description": "With me: how many Sundays ahead, 1 to 8; 4 unless said"}}},
 }
+MY_WEEKS = 4
 
 
 # ─── Small things ─────────────────────────────────────────────────────
@@ -434,7 +442,91 @@ def _slot(action: Dict[str, Any], spots: List[Tuple[int, Optional[Dict[str, Any]
 
 # ─── The read ─────────────────────────────────────────────────────────
 
+def _mine_word(row: Dict[str, Any], zone: Any) -> str:
+    """How one of the speaker's own spots stands, said to them."""
+    status = row.get("status")
+    if status == "yes":
+        return "you said yes"
+    if status == "no":
+        return "you said no"
+    sent = ""
+    try:
+        at = datetime.fromisoformat(str(row.get("notified_at")).replace("Z", "+00:00")).astimezone(zone)
+        sent = f" (it went to you {at.strftime('%a')}, {at.strftime('%b')} {at.day})"
+    except (TypeError, ValueError):
+        pass
+    if row.get("notified_at"):
+        return f"you were asked and haven't answered yet{sent}: you aren't on it until you say yes"
+    return "you're asked, and it hasn't gone to you yet: you aren't on it until you say yes"
+
+
+def _my_serving(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
+    """The speaker's own serving in the coming weeks: every service they're asked for (answered or not) or said yes
+    to, and the places they're on. Their own, so no scheduling duty is needed to read it. Kevin's twelfth test
+    call (2026-12-04): "teach me my role", part 2, "your week", listed the church's open spots and never said he
+    had been asked to usher that Sunday and hadn't answered, or that he was on Usher the Sunday after."""
+    sp = _sp()
+    sp._gate(user)
+    me = _my_id(bid, user)
+    if not me:
+        return {"result": ("Your login isn't tied to a person on the church's roll yet, so no serving of yours is "
+                           "recorded. The owner or an Admin can link it in Logins & areas."), "label": "Your serving"}
+    try:
+        weeks = int(action.get("weeks") or MY_WEEKS)
+    except (TypeError, ValueError):
+        weeks = MY_WEEKS
+    weeks = max(1, min(weeks, sp.MAX_WEEKS))
+    day = _plain(action.get("day")) or None
+    board = sp._Board(bid, day, weeks)
+    zone = sp._zone(bid)
+    window = {s["id"]: s for s in board.services}
+    order = {s["id"]: i for i, s in enumerate(board.services)}
+    rows = sorted((r for r in board.rows if str(r.get("contact_id") or "") == me and str(r.get("service_id")) in window
+                   and r.get("status") in ("asked", "yes", "no")),
+                  key=lambda r: (order[str(r["service_id"])], board.place_name.get(str(r["position_id"]), "")))
+    lines = []
+    for r in rows:
+        svc, team = window[str(r["service_id"])], board.place_team.get(str(r["position_id"])) or {}
+        place = board.place_name.get(str(r["position_id"]), "a place")
+        lines.append(f"- {place} ({_plain(team.get('name')) or 'a team'}), {_when(svc)}: {_mine_word(r, zone)}."
+                     + (_arrive(team) if r.get("status") in ("asked", "yes") else ""))
+    span = (f"{_short(board.services[0])} to {_short(board.services[-1])}" if board.services
+            else f"the next {weeks} Sunday{'' if weeks == 1 else 's'}")
+    head = (f"Your own serving, {span}:" if lines
+            else f"Your own serving, {span}: nothing. Nobody has asked you, and you haven't said yes to any of them.")
+    on = []
+    for t in board.teams:
+        for pl in t["places"]:
+            mine = next((x for x in pl.get("people") or [] if str(x.get("contact_id")) == me), None)
+            if mine:
+                level = "still learning it" if mine.get("level") == "learning" else "trained"
+                on.append(f"{pl['name']} ({t['name']}, {level})")
+    tail = [("Places you're on: " + "; ".join(on) + ".") if on else "You aren't on any serving place yet."]
+    return {"result": "\n".join([head] + lines + tail),
+            "label": f"Your serving, {len(rows)} Sunday spot{'' if len(rows) == 1 else 's'}"[:80]}
+
+
+def _yours_that_day(board, svc: Dict[str, Any], me: str) -> List[str]:
+    """The speaker's own spots at this service, asked or said yes, on any team: theirs to hear whether or not they
+    schedule it, and whether or not the place still has an open spot."""
+    sp = _sp()
+    out = []
+    if not me:
+        return out
+    for t in board.teams:
+        if not sp.serves(svc, t):
+            continue
+        names = _names(t)
+        for p in t["places"]:
+            for s, r in _spots(board, svc, p):
+                if r and str(r.get("contact_id") or "") == me and r.get("status") in ("asked", "yes"):
+                    out.append(f"{p['name']} ({t['name']}), spot {s}: {_spot_words(r, names, me)}")
+    return out
+
+
 def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
+    if action.get("me") in (True, "true", "yes", 1):
+        return _my_serving(bid, user, action)
     sp = _sp()
     sp._gate(user)
     board, svc = _service(bid, action)
@@ -457,6 +549,9 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
             raise HTTPException(403, sp._refusal(bid, sp.VOLUNTEERS))
         head = f"Open serving spots, {when}: {n_open}" + ("" if n_open else ", every spot is asked or taken")
         lines += [_arrive(t).strip() for t in mine if t.get("call_time")]
+        yours = _yours_that_day(board, svc, me)
+        if yours:
+            lines.append("Yours that day: " + "; ".join(yours) + ".")
         return {"result": "\n".join([head + "."] + lines), "label": f"{n_open} open, {_short(svc)}"[:80]}
     team, place = _place(board, svc, action.get("place"))
     sp._place_gate(bid, who, team["group_id"])
@@ -1088,7 +1183,9 @@ PROGRESS = {
 
 BLOCK = (
     "SERVING SPOTS (on here; page Who serves when). serving_spot (day, time, place) reads who holds each spot at "
-    "one service and who on the team could take it, best first; with no place, the open spots that day. Tags, for "
+    "one service and who on the team could take it, best first; with no place, the open spots that day. "
+    "serving_spot with \"me\": true reads the person you are talking with's own serving in the coming weeks: what "
+    "they're asked for, answered or not, and said yes to. Tags, for "
     "the signed-in person, only once they have said yes to who and which spot:\n"
     '[ACTION:{"type":"ask_to_serve","day":"2026-11-29","time":"9:00am","place":"Sound","person":"Maria Diaz"}]\n'
     '[ACTION:{"type":"offer_serving_spot","day":"2026-11-29","place":"Greeters"}] — to everyone on the team who\'s '
