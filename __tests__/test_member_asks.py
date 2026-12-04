@@ -36,6 +36,7 @@ import rate_limit as _rl
 import sb_clients
 
 REAL_STRICT = _rl.allow_strict
+REAL_NOTIFY, REAL_TELL = ma.notify, ma.tell_asker
 
 BIZ = "11111111-1111-1111-1111-111111111111"
 OTHER = "22222222-2222-2222-2222-222222222222"
@@ -211,6 +212,8 @@ def fake(monkeypatch):
     ma._MINOR.clear()
     f.told = []
     monkeypatch.setattr(ma, "notify", lambda *a, **kw: f.told.append(a))
+    f.asked = []
+    monkeypatch.setattr(ma, "tell_asker", lambda biz, cid, room, when, ref: f.asked.append((cid, room, when, ref)))
     f.person(ANA, "Ana Rivers")
     f.person(BEN, "Ben Stone")
     f.add("church_spaces", id=HALL, business_id=BIZ, name="Fellowship Hall", kind="room", capacity=120, notes="",
@@ -393,9 +396,11 @@ def test_a_room_request_is_the_members_own_and_only_requested(fake, monkeypatch)
     [(biz, area, title, body, nav, key)] = fake.told
     assert biz == BIZ and area == "office" and nav == "operate:spaces" and "Ana asked for Fellowship Hall" in body
     assert "Rivers" not in body
+    # The member who asked hears it landed: the room and the time.
+    assert fake.asked == [(ANA, "Fellowship Hall", fake.asked[0][2], b["id"])] and "5:00 PM" in fake.asked[0][2]
     # A second tap lands once; the member sees their own ask.
     _post(c, "/my/ask/room", {**slot, "reason": "Baby shower for the Rivers family"})
-    assert len(fake.t["church_space_bookings"]) == 1
+    assert len(fake.t["church_space_bookings"]) == 1 and len(fake.asked) == 1
     page = c.get(f"/my/ask/room?day={slot['day']}").text
     assert "Your asks" in page and "Waiting for the office" in page
     # Another church's room, a vehicle, a retired room: refused.
@@ -550,6 +555,8 @@ def test_a_life_event_asks_for_the_room_where_book_a_room_is_off(fake, monkeypat
     # A second tap lands once on both sides.
     assert _post(c, "/my/ask/care", data).headers["location"] == "/my/ask?done=ask_life_room"
     assert len(fake.t["church_space_bookings"]) == 1 and len(fake.t["ministry_care_requests"]) == 1
+    # The member hears the room landed, once, as for Book a room.
+    assert [(a[0], a[1], a[3]) for a in fake.asked] == [(ANA, "Fellowship Hall", b["id"])]
 
 
 def test_a_life_event_room_that_is_taken_or_unsure_files_nothing(fake, monkeypatch):
@@ -904,6 +911,45 @@ def test_notify_rings_the_bell_and_the_phones_without_words(monkeypatch):
         assert all(kw["nav"] == "operate:care" and kw["business_id"] == BIZ for _, kw in phones)
     finally:
         importlib.reload(ma)
+
+
+def test_a_room_ask_sent_the_normal_way_rings_the_rooms_phones_and_tells_the_asker(fake, monkeypatch):
+    """Kevin, 2026-12-04: a new room request from the member app rings
+    whoever books the rooms (the bell and their phones) and tells the person
+    who asked (a note in their conversation with the church, and their
+    phone). Nobody hears twice; nobody hears the member's words."""
+    import member_push
+    import notification_engine
+    import push_notifications
+    bells, phones, sent = [], [], []
+
+    async def bell(client, biz, title, body, **kw):
+        bells.append((biz, title, body))
+    monkeypatch.setattr(notification_engine, "create_urgent_alert", bell)
+    monkeypatch.setattr(push_notifications, "send_to_user", lambda uid, **kw: phones.append((uid, kw)) or 1)
+    monkeypatch.setattr(member_push, "send", lambda biz, kind, **kw: sent.append((biz, kind, kw)) or 1)
+    monkeypatch.setattr(ma, "notify", REAL_NOTIFY)
+    monkeypatch.setattr(ma, "tell_asker", REAL_TELL)
+    monkeypatch.setattr(ma, "_later", lambda fn: fn())
+    monkeypatch.setattr(ma, "room_phones", lambda b: {"owner", "rooms"})
+    fake.turn_on("room")
+    c = _app(fake, monkeypatch, ANA)
+    slot = _slot()
+    ask = {**slot, "reason": "Baby shower for the Rivers family"}
+    assert _post(c, "/my/ask/room", ask).headers["location"] == "/my/ask?done=ask_room"
+    [b] = fake.t["church_space_bookings"]
+    [(biz, title, body)] = bells
+    assert biz == BIZ and title == "A room request" and "Ana asked for Fellowship Hall" in body
+    assert sorted(u for u, _ in phones) == ["owner", "rooms"]
+    assert all(kw["business_id"] == BIZ and kw["nav"] == "operate:spaces" for _, kw in phones)
+    [(church, kind, kw)] = sent
+    assert church["id"] == BIZ and kind == "announcements" and kw["contact_ids"] == [ANA]
+    assert kw["ref_id"] == f"room-asked:{b['id']}" and kw["title"] == "Your room request"
+    assert "Love City Church has your request for Fellowship Hall" in kw["body"] and "say yes" in kw["body"]
+    assert "Rivers" not in repr(phones) + repr(bells) + kw["body"]
+    # A second tap lands once: nobody hears twice.
+    _post(c, "/my/ask/room", ask)
+    assert (len(bells), len(phones), len(sent)) == (1, 2, 1)
 
 
 # ─── the way in ──────────────────────────────────────────────────────

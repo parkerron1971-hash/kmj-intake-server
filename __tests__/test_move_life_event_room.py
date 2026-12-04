@@ -4,7 +4,8 @@ and into Rooms & spaces. Pins:
 
   1. without --apply it reads and writes nothing
   2. the room is filed the way a member's own ask files it (requested, kind
-     use, theirs), the office is told once, and every record says what moved
+     use, theirs), the office and the member are told once, and every record
+     says what moved
   3. run again, nothing new is written or sent
   4. a duplicate that isn't the same ask, or a taken room, stops it first
   5. the booking's note never carries what the member wrote
@@ -17,7 +18,6 @@ import pytest
 
 from __tests__.test_member_asks import ANA, BEN, BIZ, HALL, NY, fake  # noqa: F401 (fixture)
 import member_asks as ma
-import member_push
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("move_life_event_room", ROOT / "scripts" / "move_life_event_room.py")
@@ -43,8 +43,6 @@ def _ask(fake, rid, *, ago, contact=ANA, day=None, pick="A wedding", words=WORDS
 @pytest.fixture
 def setup(fake, monkeypatch):
     fake.t["ministry_care_notes"] = []
-    fake.sent = []
-    monkeypatch.setattr(member_push, "send", lambda biz, kind, **kw: fake.sent.append((kind, kw)) or 1)
     _ask(fake, KEEP, ago=2)
     _ask(fake, DUP, ago=0, words="Trying to book your church for a wedding")
     return fake
@@ -58,7 +56,7 @@ def test_without_apply_it_only_reads(setup):
     plan = _run(apply=False)
     assert plan["room"] == "Fellowship Hall" and plan["member"] == "Ana" and plan["taken"] is False
     assert plan["keep"] == KEEP and plan["duplicates"] == [DUP] and "2:00 PM" in plan["when"]
-    assert not setup.writes and not setup.told and not setup.sent
+    assert not setup.writes and not setup.told and not setup.asked
 
 
 def test_the_room_is_filed_as_a_members_ask_and_every_record_says_so(setup):
@@ -82,10 +80,8 @@ def test_the_room_is_filed_as_a_members_ask_and_every_record_says_so(setup):
     assert notes[KEEP]["body"].startswith(mv.MARK) and "closed as a duplicate" in notes[KEEP]["body"]
     assert notes[DUP]["body"].startswith(mv.CLOSED) and "Rooms & spaces" in notes[DUP]["body"]
     assert {n["author_id"] for n in notes.values()} == {"owner"}
-    # The member hears once, in the church's conversation with them.
-    [(kind, kw)] = setup.sent
-    assert kind == "announcements" and kw["contact_ids"] == [ANA] and kw["ref_id"] == f"room-moved:{b['id']}"
-    assert "Fellowship Hall" in kw["body"] and "say yes" in kw["body"]
+    # The member hears once, as for any room ask (member_asks.tell_asker).
+    assert [(a[0], a[1], a[3]) for a in setup.asked] == [(ANA, "Fellowship Hall", b["id"])]
 
 
 def test_run_again_changes_nothing(setup):
@@ -94,9 +90,7 @@ def test_run_again_changes_nothing(setup):
     notes = setup.t["church_space_bookings"][0]["notes"]
     _run()
     assert (len(setup.t["church_space_bookings"]), len(setup.t["ministry_care_notes"]), len(setup.told)) == before
-    assert setup.t["church_space_bookings"][0]["notes"] == notes
-    # A second send carries the same ref_id: member_push sends it once.
-    assert len({kw["ref_id"] for _, kw in setup.sent}) == 1
+    assert setup.t["church_space_bookings"][0]["notes"] == notes and len(setup.asked) == 1
 
 
 @pytest.mark.parametrize("other", [{"contact": BEN}, {"day": _day(41)}, {"pick": "A funeral"}])
@@ -106,7 +100,7 @@ def test_a_duplicate_that_isnt_the_same_ask_stops_it_first(setup, other):
     setup.writes.clear()
     with pytest.raises(SystemExit, match="isn't the same ask"):
         _run(dups=(odd,))
-    assert not setup.writes and not setup.told and not setup.sent
+    assert not setup.writes and not setup.told and not setup.asked
 
 
 def test_a_taken_room_stops_it_first(setup):
@@ -118,7 +112,7 @@ def test_a_taken_room_stops_it_first(setup):
     setup.writes.clear()
     with pytest.raises(SystemExit, match="taken"):
         _run()
-    assert not setup.writes and not setup.told and not setup.sent
+    assert not setup.writes and not setup.told and not setup.asked
 
 
 def test_the_booking_never_carries_the_members_words(setup):

@@ -16,8 +16,8 @@ whoever does the rooms duty told), then:
     the room and its time, as a new one does, and a note saying where the
     room went;
   - each duplicate is closed, with a note naming the one that stays;
-  - the member hears once that the office has the room request (a member's
-    own ask shows "Asked" on screen; a moved one can't).
+  - the member hears once that the office has the room request, as for
+    any member's room ask (member_asks.tell_asker).
 
 Reads only unless --apply. Run against production with the service role:
 
@@ -123,8 +123,9 @@ def move(biz_id: str, keep_id: str, dup_ids: List[str], space_id: str, start: st
     if plan["taken"]:
         raise SystemExit(f"{room} is taken then; nothing was changed. Pick another room or time.")
 
-    # 1. The room, as a member's own ask files it. Its office notice runs
-    # here, not on a thread this process would end before it sends.
+    # 1. The room, as a member's own ask files it. Its notices (the office,
+    # and the member who asked) run here, not on a thread this process
+    # would end before it sends.
     later, ma._later = ma._later, (lambda fn: fn())
     try:
         ok, code, _ = ma.ask_room(biz, {"id": str(keep["contact_id"]), "name": person.get("name")},
@@ -189,14 +190,6 @@ def move(biz_id: str, keep_id: str, dup_ids: List[str], space_id: str, start: st
                 raise SystemExit(f"{d['id']} didn't close. Run again.")
         plan["closed"].append(str(d["id"]))
 
-    # 5. The member hears once (ref_id): in the church's conversation with
-    # them, and on their phone where they let the church's notes ring.
-    import member_push
-    plan["told_phones"] = member_push.send(
-        biz, "announcements", title="Your room request",
-        body=f"{biz.get('name') or 'The church'} has your request for {room}, {when}. "
-             "The office will say yes, or suggest another time.",
-        url="/my", contact_ids=[str(keep["contact_id"])], ref_id=f"room-moved:{booking['id']}")
     return plan
 
 
