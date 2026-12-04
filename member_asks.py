@@ -629,6 +629,21 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         when = _day(form.get("date"))
         if not when or when < church_today(biz) - timedelta(days=1):
             return False, "ask_date"
+    # The building (Kevin, 2026-12-04: a wedding that needed the church
+    # landed in Prayer & care alone). A life event that names a room asks
+    # for it the way Book a room does, a request the rooms duty says yes
+    # or no to, even where Book a room isn't one of the church's asks. The
+    # room goes first: a room that's taken files nothing, and a second tap
+    # lands once on both sides.
+    room = None
+    if kind == KIND_LIFE and not youth and str(form.get("space") or "").strip():
+        if not when:
+            return False, "ask_life_room"
+        ok, code, _ = ask_room(biz, me, {"space": form.get("space"), "day": when.isoformat(),
+                                         "start": form.get("start"), "end": form.get("end"), "reason": picks[pick]})
+        if not ok:
+            return False, "ask_life_room" if code in ("ask_off", "ask_room_reason") else code
+        room = _life_room(biz, str(form.get("space")), when, form)
     full = _contact(str(biz["id"]), str(me["id"])) or me
     sub: Dict[str, Any] = {
         "name": _plain(full.get("name"), 120), "email": full.get("email") or "", "phone": full.get("phone") or "",
@@ -637,6 +652,8 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
     }
     if when:
         sub["date"] = when.isoformat()
+    if room:
+        sub["room"], sub["room_time"] = room
     if amount:
         sub["amount"] = amount.replace("$", "").replace(",", "")
     if youth:
@@ -652,7 +669,7 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         return False, "error"
     if any(isinstance(r.get("submission"), dict) and r["submission"].get("request") == sub["request"]
            and r["submission"].get(PICK_FIELD[kind]) == sub[PICK_FIELD[kind]] for r in have):
-        return True, _done_code(kind, sub)
+        return True, _done_code(kind, sub, room=bool(room))
     rows = sb_clients.sb_post_as_service("/ministry_care_requests", {
         "business_id": str(biz["id"]), "form_id": None, "contact_id": str(me["id"]), "status": "new",
         "submission": sub, **church_prayer.consent_columns(sub, share=False, wants_call=wants_call),
@@ -661,19 +678,36 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         return False, "error"
     said = {KIND_HELP: "Someone asked for help", KIND_VISIT: "Someone asked to talk with a pastor",
             KIND_LIFE: "Someone asked about a life event"}[kind]
+    if room:
+        said += ", and for a room (it's in Rooms & spaces too),"
     notify(str(biz["id"]), "people_care", "A new request in Prayer & care",
            f"{said} from the member app. It's private: open Prayer & care to read it.",
            NAV["care"], f"ask-care-{rows[0].get('id') or uuid.uuid4()}", priority="high")
-    return True, _done_code(kind, sub)
+    return True, _done_code(kind, sub, room=bool(room))
 
 
-def _done_code(kind: str, sub: Dict[str, Any]) -> str:
+def _life_room(biz: Dict[str, Any], sid: str, day: date, form: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """(room, when) as the life event's request keeps them, for the pastor
+    reading it in Prayer & care. ask_room has checked both already."""
+    import church_spaces
+    rooms = {str(r["id"]): r for r in open_rooms(biz)}
+    a, b = _clock(form.get("start")), _clock(form.get("end"))
+    if sid not in rooms or not a or not b:
+        return None
+    tz = _spaces_tz(biz)
+    return (_plain(rooms[sid].get("name"), 80) or "A room",
+            church_spaces.when_text(_at(day, a, tz), _at(day, b, tz), tz))
+
+
+def _done_code(kind: str, sub: Dict[str, Any], *, room: bool = False) -> str:
     try:
         from msg_screen import CRISIS_RE
         if CRISIS_RE.search(str(sub.get("request") or "")):
             return "care"
     except Exception:
         pass
+    if kind == KIND_LIFE and room:
+        return "ask_life_room"
     return {KIND_HELP: "ask_help", KIND_VISIT: "ask_visit", KIND_LIFE: "ask_life"}[kind]
 
 
@@ -1040,6 +1074,8 @@ DONE = {
                                    "care for members see it."),
     "ask_visit": ("Sent", "A pastor from {church} will reach out to you."),
     "ask_life": ("Sent", "The {church} office will reach out to plan it with you."),
+    "ask_life_room": ("Sent", "The {church} office will reach out to plan it with you. The room went to whoever "
+                              "books the rooms: they'll say yes, or suggest another time."),
     "ask_pledge": ("Thank you", "Your pledge is recorded. Gifts to the campaign's fund count toward it."),
     "ask_pledge_changed": ("Changed", "Your pledge is changed. What you've already given still counts."),
 }
@@ -1050,6 +1086,7 @@ ERRORS = {
     "ask_room_time": "Pick a start and an end on that day, later than now.",
     "ask_room_far": "Pick a day within the next year.",
     "ask_room_reason": "Say what it's for, in a few words.",
+    "ask_life_room": "To ask for a room, pick the day above, the room, and a start and an end.",
     "ask_pick": "Choose one first.",
     "ask_empty": "Tell us a little about what you need.",
     "ask_date": "That date doesn't look right.",
@@ -1158,6 +1195,21 @@ def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
         today = church_today(biz)
         date_row = (f'<label for="ask-date">When, if you know (optional)</label>'
                     f'<input class="mp-input" id="ask-date" type="date" name="date" min="{today.isoformat()}">')
+        # The building, where the church books its rooms here (2026-12-04).
+        rooms = [] if youth else open_rooms(biz)
+        if rooms:
+            opts = "".join(f'<option value="{_e(r["id"])}">{_e(_plain(r.get("name"), 80))}</option>' for r in rooms)
+            date_row += (
+                '<fieldset class="ask-pick"><legend>Will you need the building? (optional)</legend>'
+                '<label for="ask-life-space">Room</label>'
+                f'<select class="mp-input" id="ask-life-space" name="space"><option value="">No, or not sure yet</option>{opts}</select>'
+                '<div class="ask-two"><div><label for="ask-life-start">From</label>'
+                '<input class="mp-input" id="ask-life-start" type="time" name="start" step="900"></div>'
+                '<div><label for="ask-life-end">To</label>'
+                '<input class="mp-input" id="ask-life-end" type="time" name="end" step="900"></div></div>'
+                '<p class="ask-note"><span>With the day above, the room is asked for at once. Whoever books the '
+                'rooms sees your name, the room, the times and what it is (like A wedding), never what you write '
+                'below.</span></p></fieldset>')
     call = ('<label class="mp-check"><input type="checkbox" name="wants_call" value="yes"> '
             "I'd like someone to call me</label>")
     body = (f'{top}{_flash(request, church)}'

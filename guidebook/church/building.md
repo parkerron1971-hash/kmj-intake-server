@@ -8,7 +8,7 @@ for:
 - office
 - team leader
 owner: church-office
-checked: '2026-12-02'
+checked: '2026-12-04'
 spoken: The building chapter covers rooms, keys, rentals and supplies. I can book a room or bill a renter.
 pages:
 - operate:spaces
@@ -75,3 +75,6 @@ The building: rooms and spaces, keys, rentals and what renters are billed, suppl
 ## Common questions
 
 (Grown from what people ask: the misses list adds them.)
+
+### Where does a member's request to use the building go?
+To Rooms & spaces, as a room request for whoever books the rooms to say yes or no. A member can ask with Book a room when the church has turned it on. When they plan a life event, such as a wedding or a funeral, the form also asks whether they'll need the building, if Rooms & spaces is open and has rooms. If they pick a room, a day and the times, the room request goes to Rooms & spaces at once, even if Book a room is off. The person who books the rooms sees their name, the room, the times and what it is, like A wedding. What they wrote stays in Prayer & care with the pastors. A room that's already taken at that time files nothing, and the member is asked to pick another time.

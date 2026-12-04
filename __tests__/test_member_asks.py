@@ -509,6 +509,84 @@ def test_a_visit_and_a_life_event_land_in_care_by_kind(fake, monkeypatch):
                                                        "date": "2001-01-01"}).headers["location"]
 
 
+# ─── A life event that needs the building (Kevin, 2026-12-04) ────────
+# "Kanisha sent a request to USE THE BUILDING, and it landed in the PRAYER
+# REQUEST section." Love City's Book a room was off, so a wedding at the
+# church went to Prayer & care alone. Now the life event asks for the room.
+
+
+def _life(days=40, **kw):
+    d = (datetime.now(NY).date() + timedelta(days=days)).isoformat()
+    return {"kind": "life_event", "pick": "wedding", "date": d, "space": HALL, "start": "14:00", "end": "16:00",
+            "text": "Our wedding, about 80 guests", **kw}
+
+
+def test_a_life_event_asks_for_the_room_where_book_a_room_is_off(fake, monkeypatch):
+    fake.turn_on("life_event")                       # Book a room is off, as at Love City
+    c = _app(fake, monkeypatch, ANA)
+    page = c.get("/my/ask/life").text
+    assert "Will you need the building?" in page and "Fellowship Hall" in page
+    assert "Church van" not in page and "Old annex" not in page and "Their hall" not in page
+    data = _life()
+    r = _post(c, "/my/ask/care", data)
+    assert r.headers["location"] == "/my/ask?done=ask_life_room"
+    day = date.fromisoformat(data["date"])
+    [b] = fake.t["church_space_bookings"]
+    assert b["business_id"] == BIZ and b["contact_id"] == ANA and b["space_id"] == HALL
+    assert b["status"] == "requested" and b["kind"] == "use" and b["booked_by"] is None
+    assert b["start_at"] == _utc(day, "14:00") and b["end_at"] == _utc(day, "16:00")
+    # The rooms side sees what it is, never the member's words.
+    assert b["title"] == "A wedding" and "80 guests" not in repr(b)
+    [care] = fake.t["ministry_care_requests"]
+    sub = care["submission"]
+    assert sub["kind"] == "life_event" and sub["life_event"] == "A wedding" and sub["date"] == data["date"]
+    assert sub["room"] == "Fellowship Hall" and "2:00" in sub["room_time"] and "4:00" in sub["room_time"]
+    assert care["prayer_team"] is False and sub["confidential"] == "yes"
+    # Whoever books the rooms hears of the room; People & care of the request.
+    areas = [(t[1], t[4]) for t in fake.told]
+    assert areas == [("office", "operate:spaces"), ("people_care", "operate:care")]
+    assert "Ana asked for Fellowship Hall" in fake.told[0][3] and "80 guests" not in repr(fake.told)
+    assert "a room" in fake.told[1][3] and "80 guests" not in fake.told[1][3]
+    # A second tap lands once on both sides.
+    assert _post(c, "/my/ask/care", data).headers["location"] == "/my/ask?done=ask_life_room"
+    assert len(fake.t["church_space_bookings"]) == 1 and len(fake.t["ministry_care_requests"]) == 1
+
+
+def test_a_life_event_room_that_is_taken_or_unsure_files_nothing(fake, monkeypatch):
+    fake.turn_on("life_event")
+    data = _life()
+    day = date.fromisoformat(data["date"])
+    fake.add("church_space_bookings", business_id=BIZ, space_id=HALL, title="Johnson family funeral meal",
+             contact_id=BEN, status="booked", start_at=_utc(day, "15:00"), end_at=_utc(day, "18:00"), kind="use")
+    c = _app(fake, monkeypatch, ANA)
+    r = _post(c, "/my/ask/care", data)
+    assert r.headers["location"] == "/my/ask/life?err=ask_room_taken"
+    assert "Johnson" not in c.get(r.headers["location"]).text
+    for bad, code in (({"date": ""}, "ask_life_room"),                  # a room needs the day
+                      ({"start": "", "end": ""}, "ask_room_time"),       # and the times
+                      ({"start": "16:00", "end": "14:00"}, "ask_room_time"),
+                      ({"space": VAN}, "ask_life_room"),                  # never a vehicle,
+                      ({"space": THEIRS}, "ask_life_room")):              # nor another church's room
+        r = _post(c, "/my/ask/care", {**data, **bad})
+        assert r.headers["location"] == f"/my/ask/life?err={code}", bad
+    assert len(fake.t["church_space_bookings"]) == 1 and not fake.t["ministry_care_requests"] and not fake.told
+    assert "pick the day above" in c.get("/my/ask/life?err=ask_life_room").text
+    # Not sure about the building: the life event alone, as before.
+    r = _post(c, "/my/ask/care", {**data, "space": ""})
+    assert r.headers["location"] == "/my/ask?done=ask_life"
+    assert len(fake.t["church_space_bookings"]) == 1 and "room" not in fake.t["ministry_care_requests"][0]["submission"]
+
+
+def test_no_building_question_where_rooms_and_spaces_is_closed(fake, monkeypatch):
+    fake.turn_on("life_event")
+    monkeypatch.setenv("CHURCH_SPACES", "off")
+    c = _app(fake, monkeypatch, ANA)
+    assert "Will you need the building?" not in c.get("/my/ask/life").text
+    r = _post(c, "/my/ask/care", _life())
+    assert r.headers["location"] == "/my/ask/life?err=ask_life_room"
+    assert not fake.t["church_space_bookings"] and not fake.t["ministry_care_requests"]
+
+
 def test_crisis_words_show_the_crisis_line(fake, monkeypatch):
     fake.turn_on("help")
     c = _app(fake, monkeypatch, ANA)
