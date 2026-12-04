@@ -188,6 +188,8 @@
  },
  "not_for_chief": {
   "_why": "Chief should never do these. A reason a reviewer can read: 'later' or 'todo' fails the check.",
+  "PUT /church/languages": "which languages a church speaks is the owner's or an Admin's setup choice in Settings (switched off until a Spanish-speaking test church, M-15 PR 8); Chief reads it and answers in the language it's spoken to",
+  "PUT /church/languages/person": "a person's language is their own choice (the member app, a connect card) or the office's on their record; Chief needs no record to answer in the language it's spoken to",
   "DELETE /account": "closing the whole account is the owner's own act, in Settings, never Chief's",
   "DELETE /account/business/{business_id}": "deleting a business is the owner's own act, in Settings, never Chief's",
   "POST /account/import": "moving a whole account in is the owner's own act, with their file",

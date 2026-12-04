@@ -1278,6 +1278,13 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
         church_menu_block += church_guidebook.toc_block(biz)
     except Exception:  # noqa: BLE001 — no table means today's Chief
         pass
+    # LANGUAGES (church_languages, M-15 PR 8): a bilingual church's languages, the same for every login, so it
+    # caches with the menu. Empty unless CHURCH_LANGUAGES is open here and the church speaks more than one.
+    try:
+        import church_languages
+        church_menu_block += church_languages.turn_line(biz)
+    except Exception:  # noqa: BLE001 — none means today's Chief
+        pass
     # THE OFFICE (chief_office): every office login's duties and job, the same
     # for everyone on a church's team (chief_office.shown keeps it from a
     # Member or a Viewer), so it caches with the church's menu. Read before the

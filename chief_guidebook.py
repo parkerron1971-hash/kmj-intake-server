@@ -30,7 +30,9 @@ TOOL = {
         "off-limits, related) or one how-to (\"how/offer-an-open-spot\")."),
     "input_schema": {"type": "object", "properties": {
         "chapter": {"type": "string", "description": "A chapter id from the table of contents, or everyday words"},
-        "section": {"type": "string", "description": "Optional: one part, or how/<answer id> for one how-to"}},
+        "section": {"type": "string", "description": "Optional: one part, or how/<answer id> for one how-to"},
+        "language": {"type": "string", "enum": ["en", "es"],
+                     "description": "Optional: es for the Spanish chapter, where the church speaks Spanish"}},
         "required": ["chapter"]},
 }
 
@@ -82,6 +84,31 @@ def _scope():
         raise LookupError("scope")
 
 
+def _spanish(business: Dict[str, Any], action: Dict[str, Any]) -> bool:
+    """Asked in Spanish where the church's languages are switched on (church_languages, M-15 PR 8)."""
+    if str(action.get("language") or "").strip().lower() != "es":
+        return False
+    try:
+        import church_languages
+        return church_languages.church_open(business.get("id"))
+    except Exception:  # noqa: BLE001 — can't tell: English
+        return False
+
+
+def _es_of(chapter_id: str) -> Optional[Dict[str, Any]]:
+    import church_guidebook as gb
+    return next((t for t in gb.translations().values() if t.get("translates") == chapter_id), None)
+
+
+def _in_spanish(ch: Dict[str, Any]) -> Dict[str, Any]:
+    """The chapter with its Spanish written parts where a translation has them; the pages, verbs and how-tos
+    stay the English chapter's (one source per fact)."""
+    es = _es_of(ch["id"])
+    if not es:
+        return ch
+    return {**ch, **{k: es[k] for k in ("title", "what", "off_limits", "common", "spoken") if es.get(k)}}
+
+
 def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[str, Any]:
     import church_findway as cf
     import church_guidebook as gb
@@ -104,8 +131,11 @@ def _read(business: Dict[str, Any], uid: str, action: Dict[str, Any]) -> Dict[st
     if (not section or section.lower().lstrip("#") == "ours") and gb.readable(ch, scope, duties):
         import church_guide_answers
         ours = church_guide_answers.ours_for(business, uid, ch)
-    out = gb.chapter_text(ch, section, scope=scope, duties=duties, business_id=business["id"], allowed=allowed,
-                          ours=ours)
+    spanish = _spanish(business, action)
+    out = gb.chapter_text(_in_spanish(ch) if spanish else ch, section, scope=scope, duties=duties,
+                          business_id=business["id"], allowed=allowed, ours=ours)
+    if spanish and not _es_of(ch["id"]):
+        out = {**out, "text": out["text"] + " (No Spanish chapter yet: say this in Spanish.)"}
     if not out["found"]:
         print(f"[guidebook] not found at {str(business['id'])[:8]}: {ch['id']}#{section[:40]}", flush=True)
     label = f"Guidebook: {ch['title']}" + (f" › {out['section']}" if out.get("section") else "")
