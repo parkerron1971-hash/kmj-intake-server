@@ -561,3 +561,127 @@ def test_the_sweep_reads_when_they_were_told():
     """PostgREST returns only what's selected: without leader_told_at the
     sweep took every late request for an untold one and told it again."""
     assert "leader_told_at" in cp._SEL.split(",")
+
+
+# ─── Where it went (Kevin, 2026-12-04) ─────────────────────────────────
+# "Jessica tested it. One of the intercessors received the prayer request,
+# but we couldn't see WHERE it went (who it was given to)."
+
+CARE_LOGIN = "c0000000-0000-0000-0000-0000000000ca"
+
+
+@pytest.fixture
+def told(prayer, monkeypatch):
+    async def ok(*a, **k):
+        return True
+    monkeypatch.setattr(cfu, "_email", ok)
+    monkeypatch.setattr(cfu, "_office_alert", ok)
+    monkeypatch.setattr(cfu, "site_origin", lambda b: "")
+    prayer.t.setdefault("audit_log", [])
+    return prayer
+
+
+def _listed(rid, caller=None):
+    import private_care
+    out = private_care.list_requests(BIZ, caller or private_care.CareCaller(OWNER_ID(), True))
+    return out, next(r for r in out["requests"] if r["id"] == rid)
+
+
+def _stored(db, rid):
+    return next(r for r in db.t["ministry_care_requests"] if r["id"] == rid)
+
+
+def OWNER_ID():
+    from test_church_follow_up import OWNER
+    return OWNER
+
+
+def test_the_office_sees_who_has_it_since_when_and_how_they_were_told(told):
+    row = cp.on_new(BIZ, _request(told))
+    asyncio.run(cp.sweep())
+    _, r = _listed(row["id"])
+    assert r["leader"]["name"] == "Dana Rivers" and r["leader"]["role_title"] == "Intercessor leader"
+    assert r["leader_assigned_at"] == row["leader_assigned_at"] and r["leader_told_at"]
+    assert [s["step"] for s in r["leader_history"]] == ["handed", "told"]
+    assert r["leader_history"][0]["line"] == "Handed a shared prayer request to Dana Rivers"
+    assert r["prayer_status"] == "waiting"
+    cp.prayed(BIZ, {"id": DANA, "name": "Dana Rivers"}, row["id"])
+    _, r = _listed(row["id"])
+    assert r["prayer_status"] == "prayed"
+    assert "surgery" not in repr(r["leader_history"]) and "Ann" not in repr(r["leader_history"]),         "the history names who had it, never the request or who asked"
+
+
+def test_the_late_steps_read_as_reminded_then_escalated(told):
+    row = cp.on_new(BIZ, _request(told))
+    due = cfu._parse(row["leader_due_at"])
+    for days in (0, 1):
+        asyncio.run(cp.sweep(due + timedelta(days=days, hours=1)))
+    _, r = _listed(row["id"])
+    assert [s["step"] for s in r["leader_history"]] == ["handed", "told", "reminded", "escalated"]
+
+
+def test_passed_on_reads_as_passed_on_with_who_passed_it(told):
+    row = cp.on_new(BIZ, _request(told))
+    cp.pass_on(BIZ, {"id": DANA, "name": "Dana Rivers"}, row["id"], MARCUS)
+    _, r = _listed(row["id"])
+    assert r["leader"]["name"] == "Marcus Taylor" and r["prayer_status"] == "passed"
+    assert r["leader_history"][-1] == {"at": r["leader_history"][-1]["at"], "step": "passed",
+                                       "line": "Dana Rivers passed a shared prayer request to Marcus Taylor"}
+
+
+def test_the_pastor_hands_it_to_another_intercessor_and_history_says_so(told):
+    import private_care
+    row = cp.on_new(BIZ, _request(told))
+    private_care.update_request(BIZ, row["id"], leader_contact_id=MARCUS,
+                                caller=private_care.CareCaller(OWNER_ID(), True))
+    _, r = _listed(row["id"])
+    assert r["leader"]["name"] == "Marcus Taylor" and r["prayer_status"] == "waiting"
+    assert r["leader_history"][-1]["step"] == "handed"
+    assert r["leader_history"][-1]["line"].endswith("handed a shared prayer request to Marcus Taylor")
+
+
+def test_a_people_and_care_login_may_hand_a_shared_prayer_on_and_sees_who_prays(told, monkeypatch):
+    import private_care
+    # This fake reads no nested and(...) inside or=(...): the same rows,
+    # in words it can read (the real filter is held in test_care_desk).
+    monkeypatch.setattr(private_care, "SHARED", "prayer_team.is.true")
+    row = cp.on_new(BIZ, _request(told))
+    care = private_care.CareCaller(CARE_LOGIN, False, shared=True)
+    out, r = _listed(row["id"], care)
+    assert {p["contact_id"] for p in out["prayer_team"]} >= {DANA, MARCUS}, "they can pick who prays next"
+    assert r["leader"]["name"] == "Dana Rivers"
+    private_care.update_request(BIZ, row["id"], leader_contact_id=MARCUS, caller=care)
+    assert _stored(told, row["id"])["leader_contact_id"] == MARCUS
+    _, r = _listed(row["id"], care)
+    assert r["leader_history"][-1]["line"] == "The office handed a shared prayer request to Marcus Taylor"
+
+
+def test_a_login_with_only_its_own_requests_hands_nothing_on(told):
+    import private_care
+    from fastapi import HTTPException
+    row = cp.on_new(BIZ, _request(told))
+    _stored(told, row["id"])["assigned_to"] = CARE_LOGIN
+    with pytest.raises(HTTPException) as e:
+        private_care.update_request(BIZ, row["id"], leader_contact_id=MARCUS,
+                                    caller=private_care.CareCaller(CARE_LOGIN, False))
+    assert e.value.status_code == 403
+
+
+def test_a_request_kept_with_the_pastors_has_no_prayer_team_story(told):
+    import private_care
+    from fastapi import HTTPException
+    kept = _request(told, share=False)
+    cp.on_new(BIZ, kept)
+    _, r = _listed(kept["id"])
+    assert r["leader_history"] == [] and r["prayer_status"] == ""
+    with pytest.raises(HTTPException) as e:
+        private_care.update_request(BIZ, kept["id"], leader_contact_id=MARCUS,
+                                    caller=private_care.CareCaller(OWNER_ID(), True))
+    assert e.value.status_code == 400, "pastor-only stays pastor-only"
+
+
+def test_the_list_loads_without_history_when_it_cant_be_read(told, monkeypatch):
+    row = cp.on_new(BIZ, _request(told))
+    monkeypatch.setattr(cp, "history", lambda biz, ids: None)
+    _, r = _listed(row["id"])
+    assert r["leader"]["name"] == "Dana Rivers" and "leader_history" not in r

@@ -315,8 +315,16 @@ def test_the_list_names_the_notes_and_counts_what_each_teammate_has(fake):
 
 def test_a_teammate_gets_no_team_and_no_prayer_team(fake):
     fake()
-    out = P.list_requests(BIZ, P.CareCaller(CARE, False, shared=True))
+    out = P.list_requests(BIZ, P.CareCaller(TREASURER, False))
     assert out["team"] == [] and "prayer_team" not in out
+
+
+def test_a_people_and_care_login_gets_the_prayer_team_never_the_logins(fake):
+    """Kevin, 2026-12-04: the office can hand a shared prayer to another
+    intercessor too. Never to a login: that is still the owner's."""
+    fake()
+    out = P.list_requests(BIZ, P.CareCaller(CARE, False, shared=True))
+    assert out["team"] == [] and "prayer_team" in out
 
 
 # ─── The prayer team, from the office ─────────────────────────────────
@@ -339,14 +347,18 @@ def test_never_a_request_kept_with_the_pastors_or_one_that_needs_one(fake, rid, 
     assert not any(m == "PATCH" for m, _, _ in f.calls)
 
 
-def test_only_someone_on_the_prayer_team_and_only_by_the_owner(fake):
+def test_only_someone_on_the_prayer_team_and_only_by_the_owner_or_people_and_care(fake):
     fake()
     with pytest.raises(HTTPException) as e:
         P.update_request(BIZ, SHARED, leader_contact_id=PASTOR_P, caller=P.CareCaller(OWNER, True))
     assert e.value.status_code == 400
+    # A People & care login may (Kevin, 2026-12-04); a login that only
+    # holds what was handed to it may not.
     with pytest.raises(HTTPException) as e:
-        P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(CARE, False, shared=True))
-    assert e.value.status_code == 403
+        P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(TREASURER, False))
+    assert e.value.status_code in (403, 404)
+    out = P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(CARE, False, shared=True))
+    assert out["request"]["leader_contact_id"] == PRAYS_P
 
 
 def test_a_prayer_already_prayed_over_stays_where_it_is(fake):

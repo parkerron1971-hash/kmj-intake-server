@@ -3,11 +3,11 @@ title: A shared prayer request's hand-off is heard at once (app, email, text), t
 date: 2026-12-04
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin (via KAI): "Jessica tested it. One of the intercessors received the prayer request, but we couldn''t see WHERE it went (who it was given to). Also make sure NOTIFICATIONS go out when a request is handed to someone." Then: "Kanisha sent a request to USE THE BUILDING, and it landed in the PRAYER REQUEST section." Audit the routing of every way in.'
-status: in review
-prs: [kmj-intake-server (PR A, this branch prayer-handoff-notify)]
+status: merged (PR A, #2257, 4ef093d6, 2026-12-04)
+prs: [kmj-intake-server#2257]
 migrations: []
 left_undone:
-  - "PR B: Given to [name] on [date], the status and the history on each request in Prayer & care (server + app), plus the What's New entry for PR A and B"
+  - "PR B: Given to [name] on [date], the status and the history on each request in Prayer & care (server + app), plus the What's New entry for PR A and B. Built: worklog/2026-12-04-prayer-given-to.md"
   - "PR C: routing. A life event at a church with active rooms asks Use the building?, and files a room request in Rooms & spaces for the rooms duty"
   - "Misfiled real records, for Kevin's yes before anything moves: Love City's two wedding asks from Jessica's login (2c96b2bd, 12-02; ffb30b83, 12-04), asking to book the church on 2027-01-02, 2 to 4 PM. They sit in Prayer & care only"
   - "Turning on Book a room in Love City's Ask the church choices is Kevin's owner setting (Settings > Member page > What members can ask for); Love City has 2 active rooms"
