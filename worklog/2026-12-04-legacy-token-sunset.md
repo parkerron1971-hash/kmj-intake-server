@@ -3,8 +3,8 @@ title: Old root-signed customer links and agent keys are refused (sunset 2026-12
 date: 2026-12-04
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI brief, System desk: every backend PR is red today, two date-guard tests expired; remove the old root-signed token fallbacks safely.'
-status: in progress
-prs: []
+status: PR open, merge on green once Kevin confirms
+prs: [kmj-intake-server#2255]
 migrations: []
 left_undone: ["auditor_links keeps its own root fallback until its sunset, 2027-03-04; its date guard (test_auditor_link_sunset_is_later_than_its_max_ttl) trips that day"]
 decisions: ["removed both fallbacks rather than extend the date: production held no live root-signed agent key and no root-signed customer link can still be unexpired"]
