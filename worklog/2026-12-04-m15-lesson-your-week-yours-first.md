@@ -10,7 +10,7 @@ left_undone:
   - "Not heard on a live call yet. Kevin's next call is its measure: part 2 should open with his unanswered Usher ask and the Sunday he's on, then the open spots"
 decisions:
   - "The own-serving line is offered to anyone whose login may read serving_spot and where its switch is on, whatever their roles' verbs. A senior pastor's roles carry no serving read, and on call 12 that was Kevin. Off, or not this login's: no line, and the part reads as before"
-  - "It goes first in the part, before the role's set days. The plate read that follows says 'after their own' when the line is there, so the church's open spots come second"
+  - "It goes first in the part, before the role's set days. The plate read that follows says 'after their own serving' when the line is there, so the church's open spots come second"
   - "Chief has no verb to answer an ask for the person, so the line says they say yes or no in the member app (the serving chapter's own words) rather than offering to answer it"
   - "The church skill's step 4 says the same order, without naming the verb, so the skill's actions stay whos_who"
 related: [2026-12-04-serving-read-says-your-own-spots.md, 2026-12-02-m15-lesson-on-a-call.md, 2026-12-02-m15-teach-me-my-role.md]
@@ -23,7 +23,7 @@ serving read (`serving_spot {"me": true}`, #2267) now says a person's own asks a
 
 - `church_playbooks.lesson`, part 2: a new first line (`OWN_SERVING`) tells Chief to read `serving_spot {"me": true}`
   first and open the part with what they're asked for and haven't answered, then what they're on, and only then what
-  the church still needs filled. The plate line after it starts "After their own".
+  the church still needs filled. The plate line after it starts "After their own serving".
 - `church_skills/teach-me-my-role.md`, step 4: the same order.
 
 ## Proof
