@@ -148,6 +148,9 @@ def put_live_ok(service_id: str, body: Dict[str, Any], user: AuthedUser = Depend
     saved = sb_clients.sb_patch_as_service(f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select=id", patch)
     if not isinstance(saved, list) or not saved:
         raise HTTPException(503, "That didn't save. Nothing changed; try again.")
+    # The booth's plan redraws with the banner on its next poll (sunday_split, M-16).
+    import sunday_split
+    sunday_split.note_saved(biz, sid, {"live_ok_until": patch["live_ok_until"]})
     return {"live_ok": hub.live_ok(biz, sid)}
 
 

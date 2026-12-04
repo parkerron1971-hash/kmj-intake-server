@@ -459,6 +459,8 @@ def save_service(service_id: str, body: Dict[str, Any], user: AuthedUser = Depen
         f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select={_SERVICE_LIST}", fields)
     if not isinstance(rows, list) or not rows:
         raise HTTPException(503, "That didn't save. Nothing changed; try again.")
+    import sunday_split
+    sunday_split.note_saved(biz, sid, rows[0])
     return {"ok": True, "service": _service_out(rows[0], full=True)}
 
 
@@ -473,6 +475,8 @@ def remove_service(service_id: str, business_id: str, user: AuthedUser = Depends
                                           {"archived_at": _now(), "updated_at": _now()})
     if not isinstance(rows, list) or not rows:
         raise HTTPException(503, "That didn't take the service out. Try again.")
+    import sunday_split
+    sunday_split.forget(biz, sid)
     return {"ok": True}
 
 
@@ -692,11 +696,18 @@ def save_look(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
 
 
 @router.get("/live")
-def get_live(business_id: str, user: AuthedUser = Depends(require_user)):
+def get_live(business_id: str, service_id: Optional[str] = None, user: AuthedUser = Depends(require_user)):
     biz = _uuid(business_id)
     _seat(biz, user)
     cur = _fresh(biz)
-    return {"rev": cur[0] if cur else 0, "state": cur[1] if cur else None}
+    out: Dict[str, Any] = {"rev": cur[0] if cur else 0, "state": cur[1] if cur else None}
+    # Sunday plans, Church Savvy runs (sunday_split.py, M-16): the booth names the
+    # service it has open and hears that plan's last change on this same poll.
+    if service_id:
+        import sunday_split
+        if sunday_split.open_to(user):
+            out["plan_rev"] = sunday_split.plan_rev(biz, _uuid(service_id, "service"))
+    return out
 
 
 ROW_CHECK_SECONDS = 5.0
