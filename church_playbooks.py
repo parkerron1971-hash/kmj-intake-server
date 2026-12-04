@@ -628,8 +628,8 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
         plate = chief_can(list(dict.fromkeys(office + [v for v in mine if v != "my_work" or office])), business_id,
                           handlers=handlers, allowed=allowed)
         if plate:
-            lines.append(("After their own, to say what else is on their plate (what the church needs filled), "
-                          if OWN_SERVING in lines else "To say what's on their plate right now, ") +
+            lines.append(("After their own serving, to say what else is on their plate, " if OWN_SERVING in lines
+                          else "To say what's on their plate right now, ") +
                          "read it first with: " + ", ".join(plate) +
                          ". Say only what that read shows" + (", and on a call what matters in it for them, not "
                                                               "each item it lists." if call else "."))

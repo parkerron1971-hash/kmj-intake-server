@@ -271,19 +271,19 @@ def test_part_two_leads_with_their_own_serving_before_the_churchs_open_spots(chi
             assert 'serving_spot {"me": true}' in part and "haven't said yet" in part
             assert part.index(pb.OWN_SERVING) < part.index("Their week: "), "theirs leads the part"
             if "on their plate" in part:
-                assert part.index(pb.OWN_SERVING) < part.index("on their plate") and "After their own" in part
+                assert part.index(pb.OWN_SERVING) < part.index("on their plate") and "After their own serving" in part
     # Whoever leads the Welcome Team still hears the church's open spots, after their own.
     lead = next(p for p in pic.people.values()
                 if any("serving_spot" in b["verbs"] for b in pb._person_blocks(pic, p, [], "Grace Baptist")))
     part = pb.lesson(pic, lead, 2, business_id=GRACE, handlers=on, call=False)["text"]
-    assert "After their own" in part and part.index(pb.OWN_SERVING) < part.index("serving_spot, ")
+    assert "After their own serving" in part and part.index(pb.OWN_SERVING) < part.index("serving_spot, ")
     # The serving page off at this church, or the read not this login's: no line for it, and the plate reads as before.
     spot_off = lambda *a, **k: {}  # noqa: E731
     spot_off.open_here = lambda bid: False
     for kw in ({"handlers": {**on, "serving_spot": spot_off}},
                {"handlers": on, "allowed": lambda verb: verb != "serving_spot"}):
         part = pb.lesson(pic, lead, 2, business_id=GRACE, call=False, **kw)["text"]
-        assert pb.OWN_SERVING not in part and "After their own" not in part, kw
+        assert pb.OWN_SERVING not in part and "After their own serving" not in part, kw
 
 
 def test_a_page_is_asked_about_and_opened_only_on_a_yes(chief):
