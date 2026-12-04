@@ -3,8 +3,8 @@ title: The who's who says "you" for the person asking (M-15, call 10)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, from call 10 (kai/reviews/chief-progress.md, "Live: call 10"): "the who''s-who answers should speak to the person as you, not in the third person, when they''re about the asker"'
-status: in review
-prs: [kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2241]
 migrations: []
 left_undone:
   - "The receipts (\"Text sent to Pastor KMJ\", \"I've asked Pastor KMJ\") are the call check's and the verbs' own wording: W3's half of call 10 fix 2"

@@ -3,7 +3,7 @@ title: Teach me my role, a page is asked about and opened only on a yes (M-15, c
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, from call 11 (kai/reviews/chief-progress.md): "a lesson part must ASK before opening a page (Want me to open Leaders & roles?) and never open it on its own"'
-status: in review
+status: shipped
 prs: [kmj-intake-server#2248]
 migrations: []
 left_undone:
