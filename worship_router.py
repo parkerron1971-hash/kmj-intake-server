@@ -306,6 +306,11 @@ def status(business_id: str, user: AuthedUser = Depends(require_user)):
     if sunday_hub.open_to(user):
         out["sunday_hub"] = True
         out["sunday"] = sunday_hub.status_block(biz, user)
+    # Sunday plans, Church Savvy runs (sunday_split.py, M-16): the app draws
+    # the split screens for this login. Off says nothing new.
+    import sunday_split
+    if sunday_split.open_to(user):
+        out["sunday_split"] = True
     return out
 
 

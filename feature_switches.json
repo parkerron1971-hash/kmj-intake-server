@@ -832,6 +832,19 @@
       "needs": []
     },
     {
+      "name": "SUNDAY_SPLIT",
+      "words": "Sunday plans, Church Savvy runs",
+      "modules": [
+        "sunday_split.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "Plan a Sunday in the Sunday tab, then run it from Church Savvy: move an item and watch the booth say so.",
+      "needs": [
+        "SUNDAY_HUB"
+      ]
+    },
+    {
       "name": "SUNDAY_PLANNING",
       "words": "Sunday planning",
       "modules": [

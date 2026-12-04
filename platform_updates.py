@@ -111,6 +111,7 @@ def is_new(entry: Dict[str, Any], v: "Viewer", today: str) -> bool:
 # that isn't here, or a module that can't be read, is off: the update waits.
 SWITCHES: Dict[str, str] = {
     "sunday_hub": "sunday_hub",                 # SUNDAY_HUB: the one Sunday hub (M-7)
+    "sunday_split": "sunday_split",             # SUNDAY_SPLIT: Sunday plans, Church Savvy runs (M-16)
     "group_leads": "church_group_leads",        # GROUP_LEADS: a group's lead and co-leaders (M-8)
     "church_map": "church_map",                 # CHURCH_MAP: who answers to whom, Everyone who leads
     "church_assignments": "church_over",        # CHURCH_ASSIGNMENTS: who is over whom, handing out work
