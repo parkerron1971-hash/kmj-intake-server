@@ -567,6 +567,13 @@ CALL_NEVER = 2
 # because the part said "Offer to open the first one for them (navigate)" and a verb's name reads as a go).
 ASK_OPEN = ("Ask if they'd like you to open {what} for them, as a question (\"Want me to open it?\"), and stop "
             "there. Open it only when they say yes, never on your own.")
+# Part 2 leads with the asker's own serving (Kevin's twelfth call, 2026-12-04: it listed the church's open spots
+# and never said he'd been asked to usher that Sunday and hadn't answered, or that he was on Usher the Sunday after).
+OWN_SERVING = ("Start with their own serving: read it first with serving_spot {\"me\": true}, and open this part "
+               "with what it shows of theirs. First what they're asked for and haven't answered yet (\"you're asked "
+               "to … and haven't said yet\"; they say yes or no in the member app), then what they're on (\"you're on "
+               "…\"). Only after that, anything the church still needs filled. If it shows nothing of theirs, say so "
+               "in a few words and go on.")
 
 
 def _on_call() -> bool:
@@ -606,6 +613,10 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
                                      else "not recorded yet")
         lines.append(f"They answer to: {up}.")
     elif step == 2:
+        # Their own serving first, for anyone, whatever their roles' verbs (a senior pastor's have no serving read):
+        # it's theirs to hear (chief_serving_spots._my_serving).
+        if chief_can(["serving_spot"], business_id, handlers=handlers, allowed=allowed):
+            lines.append(OWN_SERVING)
         week = list(dict.fromkeys(w for b in blocks for w in b["week"]))[:CALL_WEEK if call else WEEK_MAX]
         lines.append("Their week: " + ("; ".join(week) if week else
                                       "no set days are recorded; it follows the Sundays and gatherings they're "
@@ -617,7 +628,9 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
         plate = chief_can(list(dict.fromkeys(office + [v for v in mine if v != "my_work" or office])), business_id,
                           handlers=handlers, allowed=allowed)
         if plate:
-            lines.append("To say what's on their plate right now, read it first with: " + ", ".join(plate) +
+            lines.append(("After their own, to say what else is on their plate (what the church needs filled), "
+                          if OWN_SERVING in lines else "To say what's on their plate right now, ") +
+                         "read it first with: " + ", ".join(plate) +
                          ". Say only what that read shows" + (", and on a call what matters in it for them, not "
                                                               "each item it lists." if call else "."))
     elif step == 3:
