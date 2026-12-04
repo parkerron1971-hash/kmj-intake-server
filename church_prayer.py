@@ -391,6 +391,10 @@ def pass_on(business_id: str, leader: Dict[str, Any], request_id: str, to_contac
          "updated_at": _iso(now)})
     if not isinstance(out, list) or not out:
         raise HTTPException(503, "That didn’t save. Try again.")
+    # Where it went, for the office's history (2026-12-04). Names only.
+    church_history.note(biz, "church:prayer_passed",
+                        f"{' '.join(str(leader.get('name') or '').split()) or 'Someone on the prayer team'} passed "
+                        f"a shared prayer request to {to['name']}", target_type="care_request", target_id=row["id"])
     tell_soon(biz, row["id"])
     return out[0]
 
@@ -472,11 +476,72 @@ def office_fields(rows: List[Dict[str, Any]], business_id: str) -> List[Dict[str
                     "needs_pastor": bool(r.get("needs_pastor")),
                     "leader": ({"name": p["name"], "role_title": cr.title_of(r.get("leader_role") or "", defs)} if p else None),
                     "leader_prayed_at": r.get("leader_prayed_at"), "leader_noted_at": r.get("leader_noted_at"),
+                    # When it was given to them and when they were told
+                    # (Kevin, 2026-12-04: "we couldn't see WHERE it went").
+                    "leader_assigned_at": r.get("leader_assigned_at"), "leader_told_at": r.get("leader_told_at"),
                     # The office sees the day's due time and how far up the
                     # late steps it went (Kevin, 2026-11-18: nobody waits).
                     "leader_due_at": r.get("leader_due_at"),
                     "leader_late_level": int(r.get("leader_late_level") or 0)})
     return out
+
+
+# ─── Where it went (Kevin, 2026-12-04) ────────────────────────────────
+#
+# "Jessica tested it. One of the intercessors received the prayer request,
+# but we couldn't see WHERE it went (who it was given to)." Each request in
+# Prayer & care now carries its way through the prayer team: who has it and
+# since when (office_fields), a status, and its history, read from History
+# (audit_log), whose lines name people and never the request or who asked.
+
+HISTORY_STEPS = {
+    "church:prayer_handed": "handed", "church:prayer_reassigned": "handed", "church:prayer_passed": "passed",
+    "church:leader_told": "told", "church:prayer_late": "late", "church:prayer_prayed": "prayed",
+    "church:prayer_noted": "noted",
+}
+
+
+def history(business_id: str, ids: List[str]) -> Optional[Dict[str, List[Dict[str, Any]]]]:
+    """Each request's steps through the prayer team, oldest first: handed,
+    told (and how), reminded, escalated, prayed, a note, passed on. None when
+    History couldn't be read (the list still loads, without it)."""
+    biz = str(business_id)
+    want = sorted({str(i) for i in ids if i})
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    verbs = ",".join(sorted(HISTORY_STEPS))
+    for i in range(0, len(want), 100):
+        rows = _rows(f"/audit_log?business_id=eq.{_q(biz)}&target_type=eq.care_request"
+                     f"&target_id=in.({','.join(want[i:i + 100])})&verb=in.({verbs})"
+                     "&select=created_at,verb,summary,target_id&order=created_at.asc&limit=1000")
+        if rows is None:
+            return None
+        for r in rows:
+            step = HISTORY_STEPS.get(str(r.get("verb") or ""))
+            if not step:
+                continue
+            line = " ".join(str(r.get("summary") or "").split())
+            if step == "late":
+                step = "reminded" if line.startswith("Nudged") else "escalated"
+            out.setdefault(str(r.get("target_id")), []).append({"at": r.get("created_at"), "step": step, "line": line})
+    for steps in out.values():
+        steps.sort(key=lambda s: str(s.get("at") or ""))
+    return out
+
+
+def status_of(row: Dict[str, Any], steps: List[Dict[str, Any]]) -> str:
+    """Where a shared prayer stands, in the office's words: answered, noted
+    (a note was sent), prayed, passed (passed on and waiting with the next
+    one), waiting. '' for a request that never went to the prayer team."""
+    if row.get("answered_at"):
+        return "answered"
+    if row.get("leader_noted_at") or row.get("noted_at"):
+        return "noted"
+    if row.get("leader_prayed_at") or row.get("prayed_at"):
+        return "prayed"
+    if not row.get("leader_contact_id"):
+        return ""
+    moves = [s.get("step") for s in steps if s.get("step") in ("handed", "passed")]
+    return "passed" if moves and moves[-1] == "passed" else "waiting"
 
 
 # ─── Nobody waits ─────────────────────────────────────────────────────
