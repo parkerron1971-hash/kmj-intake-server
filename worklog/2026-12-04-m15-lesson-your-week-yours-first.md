@@ -3,8 +3,8 @@ title: Teach me my role, part 2 leads with your own serving before the church's 
 date: 2026-12-04
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, from call 12: "teach me my role" part 2 ("your week") left out the person''s own serving and asks. W3 makes its serving read include those. Make part 2 lead with "you''re asked for… / you''re on…" before the church''s open spots. A small PR after W3''s read lands, merged after green (Kevin confirms).'
-status: PR open, merge on green (Kevin confirms)
-prs: [kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2270]
 migrations: []
 left_undone:
   - "Not heard on a live call yet. Kevin's next call is its measure: part 2 should open with his unanswered Usher ask and the Sunday he's on, then the open spots"

@@ -3,8 +3,8 @@ title: Bilingual churches, Spanish first, the server's setup switched off (M-15 
 date: 2026-12-04
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, after Kevin''s twelfth call: carry on with the M-15 order, the nightly test church and then the Spanish setup (Kevin 12-02: build the setup so it''s ready; he finds a test church)'
-status: in review
-prs: [kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2264]
 migrations: []
 left_undone:
   - "The front-end half: About your church's languages and each service's, a person's language on their record, and the member app's language files (English and Spanish, page by page: home, giving, events, groups, prayer, connect cards, the giving page)"
