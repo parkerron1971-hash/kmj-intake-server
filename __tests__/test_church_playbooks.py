@@ -6,7 +6,7 @@
      group's kind, a Sunday role, a serving place; who answers to whom from the who's who
   3. a playbook only promises a Chief verb that exists, and only where its switch is on at this church
   4. "teach me my role" is the asker's playbook, every part of their role; a Member sees no one else's duties
-  5. its own switch (CHIEF_ROLE_PLAYBOOKS, default owner), and it needs the who's who on too
+  5. its own switch (CHIEF_ROLE_PLAYBOOKS, on for every church since 2026-12-02), and it needs the who's who on too
   6. at a church that isn't the platform owner's (Grace Baptist), and no church's words are anyone else's
 """
 from __future__ import annotations
@@ -142,10 +142,14 @@ def test_its_own_switch_and_the_who_s_who_under_it(chief, monkeypatch):
     monkeypatch.setenv("CHIEF_WHOS_WHO", "off")
     assert cww.playbooks_mode() == "off"
     monkeypatch.setenv("CHIEF_WHOS_WHO", "owner")
-    monkeypatch.delenv("CHIEF_ROLE_PLAYBOOKS")
+    monkeypatch.setenv("CHIEF_ROLE_PLAYBOOKS", "owner")
     import member_asks
     monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid == LC)
     assert cww.playbooks_mode() == "owner" and not cww.playbooks_open(GRACE) and cww.playbooks_open(LC)
+    # Every church since 2026-12-02: unset is on, under the who's who's own switch.
+    monkeypatch.delenv("CHIEF_ROLE_PLAYBOOKS")
+    monkeypatch.delenv("CHIEF_WHOS_WHO")
+    assert cww.mode() == "on" and cww.playbooks_mode() == "on" and cww.playbooks_open(GRACE)
 
 
 def test_the_turn_block_says_playbooks_only_where_they_are_on(chief, monkeypatch):

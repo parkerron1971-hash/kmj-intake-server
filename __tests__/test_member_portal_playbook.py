@@ -135,3 +135,9 @@ def test_wired():
     import member_portal_lead
     assert 'selected == "questions"' in inspect.getsource(member_portal_lead.serve)
     assert "ROLE_CARD" in inspect.getsource(member_portal_lead._context)
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # Pushed to every church on 2026-12-02 (M-15); owner is the platform owner's only, the rollback.
+    monkeypatch.delenv("CHURCH_APP_PLAYBOOKS", raising=False)
+    assert mpp.mode() == "on" and mpp.church_open({"id": "any-church"})
