@@ -8,7 +8,7 @@ prs: [kmj-intake-server (this PR)]
 migrations: []
 left_undone: ["the app half (solutionist-studio, M-16 PRs)", "SUNDAY_SPLIT off until Kevin tries it: set owner, then on for every church"]
 decisions: ["Church Savvy keeps its own address with the same sign-in", "a plan change during a service applies at the next item by itself", "one launch for every church, built dark behind SUNDAY_SPLIT"]
-related: [2026-11-27-sunday-hub-roles.md]
+related: [2026-11-27-m7-sunday-hub-backend.md]
 ---
 The server side of the split is small. `sunday_split.py` holds the switch,
 `SUNDAY_SPLIT` (off | owner | on, default off while it is built; it needs
