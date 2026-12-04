@@ -39,7 +39,7 @@ import logging
 import math
 import os
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 import websockets
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -61,9 +61,20 @@ if not logger.handlers:
 # transcription intent, no beta header (the beta shape is disabled —
 # `beta_api_shape_disabled`). Transcript landed 0.60 s after speech_stopped.
 OPENAI_RT_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
-RT_MODEL = "gpt-4o-mini-transcribe"
-# $0.003 / minute of audio (same model as the batch path).
-RT_CENTS_PER_MIN = 0.3
+# The call's transcriber. 2026-12-04, 64 synthetic spoken one-word answers (yes, yeah, no, nope, ah no, stop, ...; four
+# voices, quiet and with noise), streamed through this session twice each: gpt-4o-mini-transcribe in English got
+# 11 to 14 wrong ("Ano.", "Ja.", "아노?"); gpt-4o-transcribe with PROMPTS["en"], 0 to 2 ("No." as "Nope."), never
+# a no or a stop heard as a yes, and its confidence on every one. VOICE_RT_MODEL=gpt-4o-mini-transcribe is the
+# rollback. Cents per minute of audio, per model.
+RT_MODEL = "gpt-4o-transcribe"
+RT_CENTS = {"gpt-4o-transcribe": 0.6, "gpt-4o-mini-transcribe": 0.3}
+RT_CENTS_PER_MIN = RT_CENTS[RT_MODEL]
+
+
+def rt_model() -> str:
+    """The transcriber this call uses: VOICE_RT_MODEL when it names one priced above, else RT_MODEL."""
+    asked = (os.environ.get("VOICE_RT_MODEL") or "").strip().lower()
+    return asked if asked in RT_CENTS else RT_MODEL
 PCM_BYTES_PER_SEC = 24000 * 2
 DEFAULT_SILENCE_MS = 900
 MIN_SILENCE_MS, MAX_SILENCE_MS = 300, 2000
@@ -105,13 +116,16 @@ def parse_hello(raw: str) -> Dict[str, Any]:
             "language": language, "business_id": biz}
 
 
-def session_config(silence_ms: Optional[int], language: Optional[str] = None) -> Dict[str, Any]:
+def session_config(silence_ms: Optional[int], language: Optional[str] = None,
+                   prompt: Optional[str] = None) -> Dict[str, Any]:
     """The session.update we send upstream. The silence tail is clamped so
     a client can neither cut mid-word nor stretch a turn past patience."""
     s = max(MIN_SILENCE_MS, min(int(silence_ms or DEFAULT_SILENCE_MS), MAX_SILENCE_MS))
-    transcription: Dict[str, Any] = {"model": RT_MODEL}
+    transcription: Dict[str, Any] = {"model": rt_model()}
     if language:
         transcription["language"] = language
+    if prompt:
+        transcription["prompt"] = prompt
     return {
         "type": "session.update",
         "session": {
@@ -131,6 +145,75 @@ def session_config(silence_ms: Optional[int], language: Optional[str] = None) ->
             },
         },
     }
+
+
+# ONE-WORD ANSWERS STAY IN THE CALL'S LANGUAGE. Kevin's twelfth test call (2026-12-04): the call already told the
+# transcriber "en", and a one-word "No" still came back "Não." three times, and "Yes" as "PS". Streamed through
+# this session the same way, synthetic one-word answers did it too: "No." as "Não.", "Yeah." as "Ja." or "야.",
+# "Ah, no." as "Áno." or "啊". Three things, each on its own:
+#   1. The language is always set: what the app names, else the churches' (whisper_proxy.transcribe_language).
+#   2. In English, the transcriber is told what a call's answers sound like (PROMPTS). The words are chosen with
+#      care: a word in the prompt can be heard where it wasn't said.
+#   3. What still comes back as a known one-word mishearing is put back into English (english_answer). A yes put
+#      back is a guess, so it is never clear enough on its own to approve a read-back (chief_spoken_yes'
+#      MIN_CONFIDENCE): Chief asks again. A no put back changes nothing, since a no runs nothing.
+PROMPTS = {
+    "en": "English. Short replies are common: yes, yeah, no, ah no, nope, stop.",
+}
+# Below chief_spoken_yes.MIN_CONFIDENCE (0.5), so a yes put back into English never approves on its own.
+GUESSED_YES_CONFIDENCE = 0.3
+
+
+def session_language(asked: Optional[str]) -> Optional[str]:
+    """The language the call is heard in: what the app named, else the churches' default. None only under
+    TRANSCRIBE_LANGUAGE=auto, the old guess."""
+    import whisper_proxy
+    return whisper_proxy.transcribe_language(asked)
+
+
+def prompt_for(language: Optional[str]) -> Optional[str]:
+    """What the transcriber is told about the call's answers, for this language; VOICE_TRANSCRIBE_PROMPT=off
+    sends none, as before 2026-12-04."""
+    if (os.environ.get("VOICE_TRANSCRIBE_PROMPT") or "on").strip().lower() == "off":
+        return None
+    return PROMPTS.get(str(language or "").lower())
+
+
+def _bare(text: Any) -> str:
+    """The words alone: lower case, no punctuation (any script), single spaces."""
+    t = "".join(ch if (ch.isalnum() or ch.isspace()) else " " for ch in str(text or "").lower())
+    return " ".join(t.split())
+
+
+# Whole answers only, as heard on the calls and in the 2026-12-04 probe: a word here inside a longer sentence is
+# left alone.
+_NO_HEARD = {"não", "nao", "não não", "nao nao", "没有", "沒有"}
+_AH_NO_HEARD = {"ah não", "ah nao", "a não", "oh não", "áno", "ano", "anno", "anau", "anav", "anão", "あの", "阿諾",
+                "阿诺"}
+_AH_HEARD = {"啊", "ああ", "あ", "아"}
+_STOP_HEARD = {"停止"}
+_YES_HEARD = {"ja", "já", "ja ja", "야", "sim", "sí", "ies", "es", "ps", "p s", "jes"}
+
+
+def english_answer(final: Dict[str, Any], language: Optional[str]) -> Tuple[Dict[str, Any], bool]:
+    """(the final, put back into English when it is a known one-word mishearing; whether it was). Only on a call
+    heard in English. A yes put back carries GUESSED_YES_CONFIDENCE, at most."""
+    if str(language or "").lower() != "en":
+        return final, False
+    said = _bare(final.get("text"))
+    if said in _NO_HEARD:
+        return {**final, "text": "No."}, True
+    if said in _AH_NO_HEARD:
+        return {**final, "text": "Ah, no."}, True
+    if said in _AH_HEARD:
+        return {**final, "text": "Ah."}, True
+    if said in _STOP_HEARD:
+        return {**final, "text": "Stop."}, True
+    if said in _YES_HEARD:
+        sure = final.get("confidence")
+        sure = GUESSED_YES_CONFIDENCE if not isinstance(sure, (int, float)) else min(float(sure), GUESSED_YES_CONFIDENCE)
+        return {**final, "text": "Yes.", "confidence": sure}, True
+    return final, False
 
 
 # HOW SURE THE TRANSCRIBER WAS (Kevin, 2026-12-01: speech that isn't the caller's answer must never approve a
@@ -206,7 +289,7 @@ def map_event(ev: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def cost_cents_for(pcm_bytes: int) -> float:
     minutes = pcm_bytes / PCM_BYTES_PER_SEC / 60.0
-    return round(minutes * RT_CENTS_PER_MIN, 4)
+    return round(minutes * RT_CENTS[rt_model()], 4)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -263,6 +346,8 @@ async def voice_stream(ws: WebSocket) -> None:
 
     sent_bytes = 0
     finals = 0
+    put_back = 0
+    language = session_language(hello["language"])
     t0 = time.time()
     reason = "done"
     try:
@@ -272,7 +357,7 @@ async def voice_stream(ws: WebSocket) -> None:
             max_size=None,
             open_timeout=UPSTREAM_OPEN_TIMEOUT_S,
         ) as up:
-            await up.send(json.dumps(session_config(hello["silence_ms"], hello["language"])))
+            await up.send(json.dumps(session_config(hello["silence_ms"], language, prompt_for(language))))
             if (os.environ.get("VOICE_LOGPROBS") or "on").strip().lower() != "off":
                 await up.send(json.dumps(logprobs_update()))
             ready_said = False
@@ -305,7 +390,7 @@ async def voice_stream(ws: WebSocket) -> None:
                         await up.send(json.dumps({"type": "input_audio_buffer.commit"}))
 
             async def pump_upstream() -> str:
-                nonlocal finals, ready_said
+                nonlocal finals, ready_said, put_back
                 async for raw in up:
                     try:
                         ev = json.loads(raw)
@@ -320,6 +405,8 @@ async def voice_stream(ws: WebSocket) -> None:
                         ready_said = True
                     if out["type"] == "final":
                         finals += 1
+                        out, english = english_answer(out, language)
+                        put_back += english
                     await ws.send_text(json.dumps(out))
                 return "upstream-closed"
 
@@ -344,11 +431,11 @@ async def voice_stream(ws: WebSocket) -> None:
         duration_ms = int((time.time() - t0) * 1000)
         logger.info(
             f"voice stream {reason}: audio={sent_bytes / PCM_BYTES_PER_SEC:.1f}s "
-            f"finals={finals} wall={duration_ms}ms user={user.id} biz={metered_biz}")
+            f"finals={finals} put_back={put_back} wall={duration_ms}ms user={user.id} biz={metered_biz}")
         if sent_bytes:
             try:
                 await log_api_usage(
-                    endpoint="/ai/voice/stream", model=RT_MODEL,
+                    endpoint="/ai/voice/stream", model=rt_model(),
                     input_tokens=0, output_tokens=0,
                     business_id=metered_biz, user_id=user.id,
                     duration_ms=duration_ms,
