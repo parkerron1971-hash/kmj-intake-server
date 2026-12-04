@@ -8,7 +8,7 @@ for:
 - pastor
 - team leader
 owner: church-office
-checked: '2026-12-02'
+checked: '2026-12-04'
 spoken: Prayer and care is private. Requests go only to the people who care for them, and every family can have
   a shepherd. I can tell you who's drifting, but I keep what people share to the care team.
 pages:
@@ -64,3 +64,6 @@ Prayer and care, kept private: prayer requests, help requests, a shepherd for ev
 ## Common questions
 
 (Grown from what people ask: the misses list adds them.)
+
+### Who hears when a prayer request is handed to someone?
+The person it's handed to hears right away: a notice in the member app, an email, and a text if the church texts from its own number and they said yes to its texts. None of them says what the request is, and the text and the app notice never say who asked. In the church's quiet hours the app notice waits for the morning, and the email and text go after quiet hours. If it waits, they're reminded the day it's due, then the person they answer to is told. When they pray or send a note, the pastor and whoever works People and care get a line, and the person who asked hears that someone prayed for them.

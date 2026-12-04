@@ -78,7 +78,9 @@ KINDS = (
     # Class nights (academy_reminders.py): a few hours before a live class
     # the member is in; the evening before for a morning one.
     ("classes", "Class nights", "A few hours before a class you're in meets"),
-    ("prayer", "Prayer", "When the church has prayed for your request"),
+    # And, for the prayer team, when a request is handed to them to pray
+    # over (church_prayer, 2026-12-04).
+    ("prayer", "Prayer", "When the church prays for your request, and when one is handed to you"),
     # A group's own page (member_portal_groups, Kevin 2026-10-20: "recieve
     # announcements from group leader"): its Board, and asking to join.
     ("groups", "Your groups", "When a leader of your group posts, and news about joining a group"),

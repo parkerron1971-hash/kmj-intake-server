@@ -478,6 +478,7 @@ def save_prayer(business_id: str, me: Dict[str, Any], text: str, confidential: b
     })
     if isinstance(rows, list) and rows:
         church_prayer.on_new(str(business_id), rows[0])
+        church_prayer.tell_office_new(str(business_id), rows[0])
         return True
     return False
 
