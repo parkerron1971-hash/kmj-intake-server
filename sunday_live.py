@@ -14,7 +14,11 @@
 #                     kind's team area). Adding, taking out or moving items,
 #                     and the title, time or notes, are the planner's
 #   media_tech        nothing, except on a Sunday the pastor opened for live
-#                     changes: then that Sunday's whole plan, until its day ends
+#                     changes: then that Sunday's whole plan, until its day ends.
+#                     With SUNDAY_SPLIT on (M-16 decision 8), the slides in the
+#                     week too: the same items in the same order, only what's
+#                     on the slides (never who, minutes, notes, team, a
+#                     section's name or an announcement's words)
 # The booth's typo fix (POST /worship/songs/{id}/fix, the "fix" part) is not a
 # plan write and stays open on every Sunday. With the hub off, nothing here
 # is asked: the Plan part decides, as before.
@@ -41,6 +45,12 @@ LIVE_ONLY = "On a live Sunday, media and tech change its items and notes. Its ti
 # items and notes, never when it is, its name, or whether it's a template.
 LIVE_FIELDS = ("items", "notes")
 SERVICE_FIELDS = ("title", "starts_at", "notes", "is_template")
+# In the week, with SUNDAY_SPLIT on (Kevin's decision 8 of M-16): booth, media and
+# media & tech build the slides only. The items and their order stay as planned.
+SLIDES_ONLY = ("In the week, media and tech build the slides. Adding, taking out or moving items, "
+               "and the plan's details, are the planner's.")
+PLAN_DETAILS = ("id", "kind", "who", "minutes", "notes", "team")
+ANNOUNCEMENT_WORDS = ("title", "when", "body", "image_url", "link")
 
 
 def _q(v: Any) -> str:
@@ -73,6 +83,17 @@ def check_plan_write(biz: str, user: Any, roles: Set[str], op: str, sid: Optiona
         if fields and any(k not in LIVE_FIELDS for k in fields):
             raise HTTPException(403, LIVE_ONLY)
         return
+    booth_side = bool(roles & {"booth", "media"}) or "media_tech" in st["roles"]
+    if op == "save" and booth_side and current is not None and fields is not None and _split_on(user):
+        # M-16, Kevin's decision 8 (2026-12-04): in the week media and tech build the
+        # slides, nothing else. A team leader who is also on the booth keeps their own
+        # team's items (their scope below), so a refusal here falls through to it.
+        try:
+            _slides_scope(current, fields)
+            return
+        except HTTPException:
+            if "team_leader" not in st["roles"]:
+                raise
     if op == "save" and "team_leader" in st["roles"] and current is not None and fields is not None:
         _leader_scope(biz, st, current, fields)
         return
@@ -81,6 +102,60 @@ def check_plan_write(biz: str, user: Any, roles: Set[str], op: str, sid: Optiona
     if "team_leader" in st["roles"]:
         raise HTTPException(403, THE_ORDER)
     raise HTTPException(403, wt.REFUSED["plan"])
+
+
+def _split_on(user: Any) -> bool:
+    import sunday_split
+    return sunday_split.open_to(user)
+
+
+def _locked_keys(item: Dict[str, Any]) -> tuple:
+    """What stays the planner's in one item, in the week: its kind, whose it is,
+    how long, its notes and team; a section's name (a section is nothing else);
+    and an announcement's words and picture (written in the Sunday tab, M-16
+    decision 6). Everything else is the slides: the song or passage picked, its
+    arrangement, the words on each slide, the background and the look."""
+    keys = PLAN_DETAILS
+    if item.get("kind") == "section":
+        keys += ("title",)
+    if item.get("kind") == "announcement":
+        keys += ANNOUNCEMENT_WORDS
+    return keys
+
+
+def _same_service_field(k: str, old: Any, new: Any) -> bool:
+    """A service field sent back as it was (an older page sends the name and time
+    with every save) is not a change."""
+    if k == "starts_at":
+        def at(v: Any) -> Optional[datetime]:
+            try:
+                return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+            except ValueError:
+                return None
+        return at(old) == at(new)
+    return (old or None) == (new or None)
+
+
+def _slides_scope(current: Dict[str, Any], fields: Dict[str, Any]) -> None:
+    """A booth-side save in the week (SUNDAY_SPLIT): the same items in the same
+    order, none of the plan's details changed, only what's on the slides."""
+    if any(k in fields and not _same_service_field(k, current.get(k), fields[k]) for k in SERVICE_FIELDS):
+        raise HTTPException(403, SLIDES_ONLY)
+    if "items" not in fields:
+        return
+    import worship_show as wsh
+    try:
+        # Read the stored items the way the save was read, so a field the cleaner
+        # fills in (an empty note, no team) isn't taken for a change.
+        old: List[Dict[str, Any]] = wsh.clean_items(current.get("items") or [])
+    except ValueError:
+        old = current.get("items") or []
+    new: List[Dict[str, Any]] = fields["items"] or []
+    if [i.get("id") for i in old] != [i.get("id") for i in new]:
+        raise HTTPException(403, SLIDES_ONLY)
+    for was, now in zip(old, new):
+        if was != now and any(was.get(k) != now.get(k) for k in _locked_keys(was)):
+            raise HTTPException(403, SLIDES_ONLY)
 
 
 def _leader_scope(biz: str, st: Dict[str, Any], current: Dict[str, Any], fields: Dict[str, Any]) -> None:

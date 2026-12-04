@@ -114,6 +114,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+STALE_PLAN = "The plan changed somewhere else since this copy was read. Read it again and save once more."
+
+
+def _same_time(a: Any, b: Any) -> bool:
+    """Two stamps for the same moment, however each was written (Z or +00:00, more or fewer digits)."""
+    def at(v: Any) -> Optional[datetime]:
+        try:
+            return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+        except ValueError:
+            return None
+    x, y = at(a), at(b)
+    return x is not None and x == y
+
+
 def _q(v: Any) -> str:
     return quote(str(v), safe="")
 
@@ -451,13 +465,28 @@ def save_service(service_id: str, body: Dict[str, Any], user: AuthedUser = Depen
         fields = _clean_service(body, partial=True)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    # One copy of the plan (M-16 must-fix 1): a page that says which copy it changed
+    # (`if_updated_at`, the updated_at it read or last saved) is refused with a 409
+    # when the plan was saved elsewhere since, so it never writes an old copy over
+    # someone else's change. The page reads the plan again, puts its own changes
+    # back on top and saves once more. A page that doesn't say saves as before.
+    base = body.get("if_updated_at")
+    if base is not None and not _same_time(base, current.get("updated_at")):
+        raise HTTPException(409, STALE_PLAN)
     if not fields:
         return {"ok": True, "service": _service_out(current, full=True)}
     _plan_scope(biz, user, roles, "save", sid, current, fields)
     fields["updated_at"] = _now()
-    rows = sb_clients.sb_patch_as_service(
-        f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select={_SERVICE_LIST}", fields)
+    path = f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select={_SERVICE_LIST}"
+    if base is not None and current.get("updated_at"):
+        # Two saves at the same moment: only the one whose copy is still current writes.
+        path += f"&updated_at=eq.{_q(current['updated_at'])}"
+    rows = sb_clients.sb_patch_as_service(path, fields)
     if not isinstance(rows, list) or not rows:
+        if base is not None and isinstance(rows, list):
+            now = _service(biz, sid)
+            if not _same_time(now.get("updated_at"), current.get("updated_at")):
+                raise HTTPException(409, STALE_PLAN)
         raise HTTPException(503, "That didn't save. Nothing changed; try again.")
     import sunday_split
     sunday_split.note_saved(biz, sid, rows[0])
