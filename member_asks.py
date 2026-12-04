@@ -555,7 +555,7 @@ def ask_room(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any]) -> T
         if again:
             return True, "ask_room", keep
         title = reason if len(reason) <= church_spaces.TITLE_MAX else reason[:church_spaces.TITLE_MAX - 1] + "…"
-        church_spaces.book({"biz": {"id": str(biz["id"]), "owner_id": None}, "role": "member", "uid": None}, {
+        got = church_spaces.book({"biz": {"id": str(biz["id"]), "owner_id": None}, "role": "member", "uid": None}, {
             "space_id": sid, "title": title, "start_at": s_utc, "end_at": e_utc,
             "contact_id": str(me["id"]), "kind": "use", "status": "requested",
             "notes": f"Asked from the member app: {reason}"})
@@ -567,10 +567,31 @@ def ask_room(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any]) -> T
         return False, "error", keep
     who = _first(me.get("name"))
     room = _plain(rooms[sid].get("name"), 80) or "A room"
+    when = church_spaces.when_text(start, end, tz)
     notify(str(biz["id"]), "office", "A room request",
-           f"{who} asked for {room}, {church_spaces.when_text(start, end, tz)}. Say yes or no in Rooms & spaces.",
+           f"{who} asked for {room}, {when}. Say yes or no in Rooms & spaces.",
            NAV["room"], f"ask-room-{me['id']}-{s_utc}", to=lambda: room_phones(str(biz["id"])))
+    bid = ((got or {}).get("bookings") or [{}])[0].get("id") if isinstance(got, dict) else None
+    tell_asker(biz, str(me["id"]), room, when, str(bid or s_utc))
     return True, "ask_room", keep
+
+
+def tell_asker(biz: Dict[str, Any], contact_id: str, room: str, when: str, ref: str) -> None:
+    """The member who asked for a room hears it landed (Kevin, 2026-12-04:
+    a room request rings the office; the person who asked had only the
+    screen that said Asked). A note in their conversation with the church,
+    and on their phone where they let the church's notes ring; once per
+    booking. The room and the time only. Off the request; never raises."""
+    def run() -> None:
+        try:
+            import member_push
+            member_push.send(biz, "announcements", title="Your room request",
+                             body=f"{_plain(biz.get('name'), 80) or 'The church'} has your request for {room}, "
+                                  f"{when}. The office will say yes, or suggest another time.",
+                             url="/my", contact_ids=[contact_id], ref_id=f"room-asked:{ref}")
+        except Exception:
+            logger.warning("member asks: telling the asker failed", exc_info=True)
+    _later(run)
 
 
 def room_phones(business_id: str) -> Set[str]:
