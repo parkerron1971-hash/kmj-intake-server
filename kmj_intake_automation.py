@@ -2035,6 +2035,13 @@ async def startup():
             import chief_quality as _chief_quality
             scheduler.add_job(g("chief_quality", _chief_quality.quality_tick), "cron",
                               hour=7, minute=0, id="chief_quality")
+            # The guidebook's nightly test church and the Monday misses list
+            # (guidebook_nightly.py, M-15): 06:30 UTC nightly, 13:00 UTC Mondays.
+            import guidebook_nightly as _guidebook_nightly
+            scheduler.add_job(g("guidebook_nightly", _guidebook_nightly.night_tick), "cron",
+                              hour=6, minute=30, id="guidebook_nightly")
+            scheduler.add_job(g("guidebook_misses", _guidebook_nightly.misses_tick), "cron",
+                              day_of_week="mon", hour=13, minute=0, id="guidebook_misses")
             # Customer health (agent ops, Agent 9) — 14:00 UTC = 10 AM Eastern.
             import customer_health as _customer_health
             scheduler.add_job(g("customer_health", _customer_health.health_tick), "cron",
