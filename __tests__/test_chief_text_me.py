@@ -217,3 +217,23 @@ def test_the_call_check_hears_the_receipt_as_you():
     import chief_call_check as check
     said, _ = check.finish("Done. Off it goes.", [CALL_10_TEXT], "Yes.", ["Done.", "Off it goes."])
     assert said.startswith("Text sent to you.")
+
+
+# --- Kevin's twelfth test call, 2026-12-04: "...before it goes out to anyone else." --------------------------
+# "Text me a reminder that the staff meeting is Tuesday at 10." went to him alone, and the reply written after it
+# ended "Check that it reads the way you want before it goes out to anyone else." Nothing else was to go out.
+
+def test_a_text_to_yourself_is_told_to_have_gone_to_you_alone():
+    block = cos._format_action_results_for_reply([CALL_10_TEXT])
+    assert "it went to them alone, as they asked, and nothing more goes out: it is not a draft or a test" in block
+    assert "Don't bring up anyone else" in block
+    other = dict(CALL_10_TEXT, to_me=False, label="Text sent to Dana Whitfield")
+    assert "went to them alone" not in cos._format_action_results_for_reply([other])
+    task = dict(CALL_10_TEXT, type="create_task", label="Task added for you")
+    assert "went to them alone" not in cos._format_action_results_for_reply([task])
+
+
+def test_the_rewrite_never_invents_another_recipient_or_a_next_send():
+    rule = " ".join(cos._POST_ACTION_REPLY_SYSTEM.split())
+    assert "8. WHO GOT IT: name only the people the results show it went to." in rule
+    assert "that what ran was a draft, a test or a proof, or that another send is coming, unless a result" in rule

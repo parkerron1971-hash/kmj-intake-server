@@ -13529,6 +13529,13 @@ def _format_action_results_for_reply(taken: List[Dict[str, Any]]) -> str:
             parts.append(f"      result: {result or '(no detail returned)'}")
             if t.get("to_me"):
                 parts.append('      (that person is the one you are talking with: say "you", never their name)')
+                if atype == "send_sms":
+                    # Kevin's tenth and twelfth test calls: the rewrite after "text me a reminder that the staff
+                    # meeting is Tuesday" said "check that it reads the way you want before it goes out to anyone
+                    # else", and offered to send it to the rest of the staff, as if his own text were a proof.
+                    parts.append("      (it went to them alone, as they asked, and nothing more goes out: it is not "
+                                 "a draft or a test. Don't bring up anyone else: no staff, no team, nobody who didn't "
+                                 "get it)")
             # Read verbs (show_view) return a `speak` digest of the rows
             # they fetched. Forwarding it is what lets the second pass
             # SAY the values ("Marcus owes the most at $520") instead of
@@ -13590,6 +13597,10 @@ module on this business so I didn't create a duplicate. Want to edit the \
 existing Bookings setup instead?" Use the actions' labels (which often \
 include breadcrumbs like "Skipped X — already on file") as your signal \
 for what was actually delivered vs. what the draft claimed.
+8. WHO GOT IT: name only the people the results show it went to. Never say \
+or suggest that something will go out to anyone else, that what ran was a \
+draft, a test or a proof, or that another send is coming, unless a result \
+says so.
 """
 
 
