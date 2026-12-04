@@ -1013,6 +1013,123 @@ def _read_back_left_unrun(business_id: Any) -> bool:
         return False
 
 
+# --- a sentence the turn's own lookup supports ----------------------------------------------------------------
+# Kevin's eleventh test call (2026-12-03). He asked when service was and when the ushers had to be there. Chief
+# looked it up and wrote "The Welcome team, ushers and greeters included, is set to arrive by 10:30 AM", and
+# "The Usher spot is held for you, but the ask hasn't been sent yet". Both were true, read on that very turn,
+# and both were cut as work said done with no receipt: "set", "held" and "asked" read as work. A lookup is
+# not a receipt, so what the records say came out sounding like a claim. Twice Chief then took the answer
+# back when he said "Stop" or "No", because what it had said no longer stood in front of it.
+#
+# So a sentence the turn's own lookups support is said, wherever it falls in the reply, even after a cut.
+# SUPPORTS means all of these, each from the words and the text the lookups returned, with no model:
+#   1. the turn read something (a lookup's result, or the church's fact sheet read for this turn);
+#   2. it is not Chief saying it did something: no "I"/"we" with a doing word ("I flagged it" and "I
+#      checked" are reading; "I haven't" is a no), and no "just" or "is now";
+#   3. every number in it (digits, or a number word) and every name in it is in what was read;
+#   4. every part of it shares a naming word with what was read, and at least two thirds of its naming
+#      words are there;
+#   5. when his words asked for a change, it shares no naming word with that request: "Put Sam on parking"
+#      answered by "Parking is covered" is the asked-for work said as done, and a lookup that lists the
+#      parking spot does not make it true.
+_READ_SOURCES = ("tool:", "context:church_facts", "context:whos_who", "context:earlier_on_call")
+_NUMBER_WORDS = {w: str(i) for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve".split())}
+_NUMBER = re.compile(r"\b(\d{1,2}):(\d{2})(?::\d{2})?|\b(\d+)\b|\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
+_FRESH = re.compile(r"\b(?:just|as\s+we\s+speak|a\s+moment\s+ago|moments\s+ago|this\s+second)\b|"
+                    r"(?<!right\s)\bnow\b", re.I)
+_NOT_ME = re.compile(r"\b(?:i|we)\s+(?:have\s+not|haven['’]t|had\s+not|hadn['’]t|did\s+not|didn['’]t|can(?:not|['’]t)|"
+                     r"could\s+not|couldn['’]t|won['’]t|will\s+not|am\s+not|['’]m\s+not)\b[^,;:.!?]*", re.I)
+_NOTING_PP = _READING_PP | frozenset("flagged noted mentioned said told".split())
+# After a request for work, a word that says it happened is never vouched for by a lookup: "It's done.",
+# "The message went out.", "It's in her inbox.", "That's taken care of."
+_DONE_WORD = re.compile(r"\b(?:done|went|gone|through|care|inbox|on\s+(?:its|the)\s+way|all\s+set|set|headed|"
+                        r"heading|good\s+to\s+go)\b", re.I)
+
+
+def turn_reads() -> str:
+    """What this turn read from the records, as the lookups handed it to the model: the results of its
+    lookups (`chief_tool_loop`, recorded as tool:<name>) and the church's fact sheet. '' when none."""
+    try:
+        import chief_truth
+        turn = chief_truth._turn.get()
+    except Exception:  # noqa: BLE001
+        return ""
+    if turn is None:
+        return ""
+    return "\n".join(str(v.get("text") or "") for k, v in list(turn.sources.items())
+                     if k.startswith(_READ_SOURCES) and isinstance(v, dict))
+
+
+def _numbers(text: str) -> Set[str]:
+    out: Set[str] = set()
+    for hour, minute, bare, word in _NUMBER.findall(text or ""):
+        if hour:
+            out.add("%d:%s" % (int(hour), minute))
+        elif bare:
+            out.add(str(int(bare)))
+        elif word:
+            out.add(_NUMBER_WORDS[word.lower()])
+    return out
+
+
+def _read_words(text: str) -> Set[str]:
+    """The naming words of a sentence, less a "hasn't" or an "included": they name nothing a record holds."""
+    return {w for w in _naming_words(text) if not re.search(r"n['’]t$", w) and w != "includ"}
+
+
+def read_supports(sentence: str, reads: str, message: str = "") -> bool:
+    """Does what this turn read say what this sentence says? See the rules above. Cautious on purpose: when
+    unsure it says no, and the sentence is judged as before."""
+    if not (reads or "").strip() or not (sentence or "").strip():
+        return False
+    bare, _quoted = _unquoted(sentence)
+    if _FRESH.search(bare):
+        return False                        # "just", "is now": a change, not how things stand
+    mine = _NOT_ME.sub(" ", bare)           # "I haven't put you on the schedule" says no
+    if _I_OR_WE.search(mine):
+        verbs = [m.group(1).lower() for m in _FIRST_PERSON_PAST.finditer(mine)]
+        if not verbs or any(v not in _NOTING_PP for v in verbs):
+            return False                    # Chief saying it did something
+    low = reads.lower()
+    if not _numbers(bare) <= _numbers(reads):
+        return False                        # a number the records did not give
+    if any(name.lower() not in _FILLER and name.lower() not in low for name in _PROPER.findall(bare)):
+        return False                        # a name the records did not give
+    held = _naming_words(reads)
+    words = _read_words(bare)
+    if len(words) < 3 or len(words & held) * 3 < len(words) * 2:
+        return False                        # "Sent.", "Booked.": too little to be what a record says
+    parts = [_read_words(part) for part in _PART.split(bare)]
+    if any(part and not part & held for part in parts):
+        return False
+    if asked_to_do(message) and (words & _naming_words(message) or _DONE_WORD.search(bare) or _SOON.search(bare)
+                                 or any(w.lower() in _ALL_WORK_PP for w in re.findall(r"[A-Za-z]+", bare))):
+        return False                        # the asked-for work, said as done
+    return True
+
+
+# Orders to talk, not to do: "Give it.", "Let's try this again.", "Speak in English, please.", "Stop."
+# Kevin's eleventh test call heard "I haven't done that yet." after each of those, and nothing had been asked.
+_TALK_ORDER = re.compile(
+    r"^\W*(?:let['’]?s\s+)?(?:give\s+(?:it|that|this|me)\b|try\b|start\s+(?:over|again)\b|speak\b|talk\b|"
+    r"answer\b|say\s+(?:it|that|again)\b|repeat\b|go\s+on\b|continue\b|keep\s+going\b|carry\s+on\b|"
+    r"slow\s+down\b|hold\s+on\b|never\s*mind\b|teach\s+me\b|explain\b|stop\W*$|wait\W*$)", re.I)
+
+
+def asked_to_do(message: str) -> bool:
+    """Did his words on this turn ask Chief to DO something (change a record, reach someone, move money),
+    not only to say something? Only then is "I haven't done that yet." about anything. Narrower than
+    `work_turn`, which also asks the judge after "Give it." (it would rather ask than miss a claim)."""
+    if not work_turn(message):
+        return False
+    chunks = [c for c in re.split(r"[.!?;:]+\s*|,\s+|\s+[—–-]\s+", message or "") if c.strip()]
+    doing = [c for c in chunks if _chunk_asks_for_work(c) or _ASKS_ANYWHERE.search(c)]
+    if not doing:
+        return True                         # asked for work some other way: when unsure, yes
+    return any(not _TALK_ORDER.match(_LEAD_IN.sub("", c).strip()) for c in doing)
+
+
 class CallProver:
     """What `_SentenceStreamer` asks before saying a sentence. On a call a sentence is said at once unless it
     claims work was done. Such a sentence waits for the end of the turn, when the receipts are all in
@@ -1039,7 +1156,8 @@ class CallProver:
 
 
 def finish(reply: str, taken: Iterable[Any], message: str = "",
-           judged: Optional[List[str]] = None, *, unrun: bool = False) -> Tuple[str, Dict[str, Any]]:
+           judged: Optional[List[str]] = None, *, unrun: bool = False,
+           reads: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
     """The reply as it goes out on a call: every sentence as written, unless one says work was done with
     no receipt for it. Then the reply ends there, with the truth in one plain line: what follows a false
     "I did it" is built on it ("She'll get a note.", "Want me to tell the team too?"), so nothing after it
@@ -1048,19 +1166,24 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     `judged`: on a turn that asked for work, the sentences the judge listed (`judge`). When it is given, it
     decides; when it is None (a question turn, or the judge could not be asked), the words do.
     `unrun`: a yes to a read-back left part of it unrun (`_read_back_left_unrun`).
+    `reads`: what this turn's lookups read (`turn_reads`). A sentence they support is said, even after a cut
+    (`read_supports`): it rests on the records, not on the claim that was cut.
     Returns (text, grounding)."""
     reply = reply or ""
     taken = [t for t in (taken or []) if isinstance(t, dict)]
     have = receipt_families(taken)
+    reads = reads or ""
 
     kept: List[str] = []
+    read_kept: List[str] = []
 
     def flagged(text: str) -> bool:
         """`claims_unshown` with nothing noted: was this sentence itself the reason for a cut?"""
         if judged is not None:
-            return _judged(text, judged) and not covered(text, taken, message)
+            return (_judged(text, judged) and not covered(text, taken, message)
+                    and not read_supports(text, reads, message))
         said = claims(text, message)
-        return bool(said) and not said <= have
+        return bool(said) and not said <= have and not read_supports(text, reads, message)
 
     def claims_unshown(text: str) -> bool:
         if judged is not None:
@@ -1069,9 +1192,14 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
             if covered(text, taken, message):
                 kept.append(text.strip())       # the judge listed it; the turn's own receipt covers it
                 return False
-            return True
-        said = claims(text, message)
-        return bool(said) and not said <= have
+        else:
+            said = claims(text, message)
+            if not said or said <= have:
+                return False
+        if read_supports(text, reads, message):
+            read_kept.append(text.strip())      # it says what this turn's own lookup says
+            return False
+        return True
     pieces = [p for p in re.split(r"((?<=[.!?])[\"”’)]?\s+|\n+)", reply) if p]
     at = None
     for i, piece in enumerate(pieces):
@@ -1081,9 +1209,13 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
         if claims_unshown(body):
             at = i
             break
+    by_read = {**({"kept_by_receipt": kept} if kept else {}), **({"kept_by_read": read_kept} if read_kept else {})}
     if at is None:
-        return reply, {"status": "call", "sources": [], "cuts": 0, **({"kept_by_receipt": kept} if kept else {})}
-    cut = [p.strip() for p in pieces[at:] if p.strip()]
+        return reply, {"status": "call", "sources": [], "cuts": 0, **by_read}
+    # What the records say still stands after the cut: it is not built on the claim that was cut.
+    later = [p.strip() for p in pieces[at + 1:]
+             if p.strip() and read_supports(re.sub(r"^\s*(?:\d+[.)]|[-*•])\s+", "", p), reads, message)]
+    cut = [p.strip() for p in pieces[at:] if p.strip() and p.strip() not in later]
     text = "".join(pieces[:at])
     # The clauses of that sentence that come before the claim, when they stand on their own.
     lead = []
@@ -1105,6 +1237,8 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
         text = chief_truth._mend_after_cuts(reply, text)
     except Exception:  # noqa: BLE001
         pass
+    if later:
+        text = text.rstrip() + " " + " ".join(later)
     text = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
     if CHANGE in have:
         # "THE REST ISN'T DONE YET" IS A CLAIM TOO. On call 8 it was said after a text that had gone, with
@@ -1118,14 +1252,15 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
         said_it = bool(kept) or any(covered(x, taken, message) for x in pieces[:at] if x.strip())
         line = ("" if said_it else _what_was_done(taken)) + (" " + REST_NOT_DONE if owed else "")
         line = line.strip()
-    elif work_turn(message):
+    elif asked_to_do(message):
+        # "I haven't done that yet." only when his words asked Chief to do something and nothing ran. Call 11
+        # heard it after "Give it.", "Let's try this again" and "Speak in English, please."
         line = NOT_DONE_YET
     else:
         line = "" if text else NO_RECORD_OF_IT
     out = (text + (" " if text and line else "") + line.strip()).strip()
     return out, {"status": "call", "sources": [], "cuts": len(cut), "cut_sentences": cut,
-                 "reason": "work said done with no receipt", "judged": judged is not None,
-                 **({"kept_by_receipt": kept} if kept else {})}
+                 "reason": "work said done with no receipt", "judged": judged is not None, **by_read}
 
 
 async def finish_turn(client, reply: str, taken: Iterable[Any], message: str, *,
@@ -1137,15 +1272,16 @@ async def finish_turn(client, reply: str, taken: Iterable[Any], message: str, *,
     (offline they let through 66 of 100 false claims written by an agent that never saw them)."""
     taken = [t for t in (taken or []) if isinstance(t, dict)]
     unrun = _read_back_left_unrun(business_id)
+    reads = turn_reads()
     judged = None
     if work_turn(message):
         sentences = [x for x in re.split(r"(?<=[.!?])[\"”’)]?\s+|\n+", reply or "") if x.strip()]
         if any(not sure_safe(x, message) for x in sentences):
             judged = await judge(client, reply, taken, message, business_id=business_id)
             if judged is None:
-                said, grounding = finish(reply, taken, message, None, unrun=unrun)
+                said, grounding = finish(reply, taken, message, None, unrun=unrun, reads=reads)
                 return said, {**grounding, "judge": "unavailable"}
-    return finish(reply, taken, message, judged, unrun=unrun)
+    return finish(reply, taken, message, judged, unrun=unrun, reads=reads)
 
 
 def _what_was_done(taken: List[Dict[str, Any]]) -> str:

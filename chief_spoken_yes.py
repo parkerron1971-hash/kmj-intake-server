@@ -66,6 +66,9 @@ _HEARD: "contextvars.ContextVar[Tuple[bool, str]]" = contextvars.ContextVar(
 # never reach chief_chat), and chief_chat, started from it or re-sent as a plain POST, takes the same verdict.
 _SEEN: "OrderedDict[Tuple[str, str, str], Tuple[Optional[int], Tuple[bool, str], Optional[str]]]" = OrderedDict()
 _SEEN_MAX = 500
+# A plain yes, heard clearly and not said over Chief, whatever it answers: the caller's yes to Chief's own question
+# about putting them on a serving spot counts for that (chief_serving_spots.yes_to_my_question).
+_CLEAR_YES: "contextvars.ContextVar[bool]" = contextvars.ContextVar("chief_spoken_yes.clear_yes", default=False)
 
 
 def _min_confidence() -> float:
@@ -114,6 +117,7 @@ def turn_begins(user_id: Any, business_id: Any, message: Any, *, voice: bool,
     # The same request is the same id with the same words and marks: a re-sent id with other words is a new turn.
     body = hashlib.sha256(repr((str(message or ""), confidence, bool(over_reply), bool(voice))).encode()).hexdigest()
     seen_key = (uid, bid, f"{request_id}:{body}") if request_id and uid and bid else None
+    _CLEAR_YES.set(bool(voice) and not over_reply and plain_yes(message) and _clear(confidence))
     if seen_key is not None and seen_key in _SEEN:
         turn, said, scope = _SEEN[seen_key]
         chief_holds.set_this_turn(turn, request_id)
@@ -166,6 +170,24 @@ def _decide(user_id: str, business_id: str, message: Any, confidence: Optional[f
                                                                spoken_only=True):
         return False, "this hold needs the words go ahead"  # nothing read back was held only for a spoken yes
     return True, "yes to the read-back"
+
+
+def _clear(confidence: Optional[float]) -> bool:
+    """Heard clearly enough to be a yes: no confidence given, or at least MIN_CONFIDENCE."""
+    if confidence is None:
+        return True
+    try:
+        sure = float(confidence)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(sure) and sure >= _min_confidence()
+
+
+def clear_plain_yes() -> bool:
+    """Is this call turn a plain yes, heard clearly and not said over Chief (rules 2 to 4, less "right after a
+    read-back")? Only chief_serving_spots.yes_to_my_question asks: whether it answers Chief's own question is
+    decided there, from that question's words."""
+    return _CLEAR_YES.get()
 
 
 def heard() -> Tuple[bool, str]:

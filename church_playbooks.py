@@ -563,6 +563,10 @@ CALL_SAY = ("This is a call, so say it the way you'd tell them face to face: the
 CALL_WEEK = 3
 CALL_WHERE = 2
 CALL_NEVER = 2
+# A page is opened only on a yes (Kevin's eleventh call, 2026-12-02: part 3 opened Leaders & roles by itself,
+# because the part said "Offer to open the first one for them (navigate)" and a verb's name reads as a go).
+ASK_OPEN = ("Ask if they'd like you to open {what} for them, as a question (\"Want me to open it?\"), and stop "
+            "there. Open it only when they say yes, never on your own.")
 
 
 def _on_call() -> bool:
@@ -619,7 +623,8 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
     elif step == 3:
         where = list(dict.fromkeys(w for b in blocks for w in b["where"] if w))[:CALL_WHERE if call else WHERE_MAX]
         lines.append("Where it's done: " + ("; ".join(where) if where else "this app and the member app's Lead tab")
-                     + ". Offer to open the first one for them (navigate).")
+                     + ".")
+        lines.append(ASK_OPEN.format(what="the first one"))
     elif step == 4:
         can = chief_can([v for b in blocks for v in b["verbs"]], business_id, handlers=handlers, allowed=allowed)
         if can:
@@ -627,8 +632,8 @@ def lesson(pic: Any, p: Dict[str, Any], step: int, *, business_id: Any, defs: Se
             lines.append("Offer one real thing from that list to do together now. Read back exactly what you'll do "
                          "and wait for their yes (on a call, a plain yes) before doing it.")
         else:
-            lines.append("Nothing in this role is something Chief can do for them here yet. Say so plainly, and "
-                         "offer to open the page where they do it.")
+            lines.append("Nothing in this role is something Chief can do for them here yet. Say so plainly. "
+                         + ASK_OPEN.format(what="the page where they do it"))
     else:
         lines.append("Who to go to: " + "; ".join(_around(pic, p.get("key") or "")) + ".")
         never = list(dict.fromkeys(n for b in blocks for n in b["never"]))[:CALL_NEVER if call else None]

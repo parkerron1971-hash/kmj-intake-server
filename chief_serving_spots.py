@@ -349,20 +349,35 @@ def _names(team: Dict[str, Any]) -> Dict[str, str]:
     return {str(p["contact_id"]): p["name"] for p in team.get("people") or []}
 
 
-def _spot_words(row: Optional[Dict[str, Any]], names: Dict[str, str]) -> str:
+def _spot_words(row: Optional[Dict[str, Any]], names: Dict[str, str], me: str = "") -> str:
+    """How one spot stands. `me`: the speaker's own record, said as "you" (Kevin's eleventh test call: his own
+    unanswered ask read as his name, and Chief told him "You're already on the list")."""
     if row is None:
         return "open"
     status = row.get("status")
     who = names.get(str(row.get("contact_id") or ""), "someone")
+    yours = bool(me) and str(row.get("contact_id") or "") == str(me)
+    if yours:
+        who = f"you ({who})"
     if status == "offered":
         return "offered to the team, nobody has taken it yet"
     if status == "asked":
-        return f"{who}, asked, " + ("waiting for an answer" if row.get("notified_at") else "not sent yet")
+        return (f"{who}, asked, " + ("waiting for an answer" if row.get("notified_at") else "not sent yet")
+                + (": your own ask, so you aren't on it until you say yes, and putting you on makes it your yes"
+                   if yours else ""))
     if status == "yes":
         return f"{who}, said yes"
     if status == "no":
         return f"open ({who} said no)"
     return f"{who}, {status or 'on it'}"
+
+
+def _my_id(bid: str, user: Any) -> str:
+    """The speaker's own record's id, or "" when they have none (a read never fails over it)."""
+    try:
+        return str(_church_person(bid, user, "me").get("id") or "")
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _person(team: Dict[str, Any], raw: Any, bid: str = "", user: Any = None) -> Dict[str, Any]:
@@ -425,6 +440,7 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     board, svc = _service(bid, action)
     who = sp._scheduler(bid, user)
     when = _when(svc)
+    me = _my_id(bid, user)
     if not _plain(action.get("place")):
         mine = [t for t in board.teams if sp.serves(svc, t) and (not who["office"] or t["owner"] in who["owners"])]
         lines, n_open = [], 0
@@ -436,7 +452,7 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
                 if free:
                     n_open += free
                     lines.append(f"- {p['name']} ({t['name']}): {free} of {len(spots)} open; "
-                                 + "; ".join(f"spot {s}: {_spot_words(r, names)}" for s, r in spots))
+                                 + "; ".join(f"spot {s}: {_spot_words(r, names, me)}" for s, r in spots))
         if not mine:
             raise HTTPException(403, sp._refusal(bid, sp.VOLUNTEERS))
         head = f"Open serving spots, {when}: {n_open}" + ("" if n_open else ", every spot is asked or taken")
@@ -461,7 +477,7 @@ def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
                    else f"at {c['load']} of {c['at_most']} Sundays this month")
             cant.append(f"{c['name']} ({why})")
     lines = [f"{place['name']} ({team['name']}), {when}: "
-             + "; ".join(f"spot {s}: {_spot_words(r, names)}" for s, r in spots) + "." + _arrive(team)]
+             + "; ".join(f"spot {s}: {_spot_words(r, names, me)}" for s, r in spots) + "." + _arrive(team)]
     if free:
         lines.append("Could take it, best first: " + "; ".join(free[:SHOW_FREE])
                      + (f"; and {len(free) - SHOW_FREE} more" if len(free) > SHOW_FREE else "") + ".")
@@ -607,6 +623,66 @@ def for_me(biz: Any, action: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any
         return out
     except Exception:  # noqa: BLE001 — can't tell: the read-back reads as before
         return None
+
+
+# ─── One yes to Chief's own offer ─────────────────────────────────────
+# Kevin's eleventh test call (2026-12-03): "Put me on the usher's team for Sunday the 13th." Chief looked the spot
+# up and asked in its own words ("...I'll put you in that spot with one action. Nothing has been sent or changed
+# yet. Should I go ahead?"). His "Yes." wrote the action, which was held and read back again ("Should I put you
+# on?"), and only a second "Yes." put him on. A plain yes to that offer is the yes (_put_me_on: one yes, done).
+_OFFER = re.compile(r"\b(?:put|add|sign|schedule|place|slot|book)\s+you\b", re.I)
+_YES_NO_ASK = re.compile(r"^\W*(?:should|shall|do\s+you\s+want|want|would\s+you\s+like|can|may|ok(?:ay)?|"
+                         r"is\s+that|does\s+that|sound|ready|good\s+to|go\s+ahead|all\s+right|alright)\b", re.I)
+
+
+def offered_me(reply: Any, action: Optional[Dict[str, Any]]) -> bool:
+    """Did this reply offer to put the person speaking on this action's place (that day, when the action names
+    one), and end on that one yes-or-no question? Words only: an offer with a choice in it ("..., or would you
+    rather hand it off?"), another place, another day, or a reply that ends on anything but a question is not."""
+    text = re.sub(r"\s+", " ", str(reply or "")).strip()
+    a = action if isinstance(action, dict) else {}
+    place = _plain(a.get("place")).split(":")[-1].strip()
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if not place or not sentences or not sentences[-1].rstrip().endswith("?"):
+        return False
+    last = sentences[-1]
+    if not _YES_NO_ASK.search(last) or re.search(r"\bor\b", last, re.I) or not _OFFER.search(text):
+        return False
+    if not re.search(r"(?<![a-z])" + re.escape(place.lower()), text.lower()):
+        return False
+    day = _plain(a.get("day"))
+    if _DAY.match(day):
+        try:
+            n = date.fromisoformat(day).day
+        except ValueError:
+            return False
+        return bool(re.search(rf"(?<![\d:]){n}(?:st|nd|rd|th)?(?![\d:])", text))
+    return not day or day.lower() in text.lower()
+
+
+def yes_to_my_question(biz: Any, action: Optional[Dict[str, Any]]) -> bool:
+    """On a call, is this turn's plain yes the caller's answer to Chief's own offer to put them on this action's
+    place? Each of: the action is ask_to_serve for the person speaking (never anyone else); the turn is a plain
+    yes, heard clearly and not said over Chief (chief_spoken_yes.clear_plain_yes); it is their very next turn
+    after Chief's last reply ended, within chief_spoken_yes.YES_S; and that reply made the offer (offered_me).
+    Reads; call off the loop. False whenever it can't tell: the action is read back and asked, as before."""
+    try:
+        a = action if isinstance(action, dict) else {}
+        if a.get("type") != "ask_to_serve" or not _plain(a.get("place")):
+            return False
+        import chief_holds
+        import chief_spoken_yes
+        if not chief_spoken_yes.clear_plain_yes():
+            return False
+        refused, bid, user = _open("ask_to_serve", biz, {})
+        if refused or not bid:
+            return False
+        uid = str(getattr(user, "id", "") or "")
+        if not offered_me(chief_holds.last_reply(uid, bid, within_s=chief_spoken_yes.YES_S), a):
+            return False
+        return bool(_me_said(bid, user, a.get("person")))
+    except Exception:  # noqa: BLE001 — can't tell: read back and asked
+        return False
 
 
 def seen_for_me(action: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

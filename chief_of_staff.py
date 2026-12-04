@@ -13958,6 +13958,15 @@ async def _gate_class_c(client, biz, atype: str, action: Dict[str, Any],
         # read-back that a bare "yes" answers (chief_spoken_yes).
         import inbound_hold as _inbound_hold
         _flag = await asyncio.to_thread(_inbound_hold.flagged_recipient, _hold_biz, action)
+        # A plain yes to Chief's own offer to put the caller on this place that day is the yes to it: Kevin's
+        # eleventh test call heard "Should I go ahead?", said "Yes.", and was read the same thing back and asked
+        # again (chief_serving_spots.yes_to_my_question: only for the person speaking, the very next turn).
+        if (atype == 'ask_to_serve' and turn_needs_spoken_confirmation() and not _not_the_held_one
+                and not _flag and not untrusted_taint()):
+            import chief_serving_spots
+            if await asyncio.to_thread(chief_serving_spots.yes_to_my_question, biz, action):
+                logger.info("[gate] ask_to_serve runs on a plain yes to Chief's own offer to put the caller on it")
+                return "execute", None
         if (turn_needs_spoken_confirmation() or _not_the_held_one) and not _flag and not untrusted_taint():
             chief_holds.remember(_hold_user, _hold_biz, atype, action, spoken=True)
             if atype == 'send_invoice' and str(action.get('channel') or '').strip().lower() in ('sms', 'text'):
@@ -16163,6 +16172,7 @@ async def chief_chat(
     _area_token = chief_areas.TURN.set(_area_scope)
     _who_token = chief_areas.WHO.set(_who)
     _asks_read, _asks_told = None, []      # Is this right? (church_map_asks): its lines, and the asks they tell
+    _earlier_keep = False                  # a call turn: what it looked up and ran is kept (chief_call_earlier)
     _office_roster = None                  # THE OFFICE (chief_office): None until read
     _church_facts_text = None              # the church's fact sheet (church_facts): None until read
     try:
@@ -16983,6 +16993,16 @@ async def chief_chat(
                 # After the delivery block, in the uncached tail with it.
                 system = system + _spoken_opener_block(req.spoken_opener)
                 system = system + await _tone_notes_block(req, client, biz)
+                # What this call's earlier turns looked up and what ran (chief_call_earlier): the history carries
+                # only their words, and Kevin's eleventh call took a true answer back for want of them. Evidence
+                # for this turn's checks too: what the records said a few minutes ago may be said again.
+                if _flow_on:
+                    import chief_call_earlier
+                    _earlier_keep = chief_call_earlier.mode() == "on"
+                    _earlier = chief_call_earlier.block(str(user_session.user.id), biz.get('id'))
+                    if _earlier:
+                        system = system + _earlier
+                        chief_truth.record('context:earlier_on_call', _earlier, kind='context')
             # The phone's Ask · Do · Build dial — any lane, uncached tail.
             system = system + _intent_block(req.intent)
             # Every writer follows the same latest conversational direction;
@@ -17543,6 +17563,16 @@ async def chief_chat(
                 response_text = chief_said_again.settled(response_text, req.message)
                 await asyncio.to_thread(chief_said_again.confirm_shown, req.business_id,
                                         str(user_session.user.id), response_text)
+            # The reply as final, for the next turn: a plain yes may answer a question Chief asked in its own
+            # words (chief_serving_spots.yes_to_my_question).
+            try:
+                import chief_holds as _holds_said
+                _holds_said.reply_said(str(user_session.user.id), req.business_id, response_text)
+            except Exception:  # noqa: BLE001 — never costs the reply; the next yes is read back and asked
+                pass
+            if _earlier_keep:
+                import chief_call_earlier
+                chief_call_earlier.keep(str(user_session.user.id), req.business_id, taken)
 
             # The turn goes on file (2026-09-04) — every turn, every
             # surface, no model call — so recall_conversation reads a
