@@ -3,8 +3,8 @@ title: Push for every church, Chief's who's-who, teach me my role and the member
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, on Kevin''s word: "PUSH the who''s-who and teach me my role to EVERY church", with the role playbooks and the member app''s Your role card and anything they require; not CHIEF_FLOW or CHIEF_SERVING_SPOTS; role courses and the guidebook only if required'
-status: in review
-prs: [kmj-intake-server (this PR), solutionist-studio (the What's New entry)]
+status: shipped
+prs: [kmj-intake-server #2250, solutionist-studio #1782]
 migrations: []
 left_undone:
   - "Check one church that isn't Love City read-only after the deploy: the who's-who answers there"
