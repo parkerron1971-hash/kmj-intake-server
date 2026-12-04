@@ -5,6 +5,25 @@ when he tests it and says **push for everyone**, not on a schedule. This is the 
 switch is a Railway variable, set on **both services** (the web service and the worker), and each has its
 rollback beside it. Nothing here needs a migration unless it says so.
 
+## Pushed
+
+**2026-12-02**, on Kevin's "push" after his tenth and eleventh calls (who leads, "you", the five short parts,
+and asking before opening a page): code defaults set to `on`, none set in Railway on either service (checked
+2026-12-02), so the default is what's live. Rollback: set the variable to `owner` (Love City only) or `off` on
+both services.
+
+| Variable | Now | Why it went |
+|---|---|---|
+| `CHIEF_WHOS_WHO` | **on** | the who's-who itself |
+| `CHIEF_ROLE_PLAYBOOKS` | **on** | each role's playbook and "teach me my role" (needs the who's-who) |
+| `CHURCH_APP_PLAYBOOKS` | **on** | "Your role" on the member app's Lead tab and My serving (the playbook; its team questions show only where `CHURCH_GUIDE_ANSWERS` is on) |
+
+Not pushed, and not needed for these: `CHURCH_ASSIGNMENTS` (job descriptions: the who's-who and the playbooks
+read the role library, the leaders map and the group leads without it, and the turn's block names `job_of` and
+`whose_job` only where it's on), `CHIEF_GROUP_LEADS`, `CHIEF_SUNDAY_HUB`, `CHIEF_CHURCH_SKILLS` (the written
+steps; the five parts carry their own instructions), `CHIEF_GUIDEBOOK`, `CHURCH_GUIDE_ANSWERS`,
+`CHURCH_ROLE_COURSES`. Held as not ready: `CHIEF_FLOW`, `CHIEF_SERVING_SPOTS`.
+
 ## What Kevin tests at Love City first
 
 1. Ask Chief, typed and on a call: "who leads the greeters?", "what does [an admin] do?", "what am I

@@ -123,6 +123,11 @@ for _name in ("FUNDS", "BANK_STATEMENTS", "GIVING_DEPOSITS", "HOUSING_ALLOWANCE"
               "CHURCH_THREADS", "PAYMENTS_OVERVIEW", "SERMON_PICTURES"):
     os.environ.setdefault(_name, "owner")
 
+# Chief's who's who, the role playbooks ("teach me my role") and the member app's "Your role", pushed to every
+# church on 2026-12-02 (M-15): the same, the suite keeps owner and their own tests pin that unset is on.
+for _name in ("CHIEF_WHOS_WHO", "CHIEF_ROLE_PLAYBOOKS", "CHURCH_APP_PLAYBOOKS"):
+    os.environ.setdefault(_name, "owner")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop
