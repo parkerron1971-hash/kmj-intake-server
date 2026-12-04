@@ -70,6 +70,11 @@ TICKS = {
     # test_support_heard.test_a_sample_church_is_never_greeted proves the skip.
     "support_heard": "support_heard:heard_tick",
     "chief_quality": "chief_quality:quality_tick",
+    # The guidebook's nightly test asks at the platform owner's church only, never a sample (is_sample rows
+    # are passed by, and a church that isn't the platform owner's is never the test church); the Monday
+    # misses list only reads.
+    "guidebook_nightly": "guidebook_nightly:night_tick",
+    "guidebook_misses": "guidebook_nightly:misses_tick",
     "customer_health": "customer_health:health_tick",
     "unfinished_work": "unfinished_work:watch_tick",
     "scope_keeper": "ops_desk:keeper_tick",
