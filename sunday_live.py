@@ -104,6 +104,19 @@ def check_plan_write(biz: str, user: Any, roles: Set[str], op: str, sid: Optiona
     raise HTTPException(403, wt.REFUSED["plan"])
 
 
+def slides_only(biz: str, user: Any, roles: Set[str]) -> bool:
+    """True when this login builds the slides in the week and nothing else (M-16
+    decision 8): the split and the hub on, on the booth side (Booth, Media,
+    Media & tech), and not the pastor or planner. The services list says so as
+    `can_slides`, so Church Savvy's Build opens the slides and locks the order."""
+    if not hub.open_to(user) or not _split_on(user):
+        return False
+    st = hub.standing(biz, user)
+    if whole_plan(st):
+        return False
+    return bool(roles & {"booth", "media"}) or "media_tech" in st["roles"]
+
+
 def _split_on(user: Any) -> bool:
     import sunday_split
     return sunday_split.open_to(user)

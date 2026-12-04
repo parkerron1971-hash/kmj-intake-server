@@ -408,8 +408,14 @@ def list_services(business_id: str, user: AuthedUser = Depends(require_user)):
     rows = _read(f"/worship_services?business_id=eq.{_q(biz)}&archived_at=is.null{sd.plans_only()}&select={_SERVICE_LIST}"
                  f"&order=starts_at.desc.nullslast&limit=200", "Your services")
     # can_write: the plan; `can`: each part of ChurchSavvy the caller's team parts allow.
-    return {"services": _with_live_ok(biz, user, [_service_out(r) for r in rows]), "can_write": can(roles, "plan"),
-            "can": can_all(roles)}
+    out = {"services": _with_live_ok(biz, user, [_service_out(r) for r in rows]), "can_write": can(roles, "plan"),
+           "can": can_all(roles)}
+    # can_slides (M-16 decision 8): media and tech build the slides in the week, the order locked.
+    # Said only where it's true, so a page that doesn't know the word sees today's answer.
+    import sunday_live
+    if not out["can_write"] and sunday_live.slides_only(biz, user, roles):
+        out["can_slides"] = True
+    return out
 
 
 @router.get("/services/{service_id}")

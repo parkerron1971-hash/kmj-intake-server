@@ -37,4 +37,6 @@ Review fixes (kai/reviews/M-16-review.md):
   changed. Who, minutes, notes, team, a section's name, an announcement's words
   and the Sunday's name and time stay the planner's (a name and time sent back
   unchanged are fine). On a Sunday the pastor opened, M-7's rule is unchanged.
+  The services list says `can_slides: true` to such a login, so Church Savvy's
+  Build opens the slides and locks the order.
   Tests: `__tests__/test_sunday_split.py`.

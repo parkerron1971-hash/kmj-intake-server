@@ -316,3 +316,15 @@ def test_the_planner_still_changes_everything_in_the_week(week):
     items = copy.deepcopy(WEEK)
     items.reverse()
     assert _save(week, "planner", items=items).status_code == 200
+
+
+def test_the_services_list_says_who_builds_the_slides_only(week, monkeypatch):
+    def listing(who):
+        r = week.as_(who).get("/worship/services", params={"business_id": BIZ})
+        assert r.status_code == 200, r.text
+        return r.json()
+    assert listing("booth").get("can_slides") is True                 # media & tech, in the week
+    assert "can_slides" not in listing("planner")                    # the planner writes the whole plan
+    assert "can_slides" not in listing("worship")                    # a team leader has their own scope
+    monkeypatch.setenv("SUNDAY_SPLIT", "off")
+    assert "can_slides" not in listing("booth")                      # off: today's answer
