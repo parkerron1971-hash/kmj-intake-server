@@ -485,6 +485,10 @@ def update_request(business_id: str, request_id: str, *, status: Optional[str] =
     if "leader_contact_id" in patch:
         out.update({k: row.get(k) for k in ("leader_contact_id", "leader_role", "leader_assigned_at",
                                             "leader_due_at", "leader_late_level")})
+        # They hear at once, as a request handed out on its own does
+        # (church_prayer.tell_soon; the sweep tells them if this can't).
+        import church_prayer
+        church_prayer.tell_soon(biz, rid)
         try:
             import church_prayer
             out["leader"] = (church_prayer.office_fields([row], biz)[0] or {}).get("leader")

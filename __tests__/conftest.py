@@ -88,6 +88,10 @@ os.environ.setdefault("CHIEF_DURABLE_EVENTS", "off")
 # test's notification would wait or not depending on the hour it runs. The
 # quiet-hours tests turn it on with monkeypatch.setenv and a fixed clock.
 os.environ.setdefault("MEMBER_QUIET_HOURS", "off")
+# A shared prayer's notices (church_prayer.notices_mode) go on a thread the
+# moment it's handed out or answered; that thread must never outlive a
+# test's fakes. Its own tests switch it on and catch what it sends.
+os.environ.setdefault("PRAYER_NOTICES", "off")
 
 # The sample church's made-up-recipient guard (sample_church.py, BE-3): no
 # text to 555-01xx and no mail to example.com, *.test … for any business in
