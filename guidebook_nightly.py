@@ -9,7 +9,8 @@ THE NIGHTLY TEST (night_tick, daily 06:30 UTC)
   The questions ... every how-to in the Help Center map, by the chapter whose pages hold it
                     (church_guidebook.how_items), plus each chapter's common questions: about 330, sorted
                     by chapter, and a seventh of them a night (contiguous, so a chapter is mostly one night).
-  The church ...... the test church is the platform owner's church (GUIDEBOOK_TEST_CHURCH names another),
+  The church ...... the test church is the platform owner's test church, by "test" in its name, else its oldest
+                    church (GUIDEBOOK_TEST_CHURCH names another),
                     so "what Chief can do here" is read with its switches. Only the book is read: no records,
                     no church answers, no tools, nothing written there.
   One question .... Chief's chat model gets the chapter exactly as its `guidebook` lookup returns it to a
@@ -257,7 +258,8 @@ def findings(results: List[Dict[str, Any]]) -> List[Dict[str, str]]:
 
 
 async def _test_church(c: httpx.AsyncClient, headers: Dict[str, str]) -> Optional[Dict[str, Any]]:
-    """The test church: GUIDEBOOK_TEST_CHURCH, else the platform owner's first church. Never a sample."""
+    """The test church: GUIDEBOOK_TEST_CHURCH, else the platform owner's test church (one with "test" in its
+    name, as "Grace Fellowship (test)"), else the platform owner's oldest church. Never a sample."""
     import church_follow_up as cfu
     import member_asks
     named = (os.environ.get("GUIDEBOOK_TEST_CHURCH") or "").strip()
@@ -268,6 +270,7 @@ async def _test_church(c: httpx.AsyncClient, headers: Dict[str, str]) -> Optiona
     else:
         params["is_active"] = "eq.true"
     rows = await _rows(c, headers, "businesses", params) or []
+    rows = sorted(rows, key=lambda b: not re.search(r"\btest\b", str(b.get("name") or ""), re.I))  # stable: oldest next
     for b in rows:
         if b.get("is_sample") or not cfu.is_church(b):
             continue
