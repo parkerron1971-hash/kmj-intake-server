@@ -3,8 +3,8 @@ title: Teach me my role on a call, each part said, not read (M-15, call 10)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, from call 10 (kai/reviews/chief-progress.md, "Live: call 10"): "teach me my role part 1 runs too long on a call: keep each part to a natural spoken length, by judgment and not cut"'
-status: in review
-prs: [kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2244]
 migrations: []
 left_undone:
   - "Parts 3 to 5 were not measured live (only shaped the same way and tested); Kevin's next call is their measure"

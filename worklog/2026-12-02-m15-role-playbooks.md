@@ -3,7 +3,7 @@ title: Role playbooks, through Chief's who's who (M-15 step 2)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "Go ahead with mission M-15 steps 2-3 yourself (the who's-who lookup and role playbooks, then teach-me-my-role and the guided new-church setup)"
-status: in review
+status: shipped
 prs: [kmj-intake-server#2225]
 migrations: []
 left_undone: ["the church's own wording: the small role-notes table (an APPLY SQL for Kevin) and draft/save verbs are the next PR", "teach me my role (the church skill, offered once after a role is given) builds on whos_who {me: true, playbook: true}", "the guided new-church 'who does what' pass", "Sunday team leaders' Chief verbs are still narrower than the page (M-7 scope, the loose-ends PR)"]

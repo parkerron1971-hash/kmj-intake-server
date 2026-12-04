@@ -3,7 +3,7 @@ title: Teach me my role, five parts, one a turn, offered once (M-15 step 3)
 date: 2026-12-02
 agent: Claude Code (Claude Opus 5.5)
 asked: "Go ahead with mission M-15 steps 2-3 yourself (... then teach-me-my-role and the guided new-church setup)"
-status: in review
+status: shipped
 prs: [kmj-intake-server#2227]
 migrations: []
 left_undone: ["a new office login accepted isn't a 'role given' yet: business_users has no start time this reads", "a Sunday team part (worship_team) isn't either: its rows are read by email", "the guided new-church 'who does what' pass", "guided questions for team leaders' church notes (Kevin, 12-02) come with the guidebook's notes table"]
