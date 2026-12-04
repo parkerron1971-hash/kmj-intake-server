@@ -248,6 +248,44 @@ def test_on_a_call_each_part_is_said_not_read_and_never_given_a_count(chief):
     assert not count.search(repr(steps)) and "face to face" in repr(steps)
 
 
+def test_part_two_leads_with_their_own_serving_before_the_churchs_open_spots(chief):
+    """Kevin's twelfth call (2026-12-04): part 2 listed the church's open spots and never said he'd been asked to
+    usher that Sunday and hadn't answered, or that he was on Usher the Sunday after. Part 2 now opens with the
+    asker's own serving (serving_spot {"me": true}), for anyone, even a role with no serving read of its own, and
+    only then what the church needs filled; where the serving read is off or not theirs, it isn't offered."""
+    import chief_of_staff
+    import church_whos_who as ww
+    pic = ww.picture(church(chief["db"], GRACE))
+
+    def spot(*a, **k):
+        return {}
+
+    spot.open_here = lambda bid: True
+    on = {**chief_of_staff.ACTION_HANDLERS, "serving_spot": spot}
+    owner = next(p for p in pic.people.values() if p.get("seat") == "owner")
+    yvette = next(p for p in pic.people.values() if p["name"] == "Yvette Long")
+    for who in (owner, yvette):
+        for call in (False, True):
+            part = pb.lesson(pic, who, 2, business_id=GRACE, handlers=on, call=call)["text"]
+            assert pb.OWN_SERVING in part, (who["name"], call)
+            assert 'serving_spot {"me": true}' in part and "haven't said yet" in part
+            assert part.index(pb.OWN_SERVING) < part.index("Their week: "), "theirs leads the part"
+            if "on their plate" in part:
+                assert part.index(pb.OWN_SERVING) < part.index("on their plate") and "After their own serving" in part
+    # Whoever leads the Welcome Team still hears the church's open spots, after their own.
+    lead = next(p for p in pic.people.values()
+                if any("serving_spot" in b["verbs"] for b in pb._person_blocks(pic, p, [], "Grace Baptist")))
+    part = pb.lesson(pic, lead, 2, business_id=GRACE, handlers=on, call=False)["text"]
+    assert "After their own serving" in part and part.index(pb.OWN_SERVING) < part.index("serving_spot, ")
+    # The serving page off at this church, or the read not this login's: no line for it, and the plate reads as before.
+    spot_off = lambda *a, **k: {}  # noqa: E731
+    spot_off.open_here = lambda bid: False
+    for kw in ({"handlers": {**on, "serving_spot": spot_off}},
+               {"handlers": on, "allowed": lambda verb: verb != "serving_spot"}):
+        part = pb.lesson(pic, lead, 2, business_id=GRACE, call=False, **kw)["text"]
+        assert pb.OWN_SERVING not in part and "After their own serving" not in part, kw
+
+
 def test_a_page_is_asked_about_and_opened_only_on_a_yes(chief):
     """Kevin's eleventh call (2026-12-02): part 3 opened Leaders & roles on its own. The part asks ("Want me to
     open it?") and never hands Chief a verb's name as a go; typed or said, and the skill says the same."""
