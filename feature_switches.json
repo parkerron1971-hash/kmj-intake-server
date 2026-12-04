@@ -323,6 +323,17 @@
       "needs": []
     },
     {
+      "name": "CHURCH_LANGUAGES",
+      "words": "Bilingual churches, Spanish first: the church's languages, a person's language, and Chief writing to each person in theirs",
+      "modules": [
+        "church_languages.py"
+      ],
+      "intent": "not_yet",
+      "owner_since": "",
+      "test": "Waits on a Spanish-speaking test church (Kevin finds one); then set owner and give Love City English and Spanish.",
+      "needs": []
+    },
+    {
       "name": "CHURCH_LEADERS_NOTE",
       "words": "The Monday leaders note",
       "modules": [

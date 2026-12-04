@@ -86,6 +86,8 @@ Each guidebook PR adds its switch here. All are `owner` (Love City) until Kevin 
 | `CHURCH_APP_PLAYBOOKS` | owner | `on` | "Your role" (the playbook) on the member app's Lead tab and My serving, and their team's guided questions until answered, for people with only the app; needs `CHIEF_GUIDEBOOK` and `CHURCH_GUIDE_ANSWERS` on | `owner` |
 | `CHURCH_ROLE_COURSES` | owner | `on` | a short course from each role's playbook (five parts, the first week's checklist, three easy questions) in Classes for whoever is given a leader role, a group or a serving place, and trained on that place when it's finished (APPLY-2026-12-02-church-role-courses.sql must be applied first); needs `CHIEF_ROLE_PLAYBOOKS` on | `owner` |
 
+| `CHURCH_LANGUAGES` | **off** | `owner` when a Spanish-speaking test church is found, then `on` | a church's languages (English, or English and Spanish, and each service's) and a person's language, Chief answering in the language it's spoken to and writing a message once per language, the guidebook's Spanish chapters | `off` |
+
 The Help Center reading the guidebook (PR 4) rides `CHIEF_GUIDEBOOK`: one book, one switch. Off, `GET /church/guidebook` says `{"on": false}` and the app keeps today's Help Center.
 
 What Kevin tests at Love City:

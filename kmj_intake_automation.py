@@ -471,6 +471,8 @@ from church_team_week import router as church_team_week_router
 app.include_router(church_team_week_router)
 from church_guide_answers import router as church_guide_answers_router  # the guided questions' answers (M-15)
 app.include_router(church_guide_answers_router)
+from church_languages import router as church_languages_router  # bilingual churches, switched off (M-15 PR 8)
+app.include_router(church_languages_router)
 from church_help_center import router as church_help_center_router  # the Help Center reads the guidebook (M-15)
 app.include_router(church_help_center_router)
 from church_role_courses import router as church_role_courses_router  # a course from each role's playbook (M-15)

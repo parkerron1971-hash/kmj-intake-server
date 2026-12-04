@@ -24,6 +24,7 @@ verbs:
 - what_undo
 - undo_last
 routes:
+- /church/languages
 - /terminology
 - /audit
 - /business-profile
