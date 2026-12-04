@@ -21,7 +21,6 @@ already does.
 """
 from __future__ import annotations
 
-import datetime as _dt
 import importlib
 import inspect
 import json
@@ -152,16 +151,56 @@ def test_a_key_for_one_business_cannot_mint_for_another():
     assert ct.verify_customer_token(f"{p64}.{ct._b64url_encode(sig)}") is None
 
 
-def test_a_legacy_root_signed_token_still_verifies_until_sunset():
-    """Links already in customers' inboxes keep working for their TTL."""
+def _unversioned_token(key: bytes) -> str:
+    """The pre-2026-09-04 shape: no `v`, unexpired, signed by `key`."""
     payload = {"biz": "biz-a", "cus": "cus-1", "iat": int(time.time()),
                "exp": int(time.time()) + 600}
     p64 = ct._b64url_encode(json.dumps(payload, separators=(",", ":"),
                                        sort_keys=True).encode())
     import hashlib, hmac
-    sig = hmac.new(b"root-secret-for-tests", p64.encode(), hashlib.sha256).digest()
-    claims = ct.verify_customer_token(f"{p64}.{ct._b64url_encode(sig)}")
-    assert claims and claims["biz"] == "biz-a" and "v" not in claims
+    sig = hmac.new(key, p64.encode(), hashlib.sha256).digest()
+    return f"{p64}.{ct._b64url_encode(sig)}"
+
+
+def test_a_root_signed_token_is_refused_after_the_sunset():
+    """The root fallback was removed on 2026-12-04, its sunset. Every
+    root-signed link had expired by then (90-day TTL, last minted before
+    the 2026-09-04 deploy). A token in the old shape, signed by the root
+    and not expired, is refused: the root no longer verifies anything."""
+    assert ct.verify_customer_token(_unversioned_token(b"root-secret-for-tests")) is None
+
+
+def test_an_unversioned_token_is_refused_whatever_key_signed_it():
+    """Dropping `v` is not a way back in, not even with the right key."""
+    assert ct.verify_customer_token(
+        _unversioned_token(ct.derive_key("customer-token", "biz-a"))) is None
+
+
+def test_the_root_fallback_is_gone_from_the_source():
+    """No sunset date to trip again and no branch that reaches the root.
+    verify_customer_token must not read the root directly."""
+    assert not hasattr(ct, "LEGACY_SUNSET")
+    import inspect as _inspect
+    src = _inspect.getsource(ct.verify_customer_token)
+    assert "_secret()" not in src
+    assert "version is None" not in src
+
+
+def test_an_old_link_at_the_door_is_a_401(monkeypatch):
+    """What a person clicking a pre-September link sees: the same 401 as
+    an expired link (which it is), before any customer row is read."""
+    from fastapi import HTTPException
+    import sb_clients
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda *a, **k: pytest.fail("no row read for a refused token"))
+    tok = _unversioned_token(b"root-secret-for-tests")
+
+    class _Req:
+        headers = {"authorization": f"Bearer {tok}"}
+        query_params = {}
+    with pytest.raises(HTTPException) as e:
+        ct.require_customer_token_dep("biz-a", _Req())
+    assert e.value.status_code == 401
 
 
 def test_an_unknown_version_is_refused_not_retried():
@@ -183,17 +222,6 @@ def test_expired_and_malformed_still_fail():
     assert ct.verify_customer_token(f"{p64}.{ct._b64url_encode(sig)}") is None
     assert ct.verify_customer_token("garbage") is None
     assert ct.verify_customer_token("a.b") is None
-
-
-def test_the_legacy_branch_has_a_sunset_and_it_has_not_passed():
-    """When this fails, delete the `version is None` branch in
-    verify_customer_token and this test together. Every root-signed
-    token has expired by then; the branch is dead code."""
-    assert ct.LEGACY_SUNSET
-    today = _dt.date.today().isoformat()
-    assert today < ct.LEGACY_SUNSET, (
-        f"LEGACY_SUNSET {ct.LEGACY_SUNSET} has passed — delete the root-signed "
-        "fallback in customer_token.verify_customer_token and this test")
 
 
 def test_the_dependency_still_binds_the_path_business(monkeypatch):

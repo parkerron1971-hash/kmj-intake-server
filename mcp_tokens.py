@@ -100,12 +100,11 @@ def _secret() -> bytes:
 # key recovered for one business must not be able to mint for another.
 # HKDF over `agent-key|v2|<business_id>` from the root, the same helper
 # and the same shape customer_token adopted the same day. Tokens carry
-# `v: 2`; a token with no `v` was signed by the root directly and
-# verifies against it until LEGACY_SUNSET (every such token has expired
-# by then — 90-day TTL, and OAuth refreshes reissue in the new format).
-# When the sunset passes, delete the legacy branch; a test says so.
+# `v: 2`, and only `v: 2` verifies. A token with no `v` was signed by the
+# root directly; those verified against it until the sunset, 2026-12-04,
+# when the root fallback was removed. Production that day held three
+# root-signed keys, all revoked or expired, none used since 2026-09-04.
 TOKEN_VERSION = 2
-LEGACY_SUNSET = "2026-12-04"
 _PURPOSE = "agent-key"
 
 
@@ -203,14 +202,12 @@ def verify_mcp_token(token: str) -> Optional[Dict[str, Any]]:
     claims = _peek(payload_b64)
     if not claims or not claims.get("biz"):
         return None
-    version = claims.get("v")
+    # Only the per-business key verifies. No `v` (the root-signed format,
+    # retired 2026-12-04) or any other version is refused, never retried.
+    if claims.get("v") != TOKEN_VERSION:
+        return None
     try:
-        if version == TOKEN_VERSION:
-            key = _signing_key(str(claims["biz"]))
-        elif version is None:
-            key = _secret()          # LEGACY — dead after LEGACY_SUNSET
-        else:
-            return None
+        key = _signing_key(str(claims["biz"]))
         expected = hmac.new(key, payload_b64.encode("utf-8"),
                             hashlib.sha256).digest()
         actual = _b64url_decode(sig_b64)
