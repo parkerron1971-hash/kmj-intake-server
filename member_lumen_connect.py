@@ -362,8 +362,9 @@ def _lrow(href: str, lead: str, title_: str, sub: str) -> str:
 
 
 def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_events: Optional[int],
-              directory: bool) -> str:
-    """More: Your pastor, Events, the Church directory, each only where it's on."""
+              directory: bool, documents: Optional[Dict[str, int]] = None) -> str:
+    """More: Your pastor, Events, the Church directory, Church documents
+    (member_portal_documents.entry), each only where it's on."""
     rows = []
     if pastor and pastor.get("id"):
         import member_pastor
@@ -376,6 +377,10 @@ def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_eve
     if directory:
         rows.append(_lrow("/my/directory", f'<span class="lm-lic">{ic("directory", 19)}</span>', "Church directory",
                           "Members who chose to be listed"))
+    if documents:
+        from member_portal import _documents_sub
+        rows.append(_lrow("/my/documents", f'<span class="lm-lic">{ic("doc", 19)}</span>', "Church documents",
+                          _documents_sub(documents)))
     if not rows:
         return ""
     import member_lumen_ui as lm

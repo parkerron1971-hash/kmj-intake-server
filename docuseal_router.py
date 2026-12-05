@@ -463,10 +463,13 @@ async def _send_completion_emails(biz: Dict[str, Any], doc: Dict[str, Any],
     # is skipped when they ARE the practitioner (Kevin signing his own
     # paperwork), so nobody gets the same mail twice.
     targets = []
-    if owner_email:
+    # A church document goes to many people, and the office sees each
+    # signature on the document's page: only the signer gets the copy.
+    church_doc = str(doc.get("source_ref") or "").startswith("church_doc:")
+    if owner_email and not church_doc:
         targets.append((owner_email, biz_name, False))
     if (signer_email and "@" in signer_email
-            and signer_email.lower() != (owner_email or "").lower()):
+            and (church_doc or signer_email.lower() != (owner_email or "").lower())):
         targets.append((signer_email, signer_name, True))
 
     for to_email, to_name, for_signer in targets:
@@ -544,6 +547,15 @@ async def _apply_status(doc: Dict[str, Any], biz: Dict[str, Any],
                              pdf_bytes, kind="signed_agreement",
                              label=doc.get("title") or "Agreement"),
                          source="esign")
+        # A church document signed person by person (church_documents_sign):
+        # the person has signed that version, and their copy is kept beside
+        # the document. Best-effort: the signature already happened.
+        if str(doc.get("source_ref") or "").startswith("church_doc:"):
+            try:
+                import church_documents_sign
+                church_documents_sign.on_signed(doc, biz, pdf_bytes)
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"[esign] church document signature not filed: {type(e).__name__}")
         await _send_completion_emails(biz, doc, pdf_b64=pdf_b64, prefetched=True)
 
     return {"status": new_status, "changed": True}

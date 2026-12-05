@@ -271,6 +271,7 @@ import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
 import chief_guidebook as _guidebook  # the guidebook, one chapter a read (M-15)
+import chief_church_documents as _church_documents  # what the church's documents say, walled per login (M-17)
 import chief_guide_answer as _guide_answer  # a church's answers to its guided questions (M-15)
 import chief_inbound as _inbound  # needs a look: a held card is a real person, or not a guest (inbound_hold)
 import chief_event_volunteers as _event_volunteers  # an event's volunteers and flyer: the serving teams' ask, how full
@@ -447,6 +448,7 @@ _ACTION_PHRASES = {
     **_group_leads.PROGRESS,
     **_whos_who.PROGRESS,
     **_guidebook.PROGRESS,
+    **_church_documents.PROGRESS,
     **_guide_answer.PROGRESS,
     **_inbound.PROGRESS,
     **_church_jobs.PROGRESS,
@@ -12867,6 +12869,8 @@ ACTION_HANDLERS = {
     **_whos_who.HANDLERS,
     # The guidebook (chief_guidebook, M-15): one chapter or section a read, walled per login like the screens.
     **_guidebook.HANDLERS,
+    # The church's documents (chief_church_documents, M-17): what they say, the version in effect, walled per login.
+    **_church_documents.HANDLERS,
     # A church's answer to a guided question (chief_guide_answer, M-15): the Help Center's own save and walls.
     **_guide_answer.HANDLERS,
     # Needs a look (chief_inbound): Real person / Not a guest for a held card, and putting either back.

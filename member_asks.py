@@ -585,6 +585,72 @@ def ask_room(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any]) -> T
     return True, "ask_room", keep
 
 
+# ─── The church's documents beside a room request (church_documents, M-17) ─
+
+def room_documents(biz: Dict[str, Any], me: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The documents in effect the church shows with every room request (its
+    building's rules) that this member may see, each saying whether they've
+    read the version in effect. [] when Church documents isn't on here or
+    couldn't be read: a room request never waits on it."""
+    try:
+        import church_documents as cd
+        bid = str(biz["id"])
+        if not cd.church_open(bid) or not cd._ready(bid):
+            return []
+        return cd.for_place(bid, "room_requests", contact_id=str(me["id"]))
+    except Exception as e:  # noqa: BLE001 — never stands between a member and their ask
+        logger.warning(f"room documents not read: {type(e).__name__}")
+        return []
+
+
+def agreed_in(form: Dict[str, Any]) -> List[str]:
+    """The documents ticked "We've read it and agree" (one box per document)."""
+    return [str(k)[len("agree_"):] for k, v in (form or {}).items() if str(k).startswith("agree_") and str(v) == "yes"]
+
+
+def documents_missing(docs: List[Dict[str, Any]], form: Dict[str, Any]) -> bool:
+    import church_documents as cd
+    return bool(docs) and bool(cd.unread_at(docs, agreed_in(form)))
+
+
+def file_agreed(biz: Dict[str, Any], me: Dict[str, Any], docs: List[Dict[str, Any]], form: Dict[str, Any]) -> None:
+    """Once the room is asked for: each document they ticked is read, with
+    the room request (church_document_reads, how room_request)."""
+    import church_documents as cd
+    said = set(agreed_in(form))
+    for d in docs:
+        if d.get("read_at") or d["id"] not in said:
+            continue
+        try:
+            cd.record_read(str(biz["id"]), d["id"], int(d["n"]), name=_plain(me.get("name"), 120) or "A member",
+                           how="room_request", contact_id=str(me["id"]))
+        except Exception as e:  # noqa: BLE001 — the room is asked for; the read is a record
+            logger.warning(f"room document read not kept: {type(e).__name__}")
+
+
+def documents_html(docs: List[Dict[str, Any]], *, required: bool) -> str:
+    """Each document in short, a link to all of it, and the tick; one already
+    read says so instead."""
+    from member_portal import _e
+    import member_app_ui as ui
+    out = []
+    for d in docs:
+        title = _plain(d.get("title"), 160) or "The church's rules"
+        if d.get("read_at"):
+            out.append(f'<p class="ask-note ask-doc-read">{ui.icon("check", 16)}<span>You\'ve read the {_e(title)}, '
+                       f'version {int(d["n"])}.</span></p>')
+            continue
+        short = _plain(d.get("short"), 420)
+        pages = f"Read all {int(d['pages'])} pages" if (d.get("pages") or 0) > 1 else "Read all of it"
+        out.append(
+            f'<div class="ask-doc"><strong>{ui.icon("doc", 17)}<span>{_e(title)}</span></strong>'
+            f'{f"<p>{_e(short)}</p>" if short else ""}'
+            f'<a href="/my/documents/{_e(d["id"])}">{_e(pages)}</a>'
+            f'<label class="mp-check"><input type="checkbox" name="agree_{_e(d["id"])}" value="yes"'
+            f'{" required" if required else ""}> We\'ve read it and agree</label></div>')
+    return "".join(out)
+
+
 def tell_asker(biz: Dict[str, Any], contact_id: str, room: str, when: str, ref: str) -> None:
     """The member who asked for a room hears it landed (Kevin, 2026-12-04:
     a room request rings the office; the person who asked had only the
@@ -915,8 +981,13 @@ async def post_room(request: Request):
         return stop
     if not _allowed(church, me):
         return _go("/my/ask/room", err="slow", space=str(form.get("space") or "")[:36])
+    docs = await asyncio.to_thread(room_documents, church["business"], me)
+    if documents_missing(docs, form):
+        return _go("/my/ask/room", err="ask_room_agree", space=str(form.get("space") or "")[:36],
+                   day=str(form.get("day") or "")[:10])
     ok, code, keep = await asyncio.to_thread(ask_room, church["business"], me, form)
     if ok:
+        await asyncio.to_thread(file_agreed, church["business"], me, docs, form)
         return _go("/my/ask", done=code)
     return _go("/my/ask/room", err=code, **keep)
 
@@ -933,7 +1004,14 @@ async def post_care(request: Request):
         return stop
     if not _allowed(church, me):
         return _go(page, err="slow")
+    docs: List[Dict[str, Any]] = []
+    if kind == KIND_LIFE and not young and str(form.get("space") or "").strip():
+        docs = await asyncio.to_thread(room_documents, church["business"], me)
+        if documents_missing(docs, form):
+            return _go(page, err="ask_room_agree")
     ok, code = await asyncio.to_thread(ask_care, church["business"], me, kind, form, youth=young)
+    if ok and docs:
+        await asyncio.to_thread(file_agreed, church["business"], me, docs, form)
     return _go("/my/ask", done=code) if ok else _go(page, err=code)
 
 
@@ -1047,6 +1125,14 @@ CSS = """
 .ask-form{display:flex;flex-direction:column;gap:12px;margin-top:18px;}
 .ask-form>label{margin-top:4px;}
 .ask-pick{border:0;margin:0;padding:0;min-width:0;}
+.ask-doc{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:14px;background:var(--s1);
+  box-shadow:inset 0 0 0 1px var(--mb-soft-line);}
+.ask-doc strong{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;color:var(--fg);}
+.ask-doc strong .mb-ic{flex:none;color:var(--acc);}
+.ask-doc p{margin:0;font-size:14px;line-height:1.45;color:var(--fg2);}
+.ask-doc a{font-size:14px;font-weight:650;color:var(--acc);}
+.ask-doc .mp-check{min-height:44px;}
+.ask-doc-read{margin-top:4px;}
 .ask-pick legend{font-size:14px;font-weight:600;color:var(--fg2);padding:0;margin:0 0 10px;}
 .ask-pick-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .ask-pick label{display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 14px;border-radius:14px;background:var(--s1);
@@ -1117,6 +1203,7 @@ ERRORS = {
     "ask_room_far": "Pick a day within the next year.",
     "ask_room_reason": "Say what it's for, in a few words.",
     "ask_life_room": "To ask for a room, pick the day above, the room, and a start and an end.",
+    "ask_room_agree": "To ask for a room, read the church's rules for its building and tick “We've read it and agree”.",
     "ask_pick": "Choose one first.",
     "ask_empty": "Tell us a little about what you need.",
     "ask_date": "That date doesn't look right.",
@@ -1239,7 +1326,7 @@ def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
                 '<input class="mp-input" id="ask-life-end" type="time" name="end" step="900"></div></div>'
                 '<p class="ask-note"><span>With the day above, the room is asked for at once. Whoever books the '
                 'rooms sees your name, the room, the times and what it is (like A wedding), never what you write '
-                'below.</span></p></fieldset>')
+                f'below.</span></p>{documents_html(room_documents(biz, me), required=False)}</fieldset>')
     call = ('<label class="mp-check"><input type="checkbox" name="wants_call" value="yes"> '
             "I'd like someone to call me</label>")
     body = (f'{top}{_flash(request, church)}'
@@ -1260,7 +1347,7 @@ def _hm(d: datetime) -> str:
 
 def render_room(biz, site, request: Request, me, rooms: List[Dict[str, Any]], space: Dict[str, Any], day: date,
                 busy_times: Optional[List[Tuple[datetime, datetime]]], mine: Optional[List[Dict[str, Any]]],
-                today: date) -> str:
+                today: date, docs: Optional[List[Dict[str, Any]]] = None) -> str:
     from member_portal import _e
     import member_app_ui as ui
     church = (biz.get("name") or "").strip() or "the church"
@@ -1293,6 +1380,7 @@ def render_room(biz, site, request: Request, me, rooms: List[Dict[str, Any]], sp
            f'<label for="ask-reason">What it\'s for</label>'
            f'<input class="mp-input" id="ask-reason" name="reason" maxlength="{REASON_MAX}" required '
            f'placeholder="For example: a baby shower for the Rivers family">'
+           f'{documents_html(docs or [], required=True)}'
            f'<button class="mp-go ask-cta" type="submit">Ask for {_e(names[str(space["id"])])}</button></form>')
     mine_html = ""
     if mine:
@@ -1457,9 +1545,10 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
         day = _day(request.query_params.get("day")) or today
         if day < today or day > today + timedelta(days=DAYS_AHEAD):
             day = today
-        busy_times, mine = await asyncio.gather(asyncio.to_thread(busy, biz, str(space_row["id"]), day, tz),
-                                                asyncio.to_thread(my_rooms, biz, str(me["id"])))
-        return render_room(biz, site, request, me, rooms, space_row, day, busy_times, mine, today), 200
+        busy_times, mine, docs = await asyncio.gather(asyncio.to_thread(busy, biz, str(space_row["id"]), day, tz),
+                                                      asyncio.to_thread(my_rooms, biz, str(me["id"])),
+                                                      asyncio.to_thread(room_documents, biz, me))
+        return render_room(biz, site, request, me, rooms, space_row, day, busy_times, mine, today, docs), 200
     if page == "pledge" and "pledge" in asks:
         campaigns, mine = await asyncio.gather(asyncio.to_thread(open_campaigns, biz),
                                                asyncio.to_thread(my_pledges, biz, str(me["id"])))

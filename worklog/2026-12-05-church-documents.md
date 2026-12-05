@@ -3,8 +3,8 @@ title: "Church documents (M-17 step 1): bylaws, policies, agreements and board p
 date: 2026-12-05
 agent: Claude Code (Claude Opus 5.5)
 asked: "Kevin approved your design, with the upgraded library, so build it. This is mission M-17; you do step 1. Use your suggested answers for all 8 questions. Build it dark behind one switch, as small PRs (server first, migrations in APPLY files for Kevin), with tests, mobile and the guidebook chapter updated. Keep it light: no background jobs."
-status: in progress
-prs: [kmj-intake-server#2275, solutionist-studio#1804]
+status: merged
+prs: ["kmj-intake-server#2275 (merged 2026-12-05 dark, Kevin's go, 4d139a79)", "solutionist-studio#1804 (merged 2026-12-05 dark, 1e1a892f)"]
 migrations: [supabase/APPLY-2026-12-05-church-documents.sql (not applied; Kevin applies)]
 left_undone:
   - "Kevin applies supabase/APPLY-2026-12-05-church-documents.sql (three tables + the private church-documents bucket); until then status says ready false and the routes answer 503"

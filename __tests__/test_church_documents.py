@@ -122,6 +122,9 @@ class DocsDB(FakeDB):
             if f[0] != "or" and f[1] == "ilike":
                 if not _ilike(row, f[0], f[2]):
                     return False
+            elif f[0] != "or" and f[1] == "like":           # case-sensitive, * is the wildcard
+                if row.get(f[0]) is None or not fnmatch.fnmatchcase(str(row[f[0]]), f[2]):
+                    return False
             else:
                 plain.append(f)
         return super()._match(row, plain)
@@ -154,12 +157,15 @@ class DocsDB(FakeDB):
             have = self.t.setdefault(table, [])
             fresh = []
             for r in rows:
-                dup = any(h["document_id"] == r["document_id"] and h["version_n"] == r["version_n"]
-                          and ((r["user_id"] and h["user_id"] == r["user_id"])
-                               or (r["contact_id"] and h["contact_id"] == r["contact_id"])) for h in have)
-                if dup and "ignore-duplicates" not in (prefer or ""):
+                same = [h for h in have if h["document_id"] == r["document_id"] and h["version_n"] == r["version_n"]
+                        and ((r["user_id"] and h["user_id"] == r["user_id"])
+                             or (r["contact_id"] and h["contact_id"] == r["contact_id"]))]
+                if same and "merge-duplicates" in (prefer or ""):
+                    same[0].update(r)                          # an e-signature over a tick
+                    continue
+                if same and "ignore-duplicates" not in (prefer or ""):
                     return None
-                if not dup:
+                if not same:
                     fresh.append(r)
             rows = fresh
         return super().post(path, rows, prefer=prefer, **kw) if rows else []

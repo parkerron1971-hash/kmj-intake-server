@@ -41,6 +41,8 @@ const one = async (text, args) => (await db.query(text, args)).rows[0];
 
 await db.exec(await sql('APPLY-2026-12-05-church-documents.sql'));
 await db.exec(await sql('APPLY-2026-12-05-church-documents.sql'));   // idempotent
+await db.exec(await sql('APPLY-2026-12-05-church-documents-rentals.sql'));   // PR 2: rentals
+await db.exec(await sql('APPLY-2026-12-05-church-documents-rentals.sql'));   // idempotent
 
 // The bucket is private, even one that was made public by hand before.
 assert.equal((await one(`SELECT public, file_size_limit FROM storage.buckets WHERE id = 'church-documents'`)).public, false); checks++;
@@ -69,6 +71,9 @@ await refuses(addDoc, [b1, 'policy', 'Odd', 'world', [], null, []], /check const
 await refuses(addDoc, [b1, 'policy', 'Kids', 'teams', [], null, []], /church_documents_teams_need_teams/);
 await refuses(addDoc, [b1, 'board', 'Minutes', 'board', [], null, []], /church_documents_board_needs_board/);
 await refuses(addDoc, [b1, 'policy', 'Elsewhere', 'everyone', [], null, ['the_moon']], /church_documents_places/);
+// An agreement goes to renters; nothing else does (PR 2).
+assert.deepEqual((await one(addDoc, [b1, 'agreement', 'Facility Rental', 'staff', [], null, ['rentals']])).places, ['rentals']); checks++;
+await refuses(addDoc, [b1, 'policy', 'Building Use', 'everyone', [], null, ['rentals']], /church_documents_rentals_are_agreements/);
 await refuses(`INSERT INTO church_documents(business_id, kind, title, ask) VALUES ($1, 'policy', 'X', 'shout')`, [b1], /check constraint/);
 await refuses(`INSERT INTO church_documents(business_id, kind, title, status) VALUES ($1, 'policy', 'X', 'lost')`, [b1], /check constraint/);
 await refuses(`INSERT INTO church_documents(business_id, kind, title, review_months) VALUES ($1, 'policy', 'X', 0)`, [b1], /check constraint/);

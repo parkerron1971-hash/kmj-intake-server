@@ -61,7 +61,7 @@ MAIN = ("home", "watch", "bible", "connect", "give")
 TAB_OF = {"home": "home", "watch": "watch", "sermons": "watch", "live": "watch", "bible": "bible",
           "give": "give", "connect": "connect", "groups": "connect", "classes": "connect",
           "directory": "connect", "events": "connect", "prayer": "connect", "news": "home",
-          "ask": "connect", "lead": "lead", "board": "board"}
+          "ask": "connect", "lead": "lead", "board": "board", "documents": "connect"}
 
 # Lumen's own icons (the rest are member_app_ui.ICONS).
 ICONS = {

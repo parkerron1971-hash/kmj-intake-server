@@ -135,7 +135,7 @@ Worship services, funerals and weddings come before other uses. The office may m
         "short": "The agreement an outside group signs to rent the building: the rooms and times, fees, insurance and care.",
         # A template the office keeps (Kevin, K4): renters sign their own copy by e-signature (M-17 PR 2),
         # so "Sign it" here would ask the office's own logins to sign a renter's contract.
-        "ask": "have", "must_read": False, "places": [], "review_months": 12,
+        "ask": "have", "must_read": False, "places": ["rentals"], "review_months": 12,
         "body": """# The parties
 This agreement is between [Church name] (the church) and the group or person named below (the renter).
 

@@ -929,6 +929,8 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         # Each group's unread count: the top bar's own count, read for this
         # page already (member_portal_threads.counts keeps it 15 s).
         mpt.counts(biz, me))
+    import member_portal_documents as mpd
+    documents = None if preview else await asyncio.to_thread(mpd.entry, biz, me)
     per: Dict[str, int] = {}
     if unread:
         for gid, n in (unread.get("groups") or {}).items():
@@ -939,7 +941,7 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
                 per[gid] = per.get(gid, 0) + int(v["unread"])
     return {"groups": samples.fill(groups, "groups", preview), "occasions": samples.fill(occ, "occasions", preview),
             "classes": samples.fill(classes, "classes", preview) if tab else None, "serving": serving,
-            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per}
+            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per, "documents": documents}
 
 
 def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data: Dict[str, Any],
@@ -987,6 +989,6 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     directory = (member_directory.church_on(biz) and (ctx.get("space") or "church") == "church"
                  and not ctx.get("youth"))
     parts.append(lc.more_rows(biz, pastor=data.get("pastor"), week_events=lc.week_count(data.get("occasions"), now.date()),
-                              directory=directory))
+                              directory=directory, documents=data.get("documents")))
     body = f'<div class="lm-cx">{"".join(p for p in parts if p)}</div>'
     return _shell(biz, site, "Connect", body, tab="connect", who=me, lumen_top=lc.top(biz))
