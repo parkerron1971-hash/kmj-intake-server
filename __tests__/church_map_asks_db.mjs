@@ -44,7 +44,7 @@ ok(await shape(), first, 'a second run changes nothing');
 
 const put = (cols, vals) => q(`insert into church_map_asks(business_id, ${cols}) values ('${B}', ${vals}) returning *`);
 const [fix] = await put('kind, said, asked_by, change_id, duty_move',
-                        `'fix', 'Kids check-in is Laquesha''s now', '${U}', '${C}', '{"duty": "kids"}'`);
+                        `'fix', 'Kids check-in is Laurette''s now', '${U}', '${C}', '{"duty": "kids"}'`);
 ok([fix.status, fix.told_at, fix.resolved_at], ['open', null, null], 'a fix waits, untold');
 await put('kind, said', `'gap', 'Who handles weddings?'`);
 await put('kind, work, status, resolved_at', `'confirmed', '{"duties": []}', 'done', now()`);

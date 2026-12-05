@@ -192,7 +192,7 @@ def _get(o, biz, path="", **q):
 
 def test_the_directory_is_the_maps_for_a_manager_seat_and_up(db, monkeypatch):
     o = Office(db)
-    r = _get(o.as_(LC, "naiya"), LC, q="greeter", kind="role")
+    r = _get(o.as_(LC, "nayla"), LC, q="greeter", kind="role")
     assert r.status_code == 200, "a manager reads it"
     assert r.json()["tradition"] == {"key": "nondenom", "label": "Non-denominational"}
     assert r.json()["results"][0]["title"] == "Welcome Team lead"

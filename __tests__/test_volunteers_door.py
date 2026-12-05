@@ -1,9 +1,9 @@
 """Sunday's teams belong to ChurchSavvy or to Volunteers (sunday_planning.py,
 supabase/APPLY-2026-11-02-serve-team-owner.sql). Kevin, 2026-11-02:
-"churchsavvy is shapretta because that has to do with the service projection
+"churchsavvy is shoshanna because that has to do with the service projection
 and order of service for production team and partnering with worship team.
-volunteers and roles laquesha is doing is her assignment", then "yes
-churchsavvy for worship team, announcements to shapretta. go".
+volunteers and roles laurette is doing is her assignment", then "yes
+churchsavvy for worship team, announcements to shoshanna. go".
 
 Pins:
   * the parts table: serve_schedule makes a scheduler, who schedules and
@@ -11,8 +11,8 @@ Pins:
   * in a church, every write on a team (its turns, places, who's trained,
     an ask, an offer, an answer, taking an ask back, filling, stopping it)
     by each persona on each kind of team: the owner and an Admin any; a
-    production_schedule or churchsavvy_team holder (Shapretta) ChurchSavvy's;
-    a serve_schedule holder (Laquesha) Volunteers'; ChurchSavvy's own team
+    production_schedule or churchsavvy_team holder (Shoshanna) ChurchSavvy's;
+    a serve_schedule holder (Laurette) Volunteers'; ChurchSavvy's own team
     (the worship pastor) ChurchSavvy's; a Manager with neither is told whose
     job it is; a booth volunteer and a viewer seat are refused as before
   * reads stay whole: everyone who opens Planning sees every team and every
@@ -54,17 +54,17 @@ from auth_supabase import AuthedUser, require_user  # noqa: E402
 from test_sunday_planning import (BIZ, JO, KENDRA, LEE, NOW, OWNER_EMAIL, PRODUCTION, WELCOME, ZONE,  # noqa: E402
                                   FakeDb)
 
-WHO = ("owner", "admin", "laquesha", "shapretta", "tiara", "pastor", "booth", "viewer")
+WHO = ("owner", "admin", "laurette", "shoshanna", "tilda", "pastor", "booth", "viewer")
 PEOPLE = {name: AuthedUser(id=f"u-{name}", email=f"{name}@lovecity.org", role="authenticated") for name in WHO}
 PEOPLE["owner"] = AuthedUser(id="u-owner", email=OWNER_EMAIL, role="authenticated")
-SEATS = {"u-owner": "owner", "u-admin": "admin", "u-laquesha": "manager", "u-shapretta": "manager",
-         "u-tiara": "manager", "u-viewer": "viewer"}
+SEATS = {"u-owner": "owner", "u-admin": "admin", "u-laurette": "manager", "u-shoshanna": "manager",
+         "u-tilda": "manager", "u-viewer": "viewer"}
 # What each login does at Love City once the duties split (the catalog may
 # not have production_schedule yet: standing is the test's).
 DUTIES = {
-    "u-laquesha": {"serve_schedule", "serve_teams", "background_checks", "rooms", "events", "attendance"},
-    "u-shapretta": {"production_schedule", "churchsavvy_team", "sunday_plan", "stream", "posts", "clips"},
-    "u-tiara": {"care_board", "shepherding", "kids"},
+    "u-laurette": {"serve_schedule", "serve_teams", "background_checks", "rooms", "events", "attendance"},
+    "u-shoshanna": {"production_schedule", "churchsavvy_team", "sunday_plan", "stream", "posts", "clips"},
+    "u-tilda": {"care_board", "shepherding", "kids"},
 }
 VOL, CS = sp.VOLUNTEERS, sp.CHURCHSAVVY
 
@@ -167,22 +167,22 @@ def test_a_scheduler_schedules_and_never_plans():
     assert no.value.status_code == 400
 
 
-def test_laquesha_schedules_but_never_changes_the_order_of_service(church):
-    user = PEOPLE["laquesha"]
+def test_laurette_schedules_but_never_changes_the_order_of_service(church):
+    user = PEOPLE["laurette"]
     assert wt.roles_of(BIZ, user, part=None) == {"scheduler"}
     assert wt.require(BIZ, user, "serve") == {"scheduler"}
     for what in ("plan", "songs", "run", "setup"):
         with pytest.raises(HTTPException) as no:
             wt.require(BIZ, user, what)
         assert no.value.status_code == 403 and no.value.detail == wt.REFUSED[what], what
-    assert wt.roles_of(BIZ, PEOPLE["shapretta"], part=None) == {"admin", "planner", "media", "booth"}
+    assert wt.roles_of(BIZ, PEOPLE["shoshanna"], part=None) == {"admin", "planner", "media", "booth"}
 
 
 # ─── each write, by each persona, on each team ───────────────────────
 
 ALLOWED = {
-    "owner": {CS, VOL}, "admin": {CS, VOL}, "laquesha": {VOL}, "shapretta": {CS}, "pastor": {CS},
-    "tiara": set(), "booth": set(), "viewer": set(),
+    "owner": {CS, VOL}, "admin": {CS, VOL}, "laurette": {VOL}, "shoshanna": {CS}, "pastor": {CS},
+    "tilda": set(), "booth": set(), "viewer": set(),
 }
 
 
@@ -225,7 +225,7 @@ def test_each_write_by_each_persona_on_each_team(church, who):
 
 
 def test_a_manager_with_neither_hears_whose_job_each_team_is(church):
-    c = church.as_("tiara")
+    c = church.as_("tilda")
     r = c.patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "max_month": 1})
     assert r.status_code == 403 and r.json()["detail"] == refused(CS)
     r = c.patch(f"/planning/teams/{WELCOME}", json={"business_id": BIZ, "max_month": 1})
@@ -240,19 +240,19 @@ def test_churchsavvy_team_alone_opens_churchsavvys_teams_and_a_moved_duty_moves_
     """A login given churchsavvy_team (without production_schedule) changes
     ChurchSavvy's teams, and serve_schedule moved to it Volunteers' too; with
     neither, it's told whose job they are."""
-    church.standing["duties"]["u-shapretta"] = {"churchsavvy_team", "serve_schedule", "stream"}
-    c = church.as_("shapretta")
+    church.standing["duties"]["u-shoshanna"] = {"churchsavvy_team", "serve_schedule", "stream"}
+    c = church.as_("shoshanna")
     for team in (PRODUCTION, WELCOME):
         assert c.patch(f"/planning/teams/{team}", json={"business_id": BIZ, "max_month": 1}).status_code == 200
-    church.standing["duties"]["u-shapretta"] = {"stream"}
+    church.standing["duties"]["u-shoshanna"] = {"stream"}
     r = c.patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "max_month": 2})
     assert r.status_code == 403 and r.json()["detail"] == refused(CS)
 
 
 # ─── reads stay whole ─────────────────────────────────────────────────
 
-CHANGE = {"owner": [CS, VOL], "admin": [CS, VOL], "laquesha": [VOL], "shapretta": [CS], "pastor": [CS],
-          "tiara": [], "booth": [], "viewer": []}
+CHANGE = {"owner": [CS, VOL], "admin": [CS, VOL], "laurette": [VOL], "shoshanna": [CS], "pastor": [CS],
+          "tilda": [], "booth": [], "viewer": []}
 
 
 @pytest.mark.parametrize("who", WHO)
@@ -272,7 +272,7 @@ def test_everyone_reads_the_whole_sunday(church, who):
 
 
 def test_one_doors_teams(church):
-    c = church.as_("laquesha")
+    c = church.as_("laurette")
     j = c.get(f"/planning/teams?business_id={BIZ}&owner=volunteers").json()
     assert [t["name"] for t in j["teams"]] == ["Welcome"] and j["owner"] == VOL
     j = c.get(f"/planning/teams?business_id={BIZ}&owner=churchsavvy").json()
@@ -297,19 +297,19 @@ def _add(c, **team):
 
 def test_a_new_team_belongs_to_its_makers_door_else_its_name(church):
     db = church.db
-    # Laquesha schedules Volunteers only: her teams are Volunteers', whatever they're called.
-    r = _add(church.as_("laquesha"), name="Hospitality")
+    # Laurette schedules Volunteers only: her teams are Volunteers', whatever they're called.
+    r = _add(church.as_("laurette"), name="Hospitality")
     assert r.status_code == 200 and r.json()["team"]["owner"] == VOL
-    r = _add(church.as_("laquesha"), name="Kids Worship")
+    r = _add(church.as_("laurette"), name="Kids Worship")
     assert r.status_code == 200 and r.json()["team"]["owner"] == VOL
-    # Shapretta's are ChurchSavvy's.
-    r = _add(church.as_("shapretta"), name="Lights")
+    # Shoshanna's are ChurchSavvy's.
+    r = _add(church.as_("shoshanna"), name="Lights")
     assert r.status_code == 200 and r.json()["team"]["owner"] == CS
     # Neither may make the other's.
     groups = len(db.t["groups"])
-    r = _add(church.as_("laquesha"), name="Choir", owner=CS)
+    r = _add(church.as_("laurette"), name="Choir", owner=CS)
     assert r.status_code == 403 and r.json()["detail"] == refused(CS)
-    r = _add(church.as_("shapretta"), name="Parking", owner=VOL)
+    r = _add(church.as_("shoshanna"), name="Parking", owner=VOL)
     assert r.status_code == 403 and r.json()["detail"] == refused(VOL)
     assert len(db.t["groups"]) == groups, "a refused team makes no group"
     # The owner chooses, or its name does.
@@ -328,17 +328,17 @@ def test_a_new_team_belongs_to_its_makers_door_else_its_name(church):
 
 
 def test_the_owner_or_an_admin_moves_a_team_to_the_other_door(church):
-    r = church.as_("laquesha").patch(f"/planning/teams/{WELCOME}", json={"business_id": BIZ, "owner": CS})
+    r = church.as_("laurette").patch(f"/planning/teams/{WELCOME}", json={"business_id": BIZ, "owner": CS})
     assert r.status_code == 403 and r.json()["detail"] == refused(CS)
-    r = church.as_("shapretta").patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "owner": VOL})
+    r = church.as_("shoshanna").patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "owner": VOL})
     assert r.status_code == 403 and r.json()["detail"] == refused(VOL)
     assert church.as_("owner").patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "owner": "x"}).status_code == 400
     r = church.as_("admin").patch(f"/planning/teams/{PRODUCTION}", json={"business_id": BIZ, "owner": VOL})
     assert r.status_code == 200 and r.json()["team"]["owner"] == VOL
-    # Now it's Laquesha's.
-    assert church.as_("laquesha").patch(f"/planning/teams/{PRODUCTION}",
+    # Now it's Laurette's.
+    assert church.as_("laurette").patch(f"/planning/teams/{PRODUCTION}",
                                         json={"business_id": BIZ, "max_month": 1}).status_code == 200
-    assert church.as_("shapretta").patch(f"/planning/teams/{PRODUCTION}",
+    assert church.as_("shoshanna").patch(f"/planning/teams/{PRODUCTION}",
                                          json={"business_id": BIZ, "max_month": 2}).status_code == 403
 
 
@@ -360,17 +360,17 @@ def test_filling_the_month_fills_only_your_teams_and_still_sees_the_whole_sunday
     db.t["serve_away"].append({"id": str(uuidlib.uuid4()), "business_id": BIZ, "contact_id": JO,
                                "starts_on": "2026-10-25", "ends_on": "2026-10-25", "note": ""})
     before = {r["id"] for r in db.t["serve_assignments"]}
-    r = church.as_("laquesha").post("/planning/fill", json={"business_id": BIZ, "weeks": 2})
+    r = church.as_("laurette").post("/planning/fill", json={"business_id": BIZ, "weeks": 2})
     assert r.status_code == 200, r.text
     j = r.json()
     new = [x for x in db.t["serve_assignments"] if x["id"] not in before]
     assert j["asked"] == 0 and j["still_open"] == 1 and new == [], "Lee is never asked twice the same hour"
-    # Shapretta's fill is Production's alone.
-    j = church.as_("shapretta").post("/planning/fill", json={"business_id": BIZ, "weeks": 2}).json()
+    # Shoshanna's fill is Production's alone.
+    j = church.as_("shoshanna").post("/planning/fill", json={"business_id": BIZ, "weeks": 2}).json()
     assert j["asked"] == 0 and j["still_open"] == 0
     # Taking asks back: only the ones on your own teams.
     ids = [x["asked"] for x in church.places.values()]
-    r = church.as_("laquesha").post("/planning/unfill", json={"business_id": BIZ, "ids": ids})
+    r = church.as_("laurette").post("/planning/unfill", json={"business_id": BIZ, "ids": ids})
     assert r.status_code == 200 and r.json() == {"taken_back": 1}
     left = {x["id"] for x in db.t["serve_assignments"]}
     assert church.places[PRODUCTION]["asked"] in left and church.places[WELCOME]["asked"] not in left
@@ -427,9 +427,9 @@ def test_before_the_migration_every_team_is_volunteers_and_nothing_breaks(church
     j = church.as_("owner").get(f"/planning/teams?business_id={BIZ}")
     assert j.status_code == 200 and [t["owner"] for t in j.json()["teams"]] == [VOL, VOL]
     assert church.as_("owner").get(f"/planning/schedule?business_id={BIZ}&owner=churchsavvy").json()["teams"] == []
-    assert church.as_("laquesha").patch(f"/planning/teams/{PRODUCTION}",
+    assert church.as_("laurette").patch(f"/planning/teams/{PRODUCTION}",
                                         json={"business_id": BIZ, "max_month": 1}).status_code == 200
-    assert church.as_("shapretta").patch(f"/planning/teams/{PRODUCTION}",
+    assert church.as_("shoshanna").patch(f"/planning/teams/{PRODUCTION}",
                                          json={"business_id": BIZ, "max_month": 1}).status_code == 403
     # A new team is saved without the column; moving one waits for it.
     r = _add(church.as_("owner"), name="Worship", owner=CS)
@@ -479,7 +479,7 @@ def test_the_column_probe(monkeypatch):
 def test_a_failed_duties_read_is_a_503_never_a_yes(church):
     church.standing["broken"] = True
     before = {k: [dict(r) for r in v] for k, v in church.db.t.items()}
-    for who in ("laquesha", "shapretta", "pastor"):
+    for who in ("laurette", "shoshanna", "pastor"):
         c = church.as_(who)
         for team in (PRODUCTION, WELCOME):
             r = c.patch(f"/planning/teams/{team}", json={"business_id": BIZ, "max_month": 1})
@@ -513,10 +513,10 @@ def test_an_order_note_follows_its_team_and_every_teams_note_is_churchsavvys(chu
         who["user"] = PEOPLE[name]
         return c.put("/planning/order/notes", json={"business_id": BIZ, "service_id": church.s1, "item_id": "ff",
                                                     "team": team, "note": "Doors open at 9:40"})
-    assert note("laquesha", WELCOME).status_code == 200
-    assert note("laquesha", PRODUCTION).status_code == 403
-    assert note("laquesha", "all").status_code == 403
-    assert note("shapretta", PRODUCTION).status_code == 200
-    assert note("shapretta", "all").status_code == 200
-    assert note("shapretta", WELCOME).status_code == 403
+    assert note("laurette", WELCOME).status_code == 200
+    assert note("laurette", PRODUCTION).status_code == 403
+    assert note("laurette", "all").status_code == 403
+    assert note("shoshanna", PRODUCTION).status_code == 200
+    assert note("shoshanna", "all").status_code == 200
+    assert note("shoshanna", WELCOME).status_code == 403
     assert note("owner", WELCOME).status_code == 200 and note("admin", "all").status_code == 200

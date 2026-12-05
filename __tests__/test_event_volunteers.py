@@ -56,13 +56,13 @@ from test_sunday_planning import (ANA, BIZ, JO, KENDRA, LEE, MARCUS, NOW, OTHER,
                                   WELCOME, ZONE, FakeDb)
 from test_volunteers_door import DUTIES  # noqa: E402
 
-WHO = ("owner", "admin", "laquesha", "shapretta", "tiara", "member", "outsider", "viewer", "stranger")
+WHO = ("owner", "admin", "laurette", "shoshanna", "tilda", "member", "outsider", "viewer", "stranger")
 PEOPLE = {n: AuthedUser(id=f"u-{n}", email=f"{n}@lovecity.org", role="authenticated") for n in WHO}
 PEOPLE["owner"] = AuthedUser(id="u-owner", email=OWNER_EMAIL, role="authenticated")
-SEATS = {"u-owner": "owner", "u-admin": "admin", "u-laquesha": "manager", "u-shapretta": "manager",
-         "u-tiara": "manager", "u-member": "member", "u-outsider": "member", "u-viewer": "viewer"}
-NAMES = {"u-admin": "Dee Grant", "u-laquesha": "Laquesha Brown", "u-shapretta": "Shapretta Mills",
-         "u-tiara": "Tiara Cole", "u-member": "Mo Bell", "u-outsider": "Ollie Sun", "u-viewer": "Vic Lane"}
+SEATS = {"u-owner": "owner", "u-admin": "admin", "u-laurette": "manager", "u-shoshanna": "manager",
+         "u-tilda": "manager", "u-member": "member", "u-outsider": "member", "u-viewer": "viewer"}
+NAMES = {"u-admin": "Dee Grant", "u-laurette": "Laurette Brown", "u-shoshanna": "Shoshanna Mills",
+         "u-tilda": "Tilda Cole", "u-member": "Mo Bell", "u-outsider": "Ollie Sun", "u-viewer": "Vic Lane"}
 MOD, MOD2 = "55555555-5555-4555-8555-555555555555", "56565656-5656-4565-8565-565656565656"
 # Services & Events at Love City (made up). NOW is Wednesday 21 October 2026,
 # 10 AM in Chicago; Sunday services are on 10/25 and 11/1 at 10:30.
@@ -194,18 +194,18 @@ def church(monkeypatch):
                                  usher=places["Usher"], told=told, sends=sends, quiet=quiet)
 
 
-def ask(c, who="shapretta", entry=E_LOCK, needs=None, **extra):
+def ask(c, who="shoshanna", entry=E_LOCK, needs=None, **extra):
     return c.as_(who).post(f"/church/event-volunteers/{entry}/request", json={
         "business_id": BIZ, "needs": needs if needs is not None else {c.greeter: 2}, **extra})
 
 
-def asked(c, who="shapretta", entry=E_LOCK, needs=None, **extra):
+def asked(c, who="shoshanna", entry=E_LOCK, needs=None, **extra):
     r = ask(c, who, entry, needs, **extra)
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def answer(c, rid, said="yes", who="laquesha", **extra):
+def answer(c, rid, said="yes", who="laurette", **extra):
     return c.as_(who).post(f"/planning/requests/{rid}/answer", json={"business_id": BIZ, "answer": said, **extra})
 
 
@@ -237,7 +237,7 @@ def test_the_gate_table(church):
     c = church
     # Straight on: the owner, an Admin, the serve_schedule holder. The date is
     # made at once with these numbers, and the ask is on.
-    for who, name in (("owner", "Pastor Kevin"), ("admin", "Dee"), ("laquesha", "Laquesha")):
+    for who, name in (("owner", "Pastor Kevin"), ("admin", "Dee"), ("laurette", "Laurette")):
         got = asked(c, who)
         assert got["request"]["status"] == "on", who
         assert got["request"]["asked_by_name"] == name and got["request"]["decided_by_name"] == name
@@ -248,7 +248,7 @@ def test_the_gate_table(church):
         assert (st["can_ask"], st["can_schedule"]) == (True, True), who
         clear(c)
     # Waiting: any other Manager, and a Member login that works the office.
-    for who in ("shapretta", "tiara", "member"):
+    for who in ("shoshanna", "tilda", "member"):
         got = asked(c, who)
         assert got["request"]["status"] == "waiting" and got["date"] is None, who
         assert event_dates(c, E_LOCK) == [], who
@@ -275,14 +275,14 @@ def test_the_gate_table(church):
 def test_only_whoever_schedules_the_teams_answers(church):
     c = church
     rid = asked(c)["request"]["id"]
-    for who in ("shapretta", "tiara", "viewer"):
+    for who in ("shoshanna", "tilda", "viewer"):
         r = answer(c, rid, who=who)
         assert r.status_code == 403, who
     assert answer(c, rid, who="stranger").status_code == 404
-    assert c.as_("tiara").get(f"/planning/requests?business_id={BIZ}").status_code == 403
+    assert c.as_("tilda").get(f"/planning/requests?business_id={BIZ}").status_code == 403
     assert c.as_("viewer").put(f"/planning/dates/{c.s1}/needs", json={"business_id": BIZ, "needs": None}).status_code == 403
     assert rows(c)[0]["status"] == "waiting"
-    for who in ("owner", "admin", "laquesha"):
+    for who in ("owner", "admin", "laurette"):
         assert c.as_(who).get(f"/planning/requests?business_id={BIZ}").status_code == 200, who
 
 
@@ -292,7 +292,7 @@ def test_only_whoever_schedules_the_teams_answers(church):
 def test_asking_refusals_in_their_words(church):
     c = church
 
-    def no(code, words, entry=E_LOCK, who="shapretta", **body):
+    def no(code, words, entry=E_LOCK, who="shoshanna", **body):
         r = ask(c, who, entry, **body)
         assert r.status_code == code and words in r.json()["detail"], (entry, body, r.text)
 
@@ -321,7 +321,7 @@ def test_asking_refusals_in_their_words(church):
     try:
         sb_clients.sb_post_as_service = lambda path, *a, **k: posts.append(path) or real_post(path, *a, **k)
         no(409, "This event already asked for volunteers. Change the numbers on it instead.")
-        no(409, "This event already asked for volunteers.", who="laquesha")
+        no(409, "This event already asked for volunteers.", who="laurette")
     finally:
         sb_clients.sb_post_as_service = real_post
     assert posts == []
@@ -330,7 +330,7 @@ def test_asking_refusals_in_their_words(church):
     real = evv.live_request
     try:
         evv.live_request = lambda biz, eid: None
-        no(409, "This event already asked for volunteers.", who="laquesha")
+        no(409, "This event already asked for volunteers.", who="laurette")
     finally:
         evv.live_request = real
     assert len(rows(c)) == 1 and event_dates(c) == [], "the straight-on date isn't made when the ask can't be"
@@ -339,15 +339,15 @@ def test_asking_refusals_in_their_words(church):
 def test_an_event_already_on_who_serves_when(church):
     c = church
     # Made the November 17 way: picked from Services & Events, with no ask.
-    r = c.as_("laquesha").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_LOCK})
+    r = c.as_("laurette").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_LOCK})
     assert r.status_code == 200, r.text
     r = ask(c)
     assert r.status_code == 409
-    assert r.json()["detail"] == "This event is already on Who serves when. Laquesha can change its numbers there."
+    assert r.json()["detail"] == "This event is already on Who serves when. Laurette can change its numbers there."
     # With nobody holding the duty, the words say so plainly.
     DUTIES_ = dict(DUTIES)
     try:
-        DUTIES["u-laquesha"] = {"events"}
+        DUTIES["u-laurette"] = {"events"}
         r = ask(c)
         assert r.json()["detail"] == ("This event is already on Who serves when. Whoever schedules the teams can "
                                       "change its numbers there.")
@@ -363,33 +363,33 @@ def test_straight_on_that_cant_make_the_date_leaves_no_ask(church):
         c.db.t["worship_services"].append({"id": str(uuidlib.uuid4()), "business_id": BIZ, "title": f"Night {n}",
                                            "starts_at": "2026-11-05T00:00:00+00:00", "kind": "event",
                                            "archived_at": None, "is_template": False, "items": []})
-    r = ask(c, "laquesha")
+    r = ask(c, "laurette")
     assert r.status_code == 400 and "30 event dates still to come" in r.json()["detail"]
     assert rows(c) == [] and event_dates(c, E_LOCK) == [], "never half of one"
     # Waiting needs no date yet: it can still be asked.
-    assert asked(c, "shapretta")["request"]["status"] == "waiting"
+    assert asked(c, "shoshanna")["request"]["status"] == "waiting"
 
 
 def test_changing_and_taking_back_an_ask(church):
     c = church
-    got = asked(c, "shapretta")
+    got = asked(c, "shoshanna")
     path = f"/church/event-volunteers/{E_LOCK}/request"
     # Only the one who asked, or whoever schedules the teams.
-    r = c.as_("tiara").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
-    assert r.status_code == 403 and "Shapretta" in r.json()["detail"]
-    assert c.as_("tiara").delete(f"{path}?business_id={BIZ}").status_code == 403
-    r = c.as_("shapretta").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1, c.usher: 3}, "note": "More"})
+    r = c.as_("tilda").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
+    assert r.status_code == 403 and "Shoshanna" in r.json()["detail"]
+    assert c.as_("tilda").delete(f"{path}?business_id={BIZ}").status_code == 403
+    r = c.as_("shoshanna").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1, c.usher: 3}, "note": "More"})
     assert r.status_code == 200 and r.json()["request"]["needs"] == {c.greeter: 1, c.usher: 3}
-    r = c.as_("laquesha").patch(path, json={"business_id": BIZ, "note": "Thanks"})
+    r = c.as_("laurette").patch(path, json={"business_id": BIZ, "note": "Thanks"})
     assert r.status_code == 200 and r.json()["request"]["note"] == "Thanks"
-    assert c.as_("shapretta").patch(path, json={"business_id": BIZ}).status_code == 400
-    r = c.as_("shapretta").patch(path, json={"business_id": BIZ, "needs": {c.sound: 1}})
+    assert c.as_("shoshanna").patch(path, json={"business_id": BIZ}).status_code == 400
+    r = c.as_("shoshanna").patch(path, json={"business_id": BIZ, "needs": {c.sound: 1}})
     assert r.status_code == 400 and "Sound isn't one of the Volunteers' places" in r.json()["detail"]
     # Taken back while it waits; then the event may ask again.
-    r = c.as_("shapretta").delete(f"{path}?business_id={BIZ}")
+    r = c.as_("shoshanna").delete(f"{path}?business_id={BIZ}")
     assert r.status_code == 200 and r.json()["request"]["status"] == "withdrawn"
-    assert c.as_("shapretta").delete(f"{path}?business_id={BIZ}").status_code == 404
-    got = asked(c, "shapretta")
+    assert c.as_("shoshanna").delete(f"{path}?business_id={BIZ}").status_code == 404
+    got = asked(c, "shoshanna")
     assert answer(c, got["request"]["id"]).status_code == 200
     # On: the organizer changes nothing here (refused before any write), and
     # it comes off Who serves when instead.
@@ -397,14 +397,14 @@ def test_changing_and_taking_back_an_ask(church):
     real_patch = sb_clients.sb_patch_as_service
     try:
         sb_clients.sb_patch_as_service = lambda path, *a, **k: writes.append(path) or real_patch(path, *a, **k)
-        r = c.as_("shapretta").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
+        r = c.as_("shoshanna").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
     finally:
         sb_clients.sb_patch_as_service = real_patch
-    assert r.status_code == 409 and r.json()["detail"] == "It's on the schedule now. Ask Laquesha to change the numbers."
+    assert r.status_code == 409 and r.json()["detail"] == "It's on the schedule now. Ask Laurette to change the numbers."
     assert not [w for w in writes if "event_volunteer_requests" in w]
-    r = c.as_("laquesha").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
+    r = c.as_("laurette").patch(path, json={"business_id": BIZ, "needs": {c.greeter: 1}})
     assert r.status_code == 409 and r.json()["detail"] == "It's on the schedule now. Change its numbers on Who serves when."
-    r = c.as_("shapretta").delete(f"{path}?business_id={BIZ}")
+    r = c.as_("shoshanna").delete(f"{path}?business_id={BIZ}")
     assert r.status_code == 409 and r.json()["detail"] == "Take it off Who serves when instead."
     assert [x["status"] for x in rows(c)] == ["withdrawn", "on"]
 
@@ -419,13 +419,13 @@ def test_whoever_schedules_the_teams_sees_the_asks(church, monkeypatch):
     entry = next(e for e in c.db.t["module_entries"] if e["id"] == E_LOCK)
     # S3: the copies are named for their artwork (flyer_of pins the event's folder and the names).
     entry["data"]["_flyer"] = {"url": folder + "a7700000-0000-4000-8000-0000000000aa.jpg", "thumb": folder + "a7700000-0000-4000-8000-0000000000aa-thumb.jpg", "w": 1600, "h": 900}
-    asked(c, "shapretta", needs={c.usher: 3, c.greeter: 2}, note="Ten youth")
+    asked(c, "shoshanna", needs={c.usher: 3, c.greeter: 2}, note="Ten youth")
     asked(c, "member", entry=E_OUT, needs={c.greeter: 1})
-    got = c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
+    got = c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
     assert [g["title"] for g in got] == ["Outreach night", "Youth Lock-in"], "soonest event first"
     lock = got[1]
     assert (lock["day"], lock["time"], lock["place"], lock["asked_by_name"], lock["note"]) == (
-        "Friday, Oct 30", "6:00 PM", "Fellowship hall", "Shapretta", "Ten youth")
+        "Friday, Oct 30", "6:00 PM", "Fellowship hall", "Shoshanna", "Ten youth")
     assert lock["places"] == [
         {"place_id": c.greeter, "name": "Greeter", "team": "Welcome", "n": 2, "sunday": 1},
         {"place_id": c.usher, "name": "Usher", "team": "Welcome", "n": 3, "sunday": 2}]
@@ -435,14 +435,14 @@ def test_whoever_schedules_the_teams_sees_the_asks(church, monkeypatch):
     assert "Ana" not in str(lock["special"])
     # A flyer that isn't the church's own is no flyer.
     entry["data"]["_flyer"]["thumb"] = "https://elsewhere.test/a.jpg"
-    got = c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
+    got = c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
     assert got[1]["flyer_thumb"] is None
     # Answered ones stay a week, newest first after the waiting ones.
     answer(c, got[0]["id"], "no", note="Not that week")
-    got = c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
+    got = c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
     assert [(g["title"], g["status"]) for g in got] == [("Youth Lock-in", "waiting"), ("Outreach night", "declined")]
     rows(c)[1]["decided_at"] = (NOW - timedelta(days=8)).isoformat()
-    assert [g["title"] for g in c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").json()["requests"]] == \
+    assert [g["title"] for g in c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").json()["requests"]] == \
         ["Youth Lock-in"]
 
 
@@ -457,7 +457,7 @@ def test_yes_makes_the_event_date_with_the_numbers(church):
                                                                  "2026-10-30T23:00:00+00:00")
     row = rows(c)[0]
     assert (row["status"], row["service_id"], row["needs"], row["decided_by_name"]) == ("on", d[0]["id"],
-                                                                                         {c.greeter: 3}, "Laquesha")
+                                                                                         {c.greeter: 3}, "Laurette")
     # Its numbers are checked like an ask's.
     rid2 = asked(c, entry=E_OUT)["request"]["id"]
     r = answer(c, rid2, needs={c.sound: 1})
@@ -470,13 +470,13 @@ def test_no_needs_a_note_and_the_event_may_ask_again(church):
     c = church
     rid = asked(c)["request"]["id"]
     r = answer(c, rid, "no")
-    assert r.status_code == 400 and r.json()["detail"] == "Say why, so Shapretta knows what to do next."
+    assert r.status_code == 400 and r.json()["detail"] == "Say why, so Shoshanna knows what to do next."
     r = answer(c, rid, "no", note="The teams are at the retreat that weekend.")
     assert r.status_code == 200 and r.json()["request"]["status"] == "declined"
     assert event_dates(c) == []
     r = answer(c, rid)
-    assert r.status_code == 409 and r.json()["detail"] == "Already answered by Laquesha."
-    pic = c.as_("shapretta").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").json()
+    assert r.status_code == 409 and r.json()["detail"] == "Already answered by Laurette."
+    pic = c.as_("shoshanna").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").json()
     assert pic["request"]["decided_note"] == "The teams are at the retreat that weekend."
     assert asked(c)["request"]["status"] == "waiting", "a no is final; the event may ask again"
 
@@ -489,7 +489,7 @@ def test_two_yeses_at_once_make_one_event_date(church, monkeypatch):
 
     def patch(path, body):
         # Dee pressed yes a moment sooner: the row stopped waiting between
-        # Laquesha's read and her claim.
+        # Laurette's read and her claim.
         if not raced["done"] and "status=eq.waiting" in path and body.get("status") == "on":
             raced["done"] = True
             rows(c)[0].update(status="on", decided_by="u-admin", decided_by_name="Dee", decided_at=NOW.isoformat())
@@ -503,7 +503,7 @@ def test_two_yeses_at_once_make_one_event_date(church, monkeypatch):
     clear(c)
     rid = asked(c)["request"]["id"]
     assert answer(c, rid, who="admin").status_code == 200
-    r = answer(c, rid, who="laquesha")
+    r = answer(c, rid, who="laurette")
     assert r.status_code == 409 and r.json()["detail"] == "Already answered by Dee."
     assert len(event_dates(c)) == 1
 
@@ -512,7 +512,7 @@ def test_a_yes_that_cant_make_the_date_leaves_the_ask_waiting(church):
     c = church
     rid = asked(c)["request"]["id"]
     # Add an event date won't put it on another way while it waits.
-    r = c.as_("laquesha").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_LOCK})
+    r = c.as_("laurette").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_LOCK})
     assert r.status_code == 409 and r.json()["detail"] == ("This event already asked for volunteers. Answer its ask "
                                                            "on Who serves when instead.")
     assert event_dates(c) == []
@@ -553,13 +553,13 @@ def test_changing_a_dates_numbers(church):
     rid = asked(c, needs={c.greeter: 2, c.usher: 2})["request"]["id"]
     sid = answer(c, rid).json()["date"]["id"]
 
-    def put(needs, who="laquesha"):
+    def put(needs, who="laurette"):
         return c.as_(who).put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ, "needs": needs})
 
-    a = c.as_("laquesha").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.usher,
+    a = c.as_("laurette").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.usher,
                                                       "slot": 2, "contact_id": ANA})
     assert a.status_code == 200, a.text
-    o = c.as_("laquesha").post("/planning/offer", json={"business_id": BIZ, "service_id": sid,
+    o = c.as_("laurette").post("/planning/offer", json={"business_id": BIZ, "service_id": sid,
                                                         "position_id": c.greeter, "slot": 2})
     assert o.status_code == 200, o.text
     r = put({c.greeter: 2, c.usher: 1})
@@ -579,9 +579,9 @@ def test_changing_a_dates_numbers(church):
     assert r.status_code == 200 and r.json()["needed"] == {c.greeter: 1, c.usher: 2}
     assert event_dates(c)[0]["needs"] is None and rows(c)[0]["needs"] == {c.greeter: 1, c.usher: 2}
     # Only an event date: never a Sunday.
-    assert c.as_("laquesha").put(f"/planning/dates/{c.s1}/needs", json={"business_id": BIZ, "needs": None}).status_code == 404
-    assert c.as_("shapretta").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ, "needs": None}).status_code == 403
-    assert c.as_("laquesha").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ}).status_code == 400
+    assert c.as_("laurette").put(f"/planning/dates/{c.s1}/needs", json={"business_id": BIZ, "needs": None}).status_code == 404
+    assert c.as_("shoshanna").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ, "needs": None}).status_code == 403
+    assert c.as_("laurette").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ}).status_code == 400
 
 
 # ─── the switch and the migration ────────────────────────────────────
@@ -591,29 +591,29 @@ def test_the_switch(church, monkeypatch):
     c = church
     rid = asked(c)["request"]["id"]
     monkeypatch.setenv("EVENT_VOLUNTEERS", "off")
-    assert status(c, "laquesha") == {"enabled": False, "ready": True, "can_ask": False, "can_schedule": False,
+    assert status(c, "laurette") == {"enabled": False, "ready": True, "can_ask": False, "can_schedule": False,
                                      "teams": [], "holders": []}
     assert ask(c, entry=E_OUT).status_code == 404
-    assert c.as_("shapretta").patch(f"/church/event-volunteers/{E_LOCK}/request",
+    assert c.as_("shoshanna").patch(f"/church/event-volunteers/{E_LOCK}/request",
                                     json={"business_id": BIZ, "note": "x"}).status_code == 404
     assert answer(c, rid).status_code == 404
-    assert c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").status_code == 404
-    assert c.as_("laquesha").get(f"/planning/schedule?business_id={BIZ}").json()["requests_waiting"] == 0
+    assert c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").status_code == 404
+    assert c.as_("laurette").get(f"/planning/schedule?business_id={BIZ}").json()["requests_waiting"] == 0
     # It never hides what is there, and a waiting ask can always be taken back.
-    assert c.as_("shapretta").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").status_code == 200
-    r = c.as_("shapretta").delete(f"/church/event-volunteers/{E_LOCK}/request?business_id={BIZ}")
+    assert c.as_("shoshanna").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").status_code == 200
+    r = c.as_("shoshanna").delete(f"/church/event-volunteers/{E_LOCK}/request?business_id={BIZ}")
     assert r.status_code == 200
     # owner (the default until 2026-11-21): the platform owner's own church, or login.
     monkeypatch.setenv("EVENT_VOLUNTEERS", "owner")
     assert evv.mode() == "owner"
-    assert ask(c, "shapretta").status_code == 404
+    assert ask(c, "shoshanna").status_code == 404
     assert status(c, "owner")["enabled"] is True
     monkeypatch.setattr(member_asks, "platform_church", lambda biz: biz == BIZ)
-    assert ask(c, "shapretta").status_code == 200
+    assert ask(c, "shoshanna").status_code == 200
     # Only where event dates are open too: an ask's yes makes one.
     monkeypatch.setenv("EVENT_VOLUNTEERS", "on")
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "off")
-    assert ask(c, "shapretta", entry=E_OUT).status_code == 404
+    assert ask(c, "shoshanna", entry=E_OUT).status_code == 404
     assert evv.open_for(BIZ) is False
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "on")
     monkeypatch.setenv("EVENT_VOLUNTEERS", "yes please")
@@ -632,21 +632,21 @@ def test_unset_is_on_for_every_church_and_off_still_rolls_it_back(church, monkey
     monkeypatch.setattr(member_asks, "platform_church", lambda biz: looked.append(biz) or False)
     assert evv.mode() == "on" and sd.mode() == "on"
     assert evv.open_for(BIZ) is True and sd.open_for(BIZ) is True
-    assert status(c, "laquesha")["enabled"] is True and status(c, "shapretta")["can_ask"] is True
-    rid = asked(c, "shapretta")["request"]["id"]
-    assert c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").status_code == 200
+    assert status(c, "laurette")["enabled"] is True and status(c, "shoshanna")["can_ask"] is True
+    rid = asked(c, "shoshanna")["request"]["id"]
+    assert c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").status_code == 200
     assert answer(c, rid).status_code == 200
     assert looked == [], "an unset switch is on: it never looks up the platform owner's church"
     # The rollback: off closes asking, answering and the scheduler's list again.
     monkeypatch.setenv("EVENT_VOLUNTEERS", "off")
     assert evv.open_for(BIZ) is False
-    assert status(c, "laquesha")["enabled"] is False
-    assert ask(c, "shapretta", entry=E_OUT).status_code == 404
-    assert c.as_("laquesha").get(f"/planning/requests?business_id={BIZ}").status_code == 404
+    assert status(c, "laurette")["enabled"] is False
+    assert ask(c, "shoshanna", entry=E_OUT).status_code == 404
+    assert c.as_("laurette").get(f"/planning/requests?business_id={BIZ}").status_code == 404
     # Event dates' own switch closes it too (an ask's yes makes one).
     monkeypatch.delenv("EVENT_VOLUNTEERS")
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "off")
-    assert evv.open_for(BIZ) is False and status(c, "laquesha")["enabled"] is False
+    assert evv.open_for(BIZ) is False and status(c, "laurette")["enabled"] is False
 
 
 def test_before_the_migration_nothing_selects_needs_and_nothing_breaks(church, monkeypatch):
@@ -657,21 +657,21 @@ def test_before_the_migration_nothing_selects_needs_and_nothing_breaks(church, m
     seen = []
     real = sb_clients.sb_get_as_service
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: seen.append(path) or real(path))
-    assert status(c, "laquesha")["enabled"] is False
+    assert status(c, "laurette")["enabled"] is False
     for path in (f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}", f"/planning/requests?business_id={BIZ}"):
-        assert c.as_("laquesha").get(path).status_code == 404, path
+        assert c.as_("laurette").get(path).status_code == 404, path
     assert ask(c, entry=E_OUT).status_code == 404
     assert answer(c, rid).status_code == 404
-    assert c.as_("laquesha").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ, "needs": None}).status_code == 404
-    j = c.as_("laquesha").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
+    assert c.as_("laurette").put(f"/planning/dates/{sid}/needs", json={"business_id": BIZ, "needs": None}).status_code == 404
+    j = c.as_("laurette").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
     assert j["requests_waiting"] == 0
-    c.as_("laquesha").get(f"/planning/candidates?business_id={BIZ}&service_id={sid}&position_id={c.greeter}")
+    c.as_("laurette").get(f"/planning/candidates?business_id={BIZ}&service_id={sid}&position_id={c.greeter}")
     import re
     assert seen and not [p for p in seen if re.search(r"[,=]needs(&|,|$)", p) or "event_volunteer_requests" in p]
     # Applied: the reads select it.
     monkeypatch.setattr(evv, "_FORCE", True)
     seen.clear()
-    c.as_("laquesha").get(f"/planning/schedule?business_id={BIZ}&weeks=2")
+    c.as_("laurette").get(f"/planning/schedule?business_id={BIZ}&weeks=2")
     assert any("worship_services" in p and ",needs" in p for p in seen)
     assert sd.fields() == ",kind,place,event_entry_id,needs"
 
@@ -710,8 +710,8 @@ def test_the_column_and_table_are_asked_about_once(monkeypatch):
 
 
 def test_the_status_says_what_the_new_event_questions_need(church):
-    st = status(church, "shapretta")
-    assert st["enabled"] is True and st["ready"] is True and st["holders"] == ["Laquesha"]
+    st = status(church, "shoshanna")
+    assert st["enabled"] is True and st["ready"] is True and st["holders"] == ["Laurette"]
     assert st["teams"] == [{"group_id": WELCOME, "name": "Welcome", "places": [
         {"id": church.greeter, "name": "Greeter", "needed": 1}, {"id": church.usher, "name": "Usher", "needed": 2}]}]
     assert "Sound" not in str(st), "ChurchSavvy's places are never an event's"
@@ -720,7 +720,7 @@ def test_the_status_says_what_the_new_event_questions_need(church):
 def test_the_events_volunteer_picture(church, monkeypatch):
     c = church
     path = f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}"
-    pic = c.as_("shapretta").get(path).json()
+    pic = c.as_("shoshanna").get(path).json()
     assert pic["request"] is None and pic["date"] is None and pic["teams"] == []
     assert pic["special"] == [
         {"role_id": "chap", "label": "Chaperones", "needed": 3, "kids": True, "open": False,
@@ -734,21 +734,21 @@ def test_the_events_volunteer_picture(church, monkeypatch):
     assert pic["flyer"] is None and pic["serve_minutes"] == 120
     # Waiting: the asked numbers, every slot open and pending.
     asked(c, needs={c.greeter: 2})
-    pic = c.as_("shapretta").get(path).json()
+    pic = c.as_("shoshanna").get(path).json()
     assert pic["request"]["status"] == "waiting" and pic["date"] is None
     # Change and take back are offered to whoever the server lets do them: the
     # one who asked and whoever schedules the teams, never another login or a Viewer.
     assert {who: c.as_(who).get(path).json()["request"]["can_change"]
-            for who in ("shapretta", "laquesha", "owner", "tiara", "viewer")} == {
-        "shapretta": True, "laquesha": True, "owner": True, "tiara": False, "viewer": False}
+            for who in ("shoshanna", "laurette", "owner", "tilda", "viewer")} == {
+        "shoshanna": True, "laurette": True, "owner": True, "tilda": False, "viewer": False}
     assert pic["teams"] == [{"place_id": c.greeter, "name": "Greeter", "team": "Welcome", "needed": 2, "pending": True,
                              "slots": [{"slot": 1, "state": "open"}, {"slot": 2, "state": "open"}]}]
     assert pic["counts"]["teams_needed"] == 2 and pic["counts"]["all"] == 6
     # On: each slot as it stands, with names for whoever reads Who serves when.
     sid = answer(c, pic["request"]["id"]).json()["date"]["id"]
-    c.as_("laquesha").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.greeter,
+    c.as_("laurette").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.greeter,
                                                   "slot": 2, "contact_id": JO})
-    pic = c.as_("shapretta").get(path).json()
+    pic = c.as_("shoshanna").get(path).json()
     assert pic["date"] == {"service_id": sid, "starts_at": "2026-10-30T23:00:00+00:00", "needs": {c.greeter: 2}}
     assert pic["teams"] == [{"place_id": c.greeter, "name": "Greeter", "team": "Welcome", "needed": 2,
                              "slots": [{"slot": 1, "state": "open"}, {"slot": 2, "state": "asked", "name": "Jo Park"}]}]
@@ -757,13 +757,13 @@ def test_the_events_volunteer_picture(church, monkeypatch):
     pic = c.as_("owner").get(path).json()
     assert pic["teams"][0]["slots"][1] == {"slot": 2, "state": "asked", "name": "Jo Park"}
     monkeypatch.setattr(sp, "open_to", lambda user: False)
-    pic = c.as_("shapretta").get(path).json()
+    pic = c.as_("shoshanna").get(path).json()
     assert pic["teams"][0]["slots"][1] == {"slot": 2, "state": "asked"}
     # The office's helper minutes, kept within 15 to 720.
     entry = next(e for e in c.db.t["module_entries"] if e["id"] == E_LOCK)
     for given, want in ((90, 90), (5, 15), (9000, 720), ("60", 120), (True, 120)):
         entry["data"]["_serve_minutes"] = given
-        assert c.as_("shapretta").get(path).json()["serve_minutes"] == want, given
+        assert c.as_("shoshanna").get(path).json()["serve_minutes"] == want, given
 
 
 def test_the_flyer_is_checked_on_every_read(monkeypatch):
@@ -794,7 +794,7 @@ def test_a_sunday_afternoon_event_date(church, monkeypatch):
     c = church
 
     def add(**body):
-        return c.as_("laquesha").post("/planning/dates", json={"business_id": BIZ, "title": "Fellowship dinner",
+        return c.as_("laurette").post("/planning/dates", json={"business_id": BIZ, "title": "Fellowship dinner",
                                                                 "day": "2026-10-25", "time": "17:00", **body})
     r = add(time="11:30")
     assert r.status_code == 400 and r.json()["detail"] == sp.SUNDAY_CLASH
@@ -805,9 +805,9 @@ def test_a_sunday_afternoon_event_date(church, monkeypatch):
     # From Services & Events: the afternoon one is offered, the morning one isn't.
     clear(c)
     c.db.t["module_entries"] = [e for e in c.db.t["module_entries"] if e["data"].get("_visibility") != "private"]
-    got = [e["title"] for e in c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").json()["events"]]
+    got = [e["title"] for e in c.as_("laurette").get(f"/planning/events?business_id={BIZ}").json()["events"]]
     assert "Fellowship dinner" in got and "Sunday worship" not in got
-    assert asked(c, "laquesha", entry=E_SUN_PM)["date"]["day"] == "2026-10-25"
+    assert asked(c, "laurette", entry=E_SUN_PM)["date"]["day"] == "2026-10-25"
     # Its words carry its title, never Sunday's service.
     import member_portal_serving as mps
     import sunday_serving_alerts as ssa
@@ -821,7 +821,7 @@ def test_a_sunday_afternoon_event_date(church, monkeypatch):
     r = add(title="Another dinner")
     assert r.status_code == 400 and "Add the next five Sundays" in r.json()["detail"]
     assert "Fellowship dinner" not in [
-        e["title"] for e in c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").json()["events"]]
+        e["title"] for e in c.as_("laurette").get(f"/planning/events?business_id={BIZ}").json()["events"]]
 
 
 def test_a_typed_date_becomes_an_event(church, monkeypatch):
@@ -831,7 +831,7 @@ def test_a_typed_date_becomes_an_event(church, monkeypatch):
                                         "created_at": "2026-05-01T00:00:00+00:00"})
 
     def add(**body):
-        return c.as_("laquesha").post("/planning/dates", json={
+        return c.as_("laurette").post("/planning/dates", json={
             "business_id": BIZ, "title": "Prayer night", "day": "2026-10-29", "time": "19:00", "place": "Chapel",
             **body})
     before = len(c.db.t["module_entries"])
@@ -879,10 +879,10 @@ def test_a_typed_date_becomes_an_event(church, monkeypatch):
 def test_whoever_schedules_the_teams_is_told_of_an_ask_once(church):
     c = church
     got = asked(c, needs={c.greeter: 2, c.usher: 1})
-    assert [t["uid"] for t in c.told] == ["u-laquesha"]
+    assert [t["uid"] for t in c.told] == ["u-laurette"]
     t = c.told[0]
-    assert t["title"] == "Shapretta asked for volunteers"
-    assert t["text"].startswith("Shapretta asked for volunteers for the Youth Lock-in, Friday, Oct 30, 6:00 PM: "
+    assert t["title"] == "Shoshanna asked for volunteers"
+    assert t["text"].startswith("Shoshanna asked for volunteers for the Youth Lock-in, Friday, Oct 30, 6:00 PM: "
                                 "2 on Greeter and 1 on Usher.")
     assert "Open Who serves when to answer." in t["body"] and "—" not in str(t)
     assert rows(c)[0]["told_at"] == NOW.isoformat()
@@ -895,8 +895,8 @@ def test_whoever_schedules_the_teams_is_told_of_an_ask_once(church):
     later = NOW + timedelta(minutes=10)
     assert evv.sweep_tick(later)["told"] == 0 and len(c.told) == 1
     # Taken back by the one who asked: they hear that too, straight after.
-    c.as_("shapretta").delete(f"/church/event-volunteers/{E_LOCK}/request?business_id={BIZ}")
-    assert [(x["uid"], x["title"]) for x in c.told[1:]] == [("u-laquesha", "Shapretta took back the ask for the Youth Lock-in")]
+    c.as_("shoshanna").delete(f"/church/event-volunteers/{E_LOCK}/request?business_id={BIZ}")
+    assert [(x["uid"], x["title"]) for x in c.told[1:]] == [("u-laurette", "Shoshanna took back the ask for the Youth Lock-in")]
     assert got["request"]["id"]
 
 
@@ -921,8 +921,8 @@ def test_the_organizer_hears_the_answer_once(church):
     rid = asked(c, needs={c.greeter: 2, c.usher: 4})["request"]["id"]
     c.told.clear()
     answer(c, rid, needs={c.greeter: 2, c.usher: 3})
-    assert [t["uid"] for t in c.told] == ["u-shapretta"]
-    assert c.told[0]["body"] == "Laquesha put the Youth Lock-in on the schedule, with 3 on Usher instead of 4. " \
+    assert [t["uid"] for t in c.told] == ["u-shoshanna"]
+    assert c.told[0]["body"] == "Laurette put the Youth Lock-in on the schedule, with 3 on Usher instead of 4. " \
                                 "Asks go out to the teams."
     assert rows(c)[0]["answer_told_at"] == NOW.isoformat()
     assert evv.sweep_tick(NOW + timedelta(minutes=10))["answers"] == 0 and len(c.told) == 1
@@ -936,8 +936,8 @@ def test_the_organizer_hears_the_answer_once(church):
     c.sends["ok"] = True
     assert evv.sweep_tick(NOW + timedelta(minutes=10))["answers"] == 1
     last = c.told[-1]
-    assert last["uid"] == "u-shapretta" and last["text"].startswith(
-        "Laquesha can't staff the Outreach night with the teams: “Every greeter is at the retreat.”")
+    assert last["uid"] == "u-shoshanna" and last["text"].startswith(
+        "Laurette can't staff the Outreach night with the teams: “Every greeter is at the retreat.”")
     # The sweep, which can't know what changed, says the numbers it went on with.
     clear(c)
     rid = asked(c)["request"]["id"]
@@ -945,25 +945,25 @@ def test_the_organizer_hears_the_answer_once(church):
     answer(c, rid)
     c.sends["ok"] = True
     evv.sweep_tick(NOW + timedelta(minutes=10))
-    assert c.told[-1]["body"] == "Laquesha put the Youth Lock-in on the schedule with 2 on Greeter. Asks go out to the teams."
+    assert c.told[-1]["body"] == "Laurette put the Youth Lock-in on the schedule with 2 on Greeter. Asks go out to the teams."
 
 
 def test_straight_on_tells_the_holders_but_never_the_one_who_did_it(church):
     c = church
-    asked(c, "laquesha")
-    assert c.told == [], "Laquesha holds the duty and did it herself"
+    asked(c, "laurette")
+    assert c.told == [], "Laurette holds the duty and did it herself"
     assert rows(c)[0]["told_at"] is not None and rows(c)[0]["answer_told_at"] is not None
     clear(c)
     asked(c, "owner", needs={c.usher: 1})
-    assert [t["uid"] for t in c.told] == ["u-laquesha"]
+    assert [t["uid"] for t in c.told] == ["u-laurette"]
     assert c.told[0]["title"] == "Pastor Kevin put the Youth Lock-in on Who serves when"
     assert c.told[0]["body"] == "Friday, Oct 30: 1 on Usher."
     # Nobody holds the duty: the owner hears of an ask (and not of their own).
     clear(c)
     DUTIES_ = dict(DUTIES)
     try:
-        DUTIES["u-laquesha"] = {"events"}
-        asked(c, "shapretta")
+        DUTIES["u-laurette"] = {"events"}
+        asked(c, "shoshanna")
         assert [t["uid"] for t in c.told] == ["u-owner"]
         clear(c)
         asked(c, "owner")
@@ -1005,21 +1005,21 @@ def test_every_refusal_says_what_to_do_next(church):
 
 def test_taking_the_date_off_closes_its_ask(church, monkeypatch):
     c = church
-    sid = asked(c, "laquesha")["date"]["id"]
+    sid = asked(c, "laurette")["date"]["id"]
     # The ask's row can't be closed: the date stays, and it is said plainly.
     real = c.db.patch
     monkeypatch.setattr(sb_clients, "sb_patch_as_service",
                         lambda path, body, **k: None if path.startswith("/event_volunteer_requests") else real(path, body))
-    r = c.as_("laquesha").delete(f"/planning/dates/{sid}?business_id={BIZ}")
+    r = c.as_("laurette").delete(f"/planning/dates/{sid}?business_id={BIZ}")
     assert r.status_code == 503 and len(event_dates(c, E_LOCK)) == 1 and rows(c)[0]["status"] == "on"
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", real)
-    r = c.as_("laquesha").delete(f"/planning/dates/{sid}?business_id={BIZ}")
+    r = c.as_("laurette").delete(f"/planning/dates/{sid}?business_id={BIZ}")
     assert r.status_code == 200 and event_dates(c, E_LOCK) == []
     assert rows(c)[0]["status"] == "cancelled", "never on with no date"
-    pic = c.as_("shapretta").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").json()
+    pic = c.as_("shoshanna").get(f"/church/event-volunteers/{E_LOCK}?business_id={BIZ}").json()
     assert pic["request"]["status"] == "cancelled" and pic["date"] is None
     # The event may ask again, and nobody was told of the take-off.
-    assert c.told == [] and asked(c, "laquesha")["request"]["status"] == "on"
+    assert c.told == [] and asked(c, "laurette")["request"]["status"] == "on"
 
 
 def _thirty_dates(c):
@@ -1077,7 +1077,7 @@ def test_a_date_made_is_never_a_503(church, monkeypatch):
     assert r.status_code == 200, r.text
     sid = r.json()["date"]["id"]
     assert r.json()["request"]["service_id"] == sid and len(event_dates(c, E_LOCK)) == 1
-    assert [t["uid"] for t in c.told] == ["u-laquesha"], "it is on: Laquesha hears so"
+    assert [t["uid"] for t in c.told] == ["u-laurette"], "it is on: Laurette hears so"
     assert rows(c)[0]["service_id"] is None
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", real)
     assert evv.sweep_tick(NOW + timedelta(minutes=5))["mended"] == 1 and rows(c)[0]["service_id"] == sid
@@ -1088,7 +1088,7 @@ def test_a_date_made_is_never_a_503(church, monkeypatch):
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", no_link)
     r = answer(c, rid)
     assert r.status_code == 200 and r.json()["date"]["id"] == event_dates(c, E_OUT)[0]["id"]
-    assert [t["uid"] for t in c.told] == ["u-shapretta"]
+    assert [t["uid"] for t in c.told] == ["u-shoshanna"]
 
 
 def test_a_lost_answer_from_the_database_is_mended(church, monkeypatch):
@@ -1125,7 +1125,7 @@ def test_an_unplanned_sunday_keeps_the_usual_service_times(church):
     c = church
 
     def add(day, at, title="Fellowship lunch"):
-        return c.as_("laquesha").post("/planning/dates", json={"business_id": BIZ, "title": title, "day": day,
+        return c.as_("laurette").post("/planning/dates", json={"business_id": BIZ, "title": title, "day": day,
                                                                 "time": at})
     # Nov 15 isn't planned; the church's Sundays are at 10:30.
     assert not [s for s in c.db.t["worship_services"] if s["starts_at"].startswith("2026-11-15")]
@@ -1138,9 +1138,9 @@ def test_an_unplanned_sunday_keeps_the_usual_service_times(church):
     c.db.t["module_entries"].append({"id": unplanned, "business_id": BIZ, "module_id": MOD, "status": "active",
                                      "created_at": NOW.isoformat(),
                                      "data": {"title": "Baptism class", "date": "2026-11-15T11:00"}})
-    got = [e["title"] for e in c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").json()["events"]]
+    got = [e["title"] for e in c.as_("laurette").get(f"/planning/events?business_id={BIZ}").json()["events"]]
     assert "Baptism class" not in got and "Fellowship dinner" in got
-    for who in ("shapretta", "laquesha"):
+    for who in ("shoshanna", "laurette"):
         r = ask(c, who, entry=unplanned)
         assert r.status_code == 400 and r.json()["detail"] == sp.SUNDAY_CLASH, who
     # The usual times are the church's own: a 9 AM church refuses 9:30, not 11:30.
@@ -1180,7 +1180,7 @@ def test_the_answer_sees_the_sunday_rule_and_says_its_own_words(church):
 
 def test_an_ask_that_lands_while_the_numbers_change(church, monkeypatch):
     c = church
-    sid = asked(c, "laquesha", needs={c.greeter: 1, c.usher: 2})["date"]["id"]
+    sid = asked(c, "laurette", needs={c.greeter: 1, c.usher: 2})["date"]["id"]
     real = c.db.patch
 
     def racing(path, body, **k):
@@ -1191,7 +1191,7 @@ def test_an_ask_that_lands_while_the_numbers_change(church, monkeypatch):
                                                 "status": "asked", "notified_at": None, "note": "", "swap_to": None})
         return real(path, body)
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", racing)
-    r = c.as_("laquesha").put(f"/planning/dates/{sid}/needs",
+    r = c.as_("laurette").put(f"/planning/dates/{sid}/needs",
                               json={"business_id": BIZ, "needs": {c.greeter: 1, c.usher: 1}})
     assert r.status_code == 409 and r.json()["detail"] == "Someone was asked for Usher 2. Take that ask back first."
     assert event_dates(c, E_LOCK)[0]["needs"] == {c.greeter: 1, c.usher: 2}, "the numbers go back"

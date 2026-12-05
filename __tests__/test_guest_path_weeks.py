@@ -726,7 +726,7 @@ def room(db, monkeypatch):
     monkeypatch.setattr(nh, "_may_edit", lambda biz, user: True)
     import care_handoff
     import church_duties
-    monkeypatch.setattr(care_handoff, "_called", lambda ch, uid: "Tiara")
+    monkeypatch.setattr(care_handoff, "_called", lambda ch, uid: "Tilda")
     monkeypatch.setattr(church_duties, "manager_holders", lambda biz, duty: ["u-care"])
     calls = install(monkeypatch, lambda bid: db.biz)
     app = FastAPI()
@@ -744,7 +744,7 @@ def test_the_room_round_trip_and_an_old_clients_put(db, room):
     assert path["signer"] == "Pastor James" and path["signer_from"] == "role"
     assert [e["entry_id"] for e in path["events"]] == [LUNCH] and path["event"]["title"] == "Newcomers Lunch"
     assert path["limits"] == {"week": 4, "after_week_one": 1}
-    assert path["heads_up_to"] == {"greeters": ["Tiara"], "greeters_from": "first_guests", "kids": []}
+    assert path["heads_up_to"] == {"greeters": ["Tilda"], "greeters_from": "first_guests", "kids": []}
     full = _body(back={"on": False, "text": "So good, {first name}!"},
                  next_step={"on": True, "event_id": LUNCH, "text": "{first name}: {event}, {when}."},
                  signature={"on": True, "name": "Pastor J"}, heads_up={"greeters": True, "kids": False})

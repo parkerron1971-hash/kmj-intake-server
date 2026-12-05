@@ -10,15 +10,15 @@ import church_tells_rooms as ctr
 NOW = datetime(2026, 11, 22, 18, 0, tzinfo=timezone.utc)
 BIZ = "biz 1&x"          # a value that must be quoted wherever it goes
 CHURCH = {"id": BIZ, "name": "Grace Church", "owner_id": "owner", "settings": {"practitioner_name": "Pastor Kevin"}}
-SEATS = [{"user_id": "naiya", "contact_id": "c-naiya", "name": "", "invited_email": "naiya@x.org"},
-         {"user_id": "jess", "contact_id": None, "name": "Jess Long", "invited_email": "jess@x.org"}]
-CONTACTS = [{"id": "c-naiya", "name": "Naiya Brooks"}]
+SEATS = [{"user_id": "nayla", "contact_id": "c-nayla", "name": "", "invited_email": "nayla@x.org"},
+         {"user_id": "jena", "contact_id": None, "name": "Jena Long", "invited_email": "jena@x.org"}]
+CONTACTS = [{"id": "c-nayla", "name": "Nayla Brooks"}]
 SPACES = [{"id": "hall", "name": "Fellowship Hall"}, {"id": "chapel", "name": "Chapel"}]
 
 
 def _b(id_, **kw):
     row = {"id": id_, "space_id": "hall", "start_at": "2026-12-05T23:00:00+00:00", "end_at": "2026-12-06T02:00:00+00:00",
-           "booked_by": "naiya", "status": "requested", "series_id": None, "decided_by": None, "decided_at": None,
+           "booked_by": "nayla", "status": "requested", "series_id": None, "decided_by": None, "decided_at": None,
            "created_at": "2026-11-22T15:00:00+00:00", "notes": "PRIVATE NOTE"}
     row.update(kw)
     return row
@@ -61,8 +61,8 @@ def test_room_asked_tells_rooms_and_never_the_asker(db):
     items = ctr.room_asked(dict(CHURCH), NOW)
     assert len(items) == 1
     it = items[0]
-    assert it.key == "room-ask:b1" and it.duty == "rooms" and it.actor == "naiya" and not it.to
-    assert it.line.startswith("Naiya asked for Fellowship Hall, Sat Dec 5, 5:00 PM–8:00 PM")
+    assert it.key == "room-ask:b1" and it.duty == "rooms" and it.actor == "nayla" and not it.to
+    assert it.line.startswith("Nayla asked for Fellowship Hall, Sat Dec 5, 5:00 PM–8:00 PM")
     assert "PRIVATE" not in it.line + it.title
     (p,) = _paths(db, "church_space_bookings")
     _quoted(p)
@@ -85,11 +85,11 @@ def test_room_asked_leaves_member_app_asks_to_member_asks(db):
 def test_room_asked_a_weekly_repeat_is_one_tell(db):
     db["church_space_bookings"] = [_b("b2", series_id="s1", start_at="2026-12-12T23:00:00+00:00",
                                       end_at="2026-12-13T02:00:00+00:00"),
-                                   _b("b1", series_id="s1"), _b("b3", space_id="chapel", booked_by="jess")]
+                                   _b("b1", series_id="s1"), _b("b3", space_id="chapel", booked_by="jena")]
     items = sorted(ctr.room_asked(dict(CHURCH), NOW), key=lambda i: i.key)
     assert [i.key for i in items] == ["room-ask:b3", "room-ask:s1"]
-    assert items[1].line.startswith("Naiya asked for Fellowship Hall, Sat Dec 5, 5:00 PM–8:00 PM, and 1 more week.")
-    assert items[0].line.startswith("Jess asked for Chapel") and items[0].actor == "jess"
+    assert items[1].line.startswith("Nayla asked for Fellowship Hall, Sat Dec 5, 5:00 PM–8:00 PM, and 1 more week.")
+    assert items[0].line.startswith("Jena asked for Chapel") and items[0].actor == "jena"
 
 
 def test_room_asked_owner_by_the_churchs_name(db):
@@ -113,12 +113,12 @@ def test_room_asked_a_failed_read_is_nothing(db):
 # ─── room_answered ────────────────────────────────────────────────────
 
 def test_room_answered_tells_the_login_who_asked(db):
-    db["church_space_bookings"] = [_b("b1", status="booked", decided_by="jess", decided_at="2026-11-22T16:00:00+00:00"),
+    db["church_space_bookings"] = [_b("b1", status="booked", decided_by="jena", decided_at="2026-11-22T16:00:00+00:00"),
                                    _b("b2", space_id="chapel", status="declined", decided_by="owner",
                                       decided_at="2026-11-22T16:00:00+00:00")]
     items = {i.key: i for i in ctr.room_answered(dict(CHURCH), NOW)}
     yes, no = items["room-answer:b1"], items["room-answer:b2"]
-    assert yes.title == "Your room request was booked" and yes.to == ["naiya"] and yes.duty is None
+    assert yes.title == "Your room request was booked" and yes.to == ["nayla"] and yes.duty is None
     assert yes.line == "Fellowship Hall, Sat Dec 5, 5:00 PM–8:00 PM."
     assert no.title == "Your room request wasn't approved" and no.line.startswith("Chapel, Sat Dec 5")
     assert all("PRIVATE" not in i.line for i in items.values())
@@ -130,17 +130,17 @@ def test_room_answered_tells_the_login_who_asked(db):
 
 def test_room_answered_skips_own_bookings_members_and_gone_logins(db):
     db["church_space_bookings"] = [
-        _b("own", status="booked", decided_by="naiya", decided_at="2026-11-22T16:00:00+00:00"),   # booked it straight away
-        _b("member", booked_by=None, status="booked", decided_by="jess", decided_at="2026-11-22T16:00:00+00:00"),
-        _b("gone", booked_by="left-church", status="booked", decided_by="jess", decided_at="2026-11-22T16:00:00+00:00"),
+        _b("own", status="booked", decided_by="nayla", decided_at="2026-11-22T16:00:00+00:00"),   # booked it straight away
+        _b("member", booked_by=None, status="booked", decided_by="jena", decided_at="2026-11-22T16:00:00+00:00"),
+        _b("gone", booked_by="left-church", status="booked", decided_by="jena", decided_at="2026-11-22T16:00:00+00:00"),
         _b("waiting", status="booked", decided_by=None)]
     assert ctr.room_answered(dict(CHURCH), NOW) == []
 
 
 def test_room_answered_one_decision_on_a_repeat_is_one_tell(db):
     at = "2026-11-22T16:00:00+00:00"
-    db["church_space_bookings"] = [_b("b1", series_id="s1", status="booked", decided_by="jess", decided_at=at),
-                                   _b("b2", series_id="s1", status="booked", decided_by="jess", decided_at=at,
+    db["church_space_bookings"] = [_b("b1", series_id="s1", status="booked", decided_by="jena", decided_at=at),
+                                   _b("b2", series_id="s1", status="booked", decided_by="jena", decided_at=at,
                                       start_at="2026-12-12T23:00:00+00:00", end_at="2026-12-13T02:00:00+00:00")]
     (it,) = ctr.room_answered(dict(CHURCH), NOW)
     assert it.key == f"room-answer:s1:booked:{at}"
@@ -148,7 +148,7 @@ def test_room_answered_one_decision_on_a_repeat_is_one_tell(db):
 
 
 def test_room_answered_waits_when_logins_cant_be_read(db):
-    db["church_space_bookings"] = [_b("b1", status="booked", decided_by="jess", decided_at="2026-11-22T16:00:00+00:00")]
+    db["church_space_bookings"] = [_b("b1", status="booked", decided_by="jena", decided_at="2026-11-22T16:00:00+00:00")]
     db["business_users"] = None
     assert ctr.room_answered(dict(CHURCH), NOW) == []
 

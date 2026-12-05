@@ -152,16 +152,16 @@ def test_a_new_title_or_place_follows_and_nobody_is_told(ev):
 
 def test_a_waiting_ask_keeps_its_copies_of_the_event(ev):
     c = ev
-    r = ask(c, "shapretta", E_OUT, {c.greeter: 1})
+    r = ask(c, "shoshanna", E_OUT, {c.greeter: 1})
     assert r.status_code == 200 and r.json()["request"]["status"] == "waiting"
     entry(c, E_OUT)["data"].update(title="Outreach night in the park", location="Kiwanis park",
                                    date="2026-10-23T18:30")
-    got = changed(c, "shapretta", E_OUT).json()
+    got = changed(c, "shoshanna", E_OUT).json()
     assert got == {"date": None, "told": 0, "requests": 1}
     req = rows(c)[0]
     assert (req["title"], req["place"], req["starts_at"], req["status"]) == (
         "Outreach night in the park", "Kiwanis park", "2026-10-23T23:30:00+00:00", "waiting")
-    assert changed(c, "shapretta", E_OUT).json()["requests"] == 0, "nothing new: nothing written"
+    assert changed(c, "shoshanna", E_OUT).json()["requests"] == 0, "nothing new: nothing written"
 
 
 # ─── the date doesn't follow ─────────────────────────────────────────
@@ -190,13 +190,13 @@ def test_a_move_the_date_cant_follow_leaves_it_flagged(ev, to, why, words):
 
 def test_a_waiting_ask_is_cancelled_when_its_event_moves_into_the_past(ev):
     c = ev
-    ask(c, "shapretta", E_OUT, {c.greeter: 1})
+    ask(c, "shoshanna", E_OUT, {c.greeter: 1})
     entry(c, E_OUT)["data"]["date"] = "2027-06-05T18:00"
-    changed(c, "shapretta", E_OUT)
+    changed(c, "shoshanna", E_OUT)
     assert rows(c)[0]["status"] == "waiting" and rows(c)[0]["starts_at"] == "2027-06-05T23:00:00+00:00", \
         "more than 180 days out: it waits, with the new time"
     entry(c, E_OUT)["data"]["date"] = "2026-10-20T19:00"
-    assert changed(c, "shapretta", E_OUT).json()["requests"] == 1
+    assert changed(c, "shoshanna", E_OUT).json()["requests"] == 1
     assert rows(c)[0]["status"] == "cancelled"
 
 
@@ -231,7 +231,7 @@ def test_an_event_that_went_away_takes_its_asks_back_and_its_date_off(ev, monkey
 def test_a_deleted_event_closes_its_ask_and_takes_its_date_off_in_the_sweep(ev):
     c = ev
     sid = on_with_people(c)
-    w = ask(c, "shapretta", E_OUT, {c.greeter: 1}).json()["request"]
+    w = ask(c, "shoshanna", E_OUT, {c.greeter: 1}).json()["request"]
     # Deleted: both links go null (on delete set null).
     c.db.t["module_entries"] = [e for e in c.db.t["module_entries"] if e["id"] not in (E_LOCK, E_OUT)]
     for r in rows(c):
@@ -329,7 +329,7 @@ def test_the_gate_and_the_switch(ev, monkeypatch):
     assert "moved" not in evv.sweep_tick(NOW + timedelta(minutes=30)) and seen == [], "not one read with it off"
     assert svc(c, sid)["starts_at"] == FIRST
     monkeypatch.setenv("EVENT_VOLUNTEERS", "on")
-    assert changed(c, "shapretta").json()["date"] == "moved", "any office login that may ask"
+    assert changed(c, "shoshanna").json()["date"] == "moved", "any office login that may ask"
 
 
 def test_a_volunteer_with_no_phone_hears_by_email_unless_they_stopped_them(ev, monkeypatch):

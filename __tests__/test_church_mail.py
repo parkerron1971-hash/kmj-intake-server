@@ -53,10 +53,10 @@ from test_church_follow_up import FakeDB as _Base, _cmp  # noqa: E402
 BIZ = "009e9a2c-3e81-4bfc-a92a-205a8806aa99"
 OTHER = "11111111-1111-4111-8111-111111111111"
 OWNER = "22222222-2222-4222-8222-222222222222"
-JESSICA, TIA, MANAGER = (f"44444444-4444-4444-8444-00000000000{i}" for i in range(1, 4))
-KEVIN_C, MINNIE_C, ANDRE_C, JESS_C, STRANGER_C, NOBODY_C = (f"00000000-0000-4000-8000-00000000000{i}"
+JENESSA, TIA, MANAGER = (f"44444444-4444-4444-8444-00000000000{i}" for i in range(1, 4))
+KEVIN_C, MIRELA_C, ANDRE_C, JENA_C, STRANGER_C, NOBODY_C = (f"00000000-0000-4000-8000-00000000000{i}"
                                                             for i in range(1, 7))
-EMAILS = {OWNER: "pastor@example.com", JESSICA: "jess@example.com", TIA: "tia@example.com",
+EMAILS = {OWNER: "pastor@example.com", JENESSA: "jena@example.com", TIA: "tia@example.com",
           MANAGER: "manny@example.com"}
 DOMAIN = "lovecityc.com"
 
@@ -134,19 +134,19 @@ def db(monkeypatch):
         businesses=[{"id": BIZ, "name": "Love City Church", "type": "ministry", "owner_id": OWNER, "settings": SETTINGS},
                     {"id": OTHER, "name": "Grace Chapel", "type": "ministry", "owner_id": str(uuid.uuid4()),
                      "settings": {}}],
-        business_users=[_seat(JESSICA, "Jessica McCloud", contact=JESS_C), _seat(TIA, "Tia Brown"),
+        business_users=[_seat(JENESSA, "Jenessa McCloud", contact=JENA_C), _seat(TIA, "Tia Brown"),
                         _seat(MANAGER, "Manny Cole")],
         contacts=[{"id": KEVIN_C, "business_id": BIZ, "name": "Kevin McCloud", "email": "kevin.c@example.com", "phone": ""},
-                  {"id": MINNIE_C, "business_id": BIZ, "name": "Minnie Hart", "email": "minnie@example.com", "phone": ""},
+                  {"id": MIRELA_C, "business_id": BIZ, "name": "Mirela Hart", "email": "mirela@example.com", "phone": ""},
                   {"id": ANDRE_C, "business_id": BIZ, "name": "Andre Wallace", "email": "andre@example.com", "phone": ""},
-                  {"id": JESS_C, "business_id": BIZ, "name": "Jessica McCloud", "email": "jess@example.com", "phone": ""},
+                  {"id": JENA_C, "business_id": BIZ, "name": "Jenessa McCloud", "email": "jena@example.com", "phone": ""},
                   {"id": NOBODY_C, "business_id": BIZ, "name": "Nora Quiet", "email": "nora@example.com", "phone": ""},
                   {"id": STRANGER_C, "business_id": OTHER, "name": "Sam Sender", "email": "sam@sender.example", "phone": ""}],
         church_role_defs=[_def("d-senior", "pastor", "Senior Pastor", "senior"),
                           _def("d-prayer", "intercessor_leader", "Intercessor Leader", "prayer", "d-senior",
                                ["prayer_shared"]),
                           _def("d-youth", "youth_leader", "Youth Leader", "ministry", "d-senior")],
-        church_leader_roles=[_holder(KEVIN_C, "pastor"), _holder(MINNIE_C, "intercessor_leader"),
+        church_leader_roles=[_holder(KEVIN_C, "pastor"), _holder(MIRELA_C, "intercessor_leader"),
                              _holder(ANDRE_C, "youth_leader")],
         church_mailboxes=[], church_mail=[], ministry_care_requests=[], audit_log=[],
     )
@@ -167,7 +167,7 @@ def db(monkeypatch):
     monkeypatch.setattr(church_duties, "standing",
                         lambda biz, uid: {"duties": {"church_email"} if uid in fake.duty else set()})
     monkeypatch.setattr(church_duties, "refusal",
-                        lambda biz, duty: "“Church email addresses” is Naiya's job here. The owner or an admin can "
+                        lambda biz, duty: "“Church email addresses” is Nayla's job here. The owner or an admin can "
                                           "give it to you in Logins & areas.")
     church_mail._DOMAIN_CACHE.clear()
     church_mail._LIVE_CACHE.clear()
@@ -230,8 +230,8 @@ def test_church_mail_never_reaches_another_church_or_mission_control(db, resend,
     """Sam is Grace Chapel's contact. Today his mail to any non-platform
     domain matched Grace Chapel by sender, or fell into Mission Control."""
     import json
-    db.t["church_mailboxes"].append(_box("jessica", "person", user_id=JESSICA))
-    payload = resend.add("m1", to=["jessica@lovecityc.com"])
+    db.t["church_mailboxes"].append(_box("jenessa", "person", user_id=JENESSA))
+    payload = resend.add("m1", to=["jenessa@lovecityc.com"])
     monkeypatch.setattr(email_sender, "_verify_resend_signature", lambda raw, headers: True)
 
     async def _nope(*a, **k):
@@ -240,14 +240,14 @@ def test_church_mail_never_reaches_another_church_or_mission_control(db, resend,
     monkeypatch.setattr(email_sender, "_sb_post", _nope)
     out = asyncio.run(email_sender.inbound_email(_Req(json.dumps(payload).encode())))
     assert out["status"] == "church_mail"
-    assert [s["to"] for s in resend.sent] == [["Jessica McCloud <jess@example.com>"]]
+    assert [s["to"] for s in resend.sent] == [["Jenessa McCloud <jena@example.com>"]]
     row = _rows(db, "church_mail")[0]
-    assert row["business_id"] == BIZ and row["outcome"] == "copied" and row["to_address"] == "jessica@lovecityc.com"
+    assert row["business_id"] == BIZ and row["outcome"] == "copied" and row["to_address"] == "jenessa@lovecityc.com"
 
 
 def test_a_read_that_fails_is_a_503_so_resend_tries_again(db, resend, monkeypatch):
     import json
-    payload = resend.add("m1", to=["jessica@lovecityc.com"])
+    payload = resend.add("m1", to=["jenessa@lovecityc.com"])
     monkeypatch.setattr(email_sender, "_verify_resend_signature", lambda raw, headers: True)
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: None)
     out = asyncio.run(email_sender.inbound_email(_Req(json.dumps(payload).encode())))
@@ -277,12 +277,12 @@ def test_a_bcc_or_forwarded_box_is_found_by_the_envelope(db, resend):
 # ─── Who a box reaches, right now ─────────────────────────────────────
 
 def test_a_login_taken_off_the_team_sends_its_mail_to_the_office_box(db, resend):
-    db.t["church_mailboxes"] += [_box("jessica", "person", user_id=JESSICA),
+    db.t["church_mailboxes"] += [_box("jenessa", "person", user_id=JENESSA),
                                  _box("office", "office", share_with=[TIA], catch_all=True)]
-    _inbound(resend.add("m1", to=["jessica@lovecityc.com"]))
-    next(s for s in db.t["business_users"] if s["user_id"] == JESSICA)["status"] = "revoked"
-    _inbound(resend.add("m2", to=["jessica@lovecityc.com"]))
-    assert [s["to"][0] for s in resend.sent] == ["Jessica McCloud <jess@example.com>", "Tia Brown <tia@example.com>"]
+    _inbound(resend.add("m1", to=["jenessa@lovecityc.com"]))
+    next(s for s in db.t["business_users"] if s["user_id"] == JENESSA)["status"] = "revoked"
+    _inbound(resend.add("m2", to=["jenessa@lovecityc.com"]))
+    assert [s["to"][0] for s in resend.sent] == ["Jenessa McCloud <jena@example.com>", "Tia Brown <tia@example.com>"]
     assert "isn't on the team now" in _rows(db, "church_mail")[1]["why"]
 
 
@@ -318,7 +318,7 @@ def test_prayer_mail_joins_the_prayer_list_and_is_never_copied(db, resend):
     assert not resend.sent
     req = _rows(db, "ministry_care_requests")[0]
     assert req["prayer_team"] is True and req["needs_pastor"] is False
-    assert req["leader_contact_id"] == MINNIE_C, "handed to the Intercessor Leader like any shared request"
+    assert req["leader_contact_id"] == MIRELA_C, "handed to the Intercessor Leader like any shared request"
     assert req["submission"]["source"] == "Email" and "surgery" in req["submission"]["prayer_request"]
     assert _rows(db, "church_mail")[0]["outcome"] == "prayer"
 
@@ -404,9 +404,9 @@ def chief(db, resend, monkeypatch):
 
 def test_a_manager_without_the_church_email_duty_is_told_whose_job_it_is(chief, db):
     out = chief.run(chief_church_mail.handle_give_church_email, {"address": "tia", "to": f"login:{TIA}"}, as_uid=MANAGER)
-    assert out["failed"] and "is Naiya's job here" in out["result"] and not db.t["church_mailboxes"]
+    assert out["failed"] and "is Nayla's job here" in out["result"] and not db.t["church_mailboxes"]
     out = chief.run(chief_church_mail.handle_take_back_church_email, {"address": "tia"}, as_uid=MANAGER)
-    assert out["failed"] and "is Naiya's job here" in out["result"]
+    assert out["failed"] and "is Nayla's job here" in out["result"]
 
 
 def test_an_admin_gives_out_addresses(chief, db):
@@ -416,7 +416,7 @@ def test_an_admin_gives_out_addresses(chief, db):
 
 
 def test_the_churchs_main_admin_gives_them_out_with_the_duty(chief, db):
-    """Kevin, 2026-11-13: "Naiya would the one who gives out the emails to others" — a Manager in the
+    """Kevin, 2026-11-13: "Nayla would the one who gives out the emails to others" — a Manager in the
     Office & Leadership lane holds the church email duty, so she gives out and takes back addresses."""
     db.duty.add(MANAGER)
     out = chief.run(chief_church_mail.handle_give_church_email, {"address": "tia", "to": "Tia"}, as_uid=MANAGER)
@@ -473,23 +473,23 @@ def test_two_people_with_one_first_name_are_never_guessed(chief, db):
 def test_pointing_an_address_somewhere_new_says_where_it_went(chief, db):
     chief.run(chief_church_mail.handle_give_church_email, {"address": "info", "to": "Tia"})
     out = chief.run(chief_church_mail.handle_give_church_email,
-                    {"address": "info", "to": "office", "share_with": [TIA, JESSICA], "catch_all": True})
-    assert "now goes to the office: Tia Brown, Jessica McCloud (it went to Tia Brown's own box)" in out["result"]
+                    {"address": "info", "to": "office", "share_with": [TIA, JENESSA], "catch_all": True})
+    assert "now goes to the office: Tia Brown, Jenessa McCloud (it went to Tia Brown's own box)" in out["result"]
     assert db.t["church_mailboxes"][0]["catch_all"] is True
 
 
 def test_taking_back_an_address_keeps_its_mail(chief, db, resend):
-    chief.run(chief_church_mail.handle_give_church_email, {"address": "jessica", "to": "Jessica"})
+    chief.run(chief_church_mail.handle_give_church_email, {"address": "jenessa", "to": "Jenessa"})
     chief.run(chief_church_mail.handle_give_church_email,
               {"address": "office", "to": "office", "share_with": [TIA], "catch_all": True})
     church_mail._LIVE_CACHE.clear()
     chief.live["on"] = True
-    _inbound(resend.add("m1", to=["jessica@lovecityc.com"]))
-    out = chief.run(chief_church_mail.handle_take_back_church_email, {"address": "jessica@lovecityc.com"})
-    assert "jessica@lovecityc.com is off. Mail sent to it now goes to the office: Tia Brown" in out["result"]
+    _inbound(resend.add("m1", to=["jenessa@lovecityc.com"]))
+    out = chief.run(chief_church_mail.handle_take_back_church_email, {"address": "jenessa@lovecityc.com"})
+    assert "jenessa@lovecityc.com is off. Mail sent to it now goes to the office: Tia Brown" in out["result"]
     assert len(_rows(db, "church_mail")) == 1, "the history stays"
     church_mail._DOMAIN_CACHE.clear()
-    _inbound(resend.add("m2", to=["jessica@lovecityc.com"]))
+    _inbound(resend.add("m2", to=["jenessa@lovecityc.com"]))
     assert resend.sent[-1]["to"] == ["Tia Brown <tia@example.com>"]
 
 
@@ -498,10 +498,10 @@ def test_the_directory_suggests_for_the_pastor_and_lists_for_everyone(chief, db)
     out = chief.run(chief_church_mail.handle_church_email, {})
     text = out["result"]
     assert "tia@lovecityc.com (own box): Tia Brown's own box" in text
-    assert f"jessica@lovecityc.com · to=login:{JESSICA}" in text
-    assert f"minnie@lovecityc.com · to=person:{MINNIE_C}" in text, "a leader without a login"
+    assert f"jenessa@lovecityc.com · to=login:{JENESSA}" in text
+    assert f"mirela@lovecityc.com · to=person:{MIRELA_C}" in text, "a leader without a login"
     assert "prayer@lovecityc.com · to=prayer" in text and "office@lovecityc.com · to=office · catch_all:true" in text
-    assert not any(s["to"] == f"person:{JESS_C}" for s in out["suggest"]), "a login's own record isn't a second person"
+    assert not any(s["to"] == f"person:{JENA_C}" for s in out["suggest"]), "a login's own record isn't a second person"
     mine = chief.run(chief_church_mail.handle_church_email, {}, as_uid=TIA)
     assert "tia@lovecityc.com" in mine["result"] and mine["suggest"] == [] and "to=" not in mine["result"]
 
@@ -652,7 +652,7 @@ def test_a_login_with_its_own_address_sends_from_it(db):
     db.t["church_mailboxes"].append(_box("tia", "person", user_id=TIA))
     biz = db.t["businesses"][0]
     assert church_mail.sender_box(biz, TIA) == {"address": "tia@lovecityc.com", "name": "Tia Brown"}
-    assert church_mail.sender_box(biz, JESSICA) is None, "no address of her own: the church's, as before"
+    assert church_mail.sender_box(biz, JENESSA) is None, "no address of her own: the church's, as before"
     next(s for s in db.t["business_users"] if s["user_id"] == TIA)["status"] = "revoked"
     assert church_mail.sender_box(biz, TIA) is None, "off the team: never as the church again"
 
@@ -718,9 +718,9 @@ def test_a_login_that_joins_gets_its_own_address_once(db):
     box = _rows(db, "church_mailboxes")[-1]
     assert box["kind"] == "person" and box["user_id"] == TIA and box["created_by"] == OWNER
     assert church_mail.give_new_login(biz, TIA, caller=OWNER) is None, "never a second box"
-    # Jessica's seat is tied to her person record, which already has a box.
-    db.t["church_mailboxes"].append(_box("jess", "person", contact_id=JESS_C))
-    assert church_mail.give_new_login(biz, JESSICA) is None
+    # Jenessa's seat is tied to her person record, which already has a box.
+    db.t["church_mailboxes"].append(_box("jena", "person", contact_id=JENA_C))
+    assert church_mail.give_new_login(biz, JENESSA) is None
 
 
 def test_accepting_an_invite_gives_the_address_and_the_note(db, monkeypatch):

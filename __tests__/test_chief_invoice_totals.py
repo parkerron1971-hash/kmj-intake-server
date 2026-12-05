@@ -30,7 +30,7 @@ KMJ = [  # KMJ's real open invoices on 2026-09-24
     {"number": "INV-2026-007", "client": "Monica Walton", "total": 150.0, "status": "sent", "due_date": "2026-07-15"},
     {"number": "INV-2026-012", "client": "Kevin McCloud", "total": 100.0, "status": "sent", "due_date": "2026-09-01"},
     {"number": "INV-2026-013", "client": "Demetrio Dockery", "total": 55.0, "status": "draft", "due_date": "2026-10-02"},
-    {"number": "INV-2026-014", "client": "Jessica McCloud", "total": 10.0, "status": "sent", "due_date": "2026-10-02"},
+    {"number": "INV-2026-014", "client": "Jenessa McCloud", "total": 10.0, "status": "sent", "due_date": "2026-10-02"},
 ]
 
 

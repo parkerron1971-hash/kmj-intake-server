@@ -88,17 +88,17 @@ def put(app, handle, **body):
 # ─── Reads ────────────────────────────────────────────────────────────
 
 def test_the_roster_is_everyone_once_in_order_for_the_office_seats(app):
-    as_(app, "jessica")
+    as_(app, "jenessa")
     r = app.get("/church/jobs", params={"business_id": LOVE_CITY})
     assert r.status_code == 200, r.text
     people = r.json()["people"]
     names = [p["name"] for p in people]
     assert names[0] == "Kevin McCloud", "the owner first, as their person"
-    assert names[1] == "Minnie Tatum", "then the office logins, the Admins first"
+    assert names[1] == "Mirela Tabor", "then the office logins, the Admins first"
     assert len(names) == len(set(names)) and r.json()["more"] == 0
-    naiya = next(p for p in people if p["name"] == "Naiya Clark")
-    assert naiya["for"] == f"person:{cid(app.db, 'naiya')}" and naiya["title"] == "Office & Leadership"
-    assert naiya["written"] is False and naiya["line"].startswith("Naiya Clark (Office & Leadership): does The front desk")
+    nayla = next(p for p in people if p["name"] == "Nayla Clark")
+    assert nayla["for"] == f"person:{cid(app.db, 'nayla')}" and nayla["title"] == "Office & Leadership"
+    assert nayla["written"] is False and nayla["line"].startswith("Nayla Clark (Office & Leadership): does The front desk")
     assert {"Marcus Taylor", "Ruth Okafor", "Tasha Williams"} <= set(names), "the leaders, by role or department"
     for who in (MEMBER, VIEWER):
         as_(app, who)
@@ -106,8 +106,8 @@ def test_the_roster_is_everyone_once_in_order_for_the_office_seats(app):
 
 
 def test_one_persons_job_and_the_draft(app):
-    as_(app, "naiya")
-    r = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "jessica")})
+    as_(app, "nayla")
+    r = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "jenessa")})
     assert r.status_code == 200, r.text
     j = r.json()
     assert j["title"] == "Executive Pastor" and [d["key"] for d in j["duties"]] == ["monthly_report", "oversee_lanes"]
@@ -115,37 +115,37 @@ def test_one_persons_job_and_the_draft(app):
     assert j["roles"][0]["title"] == "Executive Pastor" and j["roles"][0]["definition"]
     d = app.get("/church/jobs/draft", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "marcus")}).json()
     assert d["source"] == "drafted" and d["title"] == "Elders"
-    assert d["description"].startswith("Summary\nElders. Answers to Jessica McCloud.\nThe Elders pray for the church")
+    assert d["description"].startswith("Summary\nElders. Answers to Jenessa McCloud.\nThe Elders pray for the church")
     assert d["description"].endswith("On Sunday\nNo Sunday duty in the system yet.\n" + cjd.SUNDAY_TIMES)
     assert app.db.t["church_job_descriptions"] == []
 
 
 def test_whose_job_through_the_route(app):
     as_(app, "owner")
-    assert put(app, "laquesha", title="Facilities lead",
+    assert put(app, "laurette", title="Facilities lead",
                description="The building, keys, fire extinguishers and safety.").status_code == 200
     r = app.get("/church/jobs/whose", params={"business_id": LOVE_CITY, "q": "fire extinguishers before December"})
     assert r.status_code == 200, r.text
     m = r.json()["matches"][0]
-    assert m["person"]["name"] == "Laquesha Bailey-Smith" and m["can_give"] is True
+    assert m["person"]["name"] == "Laurette Baird-Weston" and m["can_give"] is True
     assert m["matched"] == [{"words": ["fire", "extinguishers"], "where": "their written job description"}]
     assert m["lines"] == ["The building, keys, fire extinguishers and safety."]
     assert "description" not in m["person"] and m["person"]["excerpt"].startswith("The building, keys")
     roster = app.get("/church/jobs", params={"business_id": LOVE_CITY}).json()["people"]
     assert all("description" not in p for p in roster), "the roster carries excerpts, never the whole"
-    one = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "laquesha")})
+    one = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "laurette")})
     assert one.json()["description"] == "The building, keys, fire extinguishers and safety."
-    assert m["over"] == ["Jessica McCloud"] and r.json()["fallback"] is None
+    assert m["over"] == ["Jenessa McCloud"] and r.json()["fallback"] is None
     assert app.get("/church/jobs/whose", params={"business_id": LOVE_CITY, "q": "the"}).status_code == 400
 
 
 def test_a_member_reads_only_their_own_and_a_viewer_nothing(app):
     as_(app, MEMBER)
     assert app.get("/church/jobs/whose", params={"business_id": LOVE_CITY, "q": "weekly text"}).status_code == 403
-    r = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")})
+    r = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")})
     assert r.status_code == 403
     assert app.get("/church/jobs/draft", params={"business_id": LOVE_CITY,
-                                                 "contact_id": cid(app.db, "naiya")}).status_code == 403
+                                                 "contact_id": cid(app.db, "nayla")}).status_code == 403
     own = app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "user_id": MEMBER})
     assert own.status_code == 200 and own.json()["name"] == "Member"
     as_(app, VIEWER)
@@ -156,41 +156,41 @@ def test_a_member_reads_only_their_own_and_a_viewer_nothing(app):
 # ─── Writes ───────────────────────────────────────────────────────────
 
 def test_a_write_answers_with_what_it_saved_and_undo_puts_it_back(app):
-    as_(app, "jessica")
-    r = put(app, "naiya", title="Office Manager", description="Runs the front desk.", source="said")
+    as_(app, "jenessa")
+    r = put(app, "nayla", title="Office Manager", description="Runs the front desk.", source="said")
     assert r.status_code == 200, r.text
     got = r.json()
     assert got["saved"]["description"] == "Runs the front desk." and got["saved"]["title"] == "Office Manager"
-    assert got["saved"]["updated_by"] == "Jessica McCloud" and got["can_undo"] is True and got["change_id"]
-    r = put(app, "naiya", description="Runs the front desk and the calendar.")
+    assert got["saved"]["updated_by"] == "Jenessa McCloud" and got["can_undo"] is True and got["change_id"]
+    r = put(app, "nayla", description="Runs the front desk and the calendar.")
     assert r.json()["saved"]["title"] == "Office Manager", "no title said keeps the written one"
     log = app.db.t["church_job_description_changes"]
     assert log[-1]["before"]["description"] == "Runs the front desk."
     assert log[-1]["after"]["description"] == "Runs the front desk and the calendar."
-    back = app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")})
+    back = app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")})
     assert back.status_code == 200 and back.json()["saved"]["description"] == "Runs the front desk."
-    gone = app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")})
+    gone = app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")})
     assert gone.status_code == 400 and "only the last change" in gone.json()["detail"]
-    cleared = put(app, "naiya", clear=True)
+    cleared = put(app, "nayla", clear=True)
     assert cleared.status_code == 200 and cleared.json()["cleared"] is True and cleared.json()["saved"]["written"] is False
     assert app.db.t["church_job_descriptions"] == []
 
 
 def test_an_office_seat_cant_write_a_pastors_and_pay_stays_out(app):
-    as_(app, "minnie")
+    as_(app, "mirela")
     for who in ("andre", "marcus", "kevin"):
         r = put(app, who, description="Leads the retreat.")
         assert r.status_code == 403, who
     assert "no office seat is over a pastor or an elder" in put(app, "andre", description="x").json()["detail"]
-    as_(app, "jessica")
-    r = put(app, "naiya", description="Front desk at $15 per hour.")
+    as_(app, "jenessa")
+    r = put(app, "nayla", description="Front desk at $15 per hour.")
     assert r.status_code == 400 and r.json()["detail"] == cjd.PAY
-    assert put(app, "naiya", description="x", source="emailed").status_code == 400
-    assert put(app, "naiya", description="x" * 8001).status_code == 400
-    assert put(app, "naiya", title="x" * 81, description="x").status_code == 400
+    assert put(app, "nayla", description="x", source="emailed").status_code == 400
+    assert put(app, "nayla", description="x" * 8001).status_code == 400
+    assert put(app, "nayla", title="x" * 81, description="x").status_code == 400
     assert app.db.t["church_job_descriptions"] == []
-    as_(app, "naiya")
-    assert put(app, "tiara", description="Care.").status_code == 403, "a lane's Manager is over no one"
+    as_(app, "nayla")
+    assert put(app, "tilda", description="Care.").status_code == 403, "a lane's Manager is over no one"
     as_(app, MEMBER)
     assert app.put("/church/jobs/person", json={"business_id": LOVE_CITY, "user_id": MEMBER,
                                                 "description": "x"}).status_code == 403, "not your own either"
@@ -215,27 +215,27 @@ def test_before_the_file_every_route_says_it_isnt_ready(app, monkeypatch):
     as_(app, "owner")
     for r in (app.get("/church/jobs", params={"business_id": LOVE_CITY}),
               app.get("/church/jobs/whose", params={"business_id": LOVE_CITY, "q": "weekly text"}),
-              app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")}),
-              app.get("/church/jobs/draft", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")}),
-              put(app, "naiya", description="x"),
-              app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "naiya")})):
+              app.get("/church/jobs/person", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")}),
+              app.get("/church/jobs/draft", params={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")}),
+              put(app, "nayla", description="x"),
+              app.post("/church/jobs/person/undo", json={"business_id": LOVE_CITY, "contact_id": cid(app.db, "nayla")})):
         assert r.status_code == 503 and r.json()["detail"] == cjd.NOT_READY, r.text
 
 
 def test_a_failed_read_is_a_503_never_a_yes(app, monkeypatch):
-    as_(app, "jessica")
+    as_(app, "jenessa")
     assert app.get("/church/jobs", params={"business_id": LOVE_CITY}).status_code == 200      # ready, remembered
     real = sb_clients.sb_get_as_service
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_job_descriptions?business_id")
                         else real(path, **kw))
     assert app.get("/church/jobs", params={"business_id": LOVE_CITY}).status_code == 503
-    assert put(app, "naiya", description="x").status_code == 503
+    assert put(app, "nayla", description="x").status_code == 503
     assert app.db.t["church_job_descriptions"] == []
     # Who is over whom unread: a 503, never a yes.
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_leader_roles") else real(path, **kw))
-    assert put(app, "naiya", description="x").status_code == 503
+    assert put(app, "nayla", description="x").status_code == 503
 
 
 def test_the_switch_off_is_a_404(app, monkeypatch):

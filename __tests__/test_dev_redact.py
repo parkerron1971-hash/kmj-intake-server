@@ -77,7 +77,7 @@ def test_uuid_survives_kai_metadata_and_insert_layer():
 @pytest.mark.parametrize('value', [
     'Basic configuration; the bearer of news',
     'bearer abcd1234efgh basic abcd1234efgh',
-    'Author: Kevin McClain preauth=hello authz=world',
+    'Author: Kevin McClary preauth=hello authz=world',
     'token=true secret=false password=null TOKEN=$GITHUB_TOKEN',
 ])
 def test_instruction_like_prose_and_safe_values(value):

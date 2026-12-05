@@ -56,7 +56,7 @@ def church(env, monkeypatch):
     t = env.t
     t["contacts"] += [
         {"id": ELDER, "business_id": BIZ, "name": "Ray Dunn", "birthdate": "1960-01-01", "email": "ray@example.com"},
-        {"id": EXEC, "business_id": BIZ, "name": "Jess Mac", "birthdate": "1980-01-01", "email": "jess@example.com"},
+        {"id": EXEC, "business_id": BIZ, "name": "Jena Mac", "birthdate": "1980-01-01", "email": "jena@example.com"},
         {"id": GREETER, "business_id": BIZ, "name": "Gail Ford", "birthdate": "1975-01-01", "email": "gail@example.com"},
         {"id": STAFFER, "business_id": BIZ, "name": "Sam Hart", "birthdate": "1977-01-01", "email": "sam@example.com"},
         {"id": OWNERC, "business_id": BIZ, "name": "Kev Pastor", "birthdate": "1970-01-01", "email": "owner@example.com"},

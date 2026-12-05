@@ -456,9 +456,9 @@ def test_a_call_lead_turns_over_under_chief_flow():
     assert mr.local_lead("question", voice=True) == "One second."
     assert mr.local_lead("question", voice=True, rotate=True) == "Let me take a look."
     assert mr.local_lead("question", voice=True, rotate=True,
-                         recent=["Let me take a look. Naiya is the hub."]) == "One second."
+                         recent=["Let me take a look. Nayla is the hub."]) == "One second."
     assert mr.local_lead("question", voice=True, rotate=True,
-                         recent=["One second. Yes.", "Let me take a look. Naiya."]) == "Let me pull that up."
+                         recent=["One second. Yes.", "Let me take a look. Nayla."]) == "Let me pull that up."
     assert mr.local_lead("action", voice=True, rotate=True, recent=["On it. Done."]) == "Okay, working on that."
     assert mr.local_lead("confirm", voice=True, rotate=True) == "Okay."
     assert mr.local_lead("social", voice=True, rotate=True) == ""

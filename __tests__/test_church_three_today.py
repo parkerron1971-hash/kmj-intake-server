@@ -58,7 +58,7 @@ def _names(db, ids):
 SHEPHERDING = {
     LC: ({"pastor": (True, None), "executive_pastor": (True, None), "associate_pastor": (True, None),
           "elders": (True, None), "ministers": (False, "ministers"), "prophets": (False, None)},
-         ["Andre", "Jessica", "Kevin", "Marcus", "Tanya"]),
+         ["Andre", "Jenessa", "Kevin", "Marcus", "Tanya"]),
     # Grace's Deacon Board shepherds once its map flips can_shepherd (PR 4, test_church_map_switches);
     # on an empty map a care job's switch is off, as today.
     GR: ({"pastor": (True, None), "associate_ministers": (False, "ministers")}, ["Samuel"]),
@@ -81,8 +81,8 @@ def test_who_shepherds_today(db, biz):
 # ─── The leaders room ─────────────────────────────────────────────────
 
 ROOM = {
-    LC: ["Andre", "Angela", "Cora", "Eve", "Gloria", "Jessica", "Kevin", "Laquesha", "Marcus", "Minnie", "Naiya",
-         "Paul", "Ruth", "Shapretta", "Tanya", "Tasha", "Tiara", "Tyrone", "Yolanda"],
+    LC: ["Andre", "Angela", "Cora", "Eve", "Gloria", "Jenessa", "Kevin", "Laurette", "Marcus", "Mirela", "Nayla",
+         "Paul", "Ruth", "Shoshanna", "Tanya", "Tasha", "Tilda", "Tyrone", "Yolanda"],
     # Grace on a filled map (PR 4): Youth's overseer D1 (Daniel) is in; the Deacon Board leads only if
     # its can_lead is flipped, since nothing answers to it.
     GR: ["Samuel", "Sharon", "Thelma", "Yvette"],
@@ -173,7 +173,7 @@ def test_late_work_climbs_the_chain_today(db, biz, monkeypatch):
 # ─── A drifting family, three Mondays ─────────────────────────────────
 
 DRIFT = {
-    LC: [["Marcus"], ["Kevin"], []],      # Marcus answers to Jessica on the map (PR 6)
+    LC: [["Marcus"], ["Kevin"], []],      # Marcus answers to Jenessa on the map (PR 6)
     GR: [[], [], []],                     # D2 (Doris) shepherds them once the map flips it (PR 4; need 2)
     NH: [["Elena"], ["Nathan"], []],      # WRONG (PR 6): Elena answers to A2 (Amara)
 }
@@ -189,7 +189,7 @@ def test_a_drifting_family_is_told_up_the_chain_today(db, biz, monkeypatch):
 T, P, B = "treasurer", "pastor", "board"
 MONEY = {
     LC: ({18_000: [T], 25_000: [T], 60_000: [T, P]},
-         {T: ["Minnie", "owner"], P: ["owner"], B: [], "board people": ["Marcus", "Tanya"]}),
+         {T: ["Mirela", "owner"], P: ["owner"], B: [], "board people": ["Marcus", "Tanya"]}),
     # Grace's $200 / $1,000, New Hope's $1,000 / $5,000 and its elders' board yes are its map's settings and
     # switches: on an empty map, the platform's $500 / $2,500 and the boards (PR 7, test_church_map_settings).
     GR: ({18_000: [T], 25_000: [T], 60_000: [T, P]}, {T: ["Thelma", "owner"], P: ["owner"], B: [], "board people": []}),
@@ -205,14 +205,14 @@ def test_money_levels_today(db, biz):
 # ─── The office's overseers, and a room request ───────────────────────
 
 OFFICE = {
-    LC: (["Jessica"], ["Jessica"], ["Minnie", "Naiya", "owner"]),  # Jessica holds Rooms but isn't phoned
+    LC: (["Jenessa"], ["Jenessa"], ["Mirela", "Nayla", "owner"]),  # Jenessa holds Rooms but isn't phoned
     GR: ([], ["owner"], ["Sharon", "Thelma", "owner"]),
     # New Hope's Director of Operations (Owen) oversees the office once its map names the role (PR 7).
     NH: ([], ["owner"], ["Olive", "Owen", "Tessa", "owner"]),
 }
 # Where the map is open, empty too, a room request phones the rooms duty's holders (PR 7, member_asks.room_phones):
-# Love City's Jessica holds Rooms (the Executive Pastor's lane). It is not a map setting, so it doesn't wait on one.
-ROOMS_OPEN = {LC: ["Jessica", "Minnie", "Naiya", "owner"]}
+# Love City's Jenessa holds Rooms (the Executive Pastor's lane). It is not a map setting, so it doesn't wait on one.
+ROOMS_OPEN = {LC: ["Jenessa", "Mirela", "Nayla", "owner"]}
 
 
 @ALL

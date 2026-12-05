@@ -54,7 +54,7 @@ def fb(monkeypatch):
     FB_ROWS["seats"] = fb.rows("business_users")
     fb.rows("businesses").append({"id": "b2", "owner_id": "someone", "name": "Elsewhere"})
     fb.rows("contacts").extend([
-        {"id": "c-minnie", "business_id": "b1", "name": "Minnie  Tatum", "email": "Minnie.T@yahoo.com"},
+        {"id": "c-mirela", "business_id": "b1", "name": "Mirela  Tabor", "email": "Mirela.T@yahoo.com"},
         {"id": "c-joann", "business_id": "b1", "name": "JoAnn Price", "email": "joann@x.com"},
         {"id": "c-ann", "business_id": "b1", "name": "Ann Price", "email": "ann@x.com"},
         # A family on one address.
@@ -78,18 +78,18 @@ def _role(uid, email):
 
 
 def test_the_invited_person_is_greeted_as_themselves_not_the_owner(fb):
-    token = _invite("minnie.t@yahoo.com", lane="people_care")
+    token = _invite("mirela.t@yahoo.com", lane="people_care")
     v = bu.validate_invite(token)
     # The invite page welcomes her by the name the church knows her by, and
     # says what she's joining as.
-    assert (v["name"], v["first_name"], v["lane"]) == ("Minnie Tatum", "Minnie", "People & Care")
+    assert (v["name"], v["first_name"], v["lane"]) == ("Mirela Tabor", "Mirela", "People & Care")
     assert v["business_name"] == "Love City Church"
-    acc = bu.accept(bu.AcceptBody(token=token, name="Minnie"), _user("u-minnie", "minnie.t@yahoo.com"))
-    assert acc["me"] == {"name": "Minnie Tatum", "first_name": "Minnie", "contact_id": "c-minnie"}
+    acc = bu.accept(bu.AcceptBody(token=token, name="Mirela"), _user("u-mirela", "mirela.t@yahoo.com"))
+    assert acc["me"] == {"name": "Mirela Tabor", "first_name": "Mirela", "contact_id": "c-mirela"}
     seat = fb.rows("business_users")[0]
-    assert seat["contact_id"] == "c-minnie" and seat["status"] == "active"
+    assert seat["contact_id"] == "c-mirela" and seat["status"] == "active"
     # Every app load asks who this login is: her, never Kevin.
-    assert _role("u-minnie", "minnie.t@yahoo.com")["me"]["first_name"] == "Minnie"
+    assert _role("u-mirela", "mirela.t@yahoo.com")["me"]["first_name"] == "Mirela"
     # The owner's own answer carries no `me`: the business's settings name them.
     assert "me" not in _role("owner1", "kevin@x.com")
 
@@ -138,11 +138,11 @@ def test_an_invite_can_name_the_person_but_only_one_of_its_own(fb):
 
 
 def test_the_team_list_shows_names(fb):
-    _invite("minnie.t@yahoo.com")
+    _invite("mirela.t@yahoo.com")
     _invite("new@x.com")
     members = bu.list_team("b1", OWNER)["members"]
     by_email = {m["invited_email"]: m["person"] for m in members}
-    assert by_email["minnie.t@yahoo.com"]["name"] == "Minnie Tatum"
+    assert by_email["mirela.t@yahoo.com"]["name"] == "Mirela Tabor"
     assert by_email["new@x.com"] is None
 
 
