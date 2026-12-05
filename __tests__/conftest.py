@@ -132,6 +132,10 @@ for _name in ("FUNDS", "BANK_STATEMENTS", "GIVING_DEPOSITS", "HOUSING_ALLOWANCE"
 for _name in ("CHIEF_WHOS_WHO", "CHIEF_ROLE_PLAYBOOKS", "CHURCH_APP_PLAYBOOKS"):
     os.environ.setdefault(_name, "owner")
 
+# Sunday plans, Church Savvy runs (SUNDAY_SPLIT, M-16), pushed to every church on 2026-12-05 straight from
+# off (it was built dark): the suite keeps off, as it was written, and test_sunday_split pins that unset is on.
+os.environ.setdefault("SUNDAY_SPLIT", "off")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop
