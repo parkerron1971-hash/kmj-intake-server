@@ -2,9 +2,9 @@
 to all seven suggestions, 2026-12-04).
 
 Pins:
-  * SUNDAY_SPLIT is off by default while it is built; owner opens it to the
-    platform owner's login alone; on to every church; a typo reads as off;
-    never without SUNDAY_HUB
+  * SUNDAY_SPLIT is on by default (pushed for every church, 2026-12-05);
+    owner opens it to the platform owner's login alone; off to nobody; a
+    typo reads as off; never without SUNDAY_HUB
   * /worship/status says `sunday_split` only to a login it is on for
   * GET /worship/live?service_id=… carries `plan_rev`, the plan's last
     change: a save through the plan route changes it on the very next poll,
@@ -71,7 +71,7 @@ def _row(c, sid=S1):
 # ─── the switch ───────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value,hub,owner,other", [
-    (None, "on", False, False), ("off", "on", False, False), ("owner", "on", True, False),
+    (None, "on", True, True), ("off", "on", False, False), ("owner", "on", True, False),
     ("on", "on", True, True), ("ON ", "on", True, True), ("onn", "on", False, False),
     ("on", "off", False, False)])
 def test_the_switch(monkeypatch, value, hub, owner, other):
