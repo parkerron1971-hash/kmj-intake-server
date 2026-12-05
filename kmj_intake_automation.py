@@ -435,6 +435,11 @@ app.include_router(church_register_router)
 # decisions log (2026-10-27; CHURCH_BOARD off | owner | on).
 from church_board import router as church_board_router
 app.include_router(church_board_router)
+# Church documents: the bylaws, policies, agreements and board papers, each
+# with who sees it, its versions and who has read it (2026-12-05, M-17;
+# CHURCH_DOCUMENTS off | owner | on).
+from church_documents import router as church_documents_router
+app.include_router(church_documents_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).

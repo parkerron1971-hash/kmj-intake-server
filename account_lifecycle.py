@@ -229,6 +229,11 @@ BUSINESS_CHILD_TABLES: List[str] = [
     # units before the department, and both before the boards, ministries,
     # groups, roles and contacts they cite.
     "church_department_units", "church_departments",
+    # Church documents (church_documents.py): who has read a version, then
+    # the versions (which cite a board decision), then the documents (which
+    # cite teams and a board); all before the contacts, decisions, groups
+    # and boards they cite. Their files go with the church-documents bucket.
+    "church_document_reads", "church_document_versions", "church_documents",
     # Board & minutes (church_board.py): decisions and attendance before the
     # items and members they cite, items before their meetings, meetings and
     # members before their boards; all before the contacts and tasks they cite.
@@ -649,7 +654,10 @@ STORAGE_BUCKETS: List[str] = ["image-originals", "business-assets", "business-do
                               "academy-work",
                               # Count sheet photos (giving_sheets.py): "{business_id}/{count_id}/…".
                               # Donors' names, amounts and check numbers: they go with the church.
-                              "giving-sheets"]
+                              "giving-sheets",
+                              # Church documents (church_documents.py): "{business_id}/{document_id}/…".
+                              # The bylaws, policies and board papers go with the church.
+                              "church-documents"]
 
 
 def _service_headers() -> Dict[str, str]:
@@ -1029,6 +1037,11 @@ _IMPORT_SKIP = {
     # id; same reason. A restored church keeps its list of spaces (they cite
     # nothing) and books them again.
     "church_space_bookings",
+    # A church document cites its teams and its board by id, a version its
+    # file in storage and the board decision that adopted it, and a read its
+    # person and login; same reason. The export keeps them all; a restored
+    # church adds its documents again.
+    "church_document_reads", "church_document_versions", "church_documents",
     # A board's members cite its people and logins by id; its meetings,
     # agenda items (carried from one another, linked to tasks), attendance
     # and decisions cite each other by id; same reason. The export keeps the
