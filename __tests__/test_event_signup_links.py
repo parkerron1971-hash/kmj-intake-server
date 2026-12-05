@@ -118,9 +118,9 @@ def links(church, monkeypatch):
         return got[:int(m.group(1))] if m and isinstance(got, list) else got
     monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
     db.get = get
-    # Who reads Members as the roll does: the owner, an Admin and Laquesha.
+    # Who reads Members as the roll does: the owner, an Admin and Laurette.
     import church_roll
-    monkeypatch.setattr(church_roll, "_areas_ok", lambda b, uid, role: role in ("owner", "admin") or uid == "u-laquesha")
+    monkeypatch.setattr(church_roll, "_areas_ok", lambda b, uid, role: role in ("owner", "admin") or uid == "u-laurette")
     monkeypatch.setattr(sample_church, "is_sample", lambda b: False)
     er._rsvp_rate.clear()
     mails = []
@@ -554,10 +554,10 @@ def test_the_office_sees_reach_only_where_it_reads_members(links):
     assert got == [{"sid": sid, "name": "Ana Cruz", "role_id": "kitchen", "role": "Kitchen crew",
                     "at": got[0]["at"], "confirmed": False, "phone": "+16165550142",
                     "maybe": {"contact_id": ANA, "name": "Ana Cruz"}}]
-    for who in ("viewer", "shapretta"):
+    for who in ("viewer", "shoshanna"):
         seen = link(L, E_PRIV, who)["signups"][0]
         assert "phone" not in seen and "maybe" not in seen and seen["name"] == "Ana Cruz", who
-    r = L.as_("shapretta").post(f"/church/event-links/{E_PRIV}/signups/{sid}/confirm",
+    r = L.as_("shoshanna").post(f"/church/event-links/{E_PRIV}/signups/{sid}/confirm",
                                 json={"business_id": BIZ, "contact_id": ANA})
     assert (r.status_code, r.json()["detail"]) == (403, esl.CONFIRM_ONLY), "confirming follows the same rule"
 
@@ -566,20 +566,20 @@ def test_confirm_only_with_this_churchs_person(links):
     L = links
     sid = _signed(L, name="Dee Carter", role="kitchen")
     base = f"/church/event-links/{E_PRIV}/signups/{sid}/confirm"
-    r = L.as_("laquesha").post(base, json={"business_id": BIZ, "contact_id": ELSEWHERE})
+    r = L.as_("laurette").post(base, json={"business_id": BIZ, "contact_id": ELSEWHERE})
     assert (r.status_code, r.json()["detail"]) == (404, esl.NOT_MEMBER), "another church's person"
-    assert L.as_("laquesha").post(base, json={"business_id": BIZ, "contact_id": "nope"}).status_code == 400
+    assert L.as_("laurette").post(base, json={"business_id": BIZ, "contact_id": "nope"}).status_code == 400
     s = row(L, E_PRIV)["data"]["signups"][-1]
     assert "contact_id" not in s and s.get("confirmed") is not True
-    r = L.as_("laquesha").post(base, json={"business_id": BIZ, "contact_id": ANA})
+    r = L.as_("laurette").post(base, json={"business_id": BIZ, "contact_id": ANA})
     assert r.status_code == 200, r.text
     s = row(L, E_PRIV)["data"]["signups"][-1]
     assert (s["contact_id"], s["confirmed"], s["name"], s["typed_name"], s["confirmed_by"]) == (
-        ANA, True, "Ana Cruz", "Dee Carter", "u-laquesha")
+        ANA, True, "Ana Cruz", "Dee Carter", "u-laurette")
     assert r.json()["data"] == row(L, E_PRIV)["data"] and r.json()["updated_at"] == row(L, E_PRIV)["updated_at"]
-    r = L.as_("laquesha").post(base, json={"business_id": BIZ, "contact_id": JO})
+    r = L.as_("laurette").post(base, json={"business_id": BIZ, "contact_id": JO})
     assert r.status_code == 409, "already confirmed as someone else"
-    bad = L.as_("laquesha").post(f"/church/event-links/{E_PRIV}/signups/{'f' * 16}/confirm",
+    bad = L.as_("laurette").post(f"/church/event-links/{E_PRIV}/signups/{'f' * 16}/confirm",
                                  json={"business_id": BIZ, "contact_id": ANA})
     assert (bad.status_code, bad.json()["detail"]) == (404, esl.GONE_SIGNUP)
 
@@ -603,10 +603,10 @@ def test_remove_takes_only_that_sign_up_off(links):
     L = links
     a = _signed(L, name="Dee Carter", reach="dee@example.org")
     b = _signed(L, name="Pat Doe", reach="pat@example.org")
-    r = L.as_("laquesha").delete(f"/church/event-links/{E_PRIV}/signups/{a}", params={"business_id": BIZ})
+    r = L.as_("laurette").delete(f"/church/event-links/{E_PRIV}/signups/{a}", params={"business_id": BIZ})
     assert r.status_code == 200, r.text
     assert [s["sid"] for s in row(L, E_PRIV)["data"]["signups"]] == [b]
-    assert L.as_("laquesha").delete(f"/church/event-links/{E_PRIV}/signups/{a}",
+    assert L.as_("laurette").delete(f"/church/event-links/{E_PRIV}/signups/{a}",
                                     params={"business_id": BIZ}).status_code == 404
 
 

@@ -77,7 +77,7 @@ def _of(out, name):
 def test_role_holders_and_who_they_answer_to(lc):
     out = cla.everyone(church(lc, LC))
     marcus = next(r for r in _of(out, "Marcus Taylor") if r["kind"] == "role")
-    assert marcus["leads"] == "Elders" and marcus["answers_to"]["name"] == "Jessica McCloud" and marcus["fallback"] is None
+    assert marcus["leads"] == "Elders" and marcus["answers_to"]["name"] == "Jenessa McCloud" and marcus["fallback"] is None
     tanya = next(r for r in _of(out, "Tanya Brooks") if r["kind"] == "role")
     assert tanya["answers_to"] is None and tanya["fallback"].endswith("(whoever holds it)")
     tasha = next(r for r in _of(out, "Tasha Williams") if r["kind"] == "role")

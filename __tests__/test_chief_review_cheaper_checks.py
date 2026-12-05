@@ -13,7 +13,7 @@ lines for the week named the wrong rejections this file pins:
    published or draft, the custom domain); the review never did, so "your
    site is published at <domain>" was a gap every time.
 2. Who is talking. An office login is greeted by her own name ("Good
-   morning, Laquesha."); the only name in the review's records was the
+   morning, Laurette."); the only name in the review's records was the
    owner's.
 3. What a saved record holds ("Yes, both are in that answer.", "That's
    saved in your private business knowledge") filed by the reviewer as an

@@ -57,12 +57,12 @@ def _held(action=None):
 # ── 1. the hold reads back in the practitioner's terms ─────────────────
 
 def test_the_held_reply_never_reads_the_stage_directions_aloud():
-    res = _held({"to": "Jessica McCloud", "amount": 10})
+    res = _held({"to": "Jenessa McCloud", "amount": 10})
     spoken = cos._deterministic_fallback_reply([res])
     assert spoken == res["label"]
     for leak in ("emit this same action", "do not tell them", "say back exactly", "held for a spoken yes"):
         assert leak not in spoken.lower(), leak
-    assert "Jessica McCloud" in spoken and "$10.00" in spoken
+    assert "Jenessa McCloud" in spoken and "$10.00" in spoken
     # It ends on a yes-or-no question, which a plain yes answers on the caller's next turn (chief_spoken_yes).
     assert spoken.endswith("Should I go ahead?")
     assert "nothing has run" in spoken.lower()
@@ -71,7 +71,7 @@ def test_the_held_reply_never_reads_the_stage_directions_aloud():
 
 
 def test_a_hold_beside_a_real_failure_keeps_both_honest():
-    res = _held({"to": "Jessica McCloud", "amount": 10})
+    res = _held({"to": "Jenessa McCloud", "amount": 10})
     failed = {"type": "create_module_entry", "failed": True,
               "result": "Failed: I couldn't find that module.", "label": "Entry not saved"}
     spoken = cos._deterministic_fallback_reply([failed, res])
@@ -82,10 +82,10 @@ def test_a_hold_beside_a_real_failure_keeps_both_honest():
 
 
 def test_a_hold_beside_a_success_reads_the_success_then_the_hold():
-    res = _held({"to": "Jessica McCloud", "amount": 10})
-    ok = {"type": "create_note", "result": "saved", "label": "Note saved on Jessica McCloud"}
+    res = _held({"to": "Jenessa McCloud", "amount": 10})
+    ok = {"type": "create_note", "result": "saved", "label": "Note saved on Jenessa McCloud"}
     spoken = cos._deterministic_fallback_reply([ok, res])
-    assert spoken.startswith("Note saved on Jessica McCloud.")
+    assert spoken.startswith("Note saved on Jenessa McCloud.")
     assert res["label"] in spoken
     assert "didn't go through" not in spoken
 
@@ -104,23 +104,23 @@ def _claim(text, kind="action", source_id="", quote="", gap="no receipt"):
 
 
 def test_a_negated_action_sentence_is_the_execution_state():
-    for text in ("The $10 test invoice for Jessica McCloud was never created or sent.",
+    for text in ("The $10 test invoice for Jenessa McCloud was never created or sent.",
                  "Nothing has gone out yet.", "I haven't sent anything.",
                  "No invoice was created.", "The text wasn't sent."):
         assert truth.is_non_execution_claim(text), text
-    for text in ("Done. I've sent the invoice.", "Invoice created and sent to Jessica.",
+    for text in ("Done. I've sent the invoice.", "Invoice created and sent to Jenessa.",
                  "I've sent it, no problem."):
         assert not truth.is_non_execution_claim(text), text
 
 
 def test_stop_after_a_hold_is_answered_not_walled():
-    draft = "Okay, I've stopped. The $10 test invoice for Jessica McCloud was never created or sent."
-    raw = _review(_claim("The $10 test invoice for Jessica McCloud was never created or sent."))
+    draft = "Okay, I've stopped. The $10 test invoice for Jenessa McCloud was never created or sent."
+    raw = _review(_claim("The $10 test invoice for Jenessa McCloud was never created or sent."))
     reviewer = AsyncMock(return_value=raw)
     repairer = AsyncMock(side_effect=AssertionError("no repair needed"))
     result, meta = asyncio.run(truth.finalize_reply(None, draft, ctx={}, view_detail="", taken=[],
         message="stop.", business_id="biz", reviewer=reviewer, repairer=repairer,
-        conversation_history=[{"role": "user", "content": "send a test invoice of $10 to Jessica"}]))
+        conversation_history=[{"role": "user", "content": "send a test invoice of $10 to Jenessa"}]))
     assert result == draft
     assert meta["status"] == "supported" and "turn:execution" in meta["sources"]
 
@@ -150,7 +150,7 @@ def test_a_positive_action_claim_still_needs_its_receipt():
 # ── 3. an offer is not a completion claim ─────────────────────────────
 
 def test_an_offer_hinged_on_a_go_ahead_is_not_a_completion_claim():
-    for reply in ("Once you say go ahead, I'll create the invoice and text it to Jessica.",
+    for reply in ("Once you say go ahead, I'll create the invoice and text it to Jenessa.",
                   "I can do that. Which invoice, and who should it go to? I'll create it when you confirm.",
                   "Want me to? If so, I'll add her as a contact first."):
         assert not truth.has_completion_claim(reply), reply

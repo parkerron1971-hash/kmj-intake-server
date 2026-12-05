@@ -25,7 +25,7 @@ def world(monkeypatch):
         seen["stamped"].append(sorted(keys))
         church.setdefault("settings", {}).setdefault(ct.KEY, {}).update({k: ct._iso(now) for k in keys})
     monkeypatch.setattr(ct, "_stamp", stamp)
-    monkeypatch.setattr(ct, "recipients", lambda church, duty: {"deposit": ["treasurer"], "rooms": ["naiya", "jess"],
+    monkeypatch.setattr(ct, "recipients", lambda church, duty: {"deposit": ["treasurer"], "rooms": ["nayla", "jena"],
                                                                   "broken": None}.get(duty, []))
     return seen
 
@@ -60,13 +60,13 @@ def test_several_items_one_notice_a_login(world):
     world["items"] = [ct.Item(key="room:1", title="t", line="a", duty="rooms"),
                       ct.Item(key="room:2", title="t", line="b", duty="rooms")]
     ct.run_church(_church(), NOW, {})
-    assert sorted(world["told"]) == [("jess", ["room:1", "room:2"]), ("naiya", ["room:1", "room:2"])]
+    assert sorted(world["told"]) == [("jena", ["room:1", "room:2"]), ("nayla", ["room:1", "room:2"])]
 
 
 def test_the_doer_is_never_told(world):
-    world["items"] = [ct.Item(key="room:3", title="t", line="a", duty="rooms", actor="naiya")]
+    world["items"] = [ct.Item(key="room:3", title="t", line="a", duty="rooms", actor="nayla")]
     ct.run_church(_church(), NOW, {})
-    assert world["told"] == [("jess", ["room:3"])]
+    assert world["told"] == [("jena", ["room:3"])]
 
 
 def test_doer_as_only_holder_is_kept_as_told(world):

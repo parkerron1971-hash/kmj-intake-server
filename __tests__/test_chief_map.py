@@ -146,7 +146,7 @@ SCENES = [(v, a, b, w) for v, a in (
     ("change_map", {"changes": [{"kind": "department", "department": "Nope", "leader": "Zed"}]}),
     ("draft_map", {"phase": "leaders", "changes": [{"kind": "department", "name": "Media", "status": "draft"}]}),
     ("undo_map_change", {}), ("apply_map_change", {"change_id": STRANGER}), ("discard_map_change", {"change_id": 1}))
-    for b, w in ((LC, None), (LC, "naiya"), (LC, "nobody"), (RV, None), (LC, "stranger"))]
+    for b, w in ((LC, None), (LC, "nayla"), (LC, "nobody"), (RV, None), (LC, "stranger"))]
 
 
 @pytest.mark.parametrize("verb,action,biz,who", SCENES)
@@ -330,22 +330,22 @@ def test_a_manager_reads_an_admin_writes_and_money_is_the_owners(db):
                                    "invited_email": "web@lovecity.org", "lane": None, "areas": None,
                                    "contact_id": None, "name": "Web Team"})
     db.who[LC]["web@"] = MEMBER
-    assert ok(run(db, "list_map", {}, LC, "naiya"))["label"] == "Leaders map"
-    for who in ("naiya", "web", "stranger"):
+    assert ok(run(db, "list_map", {}, LC, "nayla"))["label"] == "Leaders map"
+    for who in ("nayla", "web", "stranger"):
         for verb in chm.WRITES:
             assert run(db, verb, oversee, LC, who)["result"] == "Failed: " + chm.NOT_YOURS, (who, verb)
     for who in ("web", "stranger"):
         assert "its admins and its Manager logins" in run(db, "list_map", {}, LC, who)["result"], who
     assert not changes(db, LC) and not role_row(db, "team_leader", LC)["can_oversee"]
     assert "signed in" in run(db, "list_map", {}, LC, "nobody")["result"]
-    assert ok(run(db, "change_map", oversee, LC, "minnie"))["changed"], "an admin changes the map"
+    assert ok(run(db, "change_map", oversee, LC, "mirela"))["changed"], "an admin changes the map"
     for part, says in (({"kind": "settings", "pastor_from_cents": 30_000}, "Only the owner changes the church’s money"),
                        ({"kind": "role", "role": "Elders", "can_board_yes": True}, "who gives the board’s yes")):
-        out = run(db, "change_map", {"changes": [part]}, LC, "minnie")
+        out = run(db, "change_map", {"changes": [part]}, LC, "mirela")
         assert out["failed"] and says in out["result"], out["result"]
     money = ok(run(db, "change_map", {"changes": [{"kind": "settings", "pastor_from_cents": 30_000}]}, LC))
     assert "Your church: the pastor’s yes from the usual → $300." in money["result"] and money["money"]
-    assert "Only the owner" in run(db, "undo_map_change", {"change_id": money["change_id"]}, LC, "minnie")["result"]
+    assert "Only the owner" in run(db, "undo_map_change", {"change_id": money["change_id"]}, LC, "mirela")["result"]
     undo(db, money, LC)
 
 
@@ -509,12 +509,12 @@ def test_the_switch_follows_the_routes_and_needs_step_2s_file(db, monkeypatch):
     assert run(db, "list_map", {}, GRACE)["result"] == "Failed: " + chm.NOT_ON, "not the platform owner's login"
     # 11-04: Love City's admin got a 404 on the sheet while her asks opened by the church. Now the map opens
     # by the church too, as the routes do, and the seats still decide.
-    assert ok(run(db, "list_map", {}, LC, "minnie")) and ok(run(db, "list_map", {}, LC, "naiya")), \
+    assert ok(run(db, "list_map", {}, LC, "mirela")) and ok(run(db, "list_map", {}, LC, "nayla")), \
         "the platform owner's church: its admin and its Managers"
     assert ok(run(db, "change_map", {"changes": [{"kind": "role", "role": "Team leader", "can_oversee": True}]}, LC,
-                  "minnie"))["changed"], "its admin changes it"
+                  "mirela"))["changed"], "its admin changes it"
     assert run(db, "change_map", {"changes": [{"kind": "role", "role": "Team leader", "can_oversee": False}]}, LC,
-               "naiya")["result"] == "Failed: " + chm.NOT_YOURS, "a Manager reads only"
+               "nayla")["result"] == "Failed: " + chm.NOT_YOURS, "a Manager reads only"
     chm._EMAILS.clear()
     monkeypatch.setattr(platform_suite, "_owner_email", lambda uid: 1 / 0)
     assert ok(run(db, "list_map", {})), "open by the church: the login's email isn't needed"

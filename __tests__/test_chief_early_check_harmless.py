@@ -110,7 +110,7 @@ def test_their_own_name_said_to_them_is_an_address(sentence):
     "Pastor Kevin leads Sunday worship.",            # about him, not to him
     "Glad that helps, Pastor Andre.",                # someone else's name
     "Kevin, your giving is up this month.",          # a claim follows the address
-    "Minnie leads prayer, Kevin.",                   # a claim precedes it
+    "Mirela leads prayer, Kevin.",                   # a claim precedes it
 ])
 def test_a_claim_is_still_a_claim_with_a_name_in_it(sentence):
     assert _instant(sentence) is False
@@ -143,7 +143,7 @@ HOW = "Here's how it works, and the key thing is that I ask people, I don't assi
 
 def test_how_chief_works_stands_on_the_list_of_actions_early(monkeypatch):
     assert truth._offer_only(HOW) and truth._offer_only("I send them an ask.")
-    for not_it in ("I asked Minnie to lead prayer.", "I ask Minnie first.", "I sent them an ask.",
+    for not_it in ("I asked Mirela to lead prayer.", "I ask Mirela first.", "I sent them an ask.",
                    "I ask people, and three have said yes."):
         assert not truth._offer_only(not_it), not_it
     monkeypatch.setattr(truth, "_early_capability", lambda s, b=None: CAN if truth._offer_only(s) else None)
@@ -176,7 +176,7 @@ def test_how_chief_works_stands_in_the_full_review_and_work_done_still_does_not(
     ("When you're ready, tell me which department to start with.", True),
     ("Just let me know which one.", True),
     ("Give me a second, I sent the invoice.", False),
-    ("Tell Minnie she leads prayer now.", False),
+    ("Tell Mirela she leads prayer now.", False),
     ("I gave you the list.", False),
 ])
 def test_asking_the_person_for_something_is_an_invitation(text, yes):

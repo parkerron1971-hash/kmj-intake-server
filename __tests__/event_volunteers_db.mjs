@@ -97,7 +97,7 @@ const NEEDS = JSON.stringify({ [p1]: 2 });
 const ask = (biz, entryId, status = 'waiting', extra = {}) => db.query(
   `INSERT INTO event_volunteer_requests(business_id, entry_id, title, starts_at, place, needs, asked_by, asked_by_name,
      status, service_id, decided_by, decided_at)
-   VALUES ($1, $2, $3, '2026-12-12T00:00:00Z', 'Fellowship hall', $4::jsonb, $5, 'Tiara', $6, $7, $8, $9) RETURNING *`,
+   VALUES ($1, $2, $3, '2026-12-12T00:00:00Z', 'Fellowship hall', $4::jsonb, $5, 'Tilda', $6, $7, $8, $9) RETURNING *`,
   [biz, entryId, extra.title ?? 'Youth Lock-in', extra.needs ?? NEEDS, u1, status, extra.service ?? null,
    extra.decidedBy ?? null, extra.decidedAt ?? null]);
 
@@ -111,7 +111,7 @@ await refuses('UPDATE event_volunteer_requests SET status = $2 WHERE id = $1', [
 await refuses('UPDATE event_volunteer_requests SET status = $2 WHERE id = $1', [r1.id, 'declined'], /event_volunteer_requests_decided/);
 const before = r1.updated_at;
 await new Promise(r => setTimeout(r, 15));
-const yes = await one(`UPDATE event_volunteer_requests SET status = 'on', service_id = $2, decided_by = $3, decided_by_name = 'Laquesha',
+const yes = await one(`UPDATE event_volunteer_requests SET status = 'on', service_id = $2, decided_by = $3, decided_by_name = 'Laurette',
   decided_at = now() WHERE id = $1 RETURNING status, service_id, updated_at`, [r1.id, ev.id, u1]);
 assert.equal(yes.status, 'on'); assert.equal(yes.service_id, ev.id); checks++;
 assert.ok(new Date(yes.updated_at) > new Date(before)); checks++;

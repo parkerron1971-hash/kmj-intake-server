@@ -266,12 +266,12 @@ def _send(db, biz, sender, to, title, **kw):
 
 
 def test_what_the_office_sent_an_elder_shows_with_got_it_and_then_seen(app, db, shell):
-    got = _send(db, LOVE_CITY, "minnie", "marcus", "The retreat center’s address", note="Pine Lodge, 14 Lake Rd.",
+    got = _send(db, LOVE_CITY, "mirela", "marcus", "The retreat center’s address", note="Pine Lodge, 14 Lake Rd.",
                 link="https://example.org/lodge", for_date="2026-11-21")
     html = page(db, LOVE_CITY, "marcus")[0]
     words = text(html)
     assert "From the office" in words and "The retreat center’s address" in words and "Pine Lodge, 14 Lake Rd." in words
-    assert "Minnie Tatum · for Saturday, Nov 21" in words and "Got it" in words
+    assert "Mirela Tabor · for Saturday, Nov 21" in words and "Got it" in words
     assert 'href="https://example.org/lodge" target="_blank" rel="noopener noreferrer"' in html
     as_(app, LOVE_CITY, "marcus")
     r = post(app, f"/my/lead/handovers/{got['id']}/seen")

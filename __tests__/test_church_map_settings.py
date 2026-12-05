@@ -173,7 +173,7 @@ def test_new_hopes_director_of_operations_oversees_the_office_through_the_settin
     _settings(db, NH, office_overseer_roles=[])           # none named: nobody, so the owner hears
     assert _office(db, NH) == ([], ["owner"])
     _settings(db, LC, office_overseer_roles=None)         # never set: today's rule, the Executive Pastor role
-    assert _office(db, LC) == (["Jessica"], ["Jessica"])
+    assert _office(db, LC) == (["Jenessa"], ["Jenessa"])
     _settings(db, LC, office_overseer_roles=[_rid(db, LC, "associate_pastor")])
     assert _office(db, LC) == ([], ["owner"]), "Andre has no login: nobody, so the owner"
 
@@ -181,8 +181,8 @@ def test_new_hopes_director_of_operations_oversees_the_office_through_the_settin
 # ─── A room request ───────────────────────────────────────────────────
 
 ALL = pytest.mark.parametrize("biz", CHURCHES, ids=[NAMES[b] for b in CHURCHES])
-MOVED_TO = {LC: "laquesha", GR: "sharon", NH: "sunny"}
-PHONED = {LC: ["Laquesha", "Minnie", "owner"], GR: ["Sharon", "Thelma", "owner"], NH: ["Sunny", "Tessa", "owner"]}
+MOVED_TO = {LC: "laurette", GR: "sharon", NH: "sunny"}
+PHONED = {LC: ["Laurette", "Mirela", "owner"], GR: ["Sharon", "Thelma", "owner"], NH: ["Sunny", "Tessa", "owner"]}
 
 
 @ALL
@@ -194,7 +194,7 @@ def test_a_room_request_phones_only_the_rooms_dutys_holders(monkeypatch, biz):
     cd.move(b, "rooms", [db.who[biz][MOVED_TO[biz] + "@"]], b["owner_id"])
     got = room_alerts(monkeypatch, db, biz)
     assert got == _names(db, cd.holders_of(biz, "rooms")) == PHONED[biz]
-    assert not {"Tiara", "Paige", "Naiya", "Olive", "Jessica", "Owen"} & set(got)
+    assert not {"Tilda", "Paige", "Nayla", "Olive", "Jenessa", "Owen"} & set(got)
 
 
 def test_who_holds_a_duty_reads_the_map_once_for_every_manager(monkeypatch):

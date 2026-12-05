@@ -128,7 +128,7 @@ def test_an_invite_can_carry_a_churchs_office_lane(fake):
     out = asyncio.run(bu.invite("b1", bu.InviteBody(email="ruth@x.com", lane="people_care"), _stepup("owner1"), _u("owner1")))
     assert out["lane"] == "people_care" and out["member"]["role"] == "manager"
     assert out["member"]["areas"] == ["people_care", "kids_youth", "groups_classes"]
-    t = asyncio.run(bu.invite("b1", bu.InviteBody(email="minnie@x.com", role="viewer", lane="treasurer"),
+    t = asyncio.run(bu.invite("b1", bu.InviteBody(email="mirela@x.com", role="viewer", lane="treasurer"),
                               _stepup("owner1"), _u("owner1")))
     assert t["member"]["role"] == "admin" and "areas" not in t["member"], "the lane sets the role; an admin keeps all"
     plain = asyncio.run(bu.invite("b1", bu.InviteBody(email="plain@x.com", role="member"), _stepup("owner1"), _u("owner1")))

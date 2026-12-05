@@ -14,7 +14,7 @@ USER='11111111-1111-1111-1111-111111111111'
 
 def order(kind='event_setup',surface='desktop',**facts):
     base={'title':'Embrace the Shift Workshop','starts_at':'2026-10-13T19:00','timezone':'America/Detroit',
-          'location':'1084 Allen Avenue, Muskegon, MI','price':0,'wants_registration_form':True,'wants_flyer':True}
+          'location':'2210 Cedar Avenue, Muskegon, MI','price':0,'wants_registration_form':True,'wants_flyer':True}
     return WorkOrder.create({'kind':kind,'facts':{**base,**facts}},business_id=BIZ,user_id=USER,
                             turn_id='original-turn',surface=surface,words='Set up my workshop')
 

@@ -23,7 +23,7 @@ Pins:
     names it, a 503 when the duty can't be read; it reads the Rentals list
     without a single amount
   * a Manager that holds events or outreach nights but not the rooms
-    (Laquesha, Sunday & Serving, Worship & media alone; 2026-11-17) asks for
+    (Laurette, Sunday & Serving, Worship & media alone; 2026-11-17) asks for
     a room: a request, for the rooms' holder to approve; it never approves,
     keeps no spaces, sees no amounts, no Rentals list and no outside
     renter's email or phone; once both duties move away, it's refused
@@ -539,12 +539,12 @@ def test_a_rooms_duty_that_cant_be_read_is_a_503_never_a_yes(db, monkeypatch):
     assert client("admin").get(f"/church/spaces?business_id={BIZ}").status_code == 200
 
 
-# ─── A room request for an event (Kevin, 2026-11-17: "Laquesha couldn't make event volunteer list") ─
+# ─── A room request for an event (Kevin, 2026-11-17: "Laurette couldn't make event volunteer list") ─
 
 def test_a_manager_with_an_events_job_asks_for_its_rooms(db, monkeypatch):
     import church_duties
-    # Laquesha: Sunday & Serving, Worship & media alone (not the Office). Her lane's events and
-    # outreach nights each need a room request; the rooms are the Office's (Naiya's).
+    # Laurette: Sunday & Serving, Worship & media alone (not the Office). Her lane's events and
+    # outreach nights each need a room request; the rooms are the Office's (Nayla's).
     monkeypatch.setattr(church_areas, "my_areas", lambda biz, uid, role: {
         "areas": ["worship_media"] if uid in (ID["singer"], ID["manager"]) else None, "by": "picked"})
     _lane(db, "manager", "sunday_serving")

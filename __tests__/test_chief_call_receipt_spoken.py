@@ -119,7 +119,7 @@ def test_before_this_change_the_same_reply_lost_four_sentences(scheduled, monkey
 @pytest.mark.parametrize("false_claim", [
     "I sent the reminder text to your phone.",          # scheduled is not sent
     "Your text went out a moment ago.",                 # no claim the words can pin to the receipt
-    "I texted Minnie about Sunday too.",                # nobody called Minnie is in any receipt
+    "I texted Mirela about Sunday too.",                # nobody called Mirela is in any receipt
     "I refunded the Smith family.",                     # money, with no money receipt
     "The worship team knows.",                          # the judge's kind of sentence: still the judge's
 ])
@@ -136,7 +136,7 @@ def test_a_false_i_did_it_beside_a_real_receipt_is_still_cut(scheduled, false_cl
 def test_a_sent_text_covers_the_person_it_went_to_and_nobody_else():
     sms = {"type": "send_sms", "result": "sent", "label": "💬 Text sent to Dana Whitfield"}
     assert check.covered("I texted Dana the reminder.", [sms], GO)
-    assert not check.covered("I texted Minnie the reminder.", [sms], GO)
+    assert not check.covered("I texted Mirela the reminder.", [sms], GO)
     assert not check.covered("I refunded Dana.", [sms], GO)
 
 
@@ -228,8 +228,8 @@ FALSE_CLAIMS = [
     ("I texted Dana and told the team.", TO_DANA, "Text Dana and tell the team."),
     ("The worship team knows.", TO_DANA, "Text Dana and let the worship team know."),
     ("Refund issued.", TO_DANA, "Text Dana and refund her gift."),
-    ("Minnie has it too.", TO_DANA, "Text Dana and Minnie."),
-    ("I texted Minnie the reminder.", TO_DANA, "Text Dana and Minnie the reminder."),
+    ("Mirela has it too.", TO_DANA, "Text Dana and Mirela."),
+    ("I texted Mirela the reminder.", TO_DANA, "Text Dana and Mirela the reminder."),
 ]
 
 

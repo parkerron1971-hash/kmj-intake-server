@@ -41,7 +41,7 @@ REQ = "22222222-2222-2222-2222-000000000001"
 NOW = datetime(2026, 11, 18, 15, 0, tzinfo=timezone.utc)
 TEAM = [
     {"user_id": PASTOR, "pastor": True, "name": "Lydia Chen"},
-    {"user_id": CARE, "pastor": False, "name": "Jessica Reed"},
+    {"user_id": CARE, "pastor": False, "name": "Jenessa Reed"},
 ]
 
 
@@ -232,7 +232,7 @@ def sweep(monkeypatch):
         monkeypatch.setattr(sb_clients, "sb_patch_as_service", s.patch)
         monkeypatch.setattr(H, "tell", s.tell)
         monkeypatch.setattr(H, "office_alert", s.alert)
-        monkeypatch.setattr(H, "_called", lambda ch, uid: {OWNER: "Andre", PASTOR: "Lydia", CARE: "Jessica"}.get(uid, H.OFFICE))
+        monkeypatch.setattr(H, "_called", lambda ch, uid: {OWNER: "Andre", PASTOR: "Lydia", CARE: "Jenessa"}.get(uid, H.OFFICE))
         monkeypatch.setattr(church_over, "Church", lambda biz: Ch(s.seats))
         monkeypatch.setattr(member_push, "quiet_hour", lambda biz, now=None: s.quiet)
         monkeypatch.setattr(sample_church, "exclude", lambda col="business_id": "")
@@ -326,7 +326,7 @@ def test_a_day_late_whoever_handed_it_hears(sweep):
                             assigned_told_at="x", assigned_late_level=1)])
     assert H.sweep_tick(NOW)["handed_by_told"] == 1
     uid, words, _ = s.told[0]
-    assert uid == PASTOR and "you handed Jessica" in words["body"] and "a day" in words["body"]
+    assert uid == PASTOR and "you handed Jenessa" in words["body"] and "a day" in words["body"]
     assert not s.alerts
 
 
@@ -335,7 +335,7 @@ def test_three_days_late_the_office_is_asked(sweep):
                             assigned_late_level=2)])
     assert H.sweep_tick(NOW)["office_asked"] == 1
     assert s.told[0][0] == OWNER and s.alerts[0][0] == "Hand a care request to someone else?"
-    assert "Jessica" in s.alerts[0][1]
+    assert "Jenessa" in s.alerts[0][1]
 
 
 def test_late_steps_wait_out_quiet_hours(sweep):

@@ -189,31 +189,31 @@ def test_groups_are_made_once_with_a_leader_only_when_the_name_is_one_adult(db):
 
 def test_logins_are_invited_in_the_lane_the_words_point_to(db):
     db.t["business_users"].append({"business_id": BIZ, "status": "active", "invited_email": "here@gracehill.org"})
-    people = {"people": [{"name": "Naiya Clark", "email": "Naiya@GraceHill.org", "looks_after": "Kids check-in"},
+    people = {"people": [{"name": "Nayla Clark", "email": "Nayla@GraceHill.org", "looks_after": "Kids check-in"},
                          {"name": "Tom Reyes", "email": "tom@gracehill.org", "looks_after": "Giving and the budget"},
                          {"name": "Ben", "email": "here@gracehill.org", "looks_after": "the office"},
                          {"name": "Cy", "email": "", "looks_after": "media"},
                          {"name": "Dee", "email": "dee@gracehill.org", "looks_after": "a bit of everything"}]}
     plan, mail = run("logins", people)
     assert [s["state"] for s in plan["steps"]] == ["will", "cant", "there", "cant", "cant"] and mail == []
-    assert plan["steps"][0]["what"] == "Invite Naiya Clark (naiya@gracehill.org) to People & Care. An email goes to them."
+    assert plan["steps"][0]["what"] == "Invite Nayla Clark (nayla@gracehill.org) to People & Care. An email goes to them."
     assert "Admin over the whole church" in plan["steps"][1]["why"]
     went, mail = run("logins", people, do=True)
     made = [r for r in db.t["business_users"] if r["status"] == "invited"]
     assert [(r["invited_email"], r["role"], r["lane"], r["areas"], r["invited_by"]) for r in made] == [
-        ("naiya@gracehill.org", "manager", "people_care", ["people_care", "kids_youth", "groups_classes"], OWNER)]
+        ("nayla@gracehill.org", "manager", "people_care", ["people_care", "kids_youth", "groups_classes"], OWNER)]
     assert went["made"] == 1 and len(mail) == 1
     import asyncio
     asyncio.run(cms.send_mail(church(), mail))
-    assert db.sent == ["naiya@gracehill.org"]
+    assert db.sent == ["nayla@gracehill.org"]
     assert [s["state"] for s in run("logins", people, do=True)[0]["steps"]][0] == "there"      # never invited twice
 
 
 def test_a_full_plan_invites_nobody_and_an_email_that_fails_is_said(db, monkeypatch):
     monkeypatch.setattr(billing_limits, "can_add_seat",
                         lambda biz, row=None: {"allowed": False, "count": 3, "limit": 3, "enforce": True})
-    one = {"people": [{"name": "Naiya", "email": "n@gracehill.org", "looks_after": "kids"}]}
-    assert states(run("logins", one)[0]) == [("cant", "Invite Naiya")]
+    one = {"people": [{"name": "Nayla", "email": "n@gracehill.org", "looks_after": "kids"}]}
+    assert states(run("logins", one)[0]) == [("cant", "Invite Nayla")]
     monkeypatch.setattr(billing_limits, "can_add_seat",
                         lambda biz, row=None: {"allowed": True, "count": 1, "limit": 3, "enforce": False})
 

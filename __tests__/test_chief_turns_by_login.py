@@ -2,7 +2,7 @@
 (chief_of_staff._archive_turn, _recall_whose; chief_brain_pass._owners_own;
 supabase/APPLY-2026-11-24-chief-conversations-by-login.sql).
 
-Kevin, 2026-11-23: "check out a conversation Jessica was having with Chief". Her
+Kevin, 2026-11-23: "check out a conversation Jenessa was having with Chief". Her
 words could not be read: the table let only the owner save, and a turn was saved
 as the person who asked.
 
@@ -42,7 +42,7 @@ import chief_turns_by_login as ctl  # noqa: E402
 import sb_clients  # noqa: E402
 
 OWNER = "00000000-0000-4000-8000-0000000000aa"
-JESSICA = "00000000-0000-4000-8000-0000000000bb"
+JENESSA = "00000000-0000-4000-8000-0000000000bb"
 BIZ = {"id": "11111111-1111-4111-8111-111111111111", "owner_id": OWNER, "name": "Love City Church",
        "type": "ministry"}
 SQL = os.path.join(ROOT, "supabase", "APPLY-2026-11-24-chief-conversations-by-login.sql")
@@ -73,7 +73,7 @@ def archive(monkeypatch, uid):
     monkeypatch.setattr(cos, "_sb", sb)
     token = as_login(uid)
     try:
-        asyncio.run(cos._archive_turn(None, BIZ, "Give Shapretta the December announcements",
+        asyncio.run(cos._archive_turn(None, BIZ, "Give Shoshanna the December announcements",
                                       "I haven't done this yet.", [{"type": "give_assignment", "label": "x",
                                                                     "result": "Failed: HELD"}]))
     finally:
@@ -83,19 +83,19 @@ def archive(monkeypatch, uid):
 
 # ─── Saving ───────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("uid", [JESSICA, OWNER])
+@pytest.mark.parametrize("uid", [JENESSA, OWNER])
 def test_once_a_row_keeps_its_login_the_server_saves_the_turn_under_it(monkeypatch, column, uid):
     served, as_person = archive(monkeypatch, uid)
     assert not as_person, "never as the person: the table would refuse an office login without a word"
     (path, row), = served
     assert path == "/chief_conversations" and row["user_id"] == uid and row["business_id"] == BIZ["id"]
-    assert row["messages"][0] == {"role": "user", "content": "Give Shapretta the December announcements"}
+    assert row["messages"][0] == {"role": "user", "content": "Give Shoshanna the December announcements"}
     assert row["actions_taken"][0]["type"] == "give_assignment"
 
 
 def test_before_the_column_a_turn_is_saved_exactly_as_it_always_was(monkeypatch, column):
     column["there"] = False
-    served, as_person = archive(monkeypatch, JESSICA)
+    served, as_person = archive(monkeypatch, JENESSA)
     assert not served
     (method, path, row), = as_person
     assert (method, path) == ("POST", "/chief_conversations") and "user_id" not in row
@@ -104,16 +104,16 @@ def test_before_the_column_a_turn_is_saved_exactly_as_it_always_was(monkeypatch,
 @pytest.mark.parametrize("unsure", [None])
 def test_a_turn_is_never_saved_under_a_login_on_a_guess(monkeypatch, column, unsure):
     column["there"] = unsure
-    served, as_person = archive(monkeypatch, JESSICA)
+    served, as_person = archive(monkeypatch, JENESSA)
     assert not served and len(as_person) == 1
 
 
 def test_the_switch_stops_the_servers_save_and_only_that(monkeypatch, column):
     monkeypatch.setenv("CHIEF_TURNS_BY_LOGIN", "off")
-    served, as_person = archive(monkeypatch, JESSICA)
+    served, as_person = archive(monkeypatch, JENESSA)
     assert not served and len(as_person) == 1 and "user_id" not in as_person[0][2]
     # A read still keeps to whose it is.
-    assert f"&user_id=eq.{JESSICA}&" in recall_path(monkeypatch, JESSICA)
+    assert f"&user_id=eq.{JENESSA}&" in recall_path(monkeypatch, JENESSA)
 
 
 def test_with_nobody_in_the_turn_nothing_is_saved_as_the_server(monkeypatch, column):
@@ -124,7 +124,7 @@ def test_with_nobody_in_the_turn_nothing_is_saved_as_the_server(monkeypatch, col
 def test_a_save_that_does_not_land_never_costs_the_turn(monkeypatch, column, capsys):
     monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda path, body, **k: None)
     monkeypatch.setattr(cos, "_sb", AsyncMock(side_effect=AssertionError("not as the person")))
-    token = as_login(JESSICA)
+    token = as_login(JENESSA)
     try:
         asyncio.run(cos._archive_turn(None, BIZ, "hello", "hi", []))
     finally:
@@ -151,8 +151,8 @@ def recall_path(monkeypatch, uid, biz=BIZ):
 
 
 def test_an_office_login_recalls_only_its_own(monkeypatch, column):
-    path = recall_path(monkeypatch, JESSICA)
-    assert f"&user_id=eq.{JESSICA}&" in path and "or=(" not in path
+    path = recall_path(monkeypatch, JENESSA)
+    assert f"&user_id=eq.{JENESSA}&" in path and "or=(" not in path
     assert f"business_id=eq.{BIZ['id']}" in path
 
 
@@ -164,20 +164,20 @@ def test_the_owner_recalls_the_owners_own_and_what_was_saved_before(monkeypatch,
 def test_a_surface_with_no_login_acts_for_the_owner_never_for_the_team(monkeypatch, column):
     """An outside agent's recall (the connector) has no person in it."""
     path = recall_path(monkeypatch, "")
-    assert f"&or=(user_id.is.null,user_id.eq.{OWNER})&" in path and JESSICA not in path
+    assert f"&or=(user_id.is.null,user_id.eq.{OWNER})&" in path and JENESSA not in path
     assert "&user_id=is.null&" in recall_path(monkeypatch, "", {"id": BIZ["id"]})
 
 
 def test_before_the_column_the_recall_reads_as_it_always_did(monkeypatch, column):
     column["there"] = False
-    path = recall_path(monkeypatch, JESSICA)
+    path = recall_path(monkeypatch, JENESSA)
     assert "user_id" not in path
 
 
 def test_when_it_cant_be_told_the_recall_still_keeps_to_whose_it_is(monkeypatch, column):
     """A read made as the server has no row rule behind it: no filter would hand over the team's."""
     column["there"] = None
-    assert f"&user_id=eq.{JESSICA}&" in recall_path(monkeypatch, JESSICA)
+    assert f"&user_id=eq.{JENESSA}&" in recall_path(monkeypatch, JENESSA)
     assert f"&or=(user_id.is.null,user_id.eq.{OWNER})&" in recall_path(monkeypatch, "")
 
 
@@ -185,7 +185,7 @@ def test_an_office_login_may_recall_and_is_told_its_conversations_are_its_own():
     lane = {"areas": ["people_care"], "role": "manager", "lane": "people_care"}
     assert ca.refusal("recall_conversation", {}, lane) is None
     assert "recall_conversation" not in ca.OWNERS and ca.VERBS["recall_conversation"] == (ca.ALL,)
-    said = ca.block(lane, {"role": "manager", "name": "Jessica McCloud", "first_name": "Jessica"}, BIZ)
+    said = ca.block(lane, {"role": "manager", "name": "Jenessa McCloud", "first_name": "Jenessa"}, BIZ)
     assert "The owner's own memories and past conversations aren't shown to this login" in said
     assert "This login's own earlier conversations with you are theirs: recall_conversation finds them." in said
 

@@ -185,14 +185,14 @@ def test_a_failed_map_read_is_a_failed_read(monkeypatch):
         real = db.get
         monkeypatch.setattr(sb_clients, "sb_get_as_service",
                             lambda path, **kw: None if path.startswith("/church_departments") else real(path, **kw))
-        jess = db.who[LC]["jessica@"]
+        jena = db.who[LC]["jenessa@"]
         if map_on:
             with pytest.raises(HTTPException) as e:
                 ca.build(church(db, LC))
             assert e.value.status_code == 503
-            assert ca.view_for(LC, jess, "manager") is None, "a login shows what it showed before"
+            assert ca.view_for(LC, jena, "manager") is None, "a login shows what it showed before"
         else:
-            assert ca.build(church(db, LC)) and ca.view_for(LC, jess, "manager")["areas"] == ["people_care"]
+            assert ca.build(church(db, LC)) and ca.view_for(LC, jena, "manager")["areas"] == ["people_care"]
 
 
 # ─── guess_job (§4) ───────────────────────────────────────────────────

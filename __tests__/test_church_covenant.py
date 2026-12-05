@@ -29,12 +29,12 @@ import church_covenant as cc  # noqa: E402
 import church_covenant_text as text  # noqa: E402
 
 BIZ = "11111111-1111-1111-1111-111111111111"
-OWNER, EXEC, NAIYA, TIARA = "owner", "exec", "naiya", "tiara"
+OWNER, EXEC, NAYLA, TILDA = "owner", "exec", "nayla", "tilda"
 ADMINS = [
-    {"user_id": NAIYA, "email": "naiya@x.org", "name": "Naiya Clark", "lane": "office_leadership", "lane_label": "Office & Leadership"},
-    {"user_id": TIARA, "email": "tiara@x.org", "name": "Tiara Adams", "lane": "people_care", "lane_label": "People & Care"},
+    {"user_id": NAYLA, "email": "nayla@x.org", "name": "Nayla Clark", "lane": "office_leadership", "lane_label": "Office & Leadership"},
+    {"user_id": TILDA, "email": "tilda@x.org", "name": "Tilda Adams", "lane": "people_care", "lane_label": "People & Care"},
 ]
-PASTOR = {"user_id": EXEC, "email": "jess@x.org", "name": "Jessica McCloud"}
+PASTOR = {"user_id": EXEC, "email": "jena@x.org", "name": "Jenessa McCloud"}
 
 
 def _user(uid):
@@ -55,7 +55,7 @@ def _sub(*done):
 @pytest.fixture
 def env(monkeypatch):
     state = {"type": "church", "rows": [], "on": True, "sub": _sub(), "posted": [], "created": [],
-             "roles": {NAIYA: "manager", TIARA: "manager", EXEC: "manager"}}
+             "roles": {NAYLA: "manager", TILDA: "manager", EXEC: "manager"}}
     import business_users_router as bur
     monkeypatch.setattr(cc, "_business", lambda biz: {"id": BIZ, "name": "Love City", "type": state["type"],
                                                       "owner_id": OWNER, "settings": {"practitioner_name": "Kevin"}})
@@ -96,12 +96,12 @@ def send(uid):
 # ─── 1. nothing until the owner sends it ────────────────────────────
 
 def test_before_it_is_sent_an_admin_sees_nothing_and_the_owner_is_asked(env):
-    assert mine(NAIYA)["sign"] == [] and mine(NAIYA)["send"] == []
-    assert [a["name"] for a in mine(OWNER)["send"]] == ["Naiya Clark", "Tiara Adams"]
+    assert mine(NAYLA)["sign"] == [] and mine(NAYLA)["send"] == []
+    assert [a["name"] for a in mine(OWNER)["send"]] == ["Nayla Clark", "Tilda Adams"]
 
 
 def test_the_owner_sees_who_signs_second_before_sending(env):
-    assert mine(OWNER)["pastor"] == "Jessica McCloud"
+    assert mine(OWNER)["pastor"] == "Jenessa McCloud"
 
 
 def test_no_executive_pastor_found_is_said_before_sending(env, monkeypatch):
@@ -111,48 +111,48 @@ def test_no_executive_pastor_found_is_said_before_sending(env, monkeypatch):
 
 
 def test_only_the_owner_is_told_who_signs_second(env):
-    assert "pastor" not in mine(NAIYA)
+    assert "pastor" not in mine(NAYLA)
 
 
 def test_with_nobody_left_to_ask_the_pastor_is_not_mentioned(env):
-    env["rows"] = [_row(NAIYA), _row(TIARA)]
+    env["rows"] = [_row(NAYLA), _row(TILDA)]
     assert "pastor" not in mine(OWNER)
 
 
 def test_only_the_owner_can_send(env):
     with pytest.raises(HTTPException) as e:
-        send(NAIYA)
+        send(NAYLA)
     assert e.value.status_code == 403 and env["created"] == []
 
 
 # ─── 2. each on their turn ──────────────────────────────────────────
 
 def test_the_admin_signs_first(env):
-    env["rows"] = [_row(NAIYA)]
-    item = mine(NAIYA)["sign"]
+    env["rows"] = [_row(NAYLA)]
+    item = mine(NAYLA)["sign"]
     assert len(item) == 1 and item[0]["url"].endswith("s-Adm") and item[0]["yours"] is True
     assert mine(EXEC)["sign"] == [] and mine(OWNER)["sign"] == []
 
 
 def test_then_the_executive_pastor(env):
-    env["rows"] = [_row(NAIYA)]
+    env["rows"] = [_row(NAYLA)]
     env["sub"] = _sub(text.ADMIN)
-    assert mine(NAIYA)["sign"] == []
+    assert mine(NAYLA)["sign"] == []
     item = mine(EXEC)["sign"]
-    assert item[0]["url"].endswith("s-Exe") and item[0]["name"] == NAIYA and item[0]["yours"] is False
+    assert item[0]["url"].endswith("s-Exe") and item[0]["name"] == NAYLA and item[0]["yours"] is False
     assert mine(OWNER)["sign"] == []
 
 
 def test_then_the_senior_pastor(env):
-    env["rows"] = [_row(NAIYA)]
+    env["rows"] = [_row(NAYLA)]
     env["sub"] = _sub(text.ADMIN, text.EXEC)
     assert mine(EXEC)["sign"] == []
     assert mine(OWNER)["sign"][0]["url"].endswith("s-Sen")
 
 
 def test_a_finished_covenant_shows_nobody_anything(env):
-    env["rows"] = [_row(NAIYA, status="completed")]
-    assert mine(NAIYA)["sign"] == [] and mine(EXEC)["sign"] == [] and mine(OWNER)["sign"] == []
+    env["rows"] = [_row(NAYLA, status="completed")]
+    assert mine(NAYLA)["sign"] == [] and mine(EXEC)["sign"] == [] and mine(OWNER)["sign"] == []
 
 
 def test_the_turn_ignores_the_order_docuseal_lists_them_in():
@@ -164,28 +164,28 @@ def test_the_turn_ignores_the_order_docuseal_lists_them_in():
 
 def test_sending_asks_each_admin_once(env):
     out = send(OWNER)
-    assert out["sent"] == ["Naiya Clark", "Tiara Adams"] and env["created"] == ["Naiya Clark", "Tiara Adams"]
-    env["rows"] = [_row(NAIYA), _row(TIARA)]
+    assert out["sent"] == ["Nayla Clark", "Tilda Adams"] and env["created"] == ["Nayla Clark", "Tilda Adams"]
+    env["rows"] = [_row(NAYLA), _row(TILDA)]
     env["created"].clear()
     assert send(OWNER)["sent"] == [] and env["created"] == []
     assert mine(OWNER)["send"] == []
 
 
 def test_an_admin_who_joins_later_is_the_only_one_asked(env):
-    env["rows"] = [_row(NAIYA)]
+    env["rows"] = [_row(NAYLA)]
     send(OWNER)
-    assert env["created"] == ["Tiara Adams"]
+    assert env["created"] == ["Tilda Adams"]
 
 
 # ─── 4. your own, never someone else's ──────────────────────────────
 
 def test_an_admin_never_sees_another_admins_covenant(env):
-    env["rows"] = [_row(NAIYA)]
-    assert mine(TIARA)["sign"] == []
+    env["rows"] = [_row(NAYLA)]
+    assert mine(TILDA)["sign"] == []
 
 
 def test_someone_with_no_seat_sees_nothing(env):
-    env["rows"] = [_row(NAIYA)]
+    env["rows"] = [_row(NAYLA)]
     assert mine("stranger")["on"] is False
 
 
@@ -209,13 +209,13 @@ def test_docuseal_down_shows_nothing_rather_than_breaking(env, monkeypatch):
         return None
 
     monkeypatch.setattr(cc, "_submission", down)
-    env["rows"] = [_row(NAIYA)]
-    assert mine(NAIYA)["sign"] == []
+    env["rows"] = [_row(NAYLA)]
+    assert mine(NAYLA)["sign"] == []
 
 
 def test_a_failed_read_shows_nothing(env, monkeypatch):
     monkeypatch.setattr(cc, "_sent", lambda b: None)
-    assert mine(NAIYA)["on"] is False
+    assert mine(NAYLA)["on"] is False
 
 
 @pytest.mark.parametrize("value,on", [("off", False), ("nonsense", False)])
@@ -242,7 +242,7 @@ def test_the_page_has_every_fill_in_and_every_signature():
     html = _body()["documents"][0]["html"]
     assert html.count("<signature-field") == 3 and html.count("<date-field") == 3
     assert html.count("<checkbox-field") == 3 and html.count("<text-field") == 5
-    assert "Naiya Clark: covenant page" in html and "The front desk" in html and "Pastor Jessica" in html
+    assert "Nayla Clark: covenant page" in html and "The front desk" in html and "Pastor Jenessa" in html
 
 
 def test_a_name_cannot_break_the_page():

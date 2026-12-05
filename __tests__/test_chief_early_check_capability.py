@@ -56,7 +56,7 @@ def test_a_sentence_that_only_says_what_chief_can_do_streams_early(monkeypatch, 
 
 
 @pytest.mark.parametrize("sentence", [
-    "Minnie leads the prayer team, and I can ask her to lead Sunday too.",
+    "Mirela leads the prayer team, and I can ask her to lead Sunday too.",
     "Your Sunday count is open, so I can record the gifts.",
     "The prayer team has no leader, and I can ask someone.",
     "You have 3 open spots, and I can fill them.",
@@ -67,7 +67,7 @@ def test_the_list_is_never_offered_for_a_sentence_about_the_records(monkeypatch,
 
 
 def test_work_done_never_reaches_the_reviewer(monkeypatch):
-    ok, offered = _early(monkeypatch, "I asked Minnie into the role.")
+    ok, offered = _early(monkeypatch, "I asked Mirela into the role.")
     assert not ok and not offered
 
 
@@ -75,7 +75,7 @@ def test_a_list_already_in_the_sources_still_backs_only_an_offer(monkeypatch):
     """Whoever supplies it, the code decides: the reviewer's citation cannot lend "I can" to a fact."""
     cap = {"kind": "capability", "complete": True,
            "text": "- ask_into_role: asks one of a church's people into one of its roles"}
-    sentence = "Minnie leads the prayer team, and I can ask her to lead Sunday too."
+    sentence = "Mirela leads the prayer team, and I can ask her to lead Sunday too."
     ok, _ = _early(monkeypatch, sentence, sources={"system:chief_actions": cap})
     assert not ok
     assert not truth._offer_only(sentence)

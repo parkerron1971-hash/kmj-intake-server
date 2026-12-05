@@ -365,7 +365,7 @@ def test_prayer_hand_offs_go_on_history_without_the_words_or_who_asked(prayer, m
 
 
 # ─── Telling them at once, every way (Kevin, 2026-12-04) ────────────────
-# Jessica's test reached its intercessor by email alone, ten minutes later,
+# Jenessa's test reached its intercessor by email alone, ten minutes later,
 # at midnight. "Make sure NOTIFICATIONS go out when a request is handed to
 # someone": an app notice, an email, a text where the church texts; never
 # the words; quiet hours respected; the pastor hears when they answer.
@@ -564,7 +564,7 @@ def test_the_sweep_reads_when_they_were_told():
 
 
 # ─── Where it went (Kevin, 2026-12-04) ─────────────────────────────────
-# "Jessica tested it. One of the intercessors received the prayer request,
+# "Jenessa tested it. One of the intercessors received the prayer request,
 # but we couldn't see WHERE it went (who it was given to)."
 
 CARE_LOGIN = "c0000000-0000-0000-0000-0000000000ca"

@@ -225,7 +225,7 @@ def test_the_fixtures_map_lands_in_the_tables_and_loads_back_church_by_church(mo
         ("Youth", w[LC]["yolanda"], w[LC]["andre"], "youth")
     assert m.department_of("role", _role(db, LC, "intercessors")["id"])["name"] == "Prayer"
     assert (m.led_by(w[LC]["yolanda"]), m.overseen_by(w[LC]["andre"])) == ([youth], [youth])
-    assert (m.answers_to(w[LC]["marcus"], "elders"), m.answers_to(w[LC]["tanya"])) == (w[LC]["jessica"], None)
+    assert (m.answers_to(w[LC]["marcus"], "elders"), m.answers_to(w[LC]["tanya"])) == (w[LC]["jenessa"], None)
     assert m.settings["office_overseer_roles"] == [_role(db, LC, "executive_pastor")["id"]]
     assert cm.can(m, _role(db, LC, "evangelists"))["oversee"] is True, "flipped"
     g, nh = cm.load(GRACE), cm.load(NEW_HOPE)

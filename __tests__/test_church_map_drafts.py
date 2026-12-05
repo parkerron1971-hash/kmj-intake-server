@@ -209,7 +209,7 @@ def test_no_ten_minute_guess_is_left():
 # ─── The pickers' choices ─────────────────────────────────────────────
 
 def test_the_pickers_choices_say_what_each_thing_already_hangs_from(lc):
-    o = Office(lc).as_(LC, "naiya")
+    o = Office(lc).as_(LC, "nayla")
     assert "choices" not in o.get(LC).json()
     got = o.c.get(f"/church/map?business_id={LC}&with=choices")
     assert got.status_code == 200, "a manager reads them"
@@ -242,7 +242,7 @@ class Desk(Office):
 
 
 def test_switches_are_an_admins_the_board_yes_the_owners_and_undo_puts_them_back(lc):
-    o = Desk(lc).as_(LC, "naiya")
+    o = Desk(lc).as_(LC, "nayla")
     r = o.patch("team_leader", {"can_oversee": True})
     assert (r.status_code, r.json()["detail"]) == (403, batch.SWITCH_SEAT), "a manager: no"
     assert o.patch("team_leader", {"made_for": ["serve"]}).status_code == 403
@@ -250,7 +250,7 @@ def test_switches_are_an_admins_the_board_yes_the_owners_and_undo_puts_them_back
     assert role(lc, "team_leader")["can_oversee"] is False and not lc.t["church_map_changes"]
     made = o.c.post(f"/church/roles?business_id={LC}", json={"title": "Usher Captain", "job": "team", "can_lead": True})
     assert made.status_code == 403, "nor in a new role"
-    o.as_(LC, "minnie")
+    o.as_(LC, "mirela")
     r = o.patch("team_leader", {"can_oversee": True, "definition": "Leads and oversees."})
     assert r.status_code == 200 and r.json()["role"]["can_oversee"] is True
     change = r.json()["change"]
@@ -280,13 +280,13 @@ def test_before_step_2_or_with_the_map_closed_a_switch_save_is_todays_and_logs_n
     db = build(monkeypatch, migrated2=closed != "step2_absent")
     if closed == "map_off":
         monkeypatch.setenv("CHURCH_MAP", "off")
-    o = Desk(db).as_(LC, "minnie")
+    o = Desk(db).as_(LC, "mirela")
     r = o.patch("team_leader", {"can_oversee": True})
     assert r.status_code == 200 and "change" not in r.json() and role(db, "team_leader")["can_oversee"] is True
     assert not db.t["church_map_changes"]
-    assert o.as_(LC, "naiya").patch("team_leader", {"can_oversee": False}).status_code == 403, "the seat rule holds"
+    assert o.as_(LC, "nayla").patch("team_leader", {"can_oversee": False}).status_code == 403, "the seat rule holds"
     assert (o.patch("deacons", {"job": "pastoral"}).status_code, role(db, "deacons")["job"]) == (403, "care"),         "a job change too"
-    r = o.as_(LC, "minnie").patch("deacons", {"job": "pastoral"})
+    r = o.as_(LC, "mirela").patch("deacons", {"job": "pastoral"})
     assert r.status_code == 200 and role(db, "deacons")["job"] == "pastoral" and not db.t["church_map_changes"]
 
 
@@ -298,12 +298,12 @@ def test_a_job_change_is_an_admins_and_the_switches_it_resets_are_one_change_und
     admin's or the owner's to make, logged as a role part with each switch's
     before and after. Undo puts the switches back and leaves the job, a field
     a part doesn't keep."""
-    o = Desk(lc).as_(LC, "naiya")
+    o = Desk(lc).as_(LC, "nayla")
     r = o.patch("deacons", {"job": "pastoral"})
     assert (r.status_code, r.json()["detail"]) == (403, batch.JOB_SEAT)
     assert o.patch("deacons", {"job": "care", "definition": "Serve."}).status_code == 200, "the same job: no change"
     assert role(lc, "deacons")["job"] == "care" and not lc.t["church_map_changes"]
-    r = o.as_(LC, "minnie").patch("deacons", {"job": "pastoral", "term_months": 24})
+    r = o.as_(LC, "mirela").patch("deacons", {"job": "pastoral", "term_months": 24})
     assert r.status_code == 200 and role(lc, "deacons")["job"] == "pastoral"
     row = next(x for x in lc.t["church_map_changes"] if x["id"] == r.json()["change"]["id"])
     assert (row["origin"], row["money"], row["parts"][0]["before"], row["parts"][0]["after"]) == (
@@ -318,7 +318,7 @@ def test_a_job_change_is_an_admins_and_the_switches_it_resets_are_one_change_und
 def test_a_save_its_check_refuses_leaves_nothing_saved(lc):
     """The whole save is checked first and written at once (#1726 review):
     before, the fields a part doesn't keep went in, then the part was refused."""
-    o = Desk(lc).as_(LC, "minnie")
+    o = Desk(lc).as_(LC, "mirela")
     before = dict(role(lc, "team_leader"))
     for body in ({"term_months": 12, "can_oversee": True, "title": ""},
                  {"term_months": 6, "can_lead": False, "reports_to": before["id"]}):

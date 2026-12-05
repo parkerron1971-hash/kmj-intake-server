@@ -73,7 +73,7 @@ class DB:
                   "module_entries": [{"id": "77777777-7777-7777-7777-777777777770", "module_id": MOD, "business_id": BIZ,
                                       "status": "active", "created_at": "2026-10-13",
                                       "data": {"title": "Sunday Worship", "date": "", "type": "service",
-                                               "location": "1084 Allen Ave, Muskegon, MI 49442"}}],
+                                               "location": "2210 Cedar Ave, Muskegon, MI 49440"}}],
                   "business_sites": [{"business_id": BIZ, "slug": "love-city", "site_config": {"custom_domain": "lovecityc.com"}}]}
         self.n = 0
         self.fail = False
@@ -220,7 +220,7 @@ def test_the_occasion_is_made_once_church_only_and_named_after_the_service(db):
     assert len(made) == 1 and occ["id"] == made[0]["id"] and occ["title"] == "Sunday Worship"
     data = made[0]["data"]
     assert data["date"] == "2026-10-18T11:00" and data["_visibility"] == "private" and data["type"] == "service"
-    assert data["location"].startswith("1084 Allen Ave") and made[0]["created_by"] == "sunday_checkin"
+    assert data["location"].startswith("2210 Cedar Ave") and made[0]["created_by"] == "sunday_checkin"
     assert cc.ensure_occasion(BIZ, st, day)["id"] == occ["id"]
     assert len([e for e in db.t["module_entries"] if (e["data"] or {}).get("_checkin_day")]) == 1
 

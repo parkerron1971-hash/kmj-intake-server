@@ -47,7 +47,7 @@ HELP = "22222222-2222-2222-2222-000000000004"
 HANDED = "22222222-2222-2222-2222-000000000005"
 
 SEATS = [
-    {"user_id": CARE, "role": "manager", "invited_email": "jess@church.test", "name": "Jessica Reed",
+    {"user_id": CARE, "role": "manager", "invited_email": "jena@church.test", "name": "Jenessa Reed",
      "contact_id": None, "lane": "people_care"},
     {"user_id": OFFICE, "role": "manager", "invited_email": "omar@church.test", "name": "Omar Field",
      "contact_id": None, "lane": "office_leadership"},
@@ -200,7 +200,7 @@ def test_each_note_says_its_own_thing(fake):
 def test_a_login_signs_with_their_own_name(fake):
     f = fake()
     _send(SHARED, who=CARE, owner=False, shared=True)
-    assert "— Jessica Reed, for Grace Hill Church" in f.sent[0]["body"]
+    assert "— Jenessa Reed, for Grace Hill Church" in f.sent[0]["body"]
     assert f.row(SHARED)["noted_by"] == CARE
 
 
@@ -294,7 +294,7 @@ def test_the_list_names_who_answered(fake):
     out = P.list_requests(BIZ, P.CareCaller(OWNER, True))
     assert out["responds"] is True
     r = next(x for x in out["requests"] if x["id"] == SHARED)
-    assert r["noted_by_name"] == "Jessica Reed" and r["noted_kind"] == "praying"
+    assert r["noted_by_name"] == "Jenessa Reed" and r["noted_kind"] == "praying"
     assert r["prayed_by_name"] == "Andre Mitchell"
 
 

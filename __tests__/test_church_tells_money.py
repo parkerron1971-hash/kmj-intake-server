@@ -135,8 +135,8 @@ def _requests(db):
     ]
     db["t"]["church_check_approvals"] = [{"request_id": "r4"}]   # the treasurer said yes already
     db["t"]["contacts"] = [{"id": "p1", "name": "Grace Holloway", "email": "grace@x.org"},
-                           {"id": "p2", "name": "Naiya  Brooks", "email": "Naiya@Grace.org"}]
-    db["t"]["business_users"] = [{"user_id": "naiya-login", "invited_email": "naiya@grace.org"}]
+                           {"id": "p2", "name": "Nayla  Brooks", "email": "Nayla@Grace.org"}]
+    db["t"]["business_users"] = [{"user_id": "nayla-login", "invited_email": "nayla@grace.org"}]
 
 
 def test_payback_asked_tells_the_pay_duty(db):
@@ -150,8 +150,8 @@ def test_payback_asked_tells_the_pay_duty(db):
     assert by["payback:r1"].actor is None                               # a member, not a login
     assert by["payback:r2"].title == "A check request is waiting for you"
     assert by["payback:r2"].actor == "office-1"                         # the office login who filed it
-    assert by["payback:r3"].title == "Naiya asked to be paid back"
-    assert by["payback:r3"].actor == "naiya-login"                      # a member who is also a login
+    assert by["payback:r3"].title == "Nayla asked to be paid back"
+    assert by["payback:r3"].actor == "nayla-login"                      # a member who is also a login
     _quiet(items)
 
 

@@ -48,10 +48,10 @@ MEETING = "b0a4d000-0000-4000-8000-000000000001"
 # Who the board named for each follow-up: (handle, has a login on the board's row).
 FOLLOW_UPS = (("marcus", "Plan the elders' retreat"),        # an elder, no login
               ("tanya", "Visit the Owens family"),           # an elder, no login, answers to no one on the map
-              ("jessica", "Review the safety policy"),       # the Executive Pastor, a Manager login
+              ("jenessa", "Review the safety policy"),       # the Executive Pastor, a Manager login
               ("kevin", "Preach at the lodge"),              # the owner, Love City's senior pastor
               ("tasha", "Order the welcome gifts"),          # a team leader: not a pastor or an elder
-              ("naiya", "Book the fellowship hall"))         # an office login: not a pastor or an elder
+              ("nayla", "Book the fellowship hall"))         # an office login: not a pastor or an elder
 
 
 @pytest.fixture
@@ -68,8 +68,8 @@ def db(monkeypatch):
     for n, r in enumerate(members):                                  # the fixture's two elders: rows as the route makes them
         r.update(id=r.get("id") or f"b0a4d000-0000-4000-8000-0000000001{n:02d}", title="",
                  created_at="2026-10-01T00:00:00+00:00")
-    logins = {"jessica": w["jessica@"], "kevin": c3.church(d, LOVE_CITY)["owner_id"], "naiya": w["naiya@"]}
-    for n, h in enumerate(("jessica", "kevin", "tasha", "naiya"), start=10):
+    logins = {"jenessa": w["jenessa@"], "kevin": c3.church(d, LOVE_CITY)["owner_id"], "nayla": w["nayla@"]}
+    for n, h in enumerate(("jenessa", "kevin", "tasha", "nayla"), start=10):
         members.append({"id": f"b0a4d000-0000-4000-8000-0000000001{n:02d}", "business_id": LOVE_CITY,
                         "board_id": board, "contact_id": w[h], "user_id": logins.get(h), "name": "", "title": "",
                         "active": True, "created_at": "2026-10-02T00:00:00+00:00"})
@@ -107,33 +107,33 @@ def handed(t):
 
 
 def test_an_admin_makes_a_pastors_follow_up_but_never_hands_it_to_them(db):
-    r = make(db, "minnie")
+    r = make(db, "mirela")
     assert r.status_code == 200, r.text
     got, by, w = r.json(), tasks(db), db.who[LOVE_CITY]
     assert got["made"] == 6 and len(by) == 6, "every follow-up is still made: the board's decision isn't lost"
     for title, name in (("Plan the elders' retreat", "Marcus Taylor"), ("Visit the Owens family", "Tanya Brooks"),
-                        ("Review the safety policy", "Jessica McCloud"), ("Preach at the lodge", "Kevin McCloud")):
+                        ("Review the safety policy", "Jenessa McCloud"), ("Preach at the lodge", "Kevin McCloud")):
         t = by[f"{title} ({name})"]
         assert not handed(t) and not t.get("handed_by"), f"{name} is handed nothing by an office seat"
         assert t["due_date"] == "2026-11-20" and t["status"] == "todo"
         assert t["description"] == ("A follow-up from the Elder Board meeting of Tuesday, November 10, 2026. " +
                                     cb.NOT_HANDED.format(name=name))
     assert by["Order the welcome gifts"]["assigned_contact_id"] == w["tasha"], "not a pastor or an elder: as before"
-    assert by["Book the fellowship hall"]["assigned_to"] == w["naiya@"], "an office login: as before"
+    assert by["Book the fellowship hall"]["assigned_to"] == w["nayla@"], "an office login: as before"
     assert [(x["title"], x["name"]) for x in got["not_handed"]] == [
         ("Plan the elders' retreat", "Marcus Taylor"), ("Visit the Owens family", "Tanya Brooks"),
-        ("Review the safety policy", "Jessica McCloud"), ("Preach at the lodge", "Kevin McCloud")]
+        ("Review the safety policy", "Jenessa McCloud"), ("Preach at the lodge", "Kevin McCloud")]
     assert got["not_handed_text"].startswith("4 follow-ups are in Tasks with a name on each, but they aren't handed "
                                              "out: “Plan the elders' retreat” (Marcus Taylor), ")
     assert got["not_handed_text"].endswith("and “Preach at the lodge” (Kevin McCloud). " + cb.WHO_HANDS)
     assert got["meeting"]["id"] == MEETING and all(i["task_id"] for i in got["items"]), "the answer's shape is as it was"
-    again = make(db, "minnie").json()
+    again = make(db, "mirela").json()
     assert again["made"] == 0 and again["not_handed"] == [] and again["not_handed_text"] == "" and len(tasks(db)) == 6
 
 
 def test_one_left_for_the_owner_reads_as_one_line(db):
     db.t["church_board_items"] = [i for i in db.t["church_board_items"] if i["title"] == "Plan the elders' retreat"]
-    got = make(db, "minnie").json()
+    got = make(db, "mirela").json()
     assert got["made"] == 1 and got["not_handed_text"] == (
         "“Plan the elders' retreat” is in Tasks with Marcus Taylor's name on it, but it isn't handed to them. "
         "Only the owner, or whoever is over them on the leaders map, gives a pastor or an elder work.")
@@ -145,17 +145,17 @@ def test_the_owner_hands_every_one_out_as_before(db):
     assert got["made"] == 6 and got["not_handed"] == [] and got["not_handed_text"] == ""
     assert by["Plan the elders' retreat"]["assigned_contact_id"] == w["marcus"]
     assert by["Visit the Owens family"]["assigned_contact_id"] == w["tanya"]
-    assert by["Review the safety policy"]["assigned_to"] == w["jessica@"]
+    assert by["Review the safety policy"]["assigned_to"] == w["jenessa@"]
     assert by["Preach at the lodge"]["assigned_to"] == c3.church(db, LOVE_CITY)["owner_id"]
     assert all("isn't handed" not in t["description"] for t in by.values())
 
 
 def test_the_ministry_chain_still_hands_an_elder_work_and_a_pastor_her_own(db):
-    r = make(db, "jessica")
+    r = make(db, "jenessa")
     assert r.status_code == 200, r.text
     got, by, w = r.json(), tasks(db), db.who[LOVE_CITY]
     assert by["Plan the elders' retreat"]["assigned_contact_id"] == w["marcus"], "Marcus answers to her on the map"
-    assert by["Review the safety policy"]["assigned_to"] == w["jessica@"], "her own follow-up is hers"
+    assert by["Review the safety policy"]["assigned_to"] == w["jenessa@"], "her own follow-up is hers"
     assert not handed(by["Visit the Owens family (Tanya Brooks)"]), "an elder who answers to no one under her"
     assert not handed(by["Preach at the lodge (Kevin McCloud)"]), "never the owner"
     assert [x["name"] for x in got["not_handed"]] == ["Tanya Brooks", "Kevin McCloud"]
@@ -164,31 +164,31 @@ def test_the_ministry_chain_still_hands_an_elder_work_and_a_pastor_her_own(db):
 def test_closed_the_board_hands_them_out_as_before_and_reads_nothing_more(db, monkeypatch):
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     monkeypatch.setattr(co, "Church", lambda biz: pytest.fail("closed: who is a pastor is never read"))
-    got, w = make(db, "minnie").json(), db.who[LOVE_CITY]
+    got, w = make(db, "mirela").json(), db.who[LOVE_CITY]
     by = tasks(db)
     assert got["made"] == 6 and got["not_handed"] == []
     assert by["Plan the elders' retreat"]["assigned_contact_id"] == w["marcus"]
-    assert by["Review the safety policy"]["assigned_to"] == w["jessica@"]
+    assert by["Review the safety policy"]["assigned_to"] == w["jenessa@"]
 
 
 def test_who_is_a_pastor_that_cant_be_read_is_a_503_with_nothing_made(db, monkeypatch):
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_leader_roles") else real(path, **kw))
-    r = make(db, "minnie")
+    r = make(db, "mirela")
     assert r.status_code == 503 and tasks(db) == {}
     assert all(not i["task_id"] for i in db.t["church_board_items"])
 
 
 def test_may_hand_is_the_assignment_routes_decision(db):
     ch, w = co.Church(c3.church(db, LOVE_CITY)), db.who[LOVE_CITY]
-    minnie, jess = co.who(co.LOGIN, w["minnie@"]), co.who(co.LOGIN, w["jessica@"])
+    mirela, jena = co.who(co.LOGIN, w["mirela@"]), co.who(co.LOGIN, w["jenessa@"])
     owner = co.who(co.LOGIN, ch.owner)
     marcus, tasha = co.who(co.PERSON, w["marcus"]), co.who(co.PERSON, w["tasha"])
-    assert co.is_guarded(ch, marcus) and co.is_guarded(ch, jess) and co.is_guarded(ch, owner)
-    assert not co.is_guarded(ch, tasha) and not co.is_guarded(ch, co.who(co.LOGIN, w["naiya@"]))
-    assert co.may_hand(ch, owner, marcus) and co.may_hand(ch, minnie, tasha)
-    for me in (minnie, jess):
+    assert co.is_guarded(ch, marcus) and co.is_guarded(ch, jena) and co.is_guarded(ch, owner)
+    assert not co.is_guarded(ch, tasha) and not co.is_guarded(ch, co.who(co.LOGIN, w["nayla@"]))
+    assert co.may_hand(ch, owner, marcus) and co.may_hand(ch, mirela, tasha)
+    for me in (mirela, jena):
         assert co.may_hand(ch, me, marcus) == co.is_over(ch, me, marcus)
-    assert not co.may_hand(ch, minnie, jess, co.who(co.PERSON, w["jessica"])), "her login and her record: one person"
-    assert co.may_hand(ch, jess, co.who(co.PERSON, w["jessica"])), "yourself, by your own record"
+    assert not co.may_hand(ch, mirela, jena, co.who(co.PERSON, w["jenessa"])), "her login and her record: one person"
+    assert co.may_hand(ch, jena, co.who(co.PERSON, w["jenessa"])), "yourself, by your own record"

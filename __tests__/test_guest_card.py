@@ -2,11 +2,11 @@
 they scan the bulletin's "New here?" code.
 
 Kevin, 2026-11-17, "build that": a printed connect card and guest QR that
-Tiara (People & Care, the first-time guests) makes herself. The cards print
+Tilda (People & Care, the first-time guests) makes herself. The cards print
 in the app; the server keeps only her choice of card, in
 settings.new_here.guest_form, and says which cards a guest can be sent to.
 
-Who picks it: whoever holds church_duties first_guests (Tiara by default;
+Who picks it: whoever holds church_duties first_guests (Tilda by default;
 the owner and the admins always), never the Office's login or a member, and
 a duty that can't be read is a 503, never a yes. A switched-off, private or
 another church's card is refused. New here's own PUT keeps the choice.
@@ -25,7 +25,7 @@ if HERE not in sys.path:
 CHURCH = "7c0de000-0000-4000-8000-0000000000d1"
 SHOP = "7c0de000-0000-4000-8000-0000000000d2"
 OTHER = "7c0de000-0000-4000-8000-0000000000d3"
-OWNER_ID, ADMIN_ID, NAIYA_ID, TIARA_ID, MEMBER_ID, STRANGER_ID = (
+OWNER_ID, ADMIN_ID, NAYLA_ID, TILDA_ID, MEMBER_ID, STRANGER_ID = (
     f"0f0f0f0f-0000-4000-8000-00000000001{i}" for i in range(1, 7))
 VISIT = "f1000000-0000-4000-8000-000000000001"     # "Plan your visit"
 BAPTISM = "f1000000-0000-4000-8000-000000000002"
@@ -42,8 +42,8 @@ def _who(uid):
 
 @pytest.fixture
 def church(monkeypatch):
-    """Love City's office (the owner, an admin, Naiya in Office & Leadership,
-    Tiara in People & Care, a member login), its cards and its own number, in
+    """Love City's office (the owner, an admin, Nayla in Office & Leadership,
+    Tilda in People & Care, a member login), its cards and its own number, in
     the role tests' in-memory PostgREST; settings writes through the merge
     model."""
     import church_duties
@@ -55,8 +55,8 @@ def church(monkeypatch):
     def seats(biz):
         return [{"business_id": biz, "user_id": u, "role": r, "status": "active", "lane": ln,
                  "invited_email": f"{n}@lovecity.org"}
-                for u, r, ln, n in ((ADMIN_ID, "admin", None, "admin"), (NAIYA_ID, "manager", "office_leadership", "naiya"),
-                                    (TIARA_ID, "manager", "people_care", "tiara"), (MEMBER_ID, "member", None, "web"))]
+                for u, r, ln, n in ((ADMIN_ID, "admin", None, "admin"), (NAYLA_ID, "manager", "office_leadership", "nayla"),
+                                    (TILDA_ID, "manager", "people_care", "tilda"), (MEMBER_ID, "member", None, "web"))]
 
     def form(fid, name, biz=CHURCH, active=True, settings=None, form_type="general"):
         return {"id": fid, "business_id": biz, "name": name, "is_active": active, "form_type": form_type,
@@ -106,7 +106,7 @@ def _put(uid, form_id, biz=CHURCH):
 # ─── what the print sheet reads ───────────────────────────────────────
 
 def test_the_sheet_reads_the_cards_a_guest_can_be_sent_to(church):
-    r = _get(TIARA_ID)
+    r = _get(TILDA_ID)
     assert r.status_code == 200
     got = r.json()
     assert [f["name"] for f in got["forms"]] == ["Plan your visit", "Baptism"]
@@ -121,24 +121,24 @@ def test_the_sheet_reads_the_cards_a_guest_can_be_sent_to(church):
 def test_no_own_address_opens_on_the_api_host(church):
     church.t["business_sites"] = []
     from chief_host import FALLBACK_BASE
-    assert _get(TIARA_ID).json()["forms"][0]["url"] == f"{FALLBACK_BASE.rstrip('/')}/public/widget/form/{VISIT}"
+    assert _get(TILDA_ID).json()["forms"][0]["url"] == f"{FALLBACK_BASE.rstrip('/')}/public/widget/form/{VISIT}"
 
 
 def test_the_text_is_offered_only_when_new_here_is_on_with_its_own_number(church, monkeypatch):
     import new_here
     church.t["businesses"][0]["settings"]["new_here"]["on"] = False
-    assert _get(TIARA_ID).json()["text"] is None
+    assert _get(TILDA_ID).json()["text"] is None
     church.t["businesses"][0]["settings"]["new_here"]["on"] = True
     church.t["sms_numbers"] = []
-    assert _get(TIARA_ID).json()["text"] is None
+    assert _get(TILDA_ID).json()["text"] is None
     church.t["sms_numbers"] = [{"business_id": CHURCH, "status": "active", "phone_number": "+12315550199"}]
     monkeypatch.setattr(new_here, "switched_on", lambda bid: False)
-    assert _get(TIARA_ID).json()["text"] is None
+    assert _get(TILDA_ID).json()["text"] is None
 
 
 def test_every_login_of_the_church_reads_it_and_only_the_guests_login_may_choose(church):
-    can = {uid: _get(uid).json()["can_choose"] for uid in (OWNER_ID, ADMIN_ID, NAIYA_ID, TIARA_ID, MEMBER_ID)}
-    assert can == {OWNER_ID: True, ADMIN_ID: True, NAIYA_ID: False, TIARA_ID: True, MEMBER_ID: False}
+    can = {uid: _get(uid).json()["can_choose"] for uid in (OWNER_ID, ADMIN_ID, NAYLA_ID, TILDA_ID, MEMBER_ID)}
+    assert can == {OWNER_ID: True, ADMIN_ID: True, NAYLA_ID: False, TILDA_ID: True, MEMBER_ID: False}
     assert _get(STRANGER_ID).status_code == 404
     assert _get(OWNER_ID, SHOP).status_code == 404            # not a church
     assert _client(OWNER_ID).get("/church/guest-card/not-a-uuid").status_code == 404
@@ -149,23 +149,23 @@ def test_a_cards_read_that_fails_is_a_503_never_no_cards(church, monkeypatch):
     real = church.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda p, **k: None if p.startswith("/intake_forms") else real(p, **k))
-    assert _get(TIARA_ID).status_code == 503
+    assert _get(TILDA_ID).status_code == 503
 
 
 # ─── who chooses, and what ────────────────────────────────────────────
 
-def test_tiara_makes_plan_your_visit_the_guest_card(church):
-    r = _put(TIARA_ID, VISIT)
+def test_tilda_makes_plan_your_visit_the_guest_card(church):
+    r = _put(TILDA_ID, VISIT)
     assert r.status_code == 200 and r.json()["chosen"] == VISIT
     assert church.merges == [{"id": CHURCH, "set": {"guest_form": VISIT}, "drop": [], "under": ["new_here"]}]
     nh = church.t["businesses"][0]["settings"]["new_here"]
     assert nh == {"on": True, "word": "HELLO", "guest_form": VISIT}        # New here itself untouched
-    assert _get(NAIYA_ID).json()["chosen"] == VISIT                      # everyone reads it
+    assert _get(NAYLA_ID).json()["chosen"] == VISIT                      # everyone reads it
 
 
 def test_back_to_the_links_page_drops_only_the_choice(church):
-    assert _put(TIARA_ID, VISIT).status_code == 200
-    r = _put(TIARA_ID, None)
+    assert _put(TILDA_ID, VISIT).status_code == 200
+    r = _put(TILDA_ID, None)
     assert r.status_code == 200 and r.json()["chosen"] is None
     assert church.merges[-1] == {"id": CHURCH, "set": {}, "drop": ["guest_form"], "under": ["new_here"]}
     assert church.t["businesses"][0]["settings"]["new_here"] == {"on": True, "word": "HELLO"}
@@ -173,7 +173,7 @@ def test_back_to_the_links_page_drops_only_the_choice(church):
 
 def test_the_office_a_member_and_a_stranger_cannot_choose(church):
     import church_duties
-    r = _put(NAIYA_ID, VISIT)
+    r = _put(NAYLA_ID, VISIT)
     assert r.status_code == 403 and r.json()["detail"] == church_duties.refusal(CHURCH, "first_guests")
     assert "People & Care" in r.json()["detail"]
     assert _put(MEMBER_ID, VISIT).status_code == 403
@@ -185,10 +185,10 @@ def test_the_office_a_member_and_a_stranger_cannot_choose(church):
 
 def test_the_choice_follows_the_first_time_guests_when_they_move(church):
     import church_duties
-    church.t["church_duty_holders"] = [{"business_id": CHURCH, "duty": "first_guests", "user_id": NAIYA_ID}]
+    church.t["church_duty_holders"] = [{"business_id": CHURCH, "duty": "first_guests", "user_id": NAYLA_ID}]
     church_duties._CACHE.clear()
-    assert _put(TIARA_ID, VISIT).status_code == 403
-    assert _put(NAIYA_ID, VISIT).status_code == 200
+    assert _put(TILDA_ID, VISIT).status_code == 403
+    assert _put(NAYLA_ID, VISIT).status_code == 200
 
 
 def test_a_duty_that_cant_be_read_is_a_503_never_a_yes(church, monkeypatch):
@@ -196,9 +196,9 @@ def test_a_duty_that_cant_be_read_is_a_503_never_a_yes(church, monkeypatch):
     real = church.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda p, **k: None if p.startswith("/church_duty_holders") else real(p, **k))
-    assert _put(TIARA_ID, VISIT).status_code == 503
+    assert _put(TILDA_ID, VISIT).status_code == 503
     assert church.merges == []
-    got = _get(TIARA_ID)
+    got = _get(TILDA_ID)
     assert got.status_code == 200 and got.json()["can_choose"] is False   # reads, no choosing
     assert _put(ADMIN_ID, VISIT).status_code == 200
 
@@ -211,7 +211,7 @@ def test_a_duty_that_cant_be_read_is_a_503_never_a_yes(church, monkeypatch):
     ("not-a-uuid", 400),
 ])
 def test_a_card_a_guest_cant_land_on_is_refused(church, form_id, status):
-    r = _put(TIARA_ID, form_id)
+    r = _put(TILDA_ID, form_id)
     assert r.status_code == status, r.json()
     assert church.merges == []
 
@@ -219,11 +219,11 @@ def test_a_card_a_guest_cant_land_on_is_refused(church, form_id, status):
 def test_a_failed_write_is_a_503(church, monkeypatch):
     import business_settings
     monkeypatch.setattr(business_settings, "merge", lambda *a, **k: None)
-    assert _put(TIARA_ID, VISIT).status_code == 503
+    assert _put(TILDA_ID, VISIT).status_code == 503
 
 
 def test_a_chosen_card_switched_off_later_is_gone_and_the_bulletin_falls_back(church):
-    assert _put(TIARA_ID, VISIT).status_code == 200
+    assert _put(TILDA_ID, VISIT).status_code == 200
     next(f for f in church.t["intake_forms"] if f["id"] == VISIT)["is_active"] = False
     got = _get(MEMBER_ID).json()
     assert got["chosen"] is None and got["chosen_gone"] is True
@@ -238,9 +238,9 @@ def test_saving_new_here_keeps_the_guest_card(church, monkeypatch):
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda *a, **k: pytest.fail("a whole-object write"))
     body = new_here.NewHereIn(on=True, word="HOWDY", welcome="", thanks=new_here.StepIn(), monday=new_here.StepIn(),
                               invite=new_here.StepIn())
-    # The room read New here before Tiara picked the guest card; the save lands after.
+    # The room read New here before Tilda picked the guest card; the save lands after.
     church.t["businesses"][0]["settings"]["new_here"]["guest_form"] = VISIT
-    out = new_here.put_new_here(CHURCH, body, user=_who(TIARA_ID))
+    out = new_here.put_new_here(CHURCH, body, user=_who(TILDA_ID))
     (call,) = church.merges
     assert call["under"] == ["new_here"] and call["drop"] == [] and "guest_form" not in call["set"]
     assert set(call["set"]) == {"on", "word", "welcome", "thanks", "monday", "invite"}
@@ -258,7 +258,7 @@ def test_a_new_here_save_that_fails_is_a_503(church, monkeypatch):
     body = new_here.NewHereIn(on=True, word="HELLO", welcome="", thanks=new_here.StepIn(), monday=new_here.StepIn(),
                               invite=new_here.StepIn())
     with pytest.raises(HTTPException) as no:
-        new_here.put_new_here(CHURCH, body, user=_who(TIARA_ID))
+        new_here.put_new_here(CHURCH, body, user=_who(TILDA_ID))
     assert no.value.status_code == 503
 
 

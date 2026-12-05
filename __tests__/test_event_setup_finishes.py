@@ -63,7 +63,7 @@ def test_creating_an_offering_already_on_file_updates_it_and_says_so(monkeypatch
     monkeypatch.setattr(offerings, "_refresh_composed_site_bg", lambda _b: None)
     res = asyncio.run(offerings.handle_create_offering(None, _BIZ, {
         "name": "Embrace the Shift Workshop", "category": "event", "current_price": 0,
-        "description": "Free workshop. 1084 Allen Avenue, Muskegon, MI 49442."}))
+        "description": "Free workshop. 2210 Cedar Avenue, Muskegon, MI 49440."}))
     assert not res.get("failed"), res
     assert res["offering_id"] == "off-1"
     assert "already on file" in res["label"]

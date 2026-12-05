@@ -64,8 +64,8 @@ def test_a_groups_item_goes_to_the_person_it_answers_to_first(lc):
     step, rows = chain[0]
     assert step["answers_to"] == w["marcus"] and step["for_group"] == sisters["id"]
     assert [str(r["contact_id"]) for r in rows] == [w["marcus"]]
-    # Then on up from Marcus: he answers to Jessica on Love City's map.
-    assert any(w["jessica"] in [str(r["contact_id"]) for r in rs] for _s, rs in chain[1:])
+    # Then on up from Marcus: he answers to Jenessa on Love City's map.
+    assert any(w["jenessa"] in [str(r["contact_id"]) for r in rs] for _s, rs in chain[1:])
 
 
 def test_someone_without_a_role_is_passed_over(lc):
@@ -122,7 +122,7 @@ def test_leaders_and_roles_carries_each_holders_person(lc):
     lib = cr.library(church(lc, LC))
     elders = next(r for r in lib["roles"] if r["key"] == "elders")
     marcus = next(h for h in elders["holders"] if h["contact_id"] == w["marcus"])
-    assert marcus["answers_to_contact_id"] == w["jessica"] and marcus["answers_to_name"] == "Jessica McCloud"
+    assert marcus["answers_to_contact_id"] == w["jenessa"] and marcus["answers_to_name"] == "Jenessa McCloud"
     tanya = next(h for h in elders["holders"] if h["contact_id"] == w["tanya"])
     assert tanya["answers_to_contact_id"] is None and tanya["answers_to_name"] == ""
 

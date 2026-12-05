@@ -217,7 +217,7 @@ def test_the_gate(fly, monkeypatch):
     assert put(c, art="not-a-uuid").status_code == 404
     assert put(c, art=LATE_ART).status_code == 409
     assert put(c, art=ART, eid=E_THEIRS).status_code == 404, "another church's event"
-    assert put(c, picture(400, 300), who="shapretta").status_code == 200, "any office login that may ask uploads"
+    assert put(c, picture(400, 300), who="shoshanna").status_code == 200, "any office login that may ask uploads"
     monkeypatch.setenv("EVENT_VOLUNTEERS", "off")
     assert put(c, art=ART).status_code == 404
     r = c.as_("owner").delete(f"/church/event-volunteers/{E_LOCK}/flyer?business_id={BIZ}")
@@ -237,7 +237,7 @@ def test_a_gallery_picture_is_only_for_who_may_read_the_gallery(fly, monkeypatch
         seen.append(str(user.id))
         return str(user.id) == "u-admin"
     monkeypatch.setattr(image_studio, "church_reader", reader)
-    for who in ("laquesha", "shapretta", "member"):
+    for who in ("laurette", "shoshanna", "member"):
         r = put(c, art=ART, who=who)
         assert r.status_code == 403 and "Upload the flyer instead" in r.json()["detail"], who
     assert copies(c) == {} and "_flyer" not in entry(c)["data"]
@@ -394,7 +394,7 @@ def test_my_serving_and_the_office_show_an_event_dates_flyer(readers):
     sched = c.as_("owner").get(f"/planning/schedule?business_id={BIZ}&weeks=3").json()
     assert next(s for s in sched["services"] if s["id"] == sid)["flyer"] == want
     # The scheduler's list: an ask that waits.
-    ask(c, "shapretta", E_SOON, {c.greeter: 1})
+    ask(c, "shoshanna", E_SOON, {c.greeter: 1})
     reqs = c.as_("owner").get(f"/planning/requests?business_id={BIZ}").json()["requests"]
     assert next(x for x in reqs if x["entry_id"] == E_SOON)["flyer"] == {"thumb": flyer(eid=E_SOON)["thumb"],
                                                                        "url": flyer(eid=E_SOON)["url"]}

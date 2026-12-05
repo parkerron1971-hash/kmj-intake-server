@@ -176,7 +176,7 @@ def test_with_owner_only_the_platform_owners_church_is_open(app, db, monkeypatch
     monkeypatch.setenv("CHURCH_SCHEDULE", "owner")
     as_(app, LOVE_CITY, "owner")
     assert app.get(f"/church/schedule/status?business_id={LOVE_CITY}").status_code == 200
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert app.get(f"/church/schedule/status?business_id={LOVE_CITY}").status_code == 200, "the church is open, so its office is"
     for biz, handle in ((GRACE, "owner"), (GRACE, "thelma"), (NEW_HOPE, "owner"), (RIVERSIDE, "owner")):
         as_(app, biz, handle)
@@ -236,11 +236,11 @@ def test_the_roster_is_the_leaders_room_split_by_who_has_an_office_login(db, biz
 
 def test_love_city_by_name(db):
     r = cs.roster(church(db, LOVE_CITY))
-    assert names(db, r.leaders) == ["Andre", "Angela", "Cora", "Eve", "Gloria", "Jessica", "Kevin", "Marcus", "Paul",
+    assert names(db, r.leaders) == ["Andre", "Angela", "Cora", "Eve", "Gloria", "Jenessa", "Kevin", "Marcus", "Paul",
                                     "Ruth", "Tanya", "Tasha", "Tyrone", "Yolanda"]
-    assert names(db, r.office) == ["Laquesha", "Minnie", "Naiya", "Shapretta", "Tiara"]
+    assert names(db, r.office) == ["Laurette", "Mirela", "Nayla", "Shoshanna", "Tilda"]
     w = db.who[LOVE_CITY]
-    assert r.group_of(w["jessica"]) == "leaders", "she leads and has an office login: counted with the leaders"
+    assert r.group_of(w["jenessa"]) == "leaders", "she leads and has an office login: counted with the leaders"
     assert r.group_of(w["gloria"]) == "leaders", "a group's leader with no role"
     assert r.group_of(w["iris"]) is None, "holds a role that leads nothing"
     assert r.group_of(w["calvin"]) is None and r.group_of(None) is None
@@ -259,8 +259,8 @@ def test_grace_new_hope_and_riverside(db):
 def test_with_the_map_closed_the_roster_still_comes_from_roles_and_groups(monkeypatch):
     d = fake.build(monkeypatch, map_on=False, filled=False)
     r = cs.roster(church(d, LOVE_CITY))
-    assert {"Kevin", "Jessica", "Andre", "Yolanda", "Gloria"} <= set(names(d, r.leaders))
-    assert names(d, r.office) == ["Laquesha", "Minnie", "Naiya", "Shapretta", "Tiara"]
+    assert {"Kevin", "Jenessa", "Andre", "Yolanda", "Gloria"} <= set(names(d, r.leaders))
+    assert names(d, r.office) == ["Laurette", "Mirela", "Nayla", "Shoshanna", "Tilda"]
 
 
 def test_the_page_says_who_each_one_is_and_who_may_change_it(app, db):
@@ -273,11 +273,11 @@ def test_the_page_says_who_each_one_is_and_who_may_change_it(app, db):
     assert by["Yolanda"]["what"] == "Youth Pastor" and by["Yolanda"]["department"]["name"] == "Youth"
     assert by["Tyrone"]["what"] == "Youth Ministry (YWD) leader" and by["Tyrone"]["department"]["name"] == "Youth"
     assert by["Gloria"]["what"] == "Leads Sisters in the City" and by["Gloria"]["department"] is None
-    assert by["Laquesha"]["what"] == "Office · Sunday & Serving" and by["Minnie"]["what"] == "Office · Treasurer"
+    assert by["Laurette"]["what"] == "Office · Sunday & Serving" and by["Mirela"]["what"] == "Office · Treasurer"
     assert [p["name"] for p in got["leaders"]] == sorted(p["name"] for p in got["leaders"]), "by name"
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert people(app, LOVE_CITY)["can_change"] is True, "whoever oversees the office"
-    for handle in ("minnie", "naiya", "laquesha"):
+    for handle in ("mirela", "nayla", "laurette"):
         as_(app, LOVE_CITY, handle)
         assert people(app, LOVE_CITY)["can_change"] is False, handle
 
@@ -292,8 +292,8 @@ def test_who_reads_the_page(app, db):
     assert r.status_code == 403 and r.json()["detail"] == cs.NOT_ON
     assert app.get(f"/church/schedule/settings?business_id={LOVE_CITY}").status_code == 403
     as_(app, LOVE_CITY, "owner")
-    assert listed(app, LOVE_CITY, "minnie", "remove").status_code == 200
-    as_(app, LOVE_CITY, "minnie")
+    assert listed(app, LOVE_CITY, "mirela", "remove").status_code == 200
+    as_(app, LOVE_CITY, "mirela")
     assert people(app, LOVE_CITY)["can_change"] is False, "an Admin reads it even when off it"
 
 
@@ -318,24 +318,24 @@ def test_the_owner_adds_a_name_takes_one_off_and_puts_them_back(app, db):
     assert "Gloria" not in group(got, "leaders") and group(got, "removed") == ["Gloria"]
     assert got == people(app, LOVE_CITY)
 
-    got = listed(app, LOVE_CITY, "jessica", "add", group="office").json()
-    assert "Jessica" in group(got, "office") and "Jessica" not in group(got, "leaders"), "an add says which group"
+    got = listed(app, LOVE_CITY, "jenessa", "add", group="office").json()
+    assert "Jenessa" in group(got, "office") and "Jenessa" not in group(got, "leaders"), "an add says which group"
 
-    for handle in ("calvin", "gloria", "jessica"):
+    for handle in ("calvin", "gloria", "jenessa"):
         r = listed(app, LOVE_CITY, handle, None)
         assert r.status_code == 200, r.text
     got = r.json()
     assert got["added"] == got["removed"] == [] and db.t["church_schedule_people"] == []
-    assert "Gloria" in group(got, "leaders") and "Jessica" in group(got, "leaders") and "Calvin" not in group(got, "leaders")
+    assert "Gloria" in group(got, "leaders") and "Jenessa" in group(got, "leaders") and "Calvin" not in group(got, "leaders")
     assert not db.refused
 
 
 def test_whoever_oversees_the_office_changes_it_and_an_admin_never_does(app, db):
     """Decision 7: the roster is the owner's and the office overseer's."""
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert listed(app, LOVE_CITY, "calvin", "add").status_code == 200
     fake.seat(db, LOVE_CITY, "yolanda")
-    for handle in ("minnie", "naiya", "laquesha", "tiara", "yolanda"):
+    for handle in ("mirela", "nayla", "laurette", "tilda", "yolanda"):
         as_(app, LOVE_CITY, handle)
         for how in ("add", "remove", None):
             r = listed(app, LOVE_CITY, "dana", how)
@@ -409,10 +409,10 @@ def test_who_an_ask_goes_to_at_love_city(db):
     assert to(db, LOVE_CITY, "yolanda") == ("person", "Andre", "Andre Wallace"), "a department's leader: its overseer"
     assert to(db, LOVE_CITY, "tyrone") == ("person", "Yolanda", "Yolanda Reed"), "a team's leader: the department's"
     assert to(db, LOVE_CITY, "gloria") == ("login", "owner", "Pastor Kevin"), "a group's leader with no role"
-    assert to(db, LOVE_CITY, "naiya") == ("login", "Jessica", "Jessica McCloud"), "a Manager: whoever oversees the office"
-    assert to(db, LOVE_CITY, "minnie") == ("login", "owner", "Pastor Kevin"), "an Admin"
-    assert to(db, LOVE_CITY, "jessica") == ("login", "owner", "Pastor Kevin"), "the office overseer, routed as her login"
-    assert to(db, LOVE_CITY, "marcus") == ("login", "Jessica", "Jessica McCloud"), "an elder who answers to her"
+    assert to(db, LOVE_CITY, "nayla") == ("login", "Jenessa", "Jenessa McCloud"), "a Manager: whoever oversees the office"
+    assert to(db, LOVE_CITY, "mirela") == ("login", "owner", "Pastor Kevin"), "an Admin"
+    assert to(db, LOVE_CITY, "jenessa") == ("login", "owner", "Pastor Kevin"), "the office overseer, routed as her login"
+    assert to(db, LOVE_CITY, "marcus") == ("login", "Jenessa", "Jenessa McCloud"), "an elder who answers to her"
     assert to(db, LOVE_CITY, "kevin") is None, "the owner's own person: nobody is over them"
 
 
@@ -449,22 +449,22 @@ def test_status_says_who_i_am_here(app, db):
     got = status(app, LOVE_CITY)
     assert got == {"open": True, "owner_how": "email", "notice_days": 14,
                    "me": {"person": w["kevin"], "group": "leaders", "goes_to": None, "sees_all": True, "can_set": True}}
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     me = status(app, LOVE_CITY)["me"]
     assert me["group"] == "leaders" and me["sees_all"] is True and me["can_set"] is True
     assert me["goes_to"] == {"kind": "login", "id": c3.church(db, LOVE_CITY)["owner_id"], "name": "Pastor Kevin"}
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     me = status(app, LOVE_CITY)["me"]
-    assert (me["person"], me["group"], me["sees_all"], me["can_set"]) == (w["minnie"], "office", False, False)
-    as_(app, LOVE_CITY, "naiya")
-    assert status(app, LOVE_CITY)["me"]["goes_to"]["name"] == "Jessica McCloud"
+    assert (me["person"], me["group"], me["sees_all"], me["can_set"]) == (w["mirela"], "office", False, False)
+    as_(app, LOVE_CITY, "nayla")
+    assert status(app, LOVE_CITY)["me"]["goes_to"]["name"] == "Jenessa McCloud"
 
 
 def test_a_login_matched_to_no_person_has_none(app, db):
     """Decision 3: `person` is null, so the screen asks them to pick their record."""
-    seat = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["shapretta@"])
+    seat = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["shoshanna@"])
     seat.update(invited_email="media@lovecity.org", contact_id=None)
-    as_(app, LOVE_CITY, "shapretta")
+    as_(app, LOVE_CITY, "shoshanna")
     me = status(app, LOVE_CITY)["me"]
     assert me == {"person": None, "group": None, "goes_to": None, "sees_all": False, "can_set": False}
     assert app.get(f"/church/schedule/people?business_id={LOVE_CITY}").status_code == 403
@@ -476,9 +476,9 @@ def test_a_login_matched_to_no_person_has_none(app, db):
 # ─── The notice days ──────────────────────────────────────────────────
 
 def test_notice_is_fourteen_days_until_the_church_says(app, db):
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert app.get(f"/church/schedule/settings?business_id={LOVE_CITY}").json() == {"notice_days": 14}
-    for handle in ("minnie", "naiya", "laquesha"):
+    for handle in ("mirela", "nayla", "laurette"):
         as_(app, LOVE_CITY, handle)
         r = app.put("/church/schedule/settings", json={"business_id": LOVE_CITY, "notice_days": 7})
         assert r.status_code == 403 and r.json()["detail"] == cs.NOT_SETTER, handle
@@ -486,10 +486,10 @@ def test_notice_is_fourteen_days_until_the_church_says(app, db):
     as_(app, LOVE_CITY, "owner")
     r = app.put("/church/schedule/settings", json={"business_id": LOVE_CITY, "notice_days": 7})
     assert r.status_code == 200 and r.json() == {"notice_days": 7}
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert app.put("/church/schedule/settings", json={"business_id": LOVE_CITY, "notice_days": 0}).json() == {"notice_days": 0}
     assert len(db.t["church_schedule_settings"]) == 1, "one row a church"
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert app.get(f"/church/schedule/settings?business_id={LOVE_CITY}").json() == {"notice_days": 0}
     assert status(app, LOVE_CITY)["notice_days"] == 0
     assert cs.settings(church(db, GRACE)) == {"notice_days": 14}, "another church's is its own"
@@ -515,7 +515,7 @@ def test_the_kept_roster_is_read_once_a_minute_and_forgotten_on_a_change(app, db
     monkeypatch.setattr(cs.clock, "monotonic", lambda: clock["t"])
     biz = c3.church(db, LOVE_CITY)
     first = cs.roster_kept(biz)
-    assert names(db, first.office) == ["Laquesha", "Minnie", "Naiya", "Shapretta", "Tiara"]
+    assert names(db, first.office) == ["Laurette", "Mirela", "Nayla", "Shoshanna", "Tilda"]
     n = len(db.reads)
     assert cs.roster_kept(LOVE_CITY) is first and len(db.reads) == n, "kept: no read"
     as_(app, LOVE_CITY, "owner")

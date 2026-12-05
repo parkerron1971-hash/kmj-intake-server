@@ -35,7 +35,7 @@ import sb_clients  # noqa: E402
 
 BIZ = {"id": "b1", "owner_id": "owner1", "name": "Love City Church", "type": "ministry", "settings": {}}
 LANE = {"areas": ["people_care"], "role": "manager", "lane": "people_care"}
-WHO = {"role": "manager", "name": "Jessica McCloud", "first_name": "Jessica"}
+WHO = {"role": "manager", "name": "Jenessa McCloud", "first_name": "Jenessa"}
 
 
 def _user(uid):
@@ -92,9 +92,9 @@ def test_the_owners_tap_runs_as_it_always_has(tap):
 
 def test_anyone_elses_tap_runs_as_that_login_and_is_unbound_after(tap):
     run, seen, _ = tap
-    assert run("jessica")["executed"] is True
-    assert seen[0] == {"jwt": "the-seats-own-token", "uid": "jessica", "lane": LANE, "who": WHO}
-    assert ("audit", "jessica", True) in seen
+    assert run("jenessa")["executed"] is True
+    assert seen[0] == {"jwt": "the-seats-own-token", "uid": "jenessa", "lane": LANE, "who": WHO}
+    assert ("audit", "jenessa", True) in seen
     assert _unbound()
 
 
@@ -102,8 +102,8 @@ def test_it_is_unbound_when_the_handler_raises(tap):
     run, seen, state = tap
     state["raise"] = True
     with pytest.raises(HTTPException) as e:
-        run("jessica")
-    assert e.value.status_code == 500 and ("audit", "jessica", False) in seen
+        run("jenessa")
+    assert e.value.status_code == 500 and ("audit", "jenessa", False) in seen
     assert _unbound()
 
 
@@ -115,7 +115,7 @@ def test_a_verb_outside_the_lane_is_refused_before_anything_runs(tap):
     if not action_registry.classification(owners_only) or action_registry.is_bulk(owners_only):
         pytest.skip("the first owner-only verb isn't a plain classified one")
     with pytest.raises(HTTPException) as e:
-        run("jessica")
+        run("jenessa")
     assert e.value.status_code == 403 and e.value.detail == chief_areas.refusal(owners_only, state["payload"], LANE)
     assert not any(isinstance(s, dict) for s in seen), "the handler never ran"
     assert _unbound()
@@ -125,7 +125,7 @@ def test_a_verb_outside_the_lane_is_refused_before_anything_runs(tap):
 def test_with_no_sign_in_to_run_under_nothing_runs(tap, authorization):
     run, seen, _ = tap
     with pytest.raises(HTTPException) as e:
-        run("jessica", authorization)
+        run("jenessa", authorization)
     assert e.value.status_code == 401 and not any(isinstance(s, dict) for s in seen)
     # The owner needs none: the owner's tap never ran under a sign-in.
     assert run("owner1", authorization)["executed"] is True
@@ -135,7 +135,7 @@ def test_a_lane_that_cant_be_read_runs_nothing(tap):
     run, seen, state = tap
     state["lane"] = None
     with pytest.raises(HTTPException) as e:
-        run("jessica")
+        run("jenessa")
     assert e.value.status_code == 503 and not any(isinstance(s, dict) for s in seen)
 
 
