@@ -254,6 +254,23 @@ def test_when_the_course_list_cannot_be_read_nothing_is_made(db):
     assert got["built"] == 0 and db.courses == [] and "place:p1" not in db.kept
 
 
+def test_the_churchs_documents_go_in_before_the_questions_and_never_count_as_an_edit(db, monkeypatch):
+    doc = {"title": "Read: Child Safety Policy", "lesson_type": "reading", "duration_minutes": 3,
+           "content": "Two adults, always.", "resource_url": "/my/documents/d1",
+           "learning_design": {"version": 1, "document": {"id": "d1", "n": 2}}}
+    seen = []
+    monkeypatch.setattr(crc, "document_lessons", lambda bid, teams: seen.append(list(teams)) or [dict(doc)])
+    crc.church_sweep(BIZ, [_place("a")])
+    assert seen == [["g1"]]                                   # the serving place's team
+    titles = [l["title"] for l in db.lessons]
+    assert titles.index("Read: Child Safety Policy") == titles.index("Three quick questions") - 1
+    got = next(l for l in db.lessons if l["title"] == "Read: Child Safety Policy")
+    assert got["resource_url"] == "/my/documents/d1" and "resource_url" not in db.lessons[0]
+    assert [l["sort_order"] for l in db.lessons] == list(range(7))
+    rows = [{**l, "id": f"l{l['sort_order']}"} for l in db.lessons]
+    assert crc.current_fingerprint(rows) == db.kept["place:p1"]["built_hash"]       # untouched, not "edited"
+
+
 def test_before_the_sql_nothing_is_built_or_enrolled(db):
     db.kept = None
     got = crc.church_sweep(BIZ, [_place("a")])

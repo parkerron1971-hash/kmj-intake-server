@@ -20,6 +20,11 @@ enrolls them."
                            place (serve_trained.level); trained is never moved back
     Taken anywhere ....... the member app's Classes page and the office's Classes, through the existing
                            enrollments (academy_enrollments); the course is published, private and not self-join
+    The church's papers .. each church document in effect that shows up in a role's course (church_documents,
+                           place role_course), for everyone at church or for the role's team, is a reading lesson
+                           before the questions: its In short, and its Lesson resource opens it in the members app,
+                           where they say they've read it (M-17). Those lessons are the documents', not the
+                           playbook's, so they're left out of the fingerprints (an edit is still only the church's)
 
 No model call: every word comes from the playbook (church_playbooks), which comes from the church's records.
 Switched by CHURCH_ROLE_COURSES (default owner: Love City), needing CHIEF_ROLE_PLAYBOOKS open too. Nothing here
@@ -205,6 +210,45 @@ def lessons(block: Dict[str, Any], can: Sequence[str] = ()) -> List[Dict[str, An
     return out
 
 
+def document_lessons(business_id: str, team_ids: Sequence[str]) -> List[Dict[str, Any]]:
+    """A reading lesson for each church document in effect that shows up in a role's course: for everyone at
+    church, or for one of the role's teams. [] when Church documents isn't open here or couldn't be read: a
+    course never waits on it."""
+    try:
+        import church_documents as cd
+        if not cd.church_open(business_id) or not cd._ready(business_id):
+            return []
+        teams = {str(t) for t in team_ids if t}
+        docs = [d for d in cd.documents_of(business_id) if d.get("status") == "in_effect"
+                and "role_course" in (d.get("places") or [])
+                and (d.get("audience") == "everyone"
+                     or (d.get("audience") == "teams" and teams & {str(t) for t in d.get("audience_teams") or []}))]
+        now_n = cd.currents(cd.versions_of(business_id, [str(d["id"]) for d in docs]), cd._today(business_id)) \
+            if docs else {}
+    except Exception as e:  # noqa: BLE001
+        print(f"[role_courses] documents not read: {type(e).__name__}", flush=True)
+        return []
+    out: List[Dict[str, Any]] = []
+    for d in sorted(docs, key=lambda x: str(x.get("title") or "").lower()):
+        did = str(d["id"])
+        if did not in now_n:
+            continue
+        title = str(d.get("title") or "The church's document").strip()
+        then = {"sign": "Open it with the lesson's resource, read it, and tap I agree to this at the end.",
+                "read": "Open it with the lesson's resource, read it, and tick I've read this at the end."}.get(
+            str(d.get("ask") or ""), "Open it with the lesson's resource to read it.")
+        out.append({"title": f"Read: {title}"[:120], "lesson_type": "reading", "duration_minutes": 3,
+                    "content": "\n\n".join(x for x in (str(d.get("short") or "").strip(), then) if x),
+                    "resource_url": f"/my/documents/{did}",
+                    "learning_design": {"version": 1, "document": {"id": did, "n": now_n[did]}}})
+    return out
+
+
+def _is_document(row: Dict[str, Any]) -> bool:
+    d = row.get("learning_design")
+    return isinstance(d, dict) and isinstance(d.get("document"), dict)
+
+
 def _lesson_keep(row: Dict[str, Any]) -> Dict[str, Any]:
     d = row.get("learning_design") or {}
     return {"title": row.get("title"), "content": row.get("content"), "learning_design": d or None}
@@ -213,7 +257,8 @@ def _lesson_keep(row: Dict[str, Any]) -> Dict[str, Any]:
 def current_fingerprint(rows: Sequence[Dict[str, Any]]) -> str:
     """The lessons as they read today, fingerprinted the way spec_fingerprint fingerprints what was written: a
     difference is the church's edit."""
-    keep = [_lesson_keep(r) for r in sorted(rows, key=lambda r: (r.get("sort_order") or 0, str(r.get("id"))))]
+    keep = [_lesson_keep(r) for r in sorted(rows, key=lambda r: (r.get("sort_order") or 0, str(r.get("id"))))
+            if not _is_document(r)]
     for k in keep:
         if not k["learning_design"]:
             k.pop("learning_design")
@@ -347,13 +392,14 @@ def _left_over(business_id: str, title: str, taken: Iterable[str]) -> Optional[s
 
 
 def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] = (),
-          taken: Iterable[str] = ()) -> Optional[str]:
+          taken: Iterable[str] = (), teams: Sequence[str] = ()) -> Optional[str]:
     """Make the course (published, private, not self-join) and its lessons, and keep which role it's for.
     The course id, or None when a write fails. A failed build takes its course back, and a course an earlier
     build left without a record is taken over instead of made again. 2026-12-05: the lessons were written with
     return=minimal, sb_clients answers that empty success with None, the build read it as a failure and the role
     was never recorded. So every sweep made the course again: 677 copies at Love City in a day and a half, until
-    the class list was too long to read. `taken`: the course ids that roles already keep."""
+    the class list was too long to read. `taken`: the course ids that roles already keep. The church's
+    documents for the role's teams (`teams`, document_lessons) go in before the questions."""
     spec = lessons(block, can)
     title = course_title(block)
     old = _left_over(business_id, title, taken)
@@ -375,9 +421,12 @@ def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] 
     cid = str((course or {}).get("id") or "")
     if not cid:
         return None
+    at = next((i for i, l in enumerate(spec) if (l.get("learning_design") or {}).get("questions")), len(spec))
+    every = spec[:at] + document_lessons(business_id, teams) + spec[at:]
     rows = [{"course_id": cid, "business_id": business_id, "title": l["title"], "content": l["content"],
              "lesson_type": l["lesson_type"], "duration_minutes": l["duration_minutes"], "sort_order": n,
-             "learning_design": l.get("learning_design") or {}} for n, l in enumerate(spec)]
+             "learning_design": l.get("learning_design") or {},
+             **({"resource_url": l["resource_url"]} if l.get("resource_url") else {})} for n, l in enumerate(every)]
     if _post("/academy_lessons", rows) is None or not _keep(business_id, key, block, cid, spec_fingerprint(spec)):
         _drop(cid)
         return None
@@ -423,6 +472,17 @@ def _person_blocks(biz: Dict[str, Any], pic: Any, defs: Sequence[Dict[str, Any]]
     return blocks
 
 
+def _teams_of(business_id: str, sig: Dict[str, Any]) -> List[str]:
+    """The team a role is on, for its documents: a group leader's group, a serving place's team; a church
+    role has none (its course gets the documents for everyone)."""
+    if sig["kind"] == "group":
+        return [sig["ref"]]
+    if sig["kind"] == "place":
+        rows = _get(f"/serve_positions?business_id=eq.{_q(business_id)}&id=eq.{_q(sig['ref'])}&select=id,group_id&limit=1")
+        return [str(r["group_id"]) for r in rows or [] if r.get("group_id")]
+    return []
+
+
 def _defs(biz: Dict[str, Any]) -> List[Dict[str, Any]]:
     try:
         import church_over as co
@@ -454,7 +514,8 @@ def church_sweep(biz: Dict[str, Any], sigs: Sequence[Dict[str, Any]]) -> Dict[st
             if not blk:
                 continue
             can = pb.chief_can(blk.get("verbs") or [], bid)
-            cid = build(bid, s["key"], blk, can, {str(v.get("course_id")) for v in kept.values()})
+            cid = build(bid, s["key"], blk, can, {str(v.get("course_id")) for v in kept.values()},
+                        teams=_teams_of(bid, s))
             if cid:
                 kept[s["key"]] = {"role_key": s["key"], "course_id": cid, "kind": blk.get("kind")}
                 done["built"] += 1
