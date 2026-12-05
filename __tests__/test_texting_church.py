@@ -181,7 +181,8 @@ def test_every_church_site_serves_texts():
     import public_site
     assert "/texts" in public_site._ALWAYS_WINS_PATHS
     src = pathlib.Path(public_site.__file__).read_text(encoding="utf-8")
-    assert 'if normalized_path == "/texts":' in src
+    assert 'if norm == "/texts":' in src                        # public_site._serve_name_pages
+    assert src.count("await _serve_name_pages(") == 2           # the subdomain and the church's own domain
     assert 'texting_registration.page_for(biz_id, "signup", note=note)' in src
 
 
