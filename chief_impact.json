@@ -214,7 +214,15 @@
   "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business",
   "POST /stream-relay/end": "ending a church's stream ends it for everyone watching; it is one person's press in the Live room with a confirm, never a misheard word",
   "POST /stream-relay/reopen": "it only undoes End stream, on the same screen, for the person who pressed it",
-  "POST /stream-relay/go-live": "putting a church's stream on air is one person's press in the Live room, looking at the picture; a misheard word must never do it"
+  "POST /stream-relay/go-live": "putting a church's stream on air is one person's press in the Live room, looking at the picture; a misheard word must never do it",
+  "POST /church/documents": "a church document is the office's record of what the church governs by: the owner, an admin or an Office login adds it on the Church documents page and checks its words before anyone is asked to read it; Chief answers from the documents, it doesn't write them",
+  "POST /church/documents/from-sample": "a sample is drafted from common church practice and isn't legal advice: the office picks it and changes the words on the page, with the insurer's or denomination's word, before it goes in effect; Chief never starts a policy for a church",
+  "PATCH /church/documents/{doc_id}": "who sees a church document, what people are asked to do with it, and putting it in effect or retiring it are the office's decisions about the church's governing record, made on the document's page",
+  "DELETE /church/documents/{doc_id}": "only a draft nobody has read can be deleted, by the office on its page; anything that was in effect is retired, never deleted, so the record stays",
+  "POST /church/documents/{doc_id}/versions": "a new version is a PDF or Word file from the office's own computer (or typed words) that becomes what the church is held to on its effective day; it is uploaded and checked on the document's page",
+  "PATCH /church/documents/{doc_id}/versions/{n}": "tying a version to the board vote that adopted it, and the day it takes effect, is the office's record of what the board decided, set on the document's page",
+  "POST /church/documents/{doc_id}/read": "saying you've read a policy is a person's own acknowledgement, kept with their name, the version and the time; Chief pressing it for them would make the record untrue",
+  "POST /church/documents/{doc_id}/reviewed": "saying a policy was reviewed and needs no change is the reviewers' judgement (the elders, the trustees), recorded by the office on the document's page"
  },
  "gaps": {
   "_next": [
