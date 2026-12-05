@@ -687,6 +687,18 @@ def _undo(J: cjd.Jobs, uid: str, action: Dict[str, Any]) -> Dict[str, Any]:
 
 # ─── The handlers ─────────────────────────────────────────────────────
 
+def open_here(business_id: Any) -> bool:
+    """For a playbook's "Chief can…" and the answer check (chief_truth._switched_off): CHURCH_ASSIGNMENTS for this
+    church, without a read; can't tell is no (the M-15 review's M2). The platform owner's own login also opens it at
+    another church (_switched_on), which a church-wide check can't see: there it isn't offered, never offered where
+    it refuses."""
+    try:
+        import member_asks
+        return member_asks.switch_open_kept(co.mode(), business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
 def _handler(atype: str, body):
     async def handle(client, biz, action) -> Dict[str, Any]:
         out = await asyncio.to_thread(_run, atype, biz, action or {}, body)
@@ -698,6 +710,7 @@ def _handler(atype: str, body):
         return out
     handle.__name__ = f"handle_{atype}"
     handle.__qualname__ = handle.__name__
+    handle.open_here = open_here
     return handle
 
 

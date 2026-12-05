@@ -989,6 +989,26 @@ def _take_off_repeat(ch: co.Church, me: Dict[str, str], action: Dict[str, Any]) 
 
 # ─── The handlers ─────────────────────────────────────────────────────
 
+def open_here(business_id: Any) -> bool:
+    """For a playbook's "Chief can…" and the answer check (chief_truth._switched_off): the leaders schedule's switch
+    (CHURCH_SCHEDULE) for this church, without a read; can't tell is no (the M-15 review's M2)."""
+    try:
+        import member_asks
+        return member_asks.switch_open_kept(cs.mode(), business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
+def week_open_here(business_id: Any) -> bool:
+    """The same for serving_week, which follows the volunteers' week's own switch (CHURCH_WEEK, _week_open)."""
+    try:
+        import church_week as cw
+        import member_asks
+        return member_asks.switch_open_kept(cw.mode(), business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
 def _handler(atype: str, body):
     async def handle(client, biz, action) -> Dict[str, Any]:
         out = await asyncio.to_thread(_run, atype, biz, action or {}, body)
@@ -1003,6 +1023,7 @@ def _handler(atype: str, body):
         return out
     handle.__name__ = f"handle_{atype}"
     handle.__qualname__ = handle.__name__
+    handle.open_here = week_open_here if atype == "serving_week" else open_here
     return handle
 
 

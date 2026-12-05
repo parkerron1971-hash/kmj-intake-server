@@ -309,4 +309,9 @@ def test_the_block_names_job_descriptions_verbs_only_where_they_answer(chief, mo
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     line = cww.turn_line(biz, chief["who"]["uid"])
     assert line.startswith("WHO'S WHO (on here).") and "job_of" not in line and "whose_job" not in line
-    assert "Don't chain list_map and everyone_who_leads for those" in line
+    # everyone_who_leads is Chief's group leads' (CHIEF_GROUP_LEADS), the owner's church's by default (M-15 M2).
+    assert "Don't chain list_map for those; use it to drill in" in line and "everyone_who_leads" not in line
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "on")
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    line = cww.turn_line(biz, chief["who"]["uid"])
+    assert "Don't chain list_map and everyone_who_leads for those; use them" in line

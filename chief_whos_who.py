@@ -291,21 +291,30 @@ HANDLERS = {VERB: handle}
 BLOCK_HEAD = (
     "WHO'S WHO (on here). For who leads or does something, what someone does, what the person asking is "
     "responsible for or who they answer to, and who to go to about something, call whos_who FIRST: one read, "
-    "everyday words work, and it is filtered for this login. Don't chain {drill} for those; use them to drill in "
-    "or before a change. \"Nobody is recorded\" is an answer.")
-# job_of and whose_job are job descriptions' verbs (CHURCH_ASSIGNMENTS): named only where they answer, so a church
-# with the who's who and not job descriptions isn't sent to a verb that refuses.
-DRILL = "list_map, everyone_who_leads, job_of and whose_job"
-DRILL_NO_JOBS = "list_map and everyone_who_leads"
+    "everyday words work, and it is filtered for this login.{drill} \"Nobody is recorded\" is an answer.")
+# The verbs to drill in with, each named only where it answers (chief_truth._switched_off, each handler's own
+# open_here): everyone_who_leads is CHIEF_GROUP_LEADS's, job_of and whose_job job descriptions' (CHURCH_ASSIGNMENTS).
+# A church with the who's who and not those isn't sent to a verb that refuses (the M-15 review's M2).
+DRILL_VERBS = ("list_map", "everyone_who_leads", "job_of", "whose_job")
+
+
+def _drill(business: Dict[str, Any]) -> str:
+    try:
+        import chief_of_staff
+        import chief_truth
+        handlers = chief_of_staff.ACTION_HANDLERS
+        bid = (business or {}).get("id")
+        verbs = [v for v in DRILL_VERBS if v in handlers and not chief_truth._switched_off(handlers[v], bid)]
+    except Exception:  # noqa: BLE001 — can't tell: name none
+        verbs = []
+    if not verbs:
+        return ""
+    named = verbs[0] if len(verbs) == 1 else ", ".join(verbs[:-1]) + " and " + verbs[-1]
+    return f" Don't chain {named} for those; use {'it' if len(verbs) == 1 else 'them'} to drill in or before a change."
 
 
 def _block_head(business: Dict[str, Any]) -> str:
-    try:
-        import church_over
-        jobs = church_over.church_open(business)
-    except Exception:  # noqa: BLE001 — can't tell: leave them out
-        jobs = False
-    return BLOCK_HEAD.format(drill=DRILL if jobs else DRILL_NO_JOBS)
+    return BLOCK_HEAD.format(drill=_drill(business))
 PLAYBOOK_LINE = (
     " Playbooks are on here too: for \"teach me my role\", \"what am I supposed to do?\" or \"what does a greeter "
     "do?\", call whos_who with playbook: true (me: true for the asker). To teach their role, call it with me: "
