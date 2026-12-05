@@ -559,7 +559,10 @@ def test_the_wiring():
     sched = _src("chief_scheduler.py")
     assert 'new_here_text = atype == "new_here_text"' in sched and "new_here.run_scheduled(biz, action)" in sched
     site = _src("public_site.py")
-    assert site.index("manual_page = (secondary_pages") < site.index("new_here.is_card_path(normalized_path)")
+    assert "new_here.is_card_path(norm)" in site                         # public_site._serve_name_pages
+    for entry in ("async def _serve_site_by_slug", "async def _serve_site_by_custom_domain"):
+        body = site[site.index(entry):]                                  # both addresses, after a hand-built page
+        assert body.index("manual_page = (secondary_pages") < body.index("await _serve_name_pages(")
     assert "from new_here import router as new_here_router" in _src("kmj_intake_automation.py")
     assert '"new_here_card"' in _src("rate_limit.py")
 
