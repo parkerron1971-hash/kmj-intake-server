@@ -243,7 +243,8 @@ def _playbook(business: Dict[str, Any], pic: Any, me: Dict[str, Any], *, thing: 
         else:
             p = hits[0]
             if not ww._may_see_duties(me, p):
-                p = {**p, "duties": [], "seat": None}     # another's office duties stay with the office
+                # Another's office duties, and their serving on a team that isn't the asker's (Kevin's D1, D2).
+                p = {**ww.seen(pic, p, me), "seat": None}
             own = ww._is_me(p.get("key"), me)            # asked by their own name: it's theirs, said as "you"
             got = pb.person_playbook(pic, p, business_id=bid, defs=defs, church=church,
                                      allowed=_allowed_for_turn() if own else None, you=own,
