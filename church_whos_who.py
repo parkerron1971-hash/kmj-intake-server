@@ -31,8 +31,11 @@ Greeter place on the Welcome team, "kids" the Kids check-in and the kids groups,
 The walls. Everything here is the directory a church already shows inside it (Leaders & roles, the Lead
 tab, THE OFFICE): names, titles, what each leads, duty labels, who answers to whom. No phone, email, care
 words, giving, kids' details or background checks are ever read into it. A Member or Viewer login (a leader
-or volunteer, not office staff) gets who leads what and who answers to whom, never another person's office
-duties; anyone gets their own in full. `view()` applies that before anything reaches Chief.
+or volunteer, not office staff) gets who leads what and who answers to whom, and who handles an office duty when
+it asks about that duty, by name and role, like a directory (Kevin's D1, 2026-12-04): never that person's other
+duties or tasks. It sees who serves on a team only for its own teams, the ones it leads or serves on, the kids
+team's volunteers above all (Kevin's D2); the office seats see every team. Anyone gets their own in full. `seen()`
+and `_thing_text` apply that before anything reaches Chief.
 """
 from __future__ import annotations
 
@@ -200,8 +203,11 @@ class Picture:
             p["name"] = _plain(name)
         return p
 
-    def role(self, p: Dict[str, Any], kind: str, what: str, *, how: str = "", asked: bool = False) -> None:
+    def role(self, p: Dict[str, Any], kind: str, what: str, *, how: str = "", asked: bool = False,
+             team: str = "") -> None:
         line = {"kind": kind, "what": _plain(what), "how": how, "asked": asked}
+        if team:
+            line["team"] = team                         # a serving place's team: who may see it (seen())
         if line not in p["roles"]:
             p["roles"].append(line)
 
@@ -381,7 +387,7 @@ def _serving(pic: Picture, business: Dict[str, Any]) -> None:
             key = pic.by_contact.get(cid)
             p = pic.people.get(key) if key else pic.person(contact_id=cid, name=names.get(cid, ""))
             how = "learning it" if row.get("level") == "learning" else "serves in it"
-            pic.role(p, "serving", f"{pl.get('name')} on {team}", how=how)
+            pic.role(p, "serving", f"{pl.get('name')} on {team}", how=how, team=team)
             _hold(t, _who_ref(p), how)
 
 
@@ -525,6 +531,46 @@ def asker(pic: Picture, *, user_id: Any, seat: Optional[str]) -> Dict[str, Any]:
     return {"key": key, "seat": seat, "office": seat in OFFICE_SEATS}
 
 
+SERVES = ("serves in it", "learning it")
+MEMBER_TAIL = ("(A Member login hears who handles what, like a directory: a name and a role, never another person's "
+               "other duties or tasks; who serves on a team is shared with that team and the office.)")
+TEAM_ONLY = "Who serves in it is shared with its own team and the office."
+
+
+def own_teams(pic: Picture, me: Any) -> Set[str]:
+    """The Sunday teams the asker leads or serves on (a place's team, or the team's own group): a Member or Viewer
+    login sees who serves only on these (Kevin's D2, 2026-12-04)."""
+    key = me.get("key") if isinstance(me, dict) else me
+    out: Set[str] = set()
+    if not key:
+        return out
+    for t in pic.things:
+        if not any(h.get("key") == key for h in t["holders"]):
+            continue
+        if t["kind"] == "place" and t.get("team"):
+            out.add(t["team"])
+        elif t["kind"] == "group":
+            out.add(t["name"])
+    return out
+
+
+def _sees_team(pic: Picture, me: Any, team: Any) -> bool:
+    if not isinstance(me, dict) or me.get("office"):
+        return True                                     # the office, and the block with no asker (no servers there)
+    return bool(team) and team in own_teams(pic, me)
+
+
+def seen(pic: Picture, p: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
+    """Another person as this asker may see them. The office sees all, and anyone sees themselves in full. A Member
+    or Viewer login never sees another's office duties (who handles a duty is said on the duty itself, by name and
+    role: D1), nor where they serve on a team that isn't the asker's own (D2). `hidden` counts what was left out."""
+    if me.get("office") or _is_me(p.get("key"), me):
+        return p
+    own = own_teams(pic, me)
+    roles = [r for r in p["roles"] if r["kind"] != "serving" or r.get("team") in own]
+    return {**p, "duties": [], "covers": False, "roles": roles, "hidden": len(p["roles"]) - len(roles)}
+
+
 def _may_see_duties(me: Dict[str, Any], p: Dict[str, Any]) -> bool:
     """Another person's office duties: the office's own (THE OFFICE shows them to everyone on its team);
     a Member or Viewer login sees its own only."""
@@ -569,13 +615,23 @@ def _names_line(holders: List[Dict[str, Any]], me: Any = None) -> str:
 
 def _thing_text(pic: Picture, t: Dict[str, Any], me: Any = None) -> str:
     label = t["name"] + (f" ({t['of']})" if t.get("of") else "")
+    holders = t["holders"]
+    hidden = False
+    if t["kind"] == "place" and not _sees_team(pic, me, t.get("team")):
+        holders = [h for h in holders if h["how"] not in SERVES]        # D2: the team's own and the office's
+        hidden = len(holders) < len(t["holders"])
     if t["kind"] == "duty":
         label = f"the office duty “{t['name']}”"
+        # D1: who handles it, by name and role, like a directory; their other duties stay out (seen()).
+        holders = [{**h, "name": h["name"] + (f", {pic.people[h['key']]['title']}"
+                                              if h.get("key") in pic.people and pic.people[h["key"]].get("title")
+                                              and pic.people[h["key"]]["title"] != h["name"] else "")}
+                   for h in holders]
     lines = []
-    if t["holders"]:
-        lines.append(f"{label}: {_names_line(t['holders'], me)}.")
+    if holders:
+        lines.append(f"{label}: {_names_line(holders, me)}.")
         ups = []
-        for h in t["holders"]:
+        for h in holders:
             p = pic.people.get(h["key"]) if h.get("key") else None
             if p and p.get("answers_to") and h["how"] in ("leader", "leads it", "holds it", "does it"):
                 ups.append(f"you answer to {_up(pic, p['answers_to'], me)}" if _is_me(p["key"], me)
@@ -585,14 +641,17 @@ def _thing_text(pic: Picture, t: Dict[str, Any], me: Any = None) -> str:
     elif t["kind"] == "duty":
         lines.append(f"{label}: no one is named for it, so it follows the lanes: the owner and the Admins do "
                      "every duty.")
-    else:
+    elif not hidden:
         lines.append(f"{label}: nobody is recorded for it yet" + (f" ({t['gap']})" if t.get("gap") else "") + ".")
+    if hidden:
+        lines.append((f"{label}: " if not holders else "") + TEAM_ONLY)
     if t.get("does"):
         lines.append(f"What it is: {t['does']}")
     return " ".join(lines)
 
 
 def _person_text(pic: Picture, p: Dict[str, Any], me: Dict[str, Any], *, full: bool) -> str:
+    p = seen(pic, p, me)
     seat_word = {"owner": "the owner (the pastor's login)", "admin": "an Admin login", "manager": "a Manager login",
                  "member": "a Member login", "viewer": "a Viewer login"}.get(p.get("seat") or "", "")
     head = p["name"] + (f", {p['title']}" if p.get("title") and p["title"] != p["name"] else "")
@@ -630,7 +689,9 @@ def _person_text(pic: Picture, p: Dict[str, Any], me: Dict[str, Any], *, full: b
         out.append(f"Answers to: no one by name; {p['answers_fallback']}.")
     elif p.get("seat") != "owner":
         out.append("Answers to: not recorded yet (the leaders map or the group's answers-to sets it).")
-    if not roles and not p["duties"] and p.get("seat") not in ("owner", "admin"):
+    if p.get("hidden"):
+        out.append("Where they serve on a team that isn't yours is shared with that team and the office.")
+    elif not roles and not p["duties"] and p.get("seat") not in ("owner", "admin"):
         out.append("Nothing they lead or hold is recorded yet.")
     return " ".join(out)
 
@@ -698,7 +759,7 @@ def answer(pic: Picture, me: Dict[str, Any], *, thing: str = "", person: str = "
                 gaps.append(f"nobody holds {t['name']}")
     tail = ""
     if not me["office"]:
-        tail = "(A Member login sees who leads what; another person's office duties stay with the office.)"
+        tail = MEMBER_TAIL
     return {"text": _fit(lines, tail), "found": found, "gaps": gaps}
 
 
