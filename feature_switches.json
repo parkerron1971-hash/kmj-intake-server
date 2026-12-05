@@ -266,6 +266,17 @@
       "needs": []
     },
     {
+      "name": "CHURCH_DOCUMENTS",
+      "words": "Church documents",
+      "modules": [
+        "church_documents.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "Open Office › Church documents, add the bylaws as a PDF, put them in effect, and tick that you've read them.",
+      "needs": []
+    },
+    {
       "name": "CHURCH_DUTIES",
       "words": "What each office login does",
       "modules": [
