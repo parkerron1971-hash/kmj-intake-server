@@ -489,6 +489,21 @@ def test_a_read_is_once_per_login_per_version_and_a_new_version_asks_again(db):
     assert ok(_detail(doc, "care"))["me"]["read_at"] is None
 
 
+def test_a_login_is_asked_only_where_its_yes_counts(db):
+    team = _live(title="Child Safety Policy", audience="teams", audience_teams=[KIDS], ask="read")
+    assert ok(_detail(team))["me"]["may_read"] is False                    # the team says so in the members app
+    r = client("owner").post(f"/church/documents/{team}/read", json={"business_id": BIZ})
+    assert r.status_code == 400 and "members app" in r.json()["detail"]
+    assert db.t["church_document_reads"] == []
+    board = _live(title="Deacons' Covenant", kind="board", audience="board", audience_board=DEACONS, ask="sign")
+    assert ok(_detail(board, "deacon"))["me"]["may_read"] is True           # on the board
+    assert ok(_detail(board))["me"]["may_read"] is False                   # sees every board, sits on none
+    staff = _live(title="Social Media Policy", audience="staff", ask="read")
+    assert ok(_detail(staff, "watcher"))["me"]["may_read"] is True
+    have = _live(title="Statement of Faith", kind="governing", audience="everyone", ask="have")
+    assert ok(_detail(have))["me"]["may_read"] is False
+
+
 def test_a_draft_has_nothing_to_read(db):
     doc = ok(_new())["id"]
     ok(_typed(doc, "# Words"))
@@ -511,6 +526,12 @@ def test_a_teams_document_lists_who_hasnt_read_it_and_a_must_read_is_urgent(db):
     assert "waiting" not in ok(_detail(doc, "care"))["reads"]              # names are the office's
 
 
+def test_a_document_to_sign_says_who_hasnt_signed(db):
+    _live(title="Volunteer Agreement", kind="agreement", audience="teams", audience_teams=[KIDS], ask="sign")
+    need = next(n for n in _library()["needs"] if n["kind"] == "read")
+    assert need["line"] == "3 people haven’t signed the Volunteer Agreement."
+
+
 def test_everyone_at_church_is_counted_not_chased(db):
     doc = _live(title="Statement of Faith", kind="governing", audience="everyone", ask="read")
     st = ok(_detail(doc))["reads"]
@@ -524,7 +545,7 @@ def test_a_review_day_is_set_when_it_goes_in_effect_and_moves_on_when_reviewed(d
     doc = ok(_new(review_months=12, reviewer="Pastor & Deacons"))["id"]
     ok(_typed(doc, "# Words"))
     c = ok(_patch(doc, status="in_effect"))["document"]
-    assert c["review"]["by"] == "2027-12-05" and c["review"]["every"] == "every year"
+    assert c["review"]["by"] == "2027-12-05" and c["review"]["every"] == "every year" and c["review"]["months"] == 12
     db.now = datetime(2027, 11, 1, 16, tzinfo=timezone.utc)
     need = next(n for n in _library()["needs"] if n["kind"] == "review")
     assert need["line"] == "Child Safety Policy is due for its review by December 5, 2027."
@@ -538,7 +559,33 @@ def test_a_review_day_is_set_when_it_goes_in_effect_and_moves_on_when_reviewed(d
     assert _patch(doc, review_by="someday").status_code == 400
 
 
+def test_review_words_a_draft_and_an_overdue_next_step_read_plainly(db):
+    assert [cd._every(m) for m in (12, 24, 36, 18, None)] == [
+        "every year", "every two years", "every three years", "every 18 months", ""]
+    draft = ok(_new(title="Facility Rental Agreement", kind="agreement"))["id"]
+    assert next(c for c in _library()["documents"] if c["id"] == draft)["meta"] == "A draft, no file yet"
+    ok(_typed(draft, "# Terms"))
+    assert next(c for c in _library()["documents"] if c["id"] == draft)["meta"] == "Version 1 · a draft"
+    doc = _live(title="Social Media Policy", kind="policy", review_months=12, reviewer="The office")
+    db.now = datetime(2028, 1, 5, 16, tzinfo=timezone.utc)                # its review was due 2027-12-05
+    step = _library()["history"][-1]
+    assert (step["year"], step["doc_id"]) == ("Next", doc)
+    assert step["sub"] == "The office · was due December 5, 2027"
+
+
 # ─── Search ───────────────────────────────────────────────────────────
+
+def test_a_search_passage_is_plain_words_from_its_own_part(db):
+    _live(title="Child Safety Policy", audience="staff",
+          words="# Who it applies to\n- Every volunteer\n- Anyone who drives a child\n# The two-adult rule\n"
+                "Two screened adults are in every room.\nDoors stay open.\n# Check-in\nEvery child gets a tag.")
+    hit = ok(client("owner").get("/church/documents/search", params={"business_id": BIZ, "q": "two adults"}))["hits"][0]
+    assert hit["section"] == "The two-adult rule"
+    assert hit["snippet"] == "Two screened adults are in every room. Doors stay open."    # short: the next line joins
+    hit = ok(client("owner").get("/church/documents/search", params={"business_id": BIZ, "q": "drives"}))["hits"][0]
+    assert hit["snippet"] == "Anyone who drives a child"                              # no dash, no next part
+    assert hit["section"] == "Who it applies to"
+
 
 def test_search_finds_the_passage_and_its_heading_in_the_version_in_effect(db):
     doc = _live(title="Child Safety Policy", audience="staff",

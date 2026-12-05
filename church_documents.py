@@ -717,14 +717,26 @@ def _version_view(v: Dict[str, Any], current_n: Optional[int], coming_n: Optiona
             "coming": n == coming_n}
 
 
+_YEARS = {1: "every year", 2: "every two years", 3: "every three years", 4: "every four years", 5: "every five years"}
+
+
+def _every(months: Optional[int]) -> str:
+    """How often a document is reviewed, in words: every year, every two years, every 18 months."""
+    if not months:
+        return ""
+    m = int(months)
+    return _YEARS.get(m // 12, f"every {m // 12} years") if m % 12 == 0 else f"every {m} months"
+
+
 def _review(doc: Dict[str, Any], today: date) -> Dict[str, Any]:
     by = _day(doc.get("review_by"))
     months = doc.get("review_months")
-    every = ("every year" if months == 12 else f"every {months} months") if months else ""
+    every = _every(months)
     if not by:
-        return {"by": None, "words": "", "every": every, "soon": False, "overdue": False, "who": doc.get("reviewer") or ""}
+        return {"by": None, "words": "", "every": every, "months": months or None, "soon": False, "overdue": False,
+                "who": doc.get("reviewer") or ""}
     days = (by - today).days
-    return {"by": by.isoformat(), "every": every, "who": doc.get("reviewer") or "",
+    return {"by": by.isoformat(), "every": every, "months": months or None, "who": doc.get("reviewer") or "",
             "soon": 0 <= days <= REVIEW_SOON_DAYS, "overdue": days < 0,
             "words": (f"Review was due {day_words(by)}" if days < 0 else f"Review due {day_words(by)}")}
 
@@ -742,7 +754,9 @@ def card(doc: Dict[str, Any], versions: List[Dict[str, Any]], reads: List[Dict[s
         aud_words = board_names.get(str(doc.get("audience_board") or ""), "A board") + " only"
     else:
         aud_words = AUDIENCE_WORDS[aud]
-    if current:
+    if doc.get("status") == "draft":
+        meta = f"Version {max(int(v.get('n') or 0) for v in versions)} · a draft" if versions else "A draft, no file yet"
+    elif current:
         d = _day(current.get("effective_on"))
         meta = f"Version {current['n']}" + (f" · in effect {day_words(d)}" if d else "")
     elif coming:
@@ -794,8 +808,9 @@ def history(cards: List[Dict[str, Any]], versions: List[Dict[str, Any]], decisio
     due = sorted((c for c in cards if c["status"] == "in_effect" and c["review"]["by"]), key=lambda c: c["review"]["by"])
     if due:
         c = due[0]
+        when = f"{'was due' if c['review']['overdue'] else 'by'} {day_words(_day(c['review']['by']))}"
         out.append({"day": c["review"]["by"], "year": "Next", "title": f"{c['title']} review",
-                    "sub": " · ".join(x for x in (c["review"]["who"], f"by {day_words(_day(c['review']['by']))}") if x),
+                    "sub": " · ".join(x for x in (c["review"]["who"], when) if x),
                     "kind": "next", "doc_id": c["id"], "n": None, "next": True, "review": True})
     return out
 
@@ -819,8 +834,9 @@ def needs(cards: List[Dict[str, Any]], states: Dict[str, Dict[str, Any]]) -> Lis
             continue
         k = len(st["waiting"])
         who = st["waiting"][0]["name"] if k == 1 else f"{k} people"
+        did = "signed" if c["ask"] == "sign" else "read"
         out.append({"kind": "read", "doc_id": c["id"], "title": c["title"],
-                    "line": f"{who} {'hasn’t' if k == 1 else 'haven’t'} read the {c['title']}.",
+                    "line": f"{who} {'hasn’t' if k == 1 else 'haven’t'} {did} the {c['title']}.",
                     "sub": ("They must read it before serving." if c["must_read"] else f"{c['audience_words']}"),
                     "urgent": bool(c["must_read"]), "day": None, "count": k})
     out.sort(key=lambda x: (not x["urgent"], x["kind"] != "review", x.get("day") or ""))
@@ -929,7 +945,7 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
                      "board": ({"id": c["audience_board"], "name": boards.get(c["audience_board"], "A board")}
                                if c["audience_board"] else None)},
         "me": {"manage": me["manage"], "read_at": (mine or {}).get("at"),
-               "may_read": bool(current) and doc.get("status") == "in_effect"},
+               "may_read": bool(current) and doc.get("status") == "in_effect" and asked_of(me, doc, expected)},
     }
 
 
@@ -943,46 +959,72 @@ def _words(q: str) -> List[str]:
     return (keep or ws)[:6]
 
 
+_BULLET = re.compile(r"^\s*(?:[-*•]\s+)")
+
+
 def _snippet(body: str, words: List[str]) -> Tuple[str, str]:
-    """(the passage around the line that holds the most of the words asked,
-    the heading it falls under). A body line wins over a heading that
-    merely names the words; a heading is the answer only when nothing under
-    it says them."""
-    flat = body.replace("\f", "\n")
-    best: Optional[Tuple[int, int, str]] = None      # (words found, where, its heading)
+    """(the passage that holds the most of the words asked, in plain words,
+    the heading it falls under). The passage is the body line itself (a
+    list item without its dash), widened to the line after it when it is
+    short and cut around the words when it is long; it never runs into the
+    next part. A body line wins over a heading that merely names the words;
+    a heading is the answer only when nothing under it says them, and then
+    the passage is the first line under it."""
+    lines = body.replace("\f", "\n").split("\n")
+    best: Optional[Tuple[int, int, str]] = None      # (words found, line, its heading)
     heading_hit: Optional[Tuple[int, str]] = None
-    section, pos = "", 0
-    for line in flat.split("\n"):
-        start, pos = pos, pos + len(line) + 1
+    section = ""
+    heads: Set[int] = set()
+    for idx, line in enumerate(lines):
         s = line.strip()
         if not s:
             continue
         low_line = s.lower()
         if s.startswith("#") or _is_heading(s):
+            heads.add(idx)
             section = _plain(s.lstrip("#"))[:HEADING_MAX]
             if heading_hit is None and any(w in low_line for w in words):
-                heading_hit = (start, section)
+                heading_hit = (idx, section)
             continue
         k = sum(1 for w in words if w in low_line)
         if k and (best is None or k > best[0]):
-            best = (k, start, section)
+            best = (k, idx, section)
             if k == len(words):
                 break
+
+    def body_line(at: int) -> Optional[int]:
+        for n in range(at, len(lines)):
+            st = lines[n].strip()
+            if not st:
+                continue
+            if n in heads or st.startswith("#") or _is_heading(st):
+                return None
+            return n
+        return None
+
     if best is not None:
-        line_at, section = best[1], best[2]
+        at, section = best[1], best[2]
     elif heading_hit is not None:
-        line_at, section = heading_hit
+        found = body_line(heading_hit[0] + 1)
+        if found is None:
+            return "", heading_hit[1]
+        at, section = found, heading_hit[1]
     else:
         return "", ""
-    low = flat.lower()
-    at = min((i for i in (low.find(w, line_at) for w in words) if i >= 0), default=line_at)
-    lo = max(0, at - SNIPPET // 2)
-    hi = min(len(body), at + SNIPPET)
-    text = _plain(body[lo:hi].replace("\f", " "))
-    if lo > 0:
-        text = "…" + text.split(" ", 1)[-1]
-    if hi < len(body):
-        text = text.rsplit(" ", 1)[0] + "…"
+    text = _plain(_BULLET.sub("", lines[at]))
+    nxt = body_line(at + 1)
+    if len(text) < SNIPPET // 2 and nxt is not None:
+        text = f"{text} {_plain(_BULLET.sub('', lines[nxt]))}"
+    if len(text) > SNIPPET:
+        low = text.lower()
+        first = min((low.find(w) for w in words if low.find(w) >= 0), default=0)
+        lo = max(0, first - SNIPPET // 3)
+        cut = text[lo:lo + SNIPPET]
+        if lo > 0:
+            cut = "…" + cut.split(" ", 1)[-1]
+        if lo + SNIPPET < len(text):
+            cut = cut.rsplit(" ", 1)[0] + "…"
+        text = cut
     return text, section
 
 
@@ -1261,6 +1303,18 @@ def change_version(me: Dict[str, Any], doc_id: Any, n: int, body: Dict[str, Any]
     return detail(me, did, n)
 
 
+def asked_of(me: Dict[str, Any], doc: Dict[str, Any], expected: List[Dict[str, Any]]) -> bool:
+    """Whether this login is one of the people a document asks to read it:
+    everyone at church, or a login on its list (the office's logins, a
+    board member's). A team's people are its members, who say so in the
+    members app; a login's tick there would count nowhere."""
+    if (doc.get("ask") or "have") == "have":
+        return False
+    if doc.get("audience") == "everyone":
+        return True
+    return any(str(p.get("user_id") or "") == me["uid"] for p in expected)
+
+
 def mark_read(me: Dict[str, Any], doc_id: Any) -> Dict[str, Any]:
     """This login has read the version in effect and says so. Saying it
     twice keeps the first time."""
@@ -1269,6 +1323,8 @@ def mark_read(me: Dict[str, Any], doc_id: Any) -> Dict[str, Any]:
     current, _ = in_effect(versions_of(biz_id, [str(doc["id"])]), _today(biz_id))
     if not current or doc.get("status") != "in_effect":
         raise HTTPException(400, "There's no version in effect to read yet.")
+    if not asked_of(me, doc, expected_readers(me["biz"], [doc]).get(str(doc["id"]), [])):
+        raise HTTPException(400, "This document isn't asked of you. A team's people say so in the members app.")
     name = login_names(me["biz"]).get(me["uid"]) or "An office login"
     got = sb_clients.sb_post_as_service(
         "/church_document_reads?on_conflict=document_id,version_n,user_id",
