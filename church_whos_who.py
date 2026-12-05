@@ -221,8 +221,9 @@ def _who_ref(p: Dict[str, Any]) -> Dict[str, Any]:
     return {"key": p["key"], "name": p["name"]}
 
 
-def _office(pic: Picture, business: Dict[str, Any]) -> None:
-    """The owner, the office and every role holder and department leader, from the readers THE OFFICE uses."""
+def _office(pic: Picture, business: Dict[str, Any]) -> Any:
+    """The owner, the office and every role holder and department leader, from the readers THE OFFICE uses. Returns
+    the church (church_over.Church), its reads kept, for _logins."""
     import church_duties as cd
     import church_job_descriptions as cjd
     import church_map
@@ -277,6 +278,23 @@ def _office(pic: Picture, business: Dict[str, Any]) -> None:
                 t = pic.thing("department", d.get("name") or "A department")
                 if not d.get("leader_contact_id") and not any(h["how"] == "leads it" for h in t["holders"]):
                     t["gap"] = f"{t['name']} has no leader on the leaders map yet."
+    return ch
+
+
+def _logins(pic: Picture, ch: Any) -> None:
+    """Every active seat joined to its person (church_over.Church.login_person: its tied record, else the one
+    person its sign-in email names), once everyone is in. The office's list holds only office seats and role
+    holders, so a Member seat that leads a group or serves on a team, with no role row, was a stranger to itself:
+    told its login "isn't tied", named in the third person, never offered the lesson (the M-15 review's M3). A seat
+    that names no one stays unknown; nobody is guessed. A read that fails leaves the join out, never the picture."""
+    try:
+        seats = ch.seats
+        for uid, cid in ch.login_person.items():
+            if uid == ch.owner or uid not in seats or uid in pic.by_login:
+                continue                                # the owner is _office's (owner_key); the office's own wins
+            pic.person(contact_id=cid, user_id=uid, name=_plain(seats[uid].get("name")), seat=ch.role(uid))
+    except Exception as e:  # noqa: BLE001
+        print(f"[church_whos_who] the logins weren't joined: {type(e).__name__}", flush=True)
 
 
 def _leaders(pic: Picture, business: Dict[str, Any]) -> None:
@@ -425,10 +443,11 @@ def picture(business: Dict[str, Any]) -> Picture:
         return hit[1]
     pic = Picture(_plain(business.get("name")) or "the church")
     try:
-        _office(pic, business)
+        ch = _office(pic, business)
         _leaders(pic, business)
         _serving(pic, business)
         _sunday_parts(pic, business)
+        _logins(pic, ch)
     except HTTPException as e:
         raise LookupError(str(e.detail)) from e
     with _LOCK:
