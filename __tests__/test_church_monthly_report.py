@@ -1,5 +1,5 @@
 """The monthly report (church_monthly_report.py; Kevin, 2026-11-01: "gathering
-the reports from admin should be Jessica", with "nothing about money").
+the reports from admin should be Jenessa", with "nothing about money").
 
 Pins:
   * one section a lane, from numbers the app keeps: tasks from meetings done
@@ -49,10 +49,10 @@ from test_church_reports import ReportsDB  # noqa: E402
 from test_church_roles import FakeDB  # noqa: E402
 
 BIZ = "11111111-1111-4111-8111-111111111111"
-OWNER, JESS, NAIYA, ADMIN, MEMBER = (f"00000000-0000-4000-8000-00000000000{i}" for i in range(1, 6))
-EMAIL = {OWNER: "kmjcreativesolution@gmail.com", JESS: "jessica@lovecity.org", NAIYA: "naiya@lovecity.org",
-         ADMIN: "minnie@lovecity.org", MEMBER: "helper@lovecity.org"}
-C_JESS, C_NAIYA, G1, G3, K1, L1, L2, L3, M1, M2, V1, V2, V3 = (
+OWNER, JENA, NAYLA, ADMIN, MEMBER = (f"00000000-0000-4000-8000-00000000000{i}" for i in range(1, 6))
+EMAIL = {OWNER: "kmjcreativesolution@gmail.com", JENA: "jenessa@lovecity.org", NAYLA: "nayla@lovecity.org",
+         ADMIN: "mirela@lovecity.org", MEMBER: "helper@lovecity.org"}
+C_JENA, C_NAYLA, G1, G3, K1, L1, L2, L3, M1, M2, V1, V2, V3 = (
     f"cccccccc-0000-4000-8000-0000000000{i:02d}" for i in range(1, 14))
 MOD = "eeeeeeee-0000-4000-8000-000000000001"
 S0, S1, S2, S3, E1 = (f"ffffffff-0000-4000-8000-00000000000{i}" for i in range(5))
@@ -124,9 +124,9 @@ def rdb(monkeypatch):
         businesses=[{"id": BIZ, "name": "Love City Church", "type": "ministry", "owner_id": OWNER,
                      "created_at": "2024-03-01T00:00:00+00:00",
                      "settings": {"practitioner_name": "Pastor Kevin", "availability": {"timezone": "America/Chicago"}}}],
-        business_users=[_seat(JESS, "manager"), _seat(NAIYA, "manager", "office_leadership", C_NAIYA),
+        business_users=[_seat(JENA, "manager"), _seat(NAYLA, "manager", "office_leadership", C_NAYLA),
                         _seat(ADMIN, "admin", "treasurer"), _seat(MEMBER, "member")],
-        contacts=[_c(C_JESS, "Jessica McCloud", "jessica@lovecity.org"), _c(C_NAIYA, "Naiya Clark", "naiya@lovecity.org"),
+        contacts=[_c(C_JENA, "Jenessa McCloud", "jenessa@lovecity.org"), _c(C_NAYLA, "Nayla Clark", "nayla@lovecity.org"),
                   _c(G1, "Guest One", "g1@example.com"), _c(G3, "Guest Three"), _c(K1, "Kid Parent"),
                   _c(L1, "Lena Leader"), _c(L2, "Old Leader"), _c(L3, "Asked Leader"),
                   _c(M1, "Steady Member"), _c(M2, "Robert Drift"),
@@ -134,7 +134,7 @@ def rdb(monkeypatch):
         church_role_defs=[{"id": "def-xp", "business_id": BIZ, "key": "executive_pastor", "catalog_key": "executive_pastor",
                            "title": "Executive Pastor", "job": "pastoral", "status": "active"}],
         church_leader_roles=[
-            {"id": "r0", "business_id": BIZ, "contact_id": C_JESS, "role": "executive_pastor", "status": "active",
+            {"id": "r0", "business_id": BIZ, "contact_id": C_JENA, "role": "executive_pastor", "status": "active",
              "answered_at": "2026-09-01T12:00:00+00:00", "created_at": "2026-09-01T12:00:00+00:00"},
             {"id": "r1", "business_id": BIZ, "contact_id": L1, "role": "team_leader", "status": "active",
              "answered_at": "2026-10-08T15:00:00+00:00", "created_at": "2026-10-01T12:00:00+00:00"},
@@ -259,8 +259,8 @@ def rdb(monkeypatch):
 @pytest.fixture
 def app(rdb, monkeypatch):
     import business_access
-    who = {"id": JESS}
-    roles = {OWNER: "owner", JESS: "manager", NAIYA: "manager", ADMIN: "admin", MEMBER: "member"}
+    who = {"id": JENA}
+    roles = {OWNER: "owner", JENA: "manager", NAYLA: "manager", ADMIN: "admin", MEMBER: "member"}
     monkeypatch.setattr(business_access, "_resolve_role", lambda b, u: roles.get(str(u)))
     a = FastAPI()
     a.include_router(cmr.router)
@@ -385,7 +385,7 @@ def test_the_menus_status_check_is_a_plain_yes_after_the_same_checks(app):
     was a 400 the app read as yes (a failed request on every load)."""
     r = app.get(f"/church/monthly-report?business_id={BIZ}&month=status")
     assert r.status_code == 200 and r.json() == {"enabled": True, "sections": []}
-    app.who["id"] = NAIYA                     # a Manager without the duty: still 403
+    app.who["id"] = NAYLA                     # a Manager without the duty: still 403
     assert app.get(f"/church/monthly-report?business_id={BIZ}&month=status").status_code == 403
     app.who["id"] = MEMBER                    # no report for a Member: still 404
     assert app.get(f"/church/monthly-report?business_id={BIZ}&month=status").status_code == 404
@@ -401,7 +401,7 @@ def test_the_owner_and_an_admin_can_too(app):
 
 
 def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
-    app.who["id"] = NAIYA
+    app.who["id"] = NAYLA
     r = app.get(f"/church/monthly-report?business_id={BIZ}")
     assert r.status_code == 403 and "job of whoever is over the office" in r.json()["detail"]
     assert app.put("/church/monthly-report", json={"business_id": BIZ, "notes": {}}).status_code == 403
@@ -410,10 +410,10 @@ def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
     assert app.get(f"/church/monthly-report?business_id={BIZ}").status_code == 404
 
 
-def test_the_duty_moved_to_naiya_moves_the_report(app, rdb):
-    rdb.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "monthly_report", "user_id": NAIYA}]
+def test_the_duty_moved_to_nayla_moves_the_report(app, rdb):
+    rdb.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "monthly_report", "user_id": NAYLA}]
     assert app.get(f"/church/monthly-report?business_id={BIZ}").status_code == 403
-    app.who["id"] = NAIYA
+    app.who["id"] = NAYLA
     assert _get(app)["month"] == "2026-10"
 
 
@@ -440,7 +440,7 @@ def test_her_notes_per_lane_are_saved_and_read_back(app, rdb):
     rep = _get(app)
     assert rep["notes"] == {"people_care": "Two families came back."}
     assert next(s for s in rep["sections"] if s["key"] == "people_care")["note"] == "Two families came back."
-    assert rep["notes_saved"]["by_name"] == "Jessica McCloud"
+    assert rep["notes_saved"]["by_name"] == "Jenessa McCloud"
     app.put("/church/monthly-report", json={"business_id": BIZ, "month": "2026-10", "notes": {"media_comms": "Clips up."}})
     assert _get(app)["notes"] == {"media_comms": "Clips up."}, "the page sends every lane's note each time"
     assert len(rdb.t[cmr.TABLE]) == 1
@@ -469,9 +469,9 @@ def test_the_send_goes_to_the_owner_from_the_church_once_a_month(app, rdb):
     assert r.json()["sent"] and r.json()["to"] == "Pastor Kevin"
     m = rdb.sent[0]
     assert m["to"] == "pastor@lovecity.org" and m["subject"] == "The October 2026 report"
-    assert m["reply_to"] == "jessica@lovecity.org"
+    assert m["reply_to"] == "jenessa@lovecity.org"
     html = m["html"]
-    assert "Hi Pastor Kevin" in html and "gathered by Jessica McCloud" in html
+    assert "Hi Pastor Kevin" in html and "gathered by Jenessa McCloud" in html
     assert "Nothing about money is in it." in html
     assert "Rooms booked: 3" in html and "Attendance: Sun Oct 4: 120 · Sun Oct 11: 98" in html
     assert "Note: We need two more greeters." in html
@@ -483,8 +483,8 @@ def test_the_send_goes_to_the_owner_from_the_church_once_a_month(app, rdb):
     assert again.status_code == 409 and "already went to Pastor Kevin" in again.json()["detail"]
     assert len(rdb.sent) == 1
     row = rdb.t[cmr.TABLE][0]
-    assert row["send_state"] == "sent" and row["sends"] == 1 and row["sent_by_name"] == "Jessica McCloud"
-    assert _get(app)["last_send"]["by_name"] == "Jessica McCloud"
+    assert row["send_state"] == "sent" and row["sends"] == 1 and row["sent_by_name"] == "Jenessa McCloud"
+    assert _get(app)["last_send"]["by_name"] == "Jenessa McCloud"
 
 
 def test_a_resend_needs_force(app, rdb):
@@ -530,7 +530,7 @@ def test_a_send_that_went_but_wasnt_noted_says_so_and_never_goes_twice_unasked(a
     assert r.status_code == 200 and r.json()["sent"] and r.json()["recorded"] is False
     assert "no need to send it again" in r.json()["warning"]
     assert rdb.t[cmr.TABLE][0]["send_state"] == "sending" and len(rdb.sent) == 1
-    assert cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 11, 5)) is None, "it went: My week doesn't nag"
+    assert cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 11, 5)) is None, "it went: My week doesn't nag"
     assert _get(app)["sending"] is True
     assert _send(app).status_code == 409, "in the hold"
     rdb.t[cmr.TABLE][0]["sent_at"] = "2026-11-02T13:00:00Z"
@@ -557,22 +557,22 @@ def _biz(rdb):
 
 
 def test_my_week_shows_it_due_on_the_first_monday_until_its_sent(app, rdb):
-    item = cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 11, 2))
+    item = cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 11, 2))
     assert item["kind"] == "report" and item["title"] == "October's monthly report is due today." and not item["late"]
     assert item["door"]["id"] == "monthly-report"
-    late = cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 11, 5))
+    late = cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 11, 5))
     assert late["late"] and late["title"] == "October's monthly report was due Monday, November 2."
-    assert cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 12, 1)) is None, "December's first Monday is the 7th"
+    assert cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 12, 1)) is None, "December's first Monday is the 7th"
     assert _send(app).status_code == 200
-    assert cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 11, 5)) is None, "sent: off her week"
+    assert cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 11, 5)) is None, "sent: off her week"
 
 
 def test_my_week_line_is_only_the_managers_who_do_it_and_never_fails_the_week(rdb):
-    assert cmr.week_item(_biz(rdb), NAIYA, "manager", date(2026, 11, 2)) is None
+    assert cmr.week_item(_biz(rdb), NAYLA, "manager", date(2026, 11, 2)) is None
     assert cmr.week_item(_biz(rdb), OWNER, "owner", date(2026, 11, 2)) is None, "the owner gets the report, not the reminder"
     assert cmr.week_item(_biz(rdb), ADMIN, "admin", date(2026, 11, 2)) is None
     rdb.missing.add(cmr.TABLE)
-    assert cmr.week_item(_biz(rdb), JESS, "manager", date(2026, 11, 2)) is None, "before the migration: left out"
+    assert cmr.week_item(_biz(rdb), JENA, "manager", date(2026, 11, 2)) is None, "before the migration: left out"
 
 
 def test_my_week_carries_the_line(monkeypatch):

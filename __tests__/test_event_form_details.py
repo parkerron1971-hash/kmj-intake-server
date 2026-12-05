@@ -5,7 +5,7 @@ import chief_form_actions as forms
 from chief_code import WorkOrder, question, plan
 from event_form_details import event_values, details_question, date_label, flyer_url
 
-DETAILS={'description':'A practical workshop.','starts_at':'2026-10-13T19:00:00-04:00','timezone':'America/Detroit','location':'1084 Allen Avenue, Muskegon, MI 49442','admission':'Free and open to the public','include_flyer':False}
+DETAILS={'description':'A practical workshop.','starts_at':'2026-10-13T19:00:00-04:00','timezone':'America/Detroit','location':'2210 Cedar Avenue, Muskegon, MI 49440','admission':'Free and open to the public','include_flyer':False}
 BIZ={'id':'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'}
 
 def test_each_event_detail_is_mandatory():

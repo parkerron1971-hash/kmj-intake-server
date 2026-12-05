@@ -82,7 +82,7 @@ def test_what_happens_next_and_where_the_limit_is_follow_an_offer(sentence):
     ("They get an email explaining the role and say yes on their member page.",
      "They get an email explaining the role and say yes on their member page."),
     # a name, a record, a figure, something absent, something done
-    ("I can ask someone into a role. Minnie leads prayer.", "Minnie leads prayer."),
+    ("I can ask someone into a role. Mirela leads prayer.", "Mirela leads prayer."),
     ("I can ask someone into a role. Tasha said yes on her member page.", "Tasha said yes on her member page."),
     ("I can ask someone into a role. They got an email yesterday.", "They got an email yesterday."),
     ("I can ask someone into a role. Your Hospitality Team has no leader.", "Your Hospitality Team has no leader."),
@@ -101,8 +101,8 @@ def test_a_follow_on_never_lends_an_offer_to_a_name_a_record_or_work_done(draft,
 def test_a_sentence_the_list_cant_back_is_cut_and_the_rest_delivered():
     """The safety net: whatever the follow-on rule misses costs one sentence, never the answer."""
     draft = ("I can ask someone into a leader role, and they say yes on their member page. "
-             "Minnie leads prayer. I can also make changes on the leaders map, with an Undo.")
-    raw = _review(("ask someone into a leader role", ASK), ("Minnie leads prayer.", ASK),
+             "Mirela leads prayer. I can also make changes on the leaders map, with an Undo.")
+    raw = _review(("ask someone into a leader role", ASK), ("Mirela leads prayer.", ASK),
                   ("make changes on the leaders map, with an Undo", "makes one change to a church's leaders map"))
     verdict, _, reason = truth.assess_review(raw, draft, ACTIONS)
     assert verdict == "unsupported" and reason.startswith("a capability supports only what Chief can do")
@@ -110,31 +110,31 @@ def test_a_sentence_the_list_cant_back_is_cut_and_the_rest_delivered():
     assert trimmed is not None, "cuttable now"
     t_reply, t_verdict, _, _, cuts = trimmed
     assert t_verdict == "supported" and cuts == 1
-    assert "Minnie leads prayer" not in t_reply and "I can ask someone into a leader role" in t_reply
+    assert "Mirela leads prayer" not in t_reply and "I can ask someone into a leader role" in t_reply
     assert "leaders map" in t_reply
 
 
 def test_the_whole_check_delivers_the_rest_instead_of_the_withheld_line():
     draft = ("I can ask someone into a leader role, and they say yes on their member page. "
-             "Minnie leads prayer. I can also make changes on the leaders map, with an Undo.")
+             "Mirela leads prayer. I can also make changes on the leaders map, with an Undo.")
     caps = truth.actions_capability(draft)
     ask = next(ln for ln in caps.splitlines() if ln.startswith("- ask_into_role:"))
     quote = ask.split(": ", 1)[1][:40]
-    raw = _review(("ask someone into a leader role", quote), ("Minnie leads prayer.", quote))
+    raw = _review(("ask someone into a leader role", quote), ("Mirela leads prayer.", quote))
     reviewer = AsyncMock(return_value=raw)
     reply, meta = asyncio.run(truth.finalize_reply(None, draft, ctx={}, view_detail="", taken=[],
                                                    message="What can you do with roles and leaders?",
                                                    business_id="b", reviewer=reviewer,
                                                    repairer=AsyncMock(return_value="")))
     assert meta["status"] == "trimmed", (reply, meta)
-    assert "Minnie leads prayer" not in reply and reply.startswith("I can ask someone into a leader role")
+    assert "Mirela leads prayer" not in reply and reply.startswith("I can ask someone into a leader role")
     assert "couldn't confirm" not in reply
 
 
 def test_a_done_claim_is_still_never_cut_into_a_pass():
     """Cutting is for a sentence the list can't back; a claim of work on a turn that wrote nothing still holds."""
-    draft = "I asked Minnie into the prayer leader role. I can also make changes on the leaders map."
-    raw = _review(("I asked Minnie into the prayer leader role.", ASK),
+    draft = "I asked Mirela into the prayer leader role. I can also make changes on the leaders map."
+    raw = _review(("I asked Mirela into the prayer leader role.", ASK),
                   ("make changes on the leaders map", "makes one change to a church's leaders map"))
     verdict, _, reason = truth.assess_review(raw, draft, ACTIONS)
     assert verdict == "unsupported" and reason.startswith(truth.ACTION_WITHOUT_RECEIPT)

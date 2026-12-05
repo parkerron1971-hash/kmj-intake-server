@@ -1,6 +1,6 @@
 """Chief makes an event's volunteer list in the church's events room (chief_roster.py).
 
-Kevin, 2026-11-17: "Laquesha couldn't make event volunteer list. can we make
+Kevin, 2026-11-17: "Laurette couldn't make event volunteer list. can we make
 sure that she has access and ability to make list and or make volunteers
 list." She asked Chief; Chief emitted propose_module_from_intake (a new room,
 the owner's and admins') and was refused, when Love City's events room
@@ -49,7 +49,7 @@ ROOM = {"id": "aaaaaaaa-0000-4000-8000-000000000001", "name": "Services & Events
         "archetype_params": {"title_field": "title", "date_field": "date", "signups_field": "signups",
                              "roles": [{"id": "greeters", "label": "Greeters", "needed": 2}]},
         "schema": {"fields": [{"name": "title"}, {"name": "date"}, {"name": "location"}]}, "agent_config": {}}
-LAQUESHA = {"areas": ["worship_media"], "role": "manager", "lane": "sunday_serving"}
+LAURETTE = {"areas": ["worship_media"], "role": "manager", "lane": "sunday_serving"}
 
 
 # ─── The shape ────────────────────────────────────────────────────────
@@ -94,14 +94,14 @@ def test_roles_inside_data_are_lifted_unless_the_room_has_a_field_of_that_name()
 def test_people_go_on_their_role_once_and_a_role_nobody_listed_is_added_for_them():
     data, said = cr.shape(ROOM, {"title": "Fall Festival"}, roles=["Parking"], volunteers=[
         {"name": "Dana Johnson", "role": "parking", "contact_id": DANA},
-        {"name": "Tiara", "role": "Face painting"}, {"name": "Marcus", "role": "Face painting"},
-        "Laquesha", {"name": "dana johnson", "role": "Parking"}])
+        {"name": "Tilda", "role": "Face painting"}, {"name": "Marcus", "role": "Face painting"},
+        "Laurette", {"name": "dana johnson", "role": "Parking"}])
     assert data["_roles"] == [{"id": "parking", "label": "Parking", "needed": 1},
                               {"id": "face-painting", "label": "Face painting", "needed": 2}]
     assert data["signups"] == [{"name": "Dana Johnson", "status": "yes", "contact_id": DANA, "role": "parking"},
-                               {"name": "Tiara", "status": "yes", "role": "face-painting"},
+                               {"name": "Tilda", "status": "yes", "role": "face-painting"},
                                {"name": "Marcus", "status": "yes", "role": "face-painting"},
-                               {"name": "Laquesha", "status": "yes"}]
+                               {"name": "Laurette", "status": "yes"}]
     assert said["added"] == data["signups"]
     # People alone, on a new event: the room's default roles are the ones they fill.
     data, _ = cr.shape(ROOM, {"title": "Sunday"}, volunteers=[{"name": "Ana", "role": "Greeters"}])
@@ -238,11 +238,11 @@ def test_any_other_module_is_written_as_before(monkeypatch):
     plain = {"id": "m1", "name": "Flyer Orders", "agent_config": {}}
     calls = _fake(monkeypatch, module=plain)
     res = asyncio.run(cos.handle_create_module_entry(None, BIZ, {
-        "module_id": "m1", "data": {"title": "Jessica flyer", "roles": ["x"]}, "roles": ["Parking"]}))
-    assert res == {"type": "create_module_entry", "result": "entry added", "label": "Flyer Orders: Jessica flyer",
+        "module_id": "m1", "data": {"title": "Jenessa flyer", "roles": ["x"]}, "roles": ["Parking"]}))
+    assert res == {"type": "create_module_entry", "result": "entry added", "label": "Flyer Orders: Jenessa flyer",
                    "nav": {"tab": "build"}}
     [posted] = [b for m, p, b in calls if m == "POST"]
-    assert posted["data"] == {"title": "Jessica flyer", "roles": ["x"]}
+    assert posted["data"] == {"title": "Jenessa flyer", "roles": ["x"]}
 
 
 def test_chief_adds_roles_to_an_event_already_there(monkeypatch):
@@ -286,26 +286,26 @@ def test_the_refusal_says_where_an_events_volunteers_go(monkeypatch):
     rooms = {"now": [{"id": ROOM["id"], "name": "Services & Events"}]}
     monkeypatch.setattr(events_rsvp_router, "roster_modules_for", lambda biz: rooms["now"])
     ask = {"intake_excerpt": "make an event volunteer list for the Fall Festival"}
-    hint = ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAQUESHA)
+    hint = ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAURETTE)
     assert hint.startswith("A new list is for the church's owner or an admin to make, but this one has a place "
                            "already: Services & Events holds each event")
     assert "Chief can add the event there now" in hint
-    assert ca.room_hint(BIZ["id"], "ensure_module", {"module_name": "Volunteer Roster"}, LAQUESHA)
+    assert ca.room_hint(BIZ["id"], "ensure_module", {"module_name": "Volunteer Roster"}, LAURETTE)
     # Not about an event's people, not a new list, no lane, no events room: the refusal stands.
     assert ca.room_hint(BIZ["id"], "propose_module_from_intake", {"intake_excerpt": "track prayer requests"},
-                        LAQUESHA) is None
-    assert ca.room_hint(BIZ["id"], "remember", ask, LAQUESHA) is None
+                        LAURETTE) is None
+    assert ca.room_hint(BIZ["id"], "remember", ask, LAURETTE) is None
     assert ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, None) is None
     rooms["now"] = []
-    assert ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAQUESHA) is None
+    assert ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAURETTE) is None
 
     def boom(biz):
         raise RuntimeError("down")
     monkeypatch.setattr(events_rsvp_router, "roster_modules_for", boom)
-    assert ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAQUESHA) is None
+    assert ca.room_hint(BIZ["id"], "propose_module_from_intake", ask, LAURETTE) is None
 
 
-def test_laquesha_is_told_where_her_list_goes_and_nothing_is_built(monkeypatch):
+def test_laurette_is_told_where_her_list_goes_and_nothing_is_built(monkeypatch):
     import events_rsvp_router
     import policy_engine
     from types import SimpleNamespace
@@ -318,7 +318,7 @@ def test_laquesha_is_told_where_her_list_goes_and_nothing_is_built(monkeypatch):
         ran.append(action["type"])
         return {"type": action["type"], "result": "proposed", "label": "x"}
     monkeypatch.setitem(cos.ACTION_HANDLERS, "propose_module_from_intake", built)
-    token = ca.TURN.set(LAQUESHA)
+    token = ca.TURN.set(LAURETTE)
     try:
         out = asyncio.run(cos._execute_actions(None, BIZ, [
             {"type": "propose_module_from_intake", "intake_excerpt": "event volunteer list"},

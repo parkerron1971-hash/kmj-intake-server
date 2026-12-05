@@ -55,37 +55,37 @@ def test_the_rule():
 
 def _lock(c, needs=None):
     """The Youth Lock-in on Who serves when with these numbers, straight on."""
-    return asked(c, "laquesha", needs=needs or {c.greeter: 2})["date"]["id"]
+    return asked(c, "laurette", needs=needs or {c.greeter: 2})["date"]["id"]
 
 
 def test_who_serves_when_counts_the_event_dates_own_numbers(church):
     c = church
     sid = _lock(c)
-    j = c.as_("laquesha").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
+    j = c.as_("laurette").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
     svc = {s["id"]: s for s in j["services"]}
     assert svc[sid]["needs"] == {c.greeter: 2}
     assert svc[sid]["needed"] == {c.greeter: 2, c.usher: 0}, "ChurchSavvy's Sound never serves it"
     assert svc[c.s1]["needed"] == {c.sound: 1, c.greeter: 1, c.usher: 2}
     # Who could take a place it doesn't need: nobody.
     def cands(pid):
-        return c.as_("laquesha").get(f"/planning/candidates?business_id={BIZ}&service_id={sid}&position_id={pid}").json()
+        return c.as_("laurette").get(f"/planning/candidates?business_id={BIZ}&service_id={sid}&position_id={pid}").json()
     assert cands(c.usher)["candidates"] == [] and len(cands(c.greeter)["candidates"]) == 4, "the team's people"
     # Filled: both Greeter spots (its Sunday number is one), and no Usher.
-    c.as_("laquesha").post("/planning/fill", json={"business_id": BIZ, "weeks": 2})
+    c.as_("laurette").post("/planning/fill", json={"business_id": BIZ, "weeks": 2})
     on_event = sorted((r["position_id"], r["slot"]) for r in c.db.t["serve_assignments"] if r["service_id"] == sid)
     assert on_event == [(c.greeter, 1), (c.greeter, 2)], "two Greeter slots and no Usher"
     assert {r["contact_id"] for r in c.db.t["serve_assignments"] if r["service_id"] == sid} == {JO, LEE}, "one person a spot"
     # Asked or offered: never the place it doesn't need, nor past its number.
     def put(path, pid, **body):
-        return c.as_("laquesha").post(path, json={"business_id": BIZ, "service_id": sid, "position_id": pid, **body})
+        return c.as_("laurette").post(path, json={"business_id": BIZ, "service_id": sid, "position_id": pid, **body})
     for path, body in (("/planning/ask", {"contact_id": ANA}), ("/planning/offer", {})):
         r = put(path, c.usher, **body)
         assert r.status_code == 409 and r.json()["detail"] == "Usher isn't needed for the Youth Lock-in.", path
     r = put("/planning/ask", c.greeter, contact_id=LEE, slot=3)
     assert r.status_code == 400 and "that many spots" in r.json()["detail"]
     # An event date with no numbers (the November 17 way): the Sunday numbers.
-    old = c.as_("laquesha").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_OUT}).json()["date"]
-    j = c.as_("laquesha").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
+    old = c.as_("laurette").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_OUT}).json()["date"]
+    j = c.as_("laurette").get(f"/planning/schedule?business_id={BIZ}&weeks=2").json()
     assert next(s for s in j["services"] if s["id"] == old["id"])["needed"] == {c.greeter: 1, c.usher: 2}
     assert old["needs"] is None
 
@@ -93,12 +93,12 @@ def test_who_serves_when_counts_the_event_dates_own_numbers(church):
 def test_the_members_ask_page_shows_the_event_dates_places(church):
     c = church
     sid = _lock(c)
-    aid = c.as_("laquesha").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.greeter,
+    aid = c.as_("laurette").post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": c.greeter,
                                                         "slot": 2, "contact_id": JO}).json()["assignment"]["id"]
     v = ss.ask_view(CHURCH, JO, aid)
     assert [(w["place"], w["status"]) for w in v["with"]] == [("Greeter", "open")], "the other Greeter, no Usher"
     # A Sunday's still lists every place at its Sunday number.
-    sun = c.as_("laquesha").post("/planning/ask", json={"business_id": BIZ, "service_id": c.s1, "position_id": c.greeter,
+    sun = c.as_("laurette").post("/planning/ask", json={"business_id": BIZ, "service_id": c.s1, "position_id": c.greeter,
                                                         "contact_id": LEE}).json()["assignment"]["id"]
     assert [w["place"] for w in ss.ask_view(CHURCH, LEE, sun)["with"]] == ["Usher", "Usher"]
 
@@ -155,7 +155,7 @@ def test_the_week_counts_the_event_dates_own_numbers(app, db, monkeypatch):
 
 def test_my_week_counts_the_event_dates_own_numbers(church):
     c = church
-    asked(c, "laquesha", entry=E_OUT, needs={c.greeter: 2})
+    asked(c, "laurette", entry=E_OUT, needs={c.greeter: 2})
     biz = next(b for b in c.db.t["businesses"] if b["id"] == BIZ)
     got = cwc.week_job(cwc.Ctx(biz, NOW, ZONE), "serve_schedule", NOW.astimezone(ZONE).date())
     assert got["text"].endswith(", and 0 of 2 for Thursday's Outreach night"), got
@@ -190,13 +190,13 @@ def test_the_monthly_report_counts_sundays_through_the_same_rule(rdb, monkeypatc
     import business_access
     import church_monthly_report as cmr
     from auth_supabase import AuthedUser, require_user
-    from test_church_monthly_report import EMAIL, JESS, _lines
+    from test_church_monthly_report import EMAIL, JENA, _lines
     monkeypatch.setattr(sd, "_FORCE", True)
     monkeypatch.setattr(evv, "_FORCE", True)
     monkeypatch.setattr(business_access, "_resolve_role", lambda b, u: "manager")
     a = FastAPI()
     a.include_router(cmr.router)
-    a.dependency_overrides[require_user] = lambda: AuthedUser(id=JESS, email=EMAIL[JESS], role="authenticated")
+    a.dependency_overrides[require_user] = lambda: AuthedUser(id=JENA, email=EMAIL[JENA], role="authenticated")
     client = TestClient(a)
 
     def lines():

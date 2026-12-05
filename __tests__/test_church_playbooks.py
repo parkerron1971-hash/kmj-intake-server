@@ -116,6 +116,44 @@ def test_teach_me_my_role_is_every_part_of_mine(chief, monkeypatch):
     assert "The weekly text and email" not in sharon
 
 
+BIBLE = "e0000000-0000-4000-8000-0000000000b1"
+
+
+def test_a_member_seat_leader_with_no_role_row_is_themselves(chief):
+    """The M-15 review's M3: a login was joined to its person only through the office's list (office seats and role
+    holders). A Member seat tied to its record that leads a small group and serves as Greeter, with no role row, was
+    told its login "isn't tied to a person", named in the third person, and never offered the lesson. Every active
+    seat is now joined to its person."""
+    import chief_whos_who as cww
+    db = chief["db"]
+    w = db.who[GRACE]
+    uid = "2a000000-0000-4000-8000-0000000000e2"
+    chief["who"]["uid"] = uid
+    db.t["business_users"].append({
+        "business_id": GRACE, "user_id": uid, "role": "member", "status": "active", "contact_id": w["leon"],
+        "invited_email": "leon@example.com", "name": "Leon Jordan", "areas": [], "lane": None})
+    db.t["groups"].append({"id": BIBLE, "business_id": GRACE, "name": "Tuesday Bible Study", "active": True,
+                           "kind": "small_group", "answers_to_contact_id": None, "course_id": None,
+                           "serve_option": None})
+    db.t["group_members"].append({"group_id": BIBLE, "business_id": GRACE, "contact_id": w["leon"],
+                                  "role": "leader", "co_leader": False})
+    ww.forget()
+    mine = ask(me=True)["result"]
+    assert mine.startswith("You") and "isn't tied" not in mine, mine[:200]
+    assert "Tuesday Bible Study" in mine and "Greeter" in mine
+    part = ask(me=True, step=1)["result"]
+    assert part.startswith("TEACH ME MY ROLE, part 1 of 5") and "isn't tied" not in part
+    line = cww.turn_line(church(db, GRACE), uid)
+    assert "Tuesday Bible Study: you" in line and "Leon Jordan" not in line
+    pic = ww.picture(church(db, GRACE))
+    assert pic.people[pic.by_login[uid]]["seat"] == "member"
+    # A seat tied to no record stays unknown: nobody is guessed.
+    db.t["business_users"][-1]["contact_id"] = None
+    db.t["business_users"][-1]["invited_email"] = ""
+    ww.forget()
+    assert "isn't tied" in ask(me=True)["result"]
+
+
 def test_the_owner_and_an_office_manager(chief):
     me = ask(me=True)["result"]
     assert "the role “Pastor”" in me and "the top of every chain" in me

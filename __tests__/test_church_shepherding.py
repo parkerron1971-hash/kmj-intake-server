@@ -78,7 +78,7 @@ def person(i, name, *, status="active", address="", birthdate=None, first="", la
 
 
 PEOPLE = [
-    person(KMJ, "Kevin McCloud", address="100 Church St, Muskegon, MI 49442"),
+    person(KMJ, "Kevin McCloud", address="100 Church St, Muskegon, MI 49440"),
     person(ANDRE, "Andre Mills", address="5 Lake Rd, Muskegon, MI 49444"),
     person(MARCUS, "Marcus Grant"),
     person(GRANT_W, "Wanda Grant"),

@@ -41,14 +41,14 @@ STILL_WORK = [
     "I already let them know.",
     "I did send it.",
     "Yes, I did.",
-    "I've asked Minnie to lead prayer.",
+    "I've asked Mirela to lead prayer.",
     "They were asked this morning.",
     "Anthony has been asked.",
     "The page got rebuilt.",
     "I set up the team for you.",
     "It's all set.",
     "Done.",
-    "I can set that up, and I already put Minnie on it.",
+    "I can set that up, and I already put Mirela on it.",
     "I'll say it plainly: I texted the team.",
     "On November 28th, I updated the page.",
     "Last week I changed the leaders map.",
@@ -117,7 +117,7 @@ def test_an_offer_filed_as_an_action_is_held_to_the_list_of_actions_not_a_receip
 
 
 def test_a_real_claim_of_work_filed_as_an_action_still_needs_one():
-    for done in ("I set them as the lead.", "If you say so: I already put Minnie on it.",
+    for done in ("I set them as the lead.", "If you say so: I already put Mirela on it.",
                  "I can do that, and I set Ana as the lead."):
         for sid, quote in (("", ""), ("system:chief_actions", "Name who leads a group or team.")):
             review = _review([{"text": done, "kind": "action", "source_id": sid, "quote": quote}])

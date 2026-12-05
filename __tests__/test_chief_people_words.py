@@ -26,6 +26,7 @@ import church_room_lookups as crl  # noqa: E402
 MADE_UP = frozenset({
     "Alma", "Alma Price", "Dana", "Dana Reed", "Lena Brooks", "Pastor Andre Mills", "Ruth Okafor", "Sam Ortiz",
     "Tom Reyes", "Maria Lopez",
+    "Marcus",                  # the business manual's one example client, by first name only
 })
 NOT_PEOPLE = frozenset({"first_visit", "regulars", "me"})
 
@@ -40,6 +41,51 @@ def test_every_person_the_shared_manual_names_is_made_up():
     named = {next(g for g in m.groups() if g) for m in _NAMED.finditer(_manual())}
     strangers = sorted(n for n in named if n not in MADE_UP | NOT_PEOPLE and not n.startswith("the "))
     assert not strangers, f"use one of MADE_UP in the shared manual, not {strangers}"
+
+
+# Any person-shaped name in the text every church's Chief reads: a titled name ("Deacon Ortiz"), a person field's value
+# ("to", "who", "contact_name", a list of people), "X's now", "Hey X!". The M-15 review's M4 found a real admin's
+# full name in a "to" that _NAMED only caught after "Pastor". Each word of the name must come from MADE_UP.
+TITLES = r"(?:Pastor|Minister|Deacon|Deaconess|Elder|Sister|Brother|Bishop|Mother|Evangelist|Apostle|Prophet)"
+_WORD = r"[A-Z][a-z]+(?:[ -][A-Z][a-z'-]+)*"
+_PERSON_SHAPED = (
+    re.compile(r'"(?:to|who|person|contact_name|leader|overseer|holder|by)":"(' + TITLES + "? ?" + _WORD + r')"'),
+    re.compile(r'\[\{\{?"name":"(' + _WORD + r')"'),
+    re.compile(r"\b(" + TITLES + " " + _WORD + ")"),
+    re.compile(r"\b([A-Z][a-z]+)'s now\b"),
+    re.compile(r"\bHey ([A-Z][a-z]+)!"),
+)
+_PARTS = frozenset(w for n in MADE_UP for w in n.split()) - {"Pastor"}
+
+
+def _shared_texts():
+    import glob
+    import chief_lean_brief
+    import church_playbooks
+    root = os.path.join(os.path.dirname(__file__), "..")
+    out = {"the manual (_build_system_prompt)": inspect.getsource(chief_prompt._build_system_prompt),
+           "the lean brief": inspect.getsource(chief_lean_brief), "the playbooks": inspect.getsource(church_playbooks)}
+    for p in glob.glob(os.path.join(root, "guidebook", "church", "*.md")) + glob.glob(
+            os.path.join(root, "church_skills", "*.md")):
+        out[os.path.relpath(p, root)] = open(p, encoding="utf-8").read()
+    return out
+
+
+def test_every_person_shaped_name_in_the_shared_text_is_made_up():
+    for where, text in _shared_texts().items():
+        found = {m.group(1) for pat in _PERSON_SHAPED for m in pat.finditer(text)}
+        strangers = sorted(n for n in found
+                           if any(w not in _PARTS for w in re.sub("^" + TITLES + " ?", "", n).replace("-", " ").split()))
+        assert not strangers, f"{where}: use a name made from MADE_UP, not {strangers}"
+
+
+def test_the_person_shaped_guard_sees_the_shapes_it_missed():
+    seen = lambda s: {m.group(1) for pat in _PERSON_SHAPED for m in pat.finditer(s)}  # noqa: E731
+    assert seen('"duty_move":{"duty":"kids","to":"Jane Doe-Smith"}') == {"Jane Doe-Smith"}
+    assert seen('"said":"Kids check-in is Jane\'s now"') == {"Jane"}
+    assert seen('send it to Minister Kay') == {"Minister Kay"}
+    assert seen('"gifts":[{{"name":"Jo Bloggs","amount":5}}]') == {"Jo Bloggs"}
+    assert seen('"message":"Hey Jo! See you"') == {"Jo"}
 
 
 def test_the_shared_manual_assumes_no_executive_pastor_and_no_real_address():

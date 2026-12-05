@@ -34,7 +34,7 @@ from test_church_follow_up import FakeDB  # noqa: E402
 
 BIZ = "009e9a2c-3e81-4bfc-a92a-205a8806aa99"
 OWNER = "22222222-2222-4222-8222-222222222222"
-JESSICA, TIA, ADMIN = (f"44444444-4444-4444-8444-00000000000{i}" for i in range(1, 4))
+JENESSA, TIA, ADMIN = (f"44444444-4444-4444-8444-00000000000{i}" for i in range(1, 4))
 SEAT_J, SEAT_T, SEAT_A, SEAT_INVITED = (f"55555555-5555-4555-8555-00000000000{i}" for i in range(1, 5))
 
 
@@ -54,11 +54,11 @@ def _care(n, who, status="new"):
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeDB(
-        business_users=[_seat(SEAT_J, JESSICA, "manager"), _seat(SEAT_T, TIA, "manager"),
+        business_users=[_seat(SEAT_J, JENESSA, "manager"), _seat(SEAT_T, TIA, "manager"),
                         _seat(SEAT_A, ADMIN, "admin"),
                         {"id": SEAT_INVITED, "business_id": BIZ, "user_id": None, "role": "manager", "status": "invited"}],
-        tasks=[_task(1, JESSICA), _task(2, JESSICA), _task(3, JESSICA, "done"), _task(4, TIA)],
-        ministry_care_requests=[_care(1, JESSICA), _care(2, JESSICA, "closed"), _care(3, TIA)],
+        tasks=[_task(1, JENESSA), _task(2, JENESSA), _task(3, JENESSA, "done"), _task(4, TIA)],
+        ministry_care_requests=[_care(1, JENESSA), _care(2, JENESSA, "closed"), _care(3, TIA)],
     )
     for name in ("get", "post", "patch", "delete"):
         monkeypatch.setattr(sb_clients, f"sb_{name}_as_service", getattr(fake, name))
@@ -78,10 +78,10 @@ def test_a_removed_login_takes_nothing_with_it(db, monkeypatch):
     out = bur.revoke(SEAT_J, BIZ, user=_as(monkeypatch, "owner"))
     assert out == {"ok": True, "tasks_returned": 2, "care_returned": 1, "failed": 0}
     assert _row(db, "business_users", SEAT_J)["status"] == "revoked"
-    assert [t["assigned_to"] for t in db.t["tasks"]] == [None, None, JESSICA, TIA], "done stays her record; Tia's stays Tia's"
+    assert [t["assigned_to"] for t in db.t["tasks"]] == [None, None, JENESSA, TIA], "done stays her record; Tia's stays Tia's"
     care = db.t["ministry_care_requests"]
     assert care[0]["assigned_to"] is None and care[0]["assigned_at"] is None
-    assert care[1]["assigned_to"] == JESSICA and care[2]["assigned_to"] == TIA
+    assert care[1]["assigned_to"] == JENESSA and care[2]["assigned_to"] == TIA
 
 
 def test_an_invite_never_accepted_has_nothing_to_hand_back(db, monkeypatch):
@@ -111,7 +111,7 @@ def test_a_revoke_that_didnt_save_is_a_503_and_hands_nothing_back(db, monkeypatc
     with pytest.raises(HTTPException) as e:
         bur.revoke(SEAT_J, BIZ, user=_as(monkeypatch, "owner"))
     assert e.value.status_code == 503
-    assert _row(db, "tasks", _task(1, JESSICA)["id"])["assigned_to"] == JESSICA
+    assert _row(db, "tasks", _task(1, JENESSA)["id"])["assigned_to"] == JENESSA
 
 
 def test_a_login_that_isnt_here_is_a_404(db, monkeypatch):

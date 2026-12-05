@@ -120,7 +120,8 @@ def test_the_business_site_serves_the_pages(monkeypatch):
     monkeypatch.setattr(tr, "site_origin", lambda bid: None)                  # no site: no page
     assert run(tr.page_for(BIZ, "terms")) is None
     src = pathlib.Path(public_site.__file__).read_text(encoding="utf-8")
-    assert 'if normalized_path in ("/texting-terms", "/texting-privacy"):' in src
+    assert 'if norm in ("/texting-terms", "/texting-privacy"):' in src
+    assert src.count("await _serve_name_pages(") == 2           # the subdomain and the business's own domain
 
 
 # ── 4. the owner's routes ─────────────────────────────────────────────

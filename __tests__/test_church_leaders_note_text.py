@@ -218,7 +218,7 @@ def test_the_gate_is_the_notes_own_not_the_weekly_text(db, texts, monkeypatch):
     monkeypatch.setattr(church_duties, "holds", lambda b, u, duty: False if duty == "weekly_text" else real(b, u, duty))
 
     def refused(*a, **k):
-        raise HTTPException(403, "The weekly text is Naiya's job here.")
+        raise HTTPException(403, "The weekly text is Nayla's job here.")
     monkeypatch.setattr(sms_routing, "_may_announce", refused)
     r = ok(send_text())
     assert r["texts"]["texts"] == 2

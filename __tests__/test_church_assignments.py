@@ -1,6 +1,6 @@
 """Church assignments (church_assignments.py, church_startup.py,
 church_work_checks.py; docs/CHURCH_ASSIGNMENTS.md, PR A). Kevin, 2026-11-11:
-"we also need to allow for Jessica to be able to hand out assignments to each
+"we also need to allow for Jenessa to be able to hand out assignments to each
 of them as well", "allow for the admin to pick days for work load that works
 for them", and "this needs to be a way for churches to set this up in a
 general sense when they establish leaders over people."
@@ -205,10 +205,10 @@ def test_someone_over_no_one_or_over_someone_else_gets_a_403(app, db):
     assert give(app, GRACE, login(db, GRACE, "thelma"), title="x").status_code == 403
     r = give(app, GRACE, person(db, GRACE, "yvette"), title="x")
     assert r.status_code == 403 and r.json()["detail"] == cas.NOT_OVER
-    as_(app, LOVE_CITY, "naiya")
-    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"), title="x").status_code == 403
-    as_(app, LOVE_CITY, "jessica")
-    for target in (login(db, LOVE_CITY, "minnie"), login(db, LOVE_CITY, "owner"),
+    as_(app, LOVE_CITY, "nayla")
+    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"), title="x").status_code == 403
+    as_(app, LOVE_CITY, "jenessa")
+    for target in (login(db, LOVE_CITY, "mirela"), login(db, LOVE_CITY, "owner"),
                    "login:a9000000-0000-4000-8000-000000000009", person(db, GRACE, "yvette")):
         assert give(app, LOVE_CITY, target, title="x").status_code == 403, target
     as_(app, GRACE, "owner")
@@ -217,36 +217,36 @@ def test_someone_over_no_one_or_over_someone_else_gets_a_403(app, db):
 
 
 def test_you_can_hand_yourself_one(app, db):
-    as_(app, LOVE_CITY, "naiya")
-    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Count the chairs")
-    assert r.status_code == 200 and r.json()["saved"]["from"] == "Naiya Clark"
+    as_(app, LOVE_CITY, "nayla")
+    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Count the chairs")
+    assert r.status_code == 200 and r.json()["saved"]["from"] == "Nayla Clark"
 
 
 def test_what_a_hand_out_refuses(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    naiya = login(db, LOVE_CITY, "naiya")
-    assert give(app, LOVE_CITY, naiya, title="").status_code == 400
-    assert give(app, LOVE_CITY, naiya, title="x" * 201).status_code == 400
-    assert give(app, LOVE_CITY, naiya, title="ok", due_date="next friday").status_code == 400
-    assert give(app, LOVE_CITY, naiya, title="ok", duty="not_a_job").status_code == 400
-    r = give(app, LOVE_CITY, naiya, title="ok", duty="deposit")
+    as_(app, LOVE_CITY, "jenessa")
+    nayla = login(db, LOVE_CITY, "nayla")
+    assert give(app, LOVE_CITY, nayla, title="").status_code == 400
+    assert give(app, LOVE_CITY, nayla, title="x" * 201).status_code == 400
+    assert give(app, LOVE_CITY, nayla, title="ok", due_date="next friday").status_code == 400
+    assert give(app, LOVE_CITY, nayla, title="ok", duty="not_a_job").status_code == 400
+    r = give(app, LOVE_CITY, nayla, title="ok", duty="deposit")
     assert r.status_code == 400 and "money job" in r.json()["detail"]
-    assert give(app, LOVE_CITY, "naiya", title="ok").status_code == 400
+    assert give(app, LOVE_CITY, "nayla", title="ok").status_code == 400
 
 
 def test_a_write_that_fails_is_a_503_never_a_200(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     real = sb_clients.sb_post_as_service
     monkeypatch.setattr(sb_clients, "sb_post_as_service",
                         lambda path, body, *a, **k: None if path.startswith("/tasks") else real(path, body, *a, **k))
-    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="ok").status_code == 503
+    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="ok").status_code == 503
 
 
 # ─── A first assignment ───────────────────────────────────────────────
 
 def test_a_first_assignment_is_made_from_the_jobs_they_hold_once(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    r = start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    r = start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     assert r.status_code == 200, r.text
     got = r.json()
     keys = [t["key"] for t in cs.TEMPLATES if t["duty"] in cd.STARTER["office_leadership"]]
@@ -255,21 +255,21 @@ def test_a_first_assignment_is_made_from_the_jobs_they_hold_once(app, db):
     assert sorted(t["startup_key"] for t in rows) == sorted(keys)
     for t in rows:
         tpl = cs.BY_KEY[t["startup_key"]]
-        assert t["assigned_to"] == uid(db, LOVE_CITY, "naiya") and t["handed_by"] == uid(db, LOVE_CITY, "jessica")
+        assert t["assigned_to"] == uid(db, LOVE_CITY, "nayla") and t["handed_by"] == uid(db, LOVE_CITY, "jenessa")
         assert t["due_date"] == (TODAY + timedelta(weeks=tpl["week"])).isoformat()
         assert (t["duty"], t["done_when"], t["check_key"]) == (tpl["duty"], tpl["done_when"], tpl["check"])
-    again = start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya")).json()
+    again = start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla")).json()
     assert (again["made"], again["skipped"], again["of"]) == ([], len(keys), len(keys))
     assert len([t for t in db.t["tasks"] if t.get("startup_key")]) == len(keys)
 
 
 def test_the_executive_pastors_own_is_two_never_the_whole_office_and_a_money_lane_has_none(app, db):
     as_(app, LOVE_CITY, "owner")
-    jess = start(app, LOVE_CITY, login(db, LOVE_CITY, "jessica")).json()
-    assert sorted(t["title"] for t in jess["made"]) == ["A first one-on-one with each person you're over",
+    jena = start(app, LOVE_CITY, login(db, LOVE_CITY, "jenessa")).json()
+    assert sorted(t["title"] for t in jena["made"]) == ["A first one-on-one with each person you're over",
                                                          "Start each office login's first assignment"]
-    minnie = start(app, LOVE_CITY, login(db, LOVE_CITY, "minnie")).json()
-    assert minnie["of"] == 0 and minnie["made"] == []
+    mirela = start(app, LOVE_CITY, login(db, LOVE_CITY, "mirela")).json()
+    assert mirela["of"] == 0 and mirela["made"] == []
     assert all(not cd.CATALOG[t["duty"]]["money"] for t in cs.TEMPLATES if t["duty"] in cd.CATALOG)
 
 
@@ -294,27 +294,27 @@ def test_a_persons_first_assignment_comes_from_their_switches(app, db):
 
 
 def test_only_someone_over_them_starts_them(app, db):
-    as_(app, LOVE_CITY, "naiya")
-    assert start(app, LOVE_CITY, login(db, LOVE_CITY, "tiara")).status_code == 403
-    as_(app, LOVE_CITY, "jessica")
-    assert start(app, LOVE_CITY, login(db, LOVE_CITY, "jessica")).status_code == 403, "not yourself"
+    as_(app, LOVE_CITY, "nayla")
+    assert start(app, LOVE_CITY, login(db, LOVE_CITY, "tilda")).status_code == 403
+    as_(app, LOVE_CITY, "jenessa")
+    assert start(app, LOVE_CITY, login(db, LOVE_CITY, "jenessa")).status_code == 403, "not yourself"
 
 
 def test_a_bulk_insert_refused_goes_one_at_a_time(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     real = sb_clients.sb_post_as_service
     monkeypatch.setattr(sb_clients, "sb_post_as_service",
                         lambda path, body, *a, **k: None if isinstance(body, list) else real(path, body, *a, **k))
-    got = start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya")).json()
+    got = start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla")).json()
     assert len(got["made"]) == got["of"] == 6
 
 
 # ─── Checks ───────────────────────────────────────────────────────────
 
 def test_a_passed_check_ticks_its_item_off_on_read_done_by_no_one(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))
-    page = mine(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))
+    page = mine(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))
     done = {i["title"]: i for i in page["done"]}
     # Love City: everyone in follow-up has someone; both groups have a leader.
     assert set(done) == {"Every first-time guest has a caller", "Every group has a leader"}
@@ -325,26 +325,26 @@ def test_a_passed_check_ticks_its_item_off_on_read_done_by_no_one(app, db):
 
 
 def test_evidence_only_never_ticks_and_an_unread_check_changes_nothing(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
-    rooms = next(i for i in mine(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))["open"] if i["title"].startswith("Every room"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
+    rooms = next(i for i in mine(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))["open"] if i["title"].startswith("Every room"))
     assert rooms["check"] == {"done": None, "text": "No rooms listed yet"}
     db.t["church_spaces"] = [{"id": f"s{i}", "business_id": LOVE_CITY, "name": n, "kind": "room", "active": True}
                              for i, n in enumerate(("Sanctuary", "Fellowship Hall"))]
-    rooms = next(i for i in mine(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))["open"] if i["title"].startswith("Every room"))
+    rooms = next(i for i in mine(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))["open"] if i["title"].startswith("Every room"))
     assert rooms["check"] == {"done": None, "text": "2 rooms listed"} and rooms["status"] == "open"
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith("groups?") else real(path, **kw))
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))
-    page = mine(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))
+    page = mine(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))
     groups = next(i for i in page["open"] if i["title"] == "Every group has a leader")
     assert groups["check"] == {"done": None, "text": cw.UNREAD_TEXT} and groups["status"] == "open"
 
 
 def test_the_sweep_ticks_what_passes(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))
     stats = cas.sweep_tick(NOW)
     assert stats["ticked"] == 2
     assert {t["startup_key"] for t in db.t["tasks"] if t.get("checked_at")} == {"first_guests.callers", "groups.leaders"}
@@ -407,8 +407,8 @@ def test_the_checks_count_what_the_church_keeps(db):
 # ─── Stuck, sent up, done ─────────────────────────────────────────────
 
 def _rooms_item(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     return next(t for t in db.t["tasks"] if t.get("startup_key") == "rooms.listed")
 
 
@@ -418,31 +418,31 @@ def patch(app, tid, biz, **body):
 
 def test_stuck_and_sent_up_is_told_once(app, db):
     t = _rooms_item(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     r = patch(app, t["id"], LOVE_CITY, stuck="Waiting on the floor plan")
     assert r.status_code == 200 and r.json()["saved"]["status"] == "stuck"
     assert r.json()["saved"]["stuck"]["note"] == "Waiting on the floor plan"
     assert patch(app, t["id"], LOVE_CITY, due_date="2026-12-01").status_code == 403, "only the one over her"
     assert app.post(f"/church/assignments/{t['id']}/raise", json={"business_id": LOVE_CITY}).status_code == 403
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert patch(app, t["id"], LOVE_CITY, due_date="2026-12-01").json()["saved"]["due"] == "2026-12-01"
     r = app.post(f"/church/assignments/{t['id']}/raise", json={"business_id": LOVE_CITY, "note": "Need the pastor's plan"})
     assert r.status_code == 200, r.text
     assert r.json()["to"] == {"kind": "login", "id": c3.LC_OWNER, "name": "Pastor Kevin"}
     assert r.json()["saved"]["raised"]["to"] == "Pastor Kevin" and r.json()["saved"]["stuck"]["note"] == "Need the pastor's plan"
     row = task(db, t["id"])
-    assert row["raised_to"] == c3.LC_OWNER and row["raised_by"] == uid(db, LOVE_CITY, "jessica")
+    assert row["raised_to"] == c3.LC_OWNER and row["raised_by"] == uid(db, LOVE_CITY, "jenessa")
     stats = cas.sweep_tick(NOW)
     [mail] = [m for m in db.sent if m["key"].startswith("assignment-raised-")]
     assert stats["raised_told"] == 1 and mail["to"] == c3.PLATFORM
-    assert "Jessica McCloud" in mail["html"] and "Naiya Clark" in mail["html"] and "the pastor" in mail["html"]
+    assert "Jenessa McCloud" in mail["html"] and "Nayla Clark" in mail["html"] and "the pastor" in mail["html"]
     assert [p["to"] for p in db.pushes] == [c3.LC_OWNER]
     cas.sweep_tick(NOW)
     assert len([m for m in db.sent if m["key"].startswith("assignment-raised-")]) == 1, "told once"
     as_(app, LOVE_CITY, "owner")
     up = mine(app, LOVE_CITY)["raised_to_you"]
     assert [(i["title"], i["whose"], i["resolved"], i["raised"]["to"]) for i in up] == [
-        ("Every room in the system", "Naiya Clark", False, "Pastor Kevin")]
+        ("Every room in the system", "Nayla Clark", False, "Pastor Kevin")]
     r = app.post(f"/church/assignments/{t['id']}/raise", json={"business_id": LOVE_CITY})
     assert r.status_code == 409, "nobody is over the owner"
 
@@ -456,7 +456,7 @@ def _sent_up(app, db):
 
 def test_before_its_sent_up_the_assignee_marks_and_clears_stuck(app, db):
     t = _rooms_item(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert patch(app, t["id"], LOVE_CITY, stuck="Waiting").json()["saved"]["status"] == "stuck"
     cleared = patch(app, t["id"], LOVE_CITY, stuck=None).json()["saved"]
     assert cleared["status"] == "open" and cleared["stuck"] is None
@@ -466,13 +466,13 @@ def test_before_its_sent_up_the_assignee_marks_and_clears_stuck(app, db):
 def test_once_its_sent_up_the_assignee_cant_clear_it_and_the_one_over_them_can(app, db):
     """Kevin's call (#1801 review): the person over them is in control."""
     t = _sent_up(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     r = patch(app, t["id"], LOVE_CITY, stuck=None)
     assert r.status_code == 403 and r.json()["detail"] == cas.SENT_UP
     assert patch(app, t["id"], LOVE_CITY, stuck="It's fine now").status_code == 403, "nor rewrite the note"
     row = task(db, t["id"])
     assert row["stuck_at"] and row["raised_to"] == c3.LC_OWNER and row["stuck_note"] == "Floor plan"
-    as_(app, LOVE_CITY, "jessica")                                   # sent it up, and over her
+    as_(app, LOVE_CITY, "jenessa")                                   # sent it up, and over her
     cleared = patch(app, t["id"], LOVE_CITY, stuck=None).json()["saved"]
     assert cleared["status"] == "open" and cleared["raised"] is None and task(db, t["id"])["raised_at"] is None
 
@@ -485,26 +485,26 @@ def test_whoever_it_went_to_can_clear_it(app, db):
 
 def test_done_still_works_for_the_assignee_and_whoever_it_went_to_sees_it_resolved(app, db):
     t = _sent_up(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert patch(app, t["id"], LOVE_CITY, done=True).json()["saved"]["status"] == "done"
     row = task(db, t["id"])
     assert row["completed_at"] and row["raised_to"] == c3.LC_OWNER, "done closes it; the record stays"
     as_(app, LOVE_CITY, "owner")
     [up] = mine(app, LOVE_CITY)["raised_to_you"]
     assert (up["title"], up["status"], up["resolved"], up["whose"]) == (
-        "Every room in the system", "done", True, "Naiya Clark")
+        "Every room in the system", "done", True, "Nayla Clark")
     week = mw.build(c3.church(db, LOVE_CITY), c3.LC_OWNER, c3.PLATFORM, "owner")
     lines = [n for n in [week["next"]] + week["needs"] if n and n["kind"].startswith("raised")]
     assert [(n["kind"], n["title"]) for n in lines] == [
         ("raised_done", "“Every room in the system” was sent up to you, and it's done now.")]
     assert cas.sweep_tick(NOW)["raised_told"] == 0, "nothing to tell about a done one"
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert patch(app, t["id"], LOVE_CITY, done=False).json()["saved"]["status"] == "stuck", "reopened, still stuck"
 
 
 def test_someone_who_isnt_them_over_them_or_on_its_way_up_changes_nothing(app, db):
     t = _sent_up(app, db)
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     for body in ({"done": True}, {"stuck": None}, {"title": "x"}):
         assert patch(app, t["id"], LOVE_CITY, **body).status_code == 403, body
 
@@ -519,15 +519,15 @@ def test_what_was_sent_up_shows_on_their_my_week(app, db):
 
 
 def test_taking_one_back(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Book the hall").json()["saved"]["id"]
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "jenessa")
+    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Book the hall").json()["saved"]["id"]
+    as_(app, LOVE_CITY, "nayla")
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 403
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     r = app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}")
     assert r.status_code == 200 and r.json()["taken_back"]["title"] == "Book the hall"
     assert not [t for t in db.t["tasks"] if t["id"] == tid]
-    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Order paper").json()["saved"]["id"]
+    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Order paper").json()["saved"]["id"]
     as_(app, LOVE_CITY, "owner")
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 200, "anyone over her"
 
@@ -545,23 +545,23 @@ def test_another_churchs_task_is_a_404_whoever_asks(app, db):
 
 def test_the_board_counts_each_person_and_their_first_assignment(app, db):
     t = _rooms_item(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     patch(app, t["id"], LOVE_CITY, stuck="Floor plan")
-    as_(app, LOVE_CITY, "jessica")
-    give(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"), title="Late one", due_date="2026-11-01")
+    as_(app, LOVE_CITY, "jenessa")
+    give(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"), title="Late one", due_date="2026-11-01")
     r = app.get(f"/church/assignments/people?business_id={LOVE_CITY}")
     assert r.status_code == 200, r.text
     b = r.json()
     rows = {p["name"]: p for p in b["people"]}
-    assert set(rows) == {"Naiya Clark", "Tiara Adams", "Laquesha Bailey-Smith", "Shapretta McClain", "Marcus Taylor"}
-    n = rows["Naiya Clark"]
+    assert set(rows) == {"Nayla Clark", "Tilda Adams", "Laurette Baird-Weston", "Shoshanna McClary", "Marcus Taylor"}
+    n = rows["Nayla Clark"]
     # Love City's three departments each have a leader: that item ticked itself off.
     assert (n["for"], n["why"], n["open"], n["stuck"], n["late"], n["done_7d"]) == (
-        login(db, LOVE_CITY, "naiya"), "Office · Office & Leadership", 5, 1, 0, 1)
+        login(db, LOVE_CITY, "nayla"), "Office · Office & Leadership", 5, 1, 0, 1)
     assert n["first"] == {"done": 1, "of": 6, "to_make": 0}
     assert n["stuck_items"][0]["title"] == "Every room in the system" and n["stuck_items"][0]["note"] == "Floor plan"
     assert len(n["next"]) == 3 and "Every room in the system" not in [x["title"] for x in n["next"]]
-    ti = rows["Tiara Adams"]
+    ti = rows["Tilda Adams"]
     assert (ti["open"], ti["late"], ti["first"]) == (1, 1, {"done": 0, "of": 0, "to_make": 6})
     assert rows["Marcus Taylor"]["why"] == "Answers to you" and rows["Marcus Taylor"]["kind"] == "person"
     assert b["counts"] == {"people": 5, "late": 1, "stuck": 1}
@@ -579,11 +579,11 @@ def test_the_board_counts_each_person_and_their_first_assignment(app, db):
                 walk(v)
     walk(b)
     assert not [k for k in keys if MONEY.search(k)], "no money anywhere"
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert app.get(f"/church/assignments/people?business_id={LOVE_CITY}").json()["people"] == [], "nobody under her"
 
 
-@pytest.mark.parametrize("biz,who,people", [(NEW_HOPE, "owner", 18), (LOVE_CITY, "jessica", 5),
+@pytest.mark.parametrize("biz,who,people", [(NEW_HOPE, "owner", 18), (LOVE_CITY, "jenessa", 5),
                                              (LOVE_CITY, "owner", 19)])
 def test_the_board_reads_each_table_a_few_times_for_the_whole_church(app, db, monkeypatch, biz, who, people):
     seen = []
@@ -600,7 +600,7 @@ def test_the_board_reads_each_table_a_few_times_for_the_whole_church(app, db, mo
 
 
 def test_a_failed_read_on_the_board_is_a_503(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith("tasks?") else real(path, **kw))
@@ -617,7 +617,7 @@ def put_day(app, biz, duty, day, user_id=None):
 
 
 def test_a_login_picks_its_days_and_my_week_and_the_team_follow(app, db):
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     page = app.get(f"/church/duty-days?business_id={LOVE_CITY}").json()
     duties = {d["duty"]: d for d in page["duties"]}
     assert set(duties) == set(cd.STARTER["office_leadership"])
@@ -625,54 +625,54 @@ def test_a_login_picks_its_days_and_my_week_and_the_team_follow(app, db):
         "Wed", None, True)
     r = put_day(app, LOVE_CITY, "weekly_text", "Thu")
     assert r.status_code == 200 and r.json()["saved"]["picked"] == "Thu" and r.json()["saved"]["when"] == "Thursdays"
-    rhythm = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "naiya"), "manager", NOW)
+    rhythm = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "nayla"), "manager", NOW)
     thu = next(d for d in rhythm["days"] if d["key"] == "Thu")
     item = next(i for i in thu["items"] if i["key"] == "weekly_text")
     assert item["picked"] == "Thu" and item["usual"] == "Wednesdays" and item["movable"] is True
     assert not [i for d in rhythm["days"] if d["key"] == "Wed" for i in d["items"] if i["key"] == "weekly_text"]
     assert put_day(app, LOVE_CITY, "records", "Tue").json()["saved"]["when"] == "Once a month, on a Tuesday"
-    picks = cas.days_for(LOVE_CITY, [uid(db, LOVE_CITY, "naiya")])[uid(db, LOVE_CITY, "naiya")]
+    picks = cas.days_for(LOVE_CITY, [uid(db, LOVE_CITY, "nayla")])[uid(db, LOVE_CITY, "nayla")]
     week = ctw.due_this_week(cd.STARTER["office_leadership"], date(2026, 11, 9), picks)
     texts = [w["text"] for w in week]
     assert "Thu: The weekly text and email" in texts and "Wed: The weekly text and email" not in texts
     assert not [w for w in week if w["duty"] == "records"], "once a month stays out of the week"
     page = ctw.team(c3.church(db, LOVE_CITY), NOW)
-    naiya = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "naiya"))
-    assert "Thu: The weekly text and email" in naiya["this_week_text"]
+    nayla = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "nayla"))
+    assert "Thu: The weekly text and email" in nayla["this_week_text"]
     assert put_day(app, LOVE_CITY, "weekly_text", None).json()["saved"]["picked"] is None
     assert app.get(f"/church/duty-days?business_id={LOVE_CITY}").json()["duties"][4]["picked"] is None
 
 
 def test_sunday_jobs_and_the_first_monday_report_stay_put(app, db):
-    as_(app, LOVE_CITY, "laquesha")
+    as_(app, LOVE_CITY, "laurette")
     r = put_day(app, LOVE_CITY, "attendance", "Mon")
     assert r.status_code == 400 and "stays on its day" in r.json()["detail"]
     assert put_day(app, LOVE_CITY, "kids", "Mon").status_code == 400, "not one of her jobs"
     assert put_day(app, LOVE_CITY, "serve_schedule", "Sunday").status_code == 400
     assert put_day(app, LOVE_CITY, "serve_schedule", "Tue").status_code == 200
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert put_day(app, LOVE_CITY, "monthly_report", "Tue").status_code == 400
     assert not cas.movable("stream") and not cas.movable("deposit") and cas.movable("building")
 
 
 def test_whoever_is_over_a_login_can_pick_its_days_and_no_one_else(app, db):
-    naiya = uid(db, LOVE_CITY, "naiya")
-    as_(app, LOVE_CITY, "jessica")
-    assert put_day(app, LOVE_CITY, "calendar", "Thu", naiya).status_code == 200
-    assert app.get(f"/church/duty-days?business_id={LOVE_CITY}&user_id={naiya}").json()["over"] is True
-    as_(app, LOVE_CITY, "tiara")
-    assert put_day(app, LOVE_CITY, "calendar", "Mon", naiya).status_code == 403
-    assert app.get(f"/church/duty-days?business_id={LOVE_CITY}&user_id={naiya}").status_code == 403
+    nayla = uid(db, LOVE_CITY, "nayla")
+    as_(app, LOVE_CITY, "jenessa")
+    assert put_day(app, LOVE_CITY, "calendar", "Thu", nayla).status_code == 200
+    assert app.get(f"/church/duty-days?business_id={LOVE_CITY}&user_id={nayla}").json()["over"] is True
+    as_(app, LOVE_CITY, "tilda")
+    assert put_day(app, LOVE_CITY, "calendar", "Mon", nayla).status_code == 403
+    assert app.get(f"/church/duty-days?business_id={LOVE_CITY}&user_id={nayla}").status_code == 403
 
 
 def test_closed_the_picked_days_are_never_read(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     put_day(app, LOVE_CITY, "weekly_text", "Thu")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     seen = []
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **kw: (seen.append(path), real(path, **kw))[1])
-    rhythm = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "naiya"), "manager", NOW)
+    rhythm = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "nayla"), "manager", NOW)
     wed = next(d for d in rhythm["days"] if d["key"] == "Wed")
     assert "weekly_text" in [i["key"] for i in wed["items"]] and "movable" not in wed["items"][0]
     ctw.team(c3.church(db, LOVE_CITY), NOW)
@@ -682,36 +682,36 @@ def test_closed_the_picked_days_are_never_read(app, db, monkeypatch):
 # ─── The grouped hand-off tell ────────────────────────────────────────
 
 def test_a_first_assignment_is_one_email_and_one_push_to_a_login(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     stats = cot.sweep_tick(NOW)
-    [mail] = [m for m in db.sent if m["to"] == "naiya@lovecity.org"]
+    [mail] = [m for m in db.sent if m["to"] == "nayla@lovecity.org"]
     assert stats["office_told"] == 6 and mail["key"].startswith("office-tasks-")
     assert mail["subject"] == "Love City Church: 6 things for your first four weeks"
-    assert "jessica" in mail["html"].lower() and "Every room in the system" in mail["html"]
-    [push] = [p for p in db.pushes if p["to"] == uid(db, LOVE_CITY, "naiya")]
+    assert "jenessa" in mail["html"].lower() and "Every room in the system" in mail["html"]
+    [push] = [p for p in db.pushes if p["to"] == uid(db, LOVE_CITY, "nayla")]
     assert push["title"] == "Your first assignment" and push["nav"] == "operate:my-week"
     assert all(t.get("seat_told_at") for t in db.t["tasks"] if t.get("startup_key"))
     db.sent.clear()
     cot.sweep_tick(NOW)
-    assert not [m for m in db.sent if m["to"] == "naiya@lovecity.org"], "told once"
+    assert not [m for m in db.sent if m["to"] == "nayla@lovecity.org"], "told once"
 
 
 def test_a_grouped_email_that_fails_lets_every_claim_go(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
-    db.fail_to.add("naiya@lovecity.org")
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
+    db.fail_to.add("nayla@lovecity.org")
     stats = cot.sweep_tick(NOW)
     assert stats["office_unsent"] == 6
     assert not any(t.get("seat_told_at") for t in db.t["tasks"] if t.get("startup_key"))
 
 
 def test_closed_each_hand_off_is_its_own_email_as_before(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     cot.sweep_tick(NOW)
-    mails = [m for m in db.sent if m["to"] == "naiya@lovecity.org"]
+    mails = [m for m in db.sent if m["to"] == "nayla@lovecity.org"]
     assert len(mails) == 6 and all(m["key"].startswith("office-task-") for m in mails)
 
 
@@ -728,10 +728,10 @@ def test_a_first_assignment_is_one_email_to_a_person(app, db):
 # ─── The switch, the migration, the templates ─────────────────────────
 
 def test_the_switch_closes_every_route(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     assert app.get(f"/church/assignments/people?business_id={LOVE_CITY}").status_code == 404
-    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="x").status_code == 404
+    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="x").status_code == 404
     assert app.get(f"/church/duty-days?business_id={LOVE_CITY}").status_code == 404
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "owner")
     assert app.get(f"/church/assignments/people?business_id={LOVE_CITY}").status_code == 200, "the platform's church"
@@ -785,8 +785,8 @@ def test_the_templates_read_right_at_any_church():
         assert 5 <= len(lanes[ln]) <= 9, ln
     assert len(lanes[cd.EXEC]) == 2
     words = " ".join(t["title"] + " " + t["done_when"] for t in cs.TEMPLATES)
-    for name in ("Love City", "Naiya", "Tiara", "Laquesha", "Shapretta", "Jessica", "Kevin", "Karim", "Devonta",
-                 "Nicholas", "Minnie", "October", "December"):
+    for name in ("Love City", "Nayla", "Tilda", "Laurette", "Shoshanna", "Jenessa", "Kevin", "Karim", "Devonta",
+                 "Nicholas", "Mirela", "October", "December"):
         assert name not in words, name
     leaders = " ".join(t["title"] + " " + t["done_when"] for t in cs.TEMPLATES if t["duty"] in cs.SWITCH_LABEL)
     assert not re.search(r"pastor|elder|deacon|bishop|minister|director|overseer|executive", leaders, re.I)
@@ -794,33 +794,33 @@ def test_the_templates_read_right_at_any_church():
 
 # ─── The #1801 review: who can reach an Admin, the top, the sweep ─────
 
-def _minnie_answers_to_jessica(db):
+def _mirela_answers_to_jenessa(db):
     db.t["church_leader_roles"].append({
-        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["minnie"],
+        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["mirela"],
         "role": "ministers", "scope": "", "status": "active", "invited_at": "2026-10-01T00:00:00+00:00",
-        "answered_at": None, "answers_to_contact_id": db.who[LOVE_CITY]["jessica"]})
+        "answered_at": None, "answers_to_contact_id": db.who[LOVE_CITY]["jenessa"]})
 
 
 def test_a_manager_the_map_puts_over_an_admin_reaches_none_of_the_admins_work(app, db):
-    _minnie_answers_to_jessica(db)
+    _mirela_answers_to_jenessa(db)
     as_(app, LOVE_CITY, "owner")
-    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "minnie"), title="Reconcile October",
+    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "mirela"), title="Reconcile October",
              notes="Bank shows 12,400.00; books 12,150.00", duty="books")
     assert r.status_code == 200, r.text
     tid = r.json()["saved"]["id"]
-    as_(app, LOVE_CITY, "jessica")
-    minnie = login(db, LOVE_CITY, "minnie")
-    assert app.get(f"/church/assignments?business_id={LOVE_CITY}&for={minnie}").status_code == 403
+    as_(app, LOVE_CITY, "jenessa")
+    mirela = login(db, LOVE_CITY, "mirela")
+    assert app.get(f"/church/assignments?business_id={LOVE_CITY}&for={mirela}").status_code == 403
     assert patch(app, tid, LOVE_CITY, title="Never mind", due_date="2027-06-01").status_code == 403
     assert patch(app, tid, LOVE_CITY, done=True).status_code == 403
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 403
-    assert give(app, LOVE_CITY, minnie, title="x").status_code == 403
-    assert start(app, LOVE_CITY, minnie).status_code == 403
-    assert put_day(app, LOVE_CITY, "pay", "Sat", uid(db, LOVE_CITY, "minnie")).status_code == 403
+    assert give(app, LOVE_CITY, mirela, title="x").status_code == 403
+    assert start(app, LOVE_CITY, mirela).status_code == 403
+    assert put_day(app, LOVE_CITY, "pay", "Sat", uid(db, LOVE_CITY, "mirela")).status_code == 403
     row = task(db, tid)
     assert (row["title"], row["status"]) == ("Reconcile October", "todo"), "nothing changed"
     board = app.get(f"/church/assignments/people?business_id={LOVE_CITY}").json()
-    assert minnie not in {p["for"] for p in board["people"]}
+    assert mirela not in {p["for"] for p in board["people"]}
 
 
 def test_a_member_seat_department_leader_reaches_none_of_the_treasurers_work(app, db):
@@ -845,18 +845,18 @@ def test_a_member_seat_department_leader_reaches_none_of_the_treasurers_work(app
 
 def test_a_money_jobs_day_is_the_owners_or_an_admins_to_pick(app, db):
     as_(app, LOVE_CITY, "owner")
-    assert put_day(app, LOVE_CITY, "pay", "Thu", uid(db, LOVE_CITY, "minnie")).status_code == 200
-    as_(app, LOVE_CITY, "minnie")
+    assert put_day(app, LOVE_CITY, "pay", "Thu", uid(db, LOVE_CITY, "mirela")).status_code == 200
+    as_(app, LOVE_CITY, "mirela")
     assert put_day(app, LOVE_CITY, "books", "Tue").status_code == 200
-    as_(app, LOVE_CITY, "jessica")
-    r = put_day(app, LOVE_CITY, "pay", "Fri", uid(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    r = put_day(app, LOVE_CITY, "pay", "Fri", uid(db, LOVE_CITY, "nayla"))
     assert r.status_code == 403 and "money job" in r.json()["detail"]
 
 
 def test_the_pastor_under_another_email_is_never_started_or_handed_work_by_an_admin(app, db):
     kevin = next(c for c in db.t["contacts"] if c["id"] == db.who[LOVE_CITY]["kevin"])
     kevin["email"] = "pastor@lovecity.org"
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert start(app, LOVE_CITY, person(db, LOVE_CITY, "kevin")).status_code == 403
     assert give(app, LOVE_CITY, person(db, LOVE_CITY, "kevin"), title="x").status_code == 403
     assert not [t for t in db.t["tasks"] if t.get("startup_key")]
@@ -867,7 +867,7 @@ def test_the_pastor_under_another_email_is_never_started_or_handed_work_by_an_ad
 def test_a_failed_read_of_the_owners_email_is_a_503_on_the_board(app, db, monkeypatch):
     import messaging_router
     monkeypatch.setattr(messaging_router, "owner_email_read", lambda u: None)
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert app.get(f"/church/assignments/people?business_id={LOVE_CITY}").status_code == 503
 
 
@@ -896,20 +896,20 @@ def test_a_failed_read_of_the_people_never_loses_a_raise(app, db, monkeypatch):
 def test_a_seat_with_no_email_is_told_with_nothing_sent(app, db):
     t = _sent_up(app, db)
     row = task(db, t["id"])
-    row["raised_to"] = uid(db, LOVE_CITY, "minnie")
+    row["raised_to"] = uid(db, LOVE_CITY, "mirela")
     next(s for s in db.t["business_users"] if s["user_id"] == row["raised_to"])["invited_email"] = ""
     stats = cas.sweep_tick(NOW)
     assert stats["raised_no_email"] == 1 and row["raised_told_at"], "claimed: on their page, nothing to send"
 
 
 def test_the_sweep_reads_only_what_it_can_use_page_by_page(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "tiara"))           # two of hers pass at Love City
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "tilda"))           # two of hers pass at Love City
     # 1,100 items no check will tick, all ahead of hers: they never crowd her out.
     for n in range(1100):
         db.t["tasks"].append({"id": f"00000000-0000-4000-8000-{n:012d}", "business_id": LOVE_CITY, "title": "x",
                               "status": "todo", "check_key": "calendar_8_weeks",
-                              "assigned_to": uid(db, LOVE_CITY, "naiya"), "created_at": "2026-01-01T00:00:00+00:00"})
+                              "assigned_to": uid(db, LOVE_CITY, "nayla"), "created_at": "2026-01-01T00:00:00+00:00"})
     db.t["tasks"].append({"id": "00000001-0000-4000-8000-000000000000", "business_id": GRACE, "title": "grace",
                           "status": "todo", "check_key": "groups_led", "assigned_to": uid(db, GRACE, "sharon"),
                           "created_at": "2026-01-01T00:00:00+00:00"})
@@ -942,11 +942,11 @@ def test_a_grouped_tell_before_the_migration_still_goes_and_says_tasks(app, db, 
     """Owner is the default, so Love City's hand-offs group as soon as this
     deploys; before the migration every read naming a new column fails, and
     the grouped tell must still go, worded as tasks (#1801 review)."""
-    naiya, jess = uid(db, LOVE_CITY, "naiya"), uid(db, LOVE_CITY, "jessica")
+    nayla, jena = uid(db, LOVE_CITY, "nayla"), uid(db, LOVE_CITY, "jenessa")
     for n, title in enumerate(("Book the hall", "Order the paper", "Print the bulletins")):
         db.t["tasks"].append({"id": f"7a000000-0000-4000-8000-00000000000{n}", "business_id": LOVE_CITY,
                               "title": title, "description": None, "status": "todo", "due_date": "2026-11-20",
-                              "assigned_to": naiya, "handed_by": jess, "created_at": NOW.isoformat(),
+                              "assigned_to": nayla, "handed_by": jena, "created_at": NOW.isoformat(),
                               "seat_told_at": None, "seat_late_told_at": None})
     new = re.compile(r"\b(duty|done_when|check_key|startup_key|stuck_note|stuck_at|raised_\w+|checked_at)\b")
     real = db.get
@@ -956,7 +956,7 @@ def test_a_grouped_tell_before_the_migration_still_goes_and_says_tasks(app, db, 
     import member_asks
     monkeypatch.setattr(member_asks, "platform_church", lambda b: b == LOVE_CITY)
     stats = cot.sweep_tick(NOW)
-    [mail] = [m for m in db.sent if m["to"] == "naiya@lovecity.org"]
+    [mail] = [m for m in db.sent if m["to"] == "nayla@lovecity.org"]
     assert stats["office_told"] == 3 and mail["subject"] == "Love City Church: 3 tasks"
     assert all(t.get("seat_told_at") for t in db.t["tasks"] if t["id"].startswith("7a000000"))
     monkeypatch.setattr(cas, "_platform_owner_id", lambda: c3.LC_OWNER)
@@ -967,22 +967,22 @@ def test_a_grouped_tell_before_the_migration_still_goes_and_says_tasks(app, db, 
 # ─── The #1801 review, round 2 ────────────────────────────────────────
 
 def _self_handed_sent_up(app, db):
-    as_(app, LOVE_CITY, "naiya")
-    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="My own").json()["saved"]["id"]
+    as_(app, LOVE_CITY, "nayla")
+    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="My own").json()["saved"]["id"]
     assert patch(app, tid, LOVE_CITY, stuck="blocked").status_code == 200
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert app.post(f"/church/assignments/{tid}/raise", json={"business_id": LOVE_CITY}).status_code == 200
     return tid
 
 
 def test_once_its_sent_up_the_assignee_cant_take_back_even_what_she_handed_herself(app, db):
     tid = _self_handed_sent_up(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     r = app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}")
     assert r.status_code == 403 and r.json()["detail"] == cas.SENT_UP_STAYS
     as_(app, LOVE_CITY, "owner")
     assert [i["title"] for i in mine(app, LOVE_CITY)["raised_to_you"]] == ["My own"], "still on the receiver's list"
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 403
     as_(app, LOVE_CITY, "owner")                                         # whoever it went to
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 200
@@ -990,21 +990,21 @@ def test_once_its_sent_up_the_assignee_cant_take_back_even_what_she_handed_herse
 
 def test_whoever_sent_it_up_can_take_it_back(app, db):
     tid = _self_handed_sent_up(app, db)
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 200
 
 
 def test_before_its_sent_up_the_assignee_takes_back_what_she_handed_herself(app, db):
-    as_(app, LOVE_CITY, "naiya")
-    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="My own").json()["saved"]["id"]
+    as_(app, LOVE_CITY, "nayla")
+    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="My own").json()["saved"]["id"]
     assert app.delete(f"/church/assignments/{tid}?business_id={LOVE_CITY}").status_code == 200
 
 
 def test_a_take_back_that_races_a_send_up_loses_it(app, db, monkeypatch):
     """Read before it was sent up, deleted after: the database's own filter
     (raised_at is null) keeps it, and the answer is a 409."""
-    as_(app, LOVE_CITY, "naiya")
-    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="My own").json()["saved"]["id"]
+    as_(app, LOVE_CITY, "nayla")
+    tid = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="My own").json()["saved"]["id"]
     stale = dict(task(db, tid))
     task(db, tid).update(raised_at=NOW.isoformat(), raised_to=c3.LC_OWNER, stuck_at=NOW.isoformat())
     monkeypatch.setattr(cas, "_task", lambda ch, task_id: dict(stale))
@@ -1014,11 +1014,11 @@ def test_a_take_back_that_races_a_send_up_loses_it(app, db, monkeypatch):
 
 def test_the_assignees_unstuck_that_races_a_send_up_loses_it(app, db, monkeypatch):
     t = _rooms_item(app, db)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     patch(app, t["id"], LOVE_CITY, stuck="Floor plan")
     stale = dict(task(db, t["id"]))
     task(db, t["id"]).update(raised_at=NOW.isoformat(), raised_to=c3.LC_OWNER,
-                             raised_by=uid(db, LOVE_CITY, "jessica"))   # sent up after she read it
+                             raised_by=uid(db, LOVE_CITY, "jenessa"))   # sent up after she read it
     monkeypatch.setattr(cas, "_task", lambda ch, task_id: dict(stale))
     r = patch(app, t["id"], LOVE_CITY, stuck=None)
     assert r.status_code == 409 and r.json()["detail"] == cas.JUST_SENT_UP
@@ -1030,27 +1030,27 @@ def test_a_cold_auth_read_fails_before_the_write_never_after(app, db, monkeypatc
     import messaging_router
     co._OWNER_EMAIL.clear()
     monkeypatch.setattr(messaging_router, "owner_email_read", lambda u: None)
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     before = len(db.t["tasks"])
     for _ in range(2):                                             # a retry makes no second copy
-        assert give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Call the plumber").status_code == 503
+        assert give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Call the plumber").status_code == 503
     assert len(db.t["tasks"]) == before, "nothing saved on a 503"
     monkeypatch.setattr(messaging_router, "owner_email_read", lambda u: c3.OWNER_EMAIL.get(str(u), ""))
-    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Call the plumber").status_code == 200
+    assert give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Call the plumber").status_code == 200
     assert len(db.t["tasks"]) == before + 1
 
 
 def test_a_name_read_that_fails_after_a_saved_write_still_answers_with_what_it_saved(app, db, monkeypatch):
     from fastapi import HTTPException
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
 
     def blip(*a, **k):
         raise HTTPException(503, "names unread")
     monkeypatch.setattr(cas, "_names_by_login", blip)
-    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Book the hall")
+    r = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Book the hall")
     assert r.status_code == 200 and r.json()["saved"]["from"] == "the church office"
     assert len([t for t in db.t["tasks"] if t.get("title") == "Book the hall"]) == 1
-    got = start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    got = start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     assert got.status_code == 200 and len(got.json()["made"]) == 6
 
 

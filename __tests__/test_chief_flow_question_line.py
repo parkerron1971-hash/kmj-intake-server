@@ -36,7 +36,7 @@ def test_a_question_or_thinking_out_loud_does_not_ask_for_work(message):
     assert not truth.asks_for_work(message), message
 
 
-@pytest.mark.parametrize("message", ["Send Minnie the ask for prayer leader.", "Can you text the guests from Sunday?",
+@pytest.mark.parametrize("message", ["Send Mirela the ask for prayer leader.", "Can you text the guests from Sunday?",
                                      "Okay so put Tasha over hospitality", "go ahead", "Yes, send it.",
                                      "Please record the gifts for the 22nd."])
 def test_a_request_asks_for_work(message):
@@ -48,7 +48,7 @@ def test_the_question_line_replaces_only_a_withheld_line_on_a_question_with_noth
     assert truth.question_withheld_reply(truth.NO_ACTION_REPLY, q, []) == truth.QUESTION_WITHHELD_REPLY
     assert truth.question_withheld_reply(truth.UNVERIFIED_REPLY, q, [{"type": "list_map"}]) \
         == truth.QUESTION_WITHHELD_REPLY, "a lookup that ran is not work done"
-    assert truth.question_withheld_reply(truth.NO_ACTION_REPLY, "Send the ask to Minnie.", []) \
+    assert truth.question_withheld_reply(truth.NO_ACTION_REPLY, "Send the ask to Mirela.", []) \
         == truth.NO_ACTION_REPLY, "a request keeps 'No action ran'"
     assert truth.question_withheld_reply(truth.UNVERIFIED_REPLY, q, [{"type": "change_map"}]) \
         == truth.UNVERIFIED_REPLY, "after a write, 'ask me again' could do it twice"

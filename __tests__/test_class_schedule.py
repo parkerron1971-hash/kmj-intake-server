@@ -26,7 +26,7 @@ SESSIONS = [
 ITEMS = [
     {"id": "h1", "kind": "homework", "title": "Write your story; three sentences, no more",
      "details": "Before, how you met Him, since.", "due_at": "2026-10-28T23:00:00+00:00"},
-    {"id": "g1", "kind": "gathering", "title": "Serve day", "details": "", "place": "1084 Allen Ave, Fort Worth",
+    {"id": "g1", "kind": "gathering", "title": "Serve day", "details": "", "place": "2210 Cedar Ave, Fort Worth",
      "starts_at": "2026-10-31T14:00:00+00:00"},
     {"id": "h9", "kind": "homework", "title": "No week yet", "due_at": None},
 ]
@@ -49,7 +49,7 @@ def test_the_calendar_carries_class_nights_due_dates_and_gatherings():
 def test_text_is_escaped_and_long_lines_fold():
     ics = _ics()
     assert "SUMMARY:Due: Write your story\\; three sentences\\, no more" in ics
-    assert "LOCATION:1084 Allen Ave\\, Fort Worth" in ics
+    assert "LOCATION:2210 Cedar Ave\\, Fort Worth" in ics
     for line in ics.split("\r\n"):
         assert len(line.encode("utf-8")) <= 75, line
     long = cal.build_ics("Clase", TOKEN, [], [{"id": "x", "kind": "homework", "title": "Lee Juan " + "ñ" * 60,

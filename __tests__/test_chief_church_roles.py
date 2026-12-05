@@ -211,7 +211,7 @@ def test_two_of_a_role_asks_which_and_none_says_so(db):
 # ─── Seats and the turn ───────────────────────────────────────────────
 
 def test_a_manager_may_and_nobody_else_does(db):
-    ok(run(db, "ask_into_role", {"who": "Gloria Hunt", "role": "Worship Leader"}, who="naiya"))
+    ok(run(db, "ask_into_role", {"who": "Gloria Hunt", "role": "Worship Leader"}, who="nayla"))
     for who in ("stranger", "nobody"):
         for verb in VERBS:
             out = run(db, verb, {"who": "Ruth Okafor", "role": "Intercessor leader"}, who=who)

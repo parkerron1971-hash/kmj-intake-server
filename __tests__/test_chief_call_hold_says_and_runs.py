@@ -158,9 +158,9 @@ def test_a_go_ahead_does_not_run_a_text_to_someone_else():
     one was never read back, so it is read back now and nothing is sent."""
     held = {"type": "send_sms", "contact_id": "c-dana", "message": "See you Sunday."}
     _gate(held, message="text Dana")
-    verdict, res, ran = _gate({"type": "send_sms", "contact_id": "c-minnie", "message": "See you Sunday."},
+    verdict, res, ran = _gate({"type": "send_sms", "contact_id": "c-mirela", "message": "See you Sunday."},
                               message="Go ahead.")
-    assert verdict == "handled" and res["needs_confirmation"] and ran["contact_id"] == "c-minnie"
+    assert verdict == "handled" and res["needs_confirmation"] and ran["contact_id"] == "c-mirela"
 
 
 def test_a_go_ahead_does_not_run_another_kind_of_action():

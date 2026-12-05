@@ -30,7 +30,10 @@ steps; the five parts carry their own instructions), `CHIEF_GUIDEBOOK`, `CHURCH_
    responsible for?", "who do I go to about the van?", "who's over the youth?". Each should come from
    one `whos_who` read (the activity line says "reading who does what"), with no "couldn't confirm".
 2. Signed in as an office Manager and as a Member-seat leader, ask the same: the Member seat should see
-   who leads what, never another person's office duties.
+   who leads what, and for "who do I go to about the bulletin?" who handles it by name and role, never
+   that person's other duties or tasks (Kevin's D1, 2026-12-04). Asked who serves on a team that isn't
+   theirs (the kids team above all), it hears the leader and not the volunteers; the Manager hears
+   everyone (D2).
 3. Ask "teach me my role" and "what does a greeter do?": a playbook in six parts (in short, yours, your
    week, where it's done and what Chief can do, who you answer to, not yours), from one `whos_who` read
    with `playbook: true`. Chief should only offer what it can do at that church.

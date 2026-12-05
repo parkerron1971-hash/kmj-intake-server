@@ -43,7 +43,7 @@ import church_areas as ca  # noqa: E402
 import church_duties as cd  # noqa: E402
 import image_studio as studio  # noqa: E402
 import sb_clients  # noqa: E402
-from test_church_duties import (ADMIN, C_JESS, C_NAIYA, JESS, LAQ, MEM, NAIYA, SHAP, STRANGER, TIARA,  # noqa: E402
+from test_church_duties import (ADMIN, C_JENA, C_NAYLA, JENA, LAQ, MEM, NAYLA, SHAP, STRANGER, TILDA,  # noqa: E402
                                 DutyDB, _seat)
 from test_church_follow_up import BIZ, OTHER_BIZ, OWNER  # noqa: E402
 
@@ -100,13 +100,13 @@ class Harness:
 @pytest.fixture
 def h(monkeypatch):
     seats = [
-        _seat(ADMIN, "admin", "minnie@lovecity.org", lane="treasurer", name="Minnie Tatum"),
-        _seat(NAIYA, "manager", "naiya@lovecity.org", lane="office_leadership", contact_id=C_NAIYA),
-        _seat(TIARA, "manager", "tiara@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
-              name="Tiara Adams"),
-        _seat(LAQ, "manager", "laquesha@lovecity.org", lane="sunday_serving", name="Laquesha Bailey-Smith"),
-        _seat(JESS, "manager", "jessica@lovecity.org"),
-        _seat(SHAP, "manager", "shapretta@lovecity.org", lane="media_comms", name="Shapretta McClain"),
+        _seat(ADMIN, "admin", "mirela@lovecity.org", lane="treasurer", name="Mirela Tabor"),
+        _seat(NAYLA, "manager", "nayla@lovecity.org", lane="office_leadership", contact_id=C_NAYLA),
+        _seat(TILDA, "manager", "tilda@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
+              name="Tilda Adams"),
+        _seat(LAQ, "manager", "laurette@lovecity.org", lane="sunday_serving", name="Laurette Baird-Weston"),
+        _seat(JENA, "manager", "jenessa@lovecity.org"),
+        _seat(SHAP, "manager", "shoshanna@lovecity.org", lane="media_comms", name="Shoshanna McClary"),
         _seat(MEM, "member", "web@lovecity.org"),
     ]
     other = [{**_seat(OTHER_MGR, "manager", "pat@fade.example"), "business_id": OTHER_BIZ},
@@ -119,11 +119,11 @@ def h(monkeypatch):
                     {"id": GRACE, "name": "Grace Chapel", "type": "ministry", "owner_id": GRACE_OWNER,
                      "settings": {}}],
         business_users=seats + other,
-        contacts=[{"id": C_NAIYA, "business_id": BIZ, "name": "Naiya  Clark", "email": "naiya@lovecity.org"},
-                  {"id": C_JESS, "business_id": BIZ, "name": "Jessica McCloud", "email": "Jessica@LoveCity.org"}],
+        contacts=[{"id": C_NAYLA, "business_id": BIZ, "name": "Nayla  Clark", "email": "nayla@lovecity.org"},
+                  {"id": C_JENA, "business_id": BIZ, "name": "Jenessa McCloud", "email": "Jenessa@LoveCity.org"}],
         church_role_defs=[{"business_id": BIZ, "key": "executive_pastor", "catalog_key": "executive_pastor",
                            "title": "Executive Pastor", "job": "pastoral", "status": "active"}],
-        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JESS, "role": "executive_pastor",
+        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JENA, "role": "executive_pastor",
                               "status": "active"}],
         church_duty_holders=[], church_duty_changes=[],
         image_artworks=[_art(COVER, BIZ, OWNER), _art(QUEUED, BIZ, OWNER, status="queued"),
@@ -221,27 +221,27 @@ def test_a_church_admin_reads_the_churchs_pictures(h):
 
 
 def test_a_posts_holder_and_a_clips_holder_each_read_them(h):
-    # Shapretta, Media & Communications: both by her lane.
+    # Shoshanna, Media & Communications: both by her lane.
     assert _ids(h.gallery(SHAP)) == sorted([COVER, QUEUED]) and h.one(SHAP)["id"] == COVER
-    # Posts moved to Laquesha alone, clips to Naiya alone: each reads by the one.
+    # Posts moved to Laurette alone, clips to Nayla alone: each reads by the one.
     _move(h, "posts", LAQ)
-    _move(h, "clips", NAIYA)
+    _move(h, "clips", NAYLA)
     me = lambda uid: SimpleNamespace(id=uid, email=None)  # noqa: E731
     assert cd.holds(BIZ, me(LAQ), "posts") and not cd.holds(BIZ, me(LAQ), "clips")
-    assert cd.holds(BIZ, me(NAIYA), "clips") and not cd.holds(BIZ, me(NAIYA), "posts")
-    for uid in (LAQ, NAIYA):
+    assert cd.holds(BIZ, me(NAYLA), "clips") and not cd.holds(BIZ, me(NAYLA), "posts")
+    for uid in (LAQ, NAYLA):
         assert _ids(h.gallery(uid)) == sorted([COVER, QUEUED]), uid
         assert h.one(uid)["id"] == COVER, uid
-    # Shapretta has neither now, so she is a Manager whose job it isn't.
+    # Shoshanna has neither now, so she is a Manager whose job it isn't.
     assert h.status(SHAP, studio.gallery, UUID(BIZ)) == (403, REFUSED)
 
 
 def test_the_executive_pastor_reads_them_by_her_record(h):
-    assert h.one(JESS)["id"] == COVER
+    assert h.one(JENA)["id"] == COVER
 
 
 def test_a_church_manager_without_either_duty_is_refused(h):
-    for uid in (NAIYA, LAQ, TIARA):
+    for uid in (NAYLA, LAQ, TILDA):
         assert h.status(uid, studio.gallery, UUID(BIZ)) == (403, REFUSED), uid
         assert h.status(uid, studio.get_image, UUID(BIZ), UUID(COVER)) == (403, REFUSED), uid
     assert h.service_reads == [] and h.signed == []
@@ -258,7 +258,7 @@ def test_a_member_and_a_stranger_keep_the_owner_only_rule(h):
 # ─── what stays shut ──────────────────────────────────────────────────
 
 def test_another_churchs_id_is_refused(h):
-    # Shapretta has no login at Grace Chapel: its owner-only rule answers.
+    # Shoshanna has no login at Grace Chapel: its owner-only rule answers.
     assert h.status(SHAP, studio.gallery, UUID(GRACE))[0] in (403, 404)
     assert h.status(SHAP, studio.get_image, UUID(GRACE), UUID(GRACE_IMG))[0] == 404
     # Grace's picture asked for under Love City's id: the read is pinned to Love City.

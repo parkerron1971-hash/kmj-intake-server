@@ -52,7 +52,7 @@ def test_the_notifications_page_lists_only_my_boxes(monkeypatch):
     from starlette.requests import Request
     monkeypatch.setattr(mp, "ready", lambda: True)
     req = Request({"type": "http", "path": "/my/notifications", "query_string": b"", "headers": []})
-    me = {"id": "m1", "name": "Jess Carter"}
+    me = {"id": "m1", "name": "Jena Carter"}
     try:
         msp.CURRENT.set({"space": "church", "kids_parent": True, "options": ["church", "kids"]})
         page = mp.render_page(BUSINESS, None, req, me, set())

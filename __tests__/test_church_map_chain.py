@@ -121,10 +121,10 @@ def test_a_team_leader_goes_to_the_teams_department_leader_then_its_overseer(mon
 
 def test_answers_to_loops_end(monkeypatch):
     db = build(monkeypatch)
-    _row(db, LC, "jessica", "executive_pastor")["answers_to_contact_id"] = db.who[LC]["marcus"]   # A↔B
-    assert chain(db, LC, "marcus") == [("Executive Pastor", ["Jessica"]), ("Lead Pastor", ["Kevin"])]
-    assert chain(db, LC, "jessica") == [("Elders", ["Marcus"]), ("Lead Pastor", ["Kevin"])]
-    assert drift_told(monkeypatch, db, LC) == [["Marcus"], ["Jessica"], ["Kevin"]]
+    _row(db, LC, "jenessa", "executive_pastor")["answers_to_contact_id"] = db.who[LC]["marcus"]   # A↔B
+    assert chain(db, LC, "marcus") == [("Executive Pastor", ["Jenessa"]), ("Lead Pastor", ["Kevin"])]
+    assert chain(db, LC, "jenessa") == [("Elders", ["Marcus"]), ("Lead Pastor", ["Kevin"])]
+    assert drift_told(monkeypatch, db, LC) == [["Marcus"], ["Jenessa"], ["Kevin"]]
 
 
 def test_department_loops_end(monkeypatch):
@@ -163,7 +163,7 @@ def test_several_departments_send_to_each_overseer_once_unless_the_item_says_whi
 
 @ALL
 def test_the_support_duty_is_never_a_step(monkeypatch, biz):
-    """Love City's Jessica holds Youth's duty and a role; she isn't in its line."""
+    """Love City's Jenessa holds Youth's duty and a role; she isn't in its line."""
     db = build(monkeypatch)
     handles = [k for k in db.who[biz] if "@" not in k and k != "family"]
     before = {h: chain(db, biz, h) for h in handles if any(r["contact_id"] == db.who[biz][h]
@@ -173,7 +173,7 @@ def test_the_support_duty_is_never_a_step(monkeypatch, biz):
             d["support_duty"] = None
     assert {h: chain(db, biz, h) for h in before} == before
     if biz == LC:
-        assert "Jessica" not in {n for _t, ns in before["yolanda"] + before["tyrone"] for n in ns}
+        assert "Jenessa" not in {n for _t, ns in before["yolanda"] + before["tyrone"] for n in ns}
 
 
 # ─── The switch, a failed read ────────────────────────────────────────
@@ -187,7 +187,7 @@ def test_the_closed_switch_keeps_every_baseline(monkeypatch, mode):
         got = (late_task(monkeypatch, db, biz), late_follow_up(monkeypatch, db, biz), drift_told(monkeypatch, db, biz))
         want = (LATE[biz][1], LATE[biz][2], DRIFT[biz])
         if mode == "owner" and biz == LC:
-            want = (["Andre"], [["Andre"], ["Kevin"]], [["Marcus"], ["Jessica"], ["Kevin"]])
+            want = (["Andre"], [["Andre"], ["Kevin"]], [["Marcus"], ["Jenessa"], ["Kevin"]])
         assert got == want, (mode, NAMES[biz])
 
 

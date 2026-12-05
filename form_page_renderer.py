@@ -93,6 +93,20 @@ def _brand(business: Dict[str, Any], theme: Dict[str, Any], canonical_url: str):
     return name, home_url, logo
 
 
+CLOSED_DEFAULT = "This form isn’t taking answers right now. Please check back soon."
+CLOSED_MAX = 300
+
+
+def closed_words(form: Dict[str, Any]) -> str:
+    """What a switched-off card tells whoever reaches it: its own
+    settings.closed_message ("Deliveries are full for today ..."), or the
+    plain default. Said on the card's closed page and by POST
+    /intake/submit when a page opened before the switch is sent anyway."""
+    settings = form.get("settings") if isinstance(form.get("settings"), dict) else {}
+    own = " ".join(str(settings.get("closed_message") or "").split())[:CLOSED_MAX]
+    return own or CLOSED_DEFAULT
+
+
 def render_closed_page(business: Dict[str, Any], form: Dict[str, Any], *,
                        canonical_url: str, site=None) -> str:
     """The page a switched-off form's link shows. A website button can point
@@ -128,7 +142,7 @@ def render_closed_page(business: Dict[str, Any], form: Dict[str, Any], *,
 <section class="closed" aria-labelledby="closed-heading">
 <p class="kicker">Not open right now</p>
 <h1 id="closed-heading">{_esc(form_name)}</h1>
-<p class="lead">This form isn’t taking answers right now. Please check back soon.</p>
+<p class="lead">{_esc(closed_words(form))}</p>
 {home}
 <footer>Powered by The Solutionist System</footer>
 </section>

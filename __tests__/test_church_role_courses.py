@@ -102,6 +102,9 @@ class DB:
         self.enrolls: List[Dict[str, Any]] = []
         self.trained: List[Dict[str, Any]] = []
         self.given: Dict[str, List[Dict[str, Any]]] = {"church_leader_roles": [], "group_members": [], "serve_trained": []}
+        self.prefers: List[str] = []
+        self.keep_fails = False          # the record write fails (the table is there: the read works)
+        self.courses_read_fails = False
 
     def get(self, path: str):
         table = path.split("?")[0].strip("/")
@@ -113,6 +116,12 @@ class DB:
             if "status=eq.completed" in path:
                 return [e for e in self.enrolls if e["status"] == "completed"]
             return list(self.enrolls)
+        if table == "academy_courses":
+            if self.courses_read_fails:
+                return None
+            return [dict(c) for c in self.courses if f"title=eq.{crc._q(c['title'])}&" in path]
+        if table == "academy_lessons":
+            return [dict(l) for l in self.lessons if f"course_id=eq.{l['course_id']}&" in path]
         if table == "serve_positions":
             return [{"id": "p1", "name": "Greeter", "group_id": "g1"}]
         if table == "groups":
@@ -121,25 +130,41 @@ class DB:
             return [BIZ]
         return []
 
-    def post(self, path: str, body: Any, prefer: str = ""):
+    def post(self, path: str, body: Any, prefer: str = "return=representation"):
+        """As sb_clients answers: the written rows for return=representation ([] when a duplicate is skipped),
+        and None for return=minimal, whose success body is empty: the same None as a failure."""
+        self.prefers.append(prefer)
         table = path.split("?")[0].strip("/")
+        out: Any = None
         if table == "academy_courses":
             row = {**body, "id": f"c{len(self.courses) + 1}"}
             self.courses.append(row)
-            return [row]
-        if table == "academy_lessons":
+            out = [row]
+        elif table == "academy_lessons":
             self.lessons += body
-            return []
-        if table == "church_role_courses":
-            if self.kept is None:
+            out = list(body)
+        elif table == "church_role_courses":
+            if self.kept is None or self.keep_fails:
                 return None
+            fresh = body["role_key"] not in self.kept
             self.kept.setdefault(body["role_key"], body)
-            return []
-        if table == "academy_enrollments":
+            out = [body] if fresh else []
+        elif table == "academy_enrollments":
+            out = []
             if not any(e["course_id"] == body["course_id"] and e["contact_id"] == body["contact_id"] for e in self.enrolls):
                 self.enrolls.append(dict(body))
-            return []
-        return None
+                out = [dict(body)]
+        else:
+            return None
+        return None if "return=minimal" in prefer else out
+
+    def delete(self, path: str) -> bool:
+        table, query = path.split("?")[0].strip("/"), path.split("?")[1]
+        if table == "academy_lessons":
+            self.lessons = [l for l in self.lessons if f"course_id=eq.{l['course_id']}" != query]
+        elif table == "academy_courses":
+            self.courses = [c for c in self.courses if f"id=eq.{c['id']}" != query]
+        return True
 
     def patch(self, path: str, body: Dict[str, Any]):
         if path.startswith("/serve_trained") and "level=eq.learning" in path:
@@ -162,6 +187,7 @@ def db(monkeypatch):
     monkeypatch.setattr(crc, "_get", d.get)
     monkeypatch.setattr(crc, "_post", d.post)
     monkeypatch.setattr(crc, "_patch", d.patch)
+    monkeypatch.setattr(crc, "_delete", d.delete)
     import church_playbooks as pb
     import church_whos_who as ww
     monkeypatch.setattr(ww, "picture", lambda biz: Pic([{"contact_id": "a", "name": "Ana"}, {"contact_id": "b", "name": "Ben"}]))
@@ -185,6 +211,47 @@ def test_built_once_per_role_and_both_people_enrolled(db):
     assert db.kept["place:p1"]["built_hash"] == crc.spec_fingerprint(crc.lessons(PLACE, ["serving_spot"]))
     again = crc.church_sweep(BIZ, [_place("a"), _place("b")])
     assert again == {"built": 0, "enrolled": 0, "waiting": 0}            # nothing twice
+
+
+def test_no_write_that_is_checked_asks_for_return_minimal(db):
+    """sb_clients answers an empty success body with None, the same as a failure (2026-12-05: the lessons'
+    return=minimal was read as failed, the role never recorded, and every sweep made the course again)."""
+    crc.church_sweep(BIZ, [_place("a"), _place("b")])
+    assert db.prefers and not any("return=minimal" in p for p in db.prefers)
+
+
+def test_a_role_whose_record_will_not_write_never_piles_up_courses(db):
+    db.keep_fails = True
+    for _ in range(3):
+        got = crc.church_sweep(BIZ, [_place("a")])
+        assert got["built"] == 0 and got["enrolled"] == 0
+    assert db.courses == [] and db.lessons == []           # each try's course is taken back
+
+
+def test_a_course_left_without_a_record_is_taken_over_not_made_again(db):
+    spec = crc.lessons(PLACE, ["serving_spot"])
+    db.courses.append({"id": "old1", "business_id": BIZ["id"], "title": crc.course_title(PLACE),
+                       "description": f"Greeters welcome people. {crc.MADE_LINE}, so it says what Chief says."})
+    db.lessons += [{**r, "course_id": "old1"} for r in _rows(spec)]
+    got = crc.church_sweep(BIZ, [_place("a"), _place("b")])
+    assert got == {"built": 1, "enrolled": 2, "waiting": 0}
+    assert [c["id"] for c in db.courses] == ["old1"]
+    assert db.kept["place:p1"]["course_id"] == "old1"
+    assert db.kept["place:p1"]["built_hash"] == crc.current_fingerprint(_rows(spec))
+    assert {e["course_id"] for e in db.enrolls} == {"old1"}
+
+
+def test_a_church_class_with_the_same_title_is_never_taken_over(db):
+    db.courses.append({"id": "mine", "business_id": BIZ["id"], "title": crc.course_title(PLACE),
+                       "description": "Our own greeter class."})
+    crc.church_sweep(BIZ, [_place("a")])
+    assert db.kept["place:p1"]["course_id"] != "mine" and len(db.courses) == 2
+
+
+def test_when_the_course_list_cannot_be_read_nothing_is_made(db):
+    db.courses_read_fails = True
+    got = crc.church_sweep(BIZ, [_place("a")])
+    assert got["built"] == 0 and db.courses == [] and "place:p1" not in db.kept
 
 
 def test_before_the_sql_nothing_is_built_or_enrolled(db):

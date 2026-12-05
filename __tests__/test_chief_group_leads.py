@@ -135,11 +135,11 @@ def test_an_unknown_group_or_person_names_the_real_ones(chief):
 
 def test_an_office_login_that_doesnt_look_after_groups_is_refused_and_nothing_changes(chief):
     c, w = chief, chief["w"]
-    c["who"]["uid"] = w["laquesha@"]
+    c["who"]["uid"] = w["laurette@"]
     out = run("set_group_lead", group=SISTERS, person="Dana Owens")
     assert out["failed"] and "names a group’s leader" in out["result"] and "Nothing changed" in out["result"]
     assert (w["gloria"], "leader", False) in _rows(c["db"], c["gid"])
-    c["who"]["uid"] = w["minnie@"]                                         # she looks after groups
+    c["who"]["uid"] = w["mirela@"]                                         # she looks after groups
     assert not run("set_group_lead", group=SISTERS, person="Dana Owens").get("failed")
 
 
@@ -178,8 +178,8 @@ def test_everyone_who_leads_is_leaders_and_roles_list_for_a_manager_and_up(chief
     assert "- Gloria Hunt: Sisters in the City (leader); answers to Marcus Taylor" in out["result"]
     groups = run("everyone_who_leads", kind="groups")["result"]
     assert "Sisters in the City (leader)" in groups
-    c["who"]["uid"] = w["laquesha@"]
-    seat = next(s["role"] for s in c["db"].t["business_users"] if s["user_id"] == w["laquesha@"])
+    c["who"]["uid"] = w["laurette@"]
+    seat = next(s["role"] for s in c["db"].t["business_users"] if s["user_id"] == w["laurette@"])
     out = run("everyone_who_leads")
     if seat in ("viewer", "member"):
         assert out["failed"] and "managers" in out["result"]

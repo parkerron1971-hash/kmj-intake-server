@@ -20,7 +20,7 @@ const db = new PGlite();
 const b1 = '11111111-1111-4111-8111-111111111111';
 const b2 = '22222222-2222-4222-8222-222222222222';
 const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const jessica = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const jenessa = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
   CREATE TABLE public.businesses(id uuid PRIMARY KEY);`);
 await db.query('INSERT INTO businesses(id) VALUES ($1), ($2)', [b1, b2]);
@@ -49,43 +49,43 @@ const add = (biz, who, chat, summary = 'The person asked about Sunday.', folded 
   `INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id, summary, folded, folded_count, version, updated_at)
    VALUES ($1, $2, $3, $4, $5::jsonb, $6, 1, now()) RETURNING *`,
   [biz, who, chat, summary, JSON.stringify(folded), folded.length]);
-const row = (await add(b1, jessica, 'chat-1')).rows[0];
+const row = (await add(b1, jenessa, 'chat-1')).rows[0];
 assert.equal(row.version, 1); assert.deepEqual(row.folded, ['a1', 'b2', 'c3']); checks++;
 
 // One row a chat: the same business, login and chat can't have two.
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id) VALUES ($1, $2, 'chat-1')`,
-  [b1, jessica], /duplicate key/);
+  [b1, jenessa], /duplicate key/);
 // Another login's chat under the same id is its own row, and so is another business's.
 await add(b1, owner, 'chat-1', 'The owner asked about giving.');
-await add(b2, jessica, 'chat-1');
+await add(b2, jenessa, 'chat-1');
 assert.equal((await one(`SELECT count(*)::int AS n FROM chief_thread_summaries`)).n, 3); checks++;
 
 // A write names the version it read: the first lands, the second (the same read) changes nothing.
 const patch = (version, summary) => db.query(
   `UPDATE chief_thread_summaries SET summary = $1, version = $2 + 1, updated_at = now()
     WHERE business_id = $3 AND user_id = $4 AND conversation_id = 'chat-1' AND version = $2`,
-  [summary, version, b1, jessica]);
+  [summary, version, b1, jenessa]);
 assert.equal((await patch(1, 'first fold')).affectedRows, 1); checks++;
 assert.equal((await patch(1, 'second fold, same read')).affectedRows, 0); checks++;
 assert.deepEqual(await one(`SELECT summary, version FROM chief_thread_summaries
-  WHERE business_id = $1 AND user_id = $2 AND conversation_id = 'chat-1'`, [b1, jessica]),
+  WHERE business_id = $1 AND user_id = $2 AND conversation_id = 'chat-1'`, [b1, jenessa]),
   { summary: 'first fold', version: 2 }); checks++;
 
 // The checks: an id of 1 to 120, a summary of 4000 at most, a list of fingerprints, counts that aren't negative.
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id) VALUES ($1, $2, '')`,
-  [b1, jessica], /chief_thread_summaries_id_len/);
+  [b1, jenessa], /chief_thread_summaries_id_len/);
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id) VALUES ($1, $2, $3)`,
-  [b1, jessica, 'x'.repeat(121)], /chief_thread_summaries_id_len/);
+  [b1, jenessa, 'x'.repeat(121)], /chief_thread_summaries_id_len/);
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id, summary) VALUES ($1, $2, 'c2', $3)`,
-  [b1, jessica, 'x'.repeat(4001)], /chief_thread_summaries_summary_len/);
+  [b1, jenessa, 'x'.repeat(4001)], /chief_thread_summaries_summary_len/);
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id, folded) VALUES ($1, $2, 'c3', '{}'::jsonb)`,
-  [b1, jessica], /chief_thread_summaries_folded_list/);
+  [b1, jenessa], /chief_thread_summaries_folded_list/);
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id, folded_count) VALUES ($1, $2, 'c4', -1)`,
-  [b1, jessica], /chief_thread_summaries_counts/);
+  [b1, jenessa], /chief_thread_summaries_counts/);
 await refuses(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id) VALUES ($1, $2, 'c5')`,
-  ['33333333-3333-4333-8333-333333333333', jessica], /foreign key/);
+  ['33333333-3333-4333-8333-333333333333', jenessa], /foreign key/);
 // The longest the code sends fits (chief_thread_summary.SUMMARY_CHARS is 3200).
-await add(b1, jessica, 'chat-long', 'x'.repeat(3200), Array.from({ length: 40 }, (_, i) => `f${i}`)); checks++;
+await add(b1, jenessa, 'chat-long', 'x'.repeat(3200), Array.from({ length: 40 }, (_, i) => `f${i}`)); checks++;
 
 // The browser's roles can't touch it, with or without a login.
 for (const role of ['authenticated', 'anon']) {
@@ -93,7 +93,7 @@ for (const role of ['authenticated', 'anon']) {
   try {
     await assert.rejects(db.query('SELECT 1 FROM chief_thread_summaries'), /permission denied/); checks++;
     await assert.rejects(db.query(`INSERT INTO chief_thread_summaries(business_id, user_id, conversation_id)
-      VALUES ('${b1}', '${jessica}', 'mine')`), /permission denied/); checks++;
+      VALUES ('${b1}', '${jenessa}', 'mine')`), /permission denied/); checks++;
   } finally { await db.exec('RESET ROLE;'); }
 }
 

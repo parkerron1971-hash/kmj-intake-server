@@ -92,7 +92,7 @@ def test_a_pastor_under_another_email_is_found_by_the_pick(db):
     assert (before.owner_person, before.owner_how) == (None, co.NOT_FOUND)
     assert before.owner_guarded is False and kevin in before.seniors and kevin not in before.top
     assert kevin in under_ids(db, "owner"), "the owner was over his own person"
-    assert co.may_hand(before, login(db, "minnie"), login(db, "owner")), "and an Admin could hand the owner work"
+    assert co.may_hand(before, login(db, "mirela"), login(db, "owner")), "and an Admin could hand the owner work"
 
     pick(db, kevin)
     c = church(db)
@@ -100,11 +100,11 @@ def test_a_pastor_under_another_email_is_found_by_the_pick(db):
     assert c.login_person[c3.LC_OWNER] == kevin and c.persons_of(login(db, "owner")) == {kevin}
     assert kevin in c.top and kevin not in c.seniors, "at the top: never under anyone, not even the owner"
     assert c.owner_guarded is True, "the owner's own person is the senior pastor again"
-    for h in ("owner", "minnie", "jessica"):
+    for h in ("owner", "mirela", "jenessa"):
         assert kevin not in under_ids(db, h), h
     assert co.above(church(db), co.who(co.PERSON, kevin)) == []
     assert co.is_guarded(c, login(db, "owner")) and co.is_guarded(c, co.who(co.PERSON, kevin))
-    for h in ("minnie", "naiya", "jessica"):
+    for h in ("mirela", "nayla", "jenessa"):
         assert not co.may_hand(c, login(db, h), login(db, "owner"), co.who(co.PERSON, kevin)), h
     assert co.may_hand(c, login(db, "owner"), co.who(co.PERSON, db.who[LOVE_CITY]["marcus"])), "the owner as before"
 
@@ -112,13 +112,13 @@ def test_a_pastor_under_another_email_is_found_by_the_pick(db):
 def test_the_hand_to_list_follows_the_pick(db):
     kevin = db.who[LOVE_CITY]["kevin"]
     record(db)["email"] = OTHER_EMAIL
-    minnie = uid(db, LOVE_CITY, "minnie")
+    mirela = uid(db, LOVE_CITY, "mirela")
     shown = {"people": [{"user_id": c3.LC_OWNER, "role": "owner", "you": False},
-                        {"user_id": minnie, "role": "admin", "you": True}]}
-    listed = mw.without_guarded(c3.church(db, LOVE_CITY), minnie, shown)
+                        {"user_id": mirela, "role": "admin", "you": True}]}
+    listed = mw.without_guarded(c3.church(db, LOVE_CITY), mirela, shown)
     assert [p["role"] for p in listed["people"]] == ["owner", "admin"], "not found: the list offered the owner"
     pick(db, kevin)
-    listed = mw.without_guarded(c3.church(db, LOVE_CITY), minnie, shown)
+    listed = mw.without_guarded(c3.church(db, LOVE_CITY), mirela, shown)
     assert [p["role"] for p in listed["people"]] == ["admin"], "picked: an office seat isn't offered the pastor"
 
 
@@ -163,7 +163,7 @@ def test_a_pick_that_cant_be_read_is_a_503_never_nobody(db, monkeypatch):
         church(db).owner_person
     assert e.value.status_code == 503
     with pytest.raises(HTTPException) as e:
-        co.under(church(db), login(db, "minnie"))
+        co.under(church(db), login(db, "mirela"))
     assert e.value.status_code == 503
 
 
@@ -210,9 +210,9 @@ def test_the_owner_and_an_admin_read_it_and_no_one_else(app, db):
     r = get(app)
     assert r.status_code == 200, r.text
     assert r.json() == {"contact_id": kevin, "name": "Kevin McCloud", "how": "email", "can_change": True}
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert get(app).json() == {"contact_id": kevin, "name": "Kevin McCloud", "how": "email", "can_change": False}
-    for h in ("jessica", "naiya"):
+    for h in ("jenessa", "nayla"):
         as_(app, LOVE_CITY, h)
         r = get(app)
         assert r.status_code == 403 and r.json()["detail"] == cas.OWNER_PERSON_WHO, h
@@ -260,7 +260,7 @@ def test_an_admin_fills_it_only_while_no_one_is_found(app, db):
     move the owner off the person the church already has: that would take a
     pastor out from under the rule that no office seat hands him work."""
     w = db.who[LOVE_CITY]
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     r = put(app, w["tasha"])                                 # found by email: not an Admin's to move
     assert r.status_code == 403 and r.json()["detail"] == cas.OWNER_PERSON_SET
     assert put(app, None).status_code == 403

@@ -448,7 +448,7 @@ def test_a_duty_that_cant_be_read_hides_the_buttons_and_never_saves(room, db, mo
     assert not [p for p, _ in db["posts"] if p.startswith("/worship_announcements")]
 
 
-# "Put it on Sunday's screen" (Kevin 2026-11-17: Tiara makes sure the QR code
+# "Put it on Sunday's screen" (Kevin 2026-11-17: Tilda makes sure the QR code
 # and the rest are made for guests): whoever plans Sunday puts it straight on;
 # the guests' login (and the weekly text's) sends it waiting for Media &
 # Communications, who put it on from the board.
@@ -466,7 +466,7 @@ def screen(room, db, monkeypatch):
     monkeypatch.setattr(worship_team, "roles_of", lambda biz, user, part="screens", wall=True: set(state["parts"]))
     monkeypatch.setattr(war, "_read", lambda path, what: list(state["board"]))
     monkeypatch.setattr(war, "church_today", lambda biz: date(2026, 11, 15))
-    monkeypatch.setattr(business_users_router, "seat_person", lambda biz, uid: {"name": "Tiara Jones"})
+    monkeypatch.setattr(business_users_router, "seat_person", lambda biz, uid: {"name": "Tilda Jones"})
     # Who it's from and who hears (pinned with the duties in test_sms_announcements).
     monkeypatch.setattr(nh, "_from_lane", lambda biz, user: "People & Care")
     state["told"] = []
@@ -501,7 +501,7 @@ def test_the_guests_login_sends_it_waiting_for_media(screen, db):
     assert out["said"] == "Sent to Media & Communications to put on Sunday’s screen. It shows once they put it on."
     (row,) = _slides(db)
     assert row["status"] == "waiting" and row["title"] == nh.SCREEN_TITLE and row["source"] == "typed"
-    assert row["sent_by"]["ministry"] == "New here" and row["sent_by"]["name"] == "Tiara Jones"
+    assert row["sent_by"]["ministry"] == "New here" and row["sent_by"]["name"] == "Tilda Jones"
     assert row["sent_by"]["from"] == "People & Care"
     # Whoever puts it on is told, once, after the answer.
     assert state["told"] == [(BIZ, row["sent_by"], "u1")]
@@ -559,7 +559,10 @@ def test_the_wiring():
     sched = _src("chief_scheduler.py")
     assert 'new_here_text = atype == "new_here_text"' in sched and "new_here.run_scheduled(biz, action)" in sched
     site = _src("public_site.py")
-    assert site.index("manual_page = (secondary_pages") < site.index("new_here.is_card_path(normalized_path)")
+    assert "new_here.is_card_path(norm)" in site                         # public_site._serve_name_pages
+    for entry in ("async def _serve_site_by_slug", "async def _serve_site_by_custom_domain"):
+        body = site[site.index(entry):]                                  # both addresses, after a hand-built page
+        assert body.index("manual_page = (secondary_pages") < body.index("await _serve_name_pages(")
     assert "from new_here import router as new_here_router" in _src("kmj_intake_automation.py")
     assert '"new_here_card"' in _src("rate_limit.py")
 

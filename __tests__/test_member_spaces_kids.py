@@ -21,14 +21,14 @@ def born(years: int) -> str:
     return f"{date.today().year - years}-01-01"
 
 
-MOM = {"id": "m1", "name": "Jessica Carter", "birthdate": born(36)}
+MOM = {"id": "m1", "name": "Jenessa Carter", "birthdate": born(36)}
 LEAD = {"id": "l1", "name": "Denise Moore", "birthdate": born(47)}
 TEEN = {"id": "t1", "name": "Tia Carter", "birthdate": born(15)}
 KIDS_ROW = {"space": "kids", "rooms": ["Room 2"], "background_check_on": "2026-08-12"}
 FAM = {"households": ["h1"], "children": [
     {"id": "k-ava", "first_name": "Ava", "last_name": "Carter", "birthdate": born(7), "room": "Room 2", "allergies": "Peanuts"},
     {"id": "k-eli", "first_name": "Eli <b>", "last_name": "Carter", "birthdate": born(4), "room": "Nursery", "allergies": ""}],
-    "pickups": [{"name": "Jessica Carter", "relationship": "mom"}, {"name": "Linda Lee", "relationship": "grandma"}]}
+    "pickups": [{"name": "Jenessa Carter", "relationship": "mom"}, {"name": "Linda Lee", "relationship": "grandma"}]}
 LESSON = {"id": LESSON_ID, "room": "Room 2", "title": "David and Goliath", "body": "Being brave because God is with you.",
           "scripture": "1 Samuel 17", "verse": "Be strong and of a good courage; be not afraid. Joshua 1:9",
           "questions": "What was David's giant?\n- When do you need to be brave?\n", "video_url": "",
@@ -108,12 +108,12 @@ def test_a_parent_sees_allergies_never_medical_or_custody(monkeypatch):
                              {"household_id": "h1", "contact_id": "d1", "relationship": "dad"}],
         "children": [{"id": "k-ava", "first_name": "Ava", "last_name": "Carter", "birthdate": "2019-04-02",
                       "room": "Room 2", "household_id": "h1"}],
-        "household_pickups": [{"name": "Linda Lee", "relationship": "grandma"}, {"name": "jessica carter", "relationship": ""}],
+        "household_pickups": [{"name": "Linda Lee", "relationship": "grandma"}, {"name": "jenessa carter", "relationship": ""}],
         "child_care_notes": [{"child_id": "k-ava", "allergies": " Peanuts "}],
-        "contacts": [{"id": "m1", "name": "Jessica Carter"}, {"id": "d1", "name": "Marcus Carter"}]}, seen)
+        "contacts": [{"id": "m1", "name": "Jenessa Carter"}, {"id": "d1", "name": "Marcus Carter"}]}, seen)
     fam = mk.family(BIZ, "m1")
     assert fam["households"] == ["h1"] and fam["children"][0]["allergies"] == "Peanuts"
-    assert [p["name"] for p in fam["pickups"]] == ["Jessica Carter", "Marcus Carter", "Linda Lee"]   # no duplicates
+    assert [p["name"] for p in fam["pickups"]] == ["Jenessa Carter", "Marcus Carter", "Linda Lee"]   # no duplicates
     notes = next(p for p in seen if p.startswith("/child_care_notes"))
     assert notes.endswith("select=child_id,allergies") and "medical" not in notes and "custody" not in notes
     assert all("active=eq.true" in p for p in seen if p.startswith("/children"))
@@ -253,14 +253,14 @@ def test_the_leaders_room():
 FOUND = {"code": "7KXA", "family": "The Carter family", "custody_alert": False, "children": [
     {"id": CI1, "first_name": "Ava", "last_name": "Carter", "room": "Room 2", "allergies": "Peanuts"},
     {"id": CI2, "first_name": "Eli", "last_name": "Carter", "room": "Nursery", "allergies": ""}],
-    "allowed": [{"name": "Jessica Carter", "relationship": "mom", "phone": "+12165550100"}]}
+    "allowed": [{"name": "Jenessa Carter", "relationship": "mom", "phone": "+12165550100"}]}
 
 
 def test_pickup_releases_only_from_the_leaders_rooms_and_never_a_custody_family():
     msp.CURRENT.set(LEADER_CTX)
     html = mk.render_pickup(BIZROW, None, me=LEAD, code="7KXA", found=FOUND, entry_id=ENTRY, rooms=["Room 2"])
     assert f'value="{CI1}" checked' in html and CI2 not in html and "Eli (Nursery): pickup is at their room." in html
-    assert 'name="released_to" value="Jessica Carter"' in html and "+1216" not in html   # no phone numbers
+    assert 'name="released_to" value="Jenessa Carter"' in html and "+1216" not in html   # no phone numbers
     assert '<em class="k-flag k-allergy">Peanuts</em>' in html and 'action="/my/kids/release"' in html
     held = mk.render_pickup(BIZROW, None, me=LEAD, code="7KXA", found={**FOUND, "custody_alert": True}, entry_id=ENTRY,
                             rooms=["Room 2"])
@@ -324,10 +324,10 @@ def test_only_an_approved_kids_leader_checks_a_code(room, people):
 
 
 def test_release_goes_through_the_stations_rules(room):
-    ok = f"code=7KXA&entry_id={ENTRY}&checkin_id={CI1}&released_to=Jessica+Carter".encode()
+    ok = f"code=7KXA&entry_id={ENTRY}&checkin_id={CI1}&released_to=Jenessa+Carter".encode()
     assert _run(mk.pickup_release, "/my/kids/release", ok).headers["location"] == "/my?done=released"
-    assert room["released"] == [{"ids": [CI1], "to": "Jessica Carter", "manager": False, "by_user": None, "by_contact": "l1"}]
-    other_room = f"code=7KXA&entry_id={ENTRY}&checkin_id={CI2}&released_to=Jessica+Carter".encode()
+    assert room["released"] == [{"ids": [CI1], "to": "Jenessa Carter", "manager": False, "by_user": None, "by_contact": "l1"}]
+    other_room = f"code=7KXA&entry_id={ENTRY}&checkin_id={CI2}&released_to=Jenessa+Carter".encode()
     assert b"in your rooms" in _run(mk.pickup_release, "/my/kids/release", other_room).body
     room["today"] = [{"id": "another-day"}]
     assert b"another day" in _run(mk.pickup_release, "/my/kids/release", ok).body
@@ -365,11 +365,11 @@ def test_a_leaders_release_is_recorded_and_a_stations_is_unchanged(monkeypatch):
     sent = []
     monkeypatch.setattr(kc, "_waiting", lambda b, e, c: [{"id": CI1, "household_id": "h1"}])
     monkeypatch.setattr(kc, "_shape", lambda rows, b, m: [{"custody_alert": False}])
-    monkeypatch.setattr(kc, "_pickup_list", lambda b, h: [{"name": "Jessica Carter"}])
+    monkeypatch.setattr(kc, "_pickup_list", lambda b, h: [{"name": "Jenessa Carter"}])
     monkeypatch.setattr(kc.sb_clients, "sb_patch_as_service", lambda p, body: sent.append(body) or [{"id": CI1}])
-    kc.do_release(BIZ, {"id": ENTRY}, "7KXA", [CI1], "Jessica Carter", False, None, "l1")
+    kc.do_release(BIZ, {"id": ENTRY}, "7KXA", [CI1], "Jenessa Carter", False, None, "l1")
     assert sent[-1]["released_by_contact"] == "l1"
-    kc.do_release(BIZ, {"id": ENTRY}, "7KXA", [CI1], "Jessica Carter", False, None)
+    kc.do_release(BIZ, {"id": ENTRY}, "7KXA", [CI1], "Jenessa Carter", False, None)
     assert "released_by_contact" not in sent[-1]                             # stations and team seats: as before
 
 
