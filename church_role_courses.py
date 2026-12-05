@@ -32,7 +32,7 @@ import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends
@@ -80,6 +80,8 @@ def _get(path: str) -> Optional[Any]:
 
 
 def _post(path: str, body: Any, prefer: str = "return=representation") -> Optional[Any]:
+    """None is a failed write. sb_clients also answers None for an empty success body, so every write here that
+    is checked asks for return=representation: never return=minimal (2026-12-05, see build)."""
     import sb_clients
     return sb_clients.sb_post_as_service(path, body, prefer=prefer)
 
@@ -87,6 +89,11 @@ def _post(path: str, body: Any, prefer: str = "return=representation") -> Option
 def _patch(path: str, body: Dict[str, Any]) -> Optional[Any]:
     import sb_clients
     return sb_clients.sb_patch_as_service(path, body)
+
+
+def _delete(path: str) -> bool:
+    import sb_clients
+    return sb_clients.sb_delete_as_service(path)
 
 
 # ── the course, from one playbook block ──────────────────────────────
@@ -304,13 +311,64 @@ def match(kind: str, name: str, team: str, blocks: Sequence[Dict[str, Any]]) -> 
 
 # ── building and enrolling ───────────────────────────────────────────
 
-def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] = ()) -> Optional[str]:
+MADE_LINE = "Made from your church's playbook for this role"   # in every role course's description
+
+
+def _keep(business_id: str, key: str, block: Dict[str, Any], cid: str, built_hash: str) -> Optional[bool]:
+    """Record which role this course is. True when recorded; False when the role already had one (the duplicate
+    is skipped, so the answer is []); None when the write failed."""
+    got = _post("/church_role_courses?on_conflict=business_id,role_key", {
+        "business_id": business_id, "role_key": key, "course_id": cid, "kind": str(block.get("kind") or ""),
+        "role_title": str(block.get("title") or ""), "built_hash": built_hash},
+        prefer="resolution=ignore-duplicates,return=representation")
+    if got is None:
+        return None
+    return bool(got)
+
+
+def _drop(cid: str) -> None:
+    """Take back a course this sweep made and couldn't finish: its lessons, then the course. A course that no
+    role keeps is never left behind."""
+    if not (_delete(f"/academy_lessons?course_id=eq.{_q(cid)}") and _delete(f"/academy_courses?id=eq.{_q(cid)}")):
+        print("[role_courses] a course that wasn't finished couldn't be taken back", flush=True)
+
+
+def _left_over(business_id: str, title: str, taken: Iterable[str]) -> Optional[str]:
+    """A course made for this role before whose record never stuck: the oldest one with the role's title and the
+    playbook's line that no role keeps. "" when there's none. None when it couldn't be read: then nothing is
+    made, so a failed read can never become a second copy."""
+    rows = _get(f"/academy_courses?business_id=eq.{_q(business_id)}&title=eq.{_q(title)}"
+                "&select=id,description&order=created_at.asc&limit=1000")
+    if not isinstance(rows, list):
+        return None
+    taken = {str(t) for t in taken}
+    return next((str(r["id"]) for r in rows
+                 if MADE_LINE in str(r.get("description") or "") and str(r.get("id")) not in taken), "")
+
+
+def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] = (),
+          taken: Iterable[str] = ()) -> Optional[str]:
     """Make the course (published, private, not self-join) and its lessons, and keep which role it's for.
-    The course id, or None when a write fails (nothing is kept, so the next sweep tries again)."""
+    The course id, or None when a write fails. A failed build takes its course back, and a course an earlier
+    build left without a record is taken over instead of made again. 2026-12-05: the lessons were written with
+    return=minimal, sb_clients answers that empty success with None, the build read it as a failure and the role
+    was never recorded. So every sweep made the course again: 677 copies at Love City in a day and a half, until
+    the class list was too long to read. `taken`: the course ids that roles already keep."""
     spec = lessons(block, can)
+    title = course_title(block)
+    old = _left_over(business_id, title, taken)
+    if old is None:
+        return None
+    if old:
+        rows = _get(f"/academy_lessons?course_id=eq.{_q(old)}"
+                    "&select=id,title,content,learning_design,sort_order&order=sort_order.asc&limit=200")
+        if not isinstance(rows, list) or not _keep(business_id, key, block, old, current_fingerprint(rows)):
+            return None
+        print(f"[role_courses] took over a {key.split(':')[0]} course left at {business_id[:8]}", flush=True)
+        return old
     made = _post("/academy_courses", {
-        "business_id": business_id, "title": course_title(block),
-        "description": (f"{str(block.get('short') or '').strip()} Made from your church's playbook for this role, "
+        "business_id": business_id, "title": title,
+        "description": (f"{str(block.get('short') or '').strip()} {MADE_LINE}, "
                         "so it says what Chief says. Change any of it here; it's never written over.").strip(),
         "status": "published", "self_join": False, "private": True})
     course = (made[0] if isinstance(made, list) and made else made) if made else None
@@ -320,23 +378,19 @@ def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] 
     rows = [{"course_id": cid, "business_id": business_id, "title": l["title"], "content": l["content"],
              "lesson_type": l["lesson_type"], "duration_minutes": l["duration_minutes"], "sort_order": n,
              "learning_design": l.get("learning_design") or {}} for n, l in enumerate(spec)]
-    if _post("/academy_lessons", rows, prefer="return=minimal") is None:
-        return None
-    kept = _post("/church_role_courses?on_conflict=business_id,role_key", {
-        "business_id": business_id, "role_key": key, "course_id": cid, "kind": str(block.get("kind") or ""),
-        "role_title": str(block.get("title") or ""), "built_hash": spec_fingerprint(spec)},
-        prefer="resolution=ignore-duplicates,return=minimal")
-    if kept is None:
+    if _post("/academy_lessons", rows) is None or not _keep(business_id, key, block, cid, spec_fingerprint(spec)):
+        _drop(cid)
         return None
     print(f"[role_courses] built {key.split(':')[0]} course at {business_id[:8]}", flush=True)
     return cid
 
 
 def enroll(business_id: str, course_id: str, contact_id: str) -> bool:
-    """Enroll them once; someone who dropped the course isn't enrolled again (one row per course and person)."""
+    """Enroll them once; someone who dropped the course isn't enrolled again (one row per course and person).
+    return=representation, so an enrollment that went through is never read as failed ([] is a skipped repeat)."""
     got = _post("/academy_enrollments?on_conflict=course_id,contact_id", {
         "course_id": course_id, "business_id": business_id, "contact_id": contact_id, "status": "active"},
-        prefer="resolution=ignore-duplicates,return=minimal")
+        prefer="resolution=ignore-duplicates,return=representation")
     return got is not None
 
 
@@ -400,7 +454,7 @@ def church_sweep(biz: Dict[str, Any], sigs: Sequence[Dict[str, Any]]) -> Dict[st
             if not blk:
                 continue
             can = pb.chief_can(blk.get("verbs") or [], bid)
-            cid = build(bid, s["key"], blk, can)
+            cid = build(bid, s["key"], blk, can, {str(v.get("course_id")) for v in kept.values()})
             if cid:
                 kept[s["key"]] = {"role_key": s["key"], "course_id": cid, "kind": blk.get("kind")}
                 done["built"] += 1
