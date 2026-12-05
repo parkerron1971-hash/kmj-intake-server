@@ -222,6 +222,15 @@ def platform_church_kept(business_id: Any) -> Optional[bool]:
     return None
 
 
+def switch_open_kept(m: str, business_id: Any) -> bool:
+    """A per-church switch (off | owner | on) for a verb's open_here (chief_truth._switched_off), without a read:
+    on; owner, the platform owner's church as this replica already has it kept (the turn's blocks ask); off,
+    and can't tell, no. So a playbook or the answer check never offers a verb that would refuse here."""
+    if not business_id or m not in ("owner", "on"):
+        return False
+    return m == "on" or platform_church_kept(business_id) is True
+
+
 def _switch_open(m: str, business_id: Any) -> bool:
     if m == "on":
         return True

@@ -117,7 +117,7 @@ def test_the_verbs_are_wired_classified_placed_and_in_the_prompt():
     assert ca.VERBS["list_map"] == ca.VERBS["search_templates"] == (ca.ALL,)
     assert set(chm.WRITES) <= ca.OWNERS
     src = chief_source()
-    for said in ("Make Deacon Brown the overseer of Youth", "Deacons shepherd families now",
+    for said in ("Make Deacon Ortiz the overseer of Youth", "Deacons shepherd families now",
                  "Add a Media department, helped by the office", '"type":"change_map"', '"type":"adopt_template"',
                  '"type":"undo_map_change"', "list_map", "search_templates"):
         assert said in src, said

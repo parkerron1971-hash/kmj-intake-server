@@ -4,7 +4,8 @@
      leader rows), serving places and who is trained in each, the Sunday hub's parts; nothing stored
   2. one resolver for names and everyday words: "greeters", "the kids", "the screens" find their thing
   3. the four questions: a thing, a person, me, who do I go to; "nobody yet" is an answer, and a gap
-  4. the walls: no email or phone ever; a Member login sees who leads what, never another's office duties
+  4. the walls: no email or phone ever; a Member login sees who leads what, and who handles a duty by name and
+     role (D1), never another's other duties; who serves only on its own teams (D2)
   5. every answer fits one lookup result, at a church of 600
   6. it works at a church that isn't the platform owner's (Grace Baptist), with nothing switched for it
 """
@@ -173,11 +174,98 @@ def test_the_walls_no_contact_details_and_members_see_the_directory(db):
     for p in pic.people.values():
         assert not set(p) & {"email", "phone", "address"}
     sharon_as_member = ww.answer(pic, _member(pic), person="Sharon Wells")["text"]
-    assert "Office duties" not in sharon_as_member and "office duties stay with the office" in sharon_as_member
+    assert "Office duties" not in sharon_as_member and ww.MEMBER_TAIL in sharon_as_member
     assert "Office duties" in ww.answer(pic, _office(pic), person="Sharon Wells")["text"]
     for ask in ({"thing": "greeters"}, {"person": "Sharon"}, {"topic": "money"}):
         text = ww.answer(pic, _member(pic), **ask)["text"]
         assert "@" not in text and "$" not in text
+
+
+KIDS = "e0000000-0000-4000-8000-0000000000e3"
+PLACE_N = "f0000000-0000-4000-8000-0000000000f3"
+
+
+def _kids_team(db):
+    """A Kids team with one place, Nursery helper, where Doris King serves."""
+    w = db.who[GRACE]
+    db.t["groups"].append({"id": KIDS, "business_id": GRACE, "name": "Kids Team", "active": True, "kind": "team",
+                           "answers_to_contact_id": None, "course_id": None, "serve_option": None})
+    db.t["serve_teams"].append({"group_id": KIDS, "business_id": GRACE, "owner": "volunteers"})
+    db.t["serve_positions"].append({"id": PLACE_N, "business_id": GRACE, "group_id": KIDS, "name": "Nursery helper",
+                                    "active": True, "sort": 0})
+    db.t["serve_trained"].append({"position_id": PLACE_N, "contact_id": w["doris"], "business_id": GRACE,
+                                  "level": "trained"})
+    ww.forget()
+
+
+def test_a_member_hears_who_handles_a_duty_by_name_and_role_and_nothing_else_of_theirs(db):
+    """Kevin's D1 (2026-12-04): a Member or Viewer may hear WHO handles an office duty ("who do I go to about the
+    bulletin?"), name and role only, like a directory, never that person's tasks or other duties. The review's M1:
+    the answer named her and then said another person's duties "stay with the office"."""
+    pic = _pic(db)
+    out = ww.answer(pic, _member(pic), topic="who do I go to about the bulletin and announcements?")["text"]
+    assert "Sharon Wells, Office & Leadership (does it)" in out                    # name and role
+    assert ww.MEMBER_TAIL in out and "stay with the office" not in out           # says what it does
+    sharon = ww.answer(pic, _member(pic), person="Sharon Wells")["text"]
+    assert "Office duties" not in sharon and "The weekly text and email" not in sharon   # never her other duties
+    office = ww.answer(pic, _office(pic), person="Sharon Wells")["text"]
+    assert "Office duties" in office and "The weekly text and email" in office    # the office sees them
+    assert ww.MEMBER_TAIL not in office
+
+
+def test_a_member_sees_who_serves_only_on_its_own_teams_and_the_office_sees_every_team(db):
+    """Kevin's D2 (2026-12-04): a Member-seat person sees serving lists only for their own teams, the kids team's
+    volunteers above all; staff and Admins still see all."""
+    _kids_team(db)
+    pic = _pic(db)
+    key = lambda name: next(p["key"] for p in pic.people.values() if p["name"] == name)  # noqa: E731
+    leon = _member(pic, key("Leon Jordan"))                                       # a Greeter on Welcome Team
+    assert ww.own_teams(pic, leon) == {"Welcome Team"}
+    # The kids team, asked by a member of another team: never who serves there.
+    kids = ww.answer(pic, leon, thing="nursery helper")["text"]
+    assert "Doris King" not in kids and ww.TEAM_ONLY in kids and "nobody is recorded" not in kids
+    doris = ww.answer(pic, leon, person="Doris King")["text"]
+    assert "Doris King" in doris and "Kids Team" not in doris and "Nursery helper" not in doris
+    assert "isn't yours is shared with that team and the office" in doris        # said, never "nothing recorded"
+    # Their own team: everyone on it, by name, themselves as "you".
+    greeters = ww.answer(pic, leon, thing="greeters")["text"]
+    assert "Rita Jordan (learning it)" in greeters and "you (the person asking) (serves in it)" in greeters
+    assert "Leon Jordan" not in ww.answer(pic, leon, thing="greeters")["text"]
+    # Its team's leader on a Member seat sees the team too.
+    della = _member(pic, key("Della Hart"))
+    assert "Leon Jordan (serves in it)" in ww.answer(pic, della, thing="greeters")["text"]
+    assert "Doris King" not in ww.answer(pic, della, thing="nursery helper")["text"]
+    # A Member on no team: no team's volunteers, and the leader is still named (who leads what).
+    nobody = _member(pic)
+    greet = ww.answer(pic, nobody, thing="greeters")["text"]
+    assert "Leon Jordan" not in greet and "Rita Jordan" not in greet and "Della Hart (leads Welcome Team)" in greet
+    # The office (an Admin, a Manager) sees every team.
+    admin = {"key": key("Thelma Ross"), "seat": "admin", "office": True}
+    assert "Doris King (serves in it)" in ww.answer(pic, admin, thing="nursery helper")["text"]
+    assert "Nursery helper on Kids Team" in ww.answer(pic, admin, person="Doris King")["text"]
+    assert "Leon Jordan (serves in it)" in ww.answer(pic, _office(pic), thing="greeters")["text"]
+    # Anyone sees their own serving in full.
+    mine = ww.answer(pic, _member(pic, key("Doris King")), mine=True)["text"]
+    assert "Nursery helper on Kids Team" in mine
+
+
+def test_another_persons_playbook_keeps_their_other_teams_out_for_a_member(chief, monkeypatch):
+    """The same wall through Chief's lookup: a Member asking for Doris's playbook hears her deacon role, never where
+    she serves on the kids team; the owner hears it."""
+    monkeypatch.setenv("CHIEF_ROLE_PLAYBOOKS", "on")
+    db = chief["db"]
+    _kids_team(db)
+    owner_view = ask(person="Doris King", playbook=True)["result"]
+    assert "Nursery helper" in owner_view
+    w = db.who[GRACE]
+    uid = "2a000000-0000-4000-8000-0000000000e4"
+    db.t["business_users"].append({"business_id": GRACE, "user_id": uid, "role": "member", "status": "active",
+                                   "contact_id": w["della"], "invited_email": "della@gracebaptist.org",
+                                   "name": "Della Hart", "areas": [], "lane": None})
+    chief["who"]["uid"] = uid
+    ww.forget()
+    member_view = ask(person="Doris King", playbook=True)["result"]
+    assert "Doris King" in member_view and "Nursery helper" not in member_view and "Kids Team" not in member_view
 
 
 def test_every_answer_fits_one_lookup_at_a_church_of_600(db):
@@ -254,7 +342,7 @@ def test_a_member_seat_gets_the_directory_and_its_own_in_full(chief):
     monkeypatch_role = church_over.Church.role
     chief["who"]["uid"] = seat["user_id"]
     sharon = ask(person="Sharon Wells")["result"]
-    assert "Office duties" not in sharon and "office duties stay with the office" in sharon
+    assert "Office duties" not in sharon and ww.MEMBER_TAIL in sharon
     assert church_over.Church.role is monkeypatch_role
 
 
@@ -309,4 +397,9 @@ def test_the_block_names_job_descriptions_verbs_only_where_they_answer(chief, mo
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     line = cww.turn_line(biz, chief["who"]["uid"])
     assert line.startswith("WHO'S WHO (on here).") and "job_of" not in line and "whose_job" not in line
-    assert "Don't chain list_map and everyone_who_leads for those" in line
+    # everyone_who_leads is Chief's group leads' (CHIEF_GROUP_LEADS), the owner's church's by default (M-15 M2).
+    assert "Don't chain list_map for those; use it to drill in" in line and "everyone_who_leads" not in line
+    monkeypatch.setenv("CHIEF_GROUP_LEADS", "on")
+    monkeypatch.setenv("GROUP_LEADS", "on")
+    line = cww.turn_line(biz, chief["who"]["uid"])
+    assert "Don't chain list_map and everyone_who_leads for those; use them" in line

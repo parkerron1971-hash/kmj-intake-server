@@ -220,3 +220,22 @@ def test_the_misses_list_is_one_item_and_a_run(monkeypatch):
     item = next(r for t, r in posts if t == "platform_changelog")
     assert item["agent"] == gn.MISSES_AGENT and "weddings" in item["detail"]
     assert next(r for t, r in posts if t == "platform_agent_runs")["details"]["read"]["gaps"] == 1
+
+
+def test_the_test_church_is_the_one_named_test_never_a_sample(monkeypatch):
+    import member_asks
+    rows = [{"id": "b-old", "name": "Church", "type": "church"},
+            {"id": "b-lc", "name": "Love City Church", "type": "church"},
+            {"id": "b-sample", "name": "Grace Street (test)", "type": "church", "is_sample": True},
+            {"id": "b-test", "name": "Grace Fellowship (test)", "type": "church"},
+            {"id": "b-salon", "name": "Test Salon", "type": "salon"}]
+
+    async def fake_rows(c, headers, table, params):
+        return rows
+
+    monkeypatch.setattr(gn, "_rows", fake_rows)
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: bid != "b-other")
+    monkeypatch.delenv("GUIDEBOOK_TEST_CHURCH", raising=False)
+    assert asyncio.run(gn._test_church(None, {}))["id"] == "b-test"
+    rows[:] = rows[:2]
+    assert asyncio.run(gn._test_church(None, {}))["id"] == "b-old"              # no test church: the oldest

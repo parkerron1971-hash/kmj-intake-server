@@ -1162,11 +1162,25 @@ def _run(atype: str, biz: Any, action: Any) -> Dict[str, Any]:
                      + (" Nothing changed." if atype in WRITES else ""))
 
 
+def open_here(business_id: Any) -> bool:
+    """For a playbook's "Chief can…" and the answer check (chief_truth._switched_off): whether these verbs are on at
+    this church, as turn_ready decides it (Chief's switch and the page's), without a read. Can't tell is no, so a
+    lesson never sends Chief to a read that refuses (the M-15 review's M2)."""
+    try:
+        if _sp().mode() == "off":
+            return False
+        import member_asks
+        return member_asks.switch_open_kept(mode(), business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return False
+
+
 def _handler(atype: str):
     async def handle(client, biz, action) -> Dict[str, Any]:
         return await asyncio.to_thread(_run, atype, biz, action or {})
     handle.__name__ = f"handle_{atype}"
     handle.__qualname__ = handle.__name__
+    handle.open_here = open_here     # the answer check and the playbooks list the verb only where this says yes
     return handle
 
 
