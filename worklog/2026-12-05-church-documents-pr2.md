@@ -4,10 +4,10 @@ date: 2026-12-05
 agent: Claude Code (Claude Opus 5.5)
 asked: "Please carry on with the rest as PR 2, on branches stacked on PR 1's (server and app), dark, without merging. Then, after the cross-review and Kevin's K1-K7: fix PR 1, report when it's green, then carry on with PR 2. Launch rule: when it goes on, it goes on for every church at once, not a Love City pilot. Don't merge."
 status: in progress
-prs: ["kmj-intake-server#2279 (stacked on #2275; merge #2275 first)", "solutionist-studio#1805 (draft; merge #1804 first)"]
+prs: ["kmj-intake-server#2279 (on main after #2275 merged)", "solutionist-studio#1805 (draft, on module-system after #1804 merged)"]
 migrations: ["supabase/APPLY-2026-12-05-church-documents-rentals.sql (not applied; Kevin applies it AFTER PR 1's APPLY-2026-12-05-church-documents.sql)"]
 left_undone:
-  - "Merge order: #2275 and #1804 (PR 1) first, then this PR's server, then its app. Never merged by me"
+  - "Merge order: #2275 and #1804 (PR 1) merged dark 2026-12-05 on Kevin's go; then this PR's server, then its app. Not merged by me: W8 reviews PR 2"
   - "Kevin applies supabase/APPLY-2026-12-05-church-documents-rentals.sql after PR 1's SQL: it lets a document's places include rentals (agreements only). Until then marking an agreement Sent to renters is refused by the database"
   - "CHURCH_DOCUMENTS stays off until Kevin says so; then on for every church at once (his launch rule). PR 2 is what K5 waited for"
   - "Not in PR 2 (as announced): the Board shelf fed from approved minutes, Chief drafting In short or reading scans, texting reminders, the covenant's words, parents in Kids, new board members and staff being asked automatically"
@@ -27,9 +27,10 @@ decisions:
   - "Per-person reads (person_reads) instead of every read of a document, so a member's page never pages through the church's reads"
   - "Which agreement goes to renters is the office's mark, a third place beside room requests and role courses: rentals, agreements only (server check + a database check). Found in the browser check: offering every agreement in effect put the insurance policy and the volunteer covenant on a rental. The Facility Rental sample is marked; /for-place stays for the church's people (room_requests, role_course)"
   - "A rental by someone on the roll (contact_id, no renter email of its own) goes to their record's email"
+  - "Replayed onto main after #2275 merged. #2280 (a role course's lessons written with return=minimal read as failed, so courses were made again and again) landed in between: build keeps #2280's writes and records (_keep, _drop, taking over a left-over course, no return=minimal) and adds this PR's document lessons before the questions; both sets of tests kept, and each rehearsed red"
 related: [2026-12-05-church-documents.md, 2026-10-27-church-board.md, 2026-12-02-m15-role-courses-classes.md]
 ---
-PR 2 of Church documents, stacked on PR 1 (#2275), rebased onto PR 1's cross-review fixes (e4b9501f).
+PR 2 of Church documents. PR 1 (#2275) merged dark on 2026-12-05, and this PR now sits on main.
 
 - `member_portal_documents.py` (new) and its wiring: `member_portal._serve_page`, Me's door (both looks),
   Connect's More row (`member_lumen_connect.more_rows`, `member_portal_lumen.connect_data`), `TAB_OF`, the router in
