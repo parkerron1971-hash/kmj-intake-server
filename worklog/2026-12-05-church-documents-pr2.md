@@ -4,7 +4,7 @@ date: 2026-12-05
 agent: Claude Code (Claude Opus 5.5)
 asked: "Please carry on with the rest as PR 2, on branches stacked on PR 1's (server and app), dark, without merging. Then, after the cross-review and Kevin's K1-K7: fix PR 1, report when it's green, then carry on with PR 2. Launch rule: when it goes on, it goes on for every church at once, not a Love City pilot. Don't merge."
 status: in progress
-prs: [kmj-intake-server PR 2 (stacked on #2275; merge #2275 first), solutionist-studio PR 2 (stacked on #1804)]
+prs: [kmj-intake-server#2279 (stacked on #2275; merge #2275 first), solutionist-studio#1805 (draft; merge #1804 first)]
 migrations: [supabase/APPLY-2026-12-05-church-documents-rentals.sql (not applied; Kevin applies it AFTER PR 1's APPLY-2026-12-05-church-documents.sql)]
 left_undone:
   - "Merge order: #2275 and #1804 (PR 1) first, then this PR's server, then its app. Never merged by me"
