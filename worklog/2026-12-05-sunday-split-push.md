@@ -4,7 +4,7 @@ date: 2026-12-05
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, on Kevin''s word: Kevin pressed "Push for every church" on SUNDAY_SPLIT in Mission Control, and the Claude Code Action that should have opened the push PR failed (run 47520746217). Make the push PR by hand, merge it on green, confirm the deploy, and say why the Action failed'
 status: shipped
-prs: [kmj-intake-server#PRNUM]
+prs: [kmj-intake-server#2278]
 migrations: []
 left_undone:
   - "The Claude Code Action (claude.yml) is not fixed: its build step stopped before any model call. Re-run it once with show_full_output: true to read the refusal; if the CLAUDE_CODE_OAUTH_TOKEN secret (set 2026-07-12) is refused, Kevin re-makes it with claude setup-token and replaces the secret"
