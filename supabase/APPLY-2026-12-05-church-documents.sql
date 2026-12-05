@@ -163,12 +163,22 @@ begin
     values ('church-documents', 'church-documents', false, 26214400)
     on conflict (id) do update set public = false;
   end if;
+  -- And a boundary, as the other private buckets have: should a broad
+  -- storage policy ever be added, no browser login reaches this bucket.
+  if to_regclass('storage.objects') is not null then
+    drop policy if exists church_documents_bucket_boundary on storage.objects;
+    create policy church_documents_bucket_boundary on storage.objects as restrictive for all
+      to anon, authenticated
+      using (bucket_id <> 'church-documents') with check (bucket_id <> 'church-documents');
+  end if;
 end $$;
 
 commit;
 
--- Check after applying (three rows, RLS on, no policies; the bucket private):
+-- Check after applying (three rows, RLS on, no policies on the tables; the
+-- bucket private, with its restrictive boundary on storage.objects):
 --   select c.relname, c.relrowsecurity,
 --          (select count(*) from pg_policies p where p.tablename = c.relname) as policies
 --     from pg_class c where c.relname like 'church_document%' and c.relkind = 'r' order by 1;
 --   select id, public from storage.buckets where id = 'church-documents';
+--   select policyname, permissive from pg_policies where policyname = 'church_documents_bucket_boundary';

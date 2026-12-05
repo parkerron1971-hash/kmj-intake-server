@@ -4,19 +4,23 @@ church signed and the board's papers, each knowing who sees it, which
 version is in effect and who has read it.
 
 Pins:
-  * who adds and changes them: the owner, admins and a login whose areas
-    include the Office (every staff login while Who sees what is off); a
-    Manager in another area, and a viewer, read only
+  * who adds and changes them: the owner, admins and a Manager whose areas
+    include the Office (every Manager while Who sees what is off); a Manager
+    in another area, a Member-level login and a viewer read only (K7)
   * who sees what: a login that doesn't manage sees what's in effect, never
-    a draft or a retired one; a board's papers only its members and whoever
-    sees every board (the owner, admins); another church's documents,
-    teams, boards and decisions are unreachable
+    a draft or a retired one, a board's drafts included (K3), and only the
+    version in effect and older ones (K2); a board's papers only its members
+    and whoever sees every board (church_board's own wall); another
+    church's documents, teams, boards and decisions are unreachable
+  * at owner, every login at the platform owner's own churches (K1)
+  * counts and Needs you hold past the database's 1,000-row limit (M2)
   * a version: typed words take their contents from '# ' headings only; a
     Word file's headings come from its styles; a PDF's words are read page
     by page and a scan says so; anything else, an old .doc, a Word file
     with a DOCTYPE, and a file over 25 MB are refused in words
-  * the version in effect is the newest whose day has come: a version that
-    starts later shows as coming and asks nobody anything until then
+  * the version in effect is the newest whose day has come: a new version
+    is a draft until it's put in effect (K6), a version that starts later
+    shows as coming, and neither asks anybody anything until then
   * a read: once per login per version (twice keeps the first); a new
     version in effect asks again; a team's document lists its people who
     haven't read it, and a must-read one is urgent in Needs you
@@ -85,9 +89,20 @@ def _ilike(row, col, val):
     return fnmatch.fnmatchcase(str(v).lower(), want) if "*" in want else str(v).lower() == want
 
 
+def _no_limit(path):
+    table, _, qs = path.partition("?")
+    parts = [x for x in qs.split("&") if x and not x.startswith(("limit=", "order="))]
+    return table + ("?" + "&".join(parts) if parts else "")
+
+
 class DocsDB(FakeDB):
     """The three tables' defaults, a read once per person per version, ilike
-    wildcards, and the tables missing before the migration."""
+    wildcards, and the tables missing before the migration. A read keeps its
+    `order` and gets at most MAX_ROWS rows whatever its limit, as PostgREST
+    does (the project's max-rows, as church_three's fake); count() is the
+    database's count=exact, which has no limit (the M-17 review's M2)."""
+
+    MAX_ROWS = 1000
 
     DEFAULTS = {
         "church_documents": {"short": "", "audience": "staff", "audience_teams": [], "audience_board": None,
@@ -115,7 +130,20 @@ class DocsDB(FakeDB):
         return self.missing and path.lstrip("/").split("?")[0].startswith("church_document")
 
     def get(self, path, **kw):
-        return None if self._gone(path) else super().get(path, **kw)
+        if self._gone(path):
+            return None
+        rows = super().get(_no_limit(path), **kw)
+        qs = dict(x.partition("=")[::2] for x in path.partition("?")[2].split("&") if x)
+        for part in reversed([o for o in (qs.get("order") or "").split(",") if o]):
+            col, _, way = part.partition(".")
+            rows.sort(key=lambda r: (r.get(col) is None, r.get(col) if r.get(col) is not None else ""),
+                      reverse=way.startswith("desc"))
+        return rows[:min(int(qs.get("limit") or self.MAX_ROWS), self.MAX_ROWS)]
+
+    def count(self, path):
+        if self._gone(path):
+            return None
+        return len(super().get(_no_limit(path)))
 
     def post(self, path, body, prefer=None, **kw):
         if self._gone(path):
@@ -187,11 +215,13 @@ def db(monkeypatch):
         church_documents=[], church_document_versions=[], church_document_reads=[],
     )
     fake.missing = False
-    for name in ("get", "post", "patch", "delete"):
+    for name in ("get", "post", "patch", "delete", "count"):
         monkeypatch.setattr(sb_clients, f"sb_{name}_as_service", getattr(fake, name))
     monkeypatch.setenv("CHURCH_DOCUMENTS", "on")
     monkeypatch.setenv("CHURCH_AREAS", "on")
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", "owner@lovecity.org")
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: False)   # Love City isn't the platform's here
     areas = {ID["office"]: ["office", "messages_safety"], ID["care"]: ["people_care"],
              ID["watcher"]: ["people_care"], ID["deacon"]: ["people_care"]}
     monkeypatch.setattr(church_areas, "my_areas", lambda biz, uid, role: {"areas": areas.get(uid)})
@@ -300,16 +330,16 @@ def test_the_owner_admins_and_the_office_add_documents_and_no_one_else(db):
     for who in ("care", "watcher", "deacon"):
         r = _new(who)
         assert r.status_code == 403, who
-        assert "office login" in r.json()["detail"]
+        assert "Manager with the Office area" in r.json()["detail"]
     assert ok(client("care").get("/church/documents/status", params={"business_id": BIZ})) == \
         {"enabled": True, "ready": True, "manage": False}
     assert ok(client("office").get("/church/documents/status", params={"business_id": BIZ}))["manage"] is True
 
 
-def test_while_who_sees_what_is_off_every_staff_login_but_a_viewer_manages(db, monkeypatch):
+def test_while_who_sees_what_is_off_every_manager_manages_and_no_one_below(db, monkeypatch):
     monkeypatch.setenv("CHURCH_AREAS", "off")
     assert _new("care").status_code == 200
-    assert _new("deacon").status_code == 200
+    assert _new("deacon").status_code == 403                               # a Member-level login (K7)
     assert _new("watcher").status_code == 403
 
 
@@ -336,6 +366,7 @@ def test_must_read_before_serving_is_only_for_a_teams_document(db):
 
 def test_only_that_boards_members_and_the_bosses_file_its_papers(db, monkeypatch):
     monkeypatch.setenv("CHURCH_AREAS", "off")      # the care Manager manages, but sits on no board
+    next(u for u in db.t["business_users"] if u["user_id"] == ID["deacon"])["role"] = "manager"
     r = _new("care", kind="board", title="Deacons' minutes", audience="board", audience_board=DEACONS)
     assert r.status_code == 403
     assert _new("deacon", kind="board", title="Deacons' minutes", audience="board",
@@ -440,8 +471,8 @@ def test_anything_but_a_pdf_or_a_word_file_is_refused_in_words(db, monkeypatch):
 
 def test_the_version_in_effect_is_the_newest_whose_day_has_come(db):
     doc = _live(title="Bylaws", kind="governing", audience="everyone", ask="read")
-    got = ok(_typed(doc, "# Article IV\nA quorum is 15%.", effective_on="2027-01-01",
-                    what_changed="A quorum is now 15%."))
+    ok(_typed(doc, "# Article IV\nA quorum is 15%.", what_changed="A quorum is now 15%."))
+    got = ok(_put(doc, 2, effective_on="2027-01-01"))
     c = got["document"]
     assert c["version"]["n"] == 1 and c["coming"]["n"] == 2 and c["coming"]["effective_words"] == "January 1, 2027"
     assert [v["n"] for v in got["versions"]] == [2, 1]
@@ -485,6 +516,8 @@ def test_a_read_is_once_per_login_per_version_and_a_new_version_asks_again(db):
     assert st["read"] == 1 and st["of"] == 6                               # the owner and five logins
     assert "Carl Care" in [p["name"] for p in st["done"]] and "Carl Care" not in [p["name"] for p in st["waiting"]]
     ok(_typed(doc, "# Purpose\nNew words."))
+    assert ok(_detail(doc))["reads"]["read"] == 1                          # a draft asks no one yet (K6)
+    ok(_put(doc, 2))
     assert ok(_detail(doc))["reads"]["read"] == 0
     assert ok(_detail(doc, "care"))["me"]["read_at"] is None
 
@@ -706,6 +739,201 @@ def test_every_sample_is_whole():
         assert len(heads) >= 3, s["key"]
         assert "{" not in s["body"] and "[" not in s["body"].replace(cds.NAME, ""), s["key"]
         assert not s["must_read"] or s.get("teams_like"), s["key"]   # must-read only for a team's document
+
+
+# ─── The M-17 review and Kevin's answers (K1-K7) ──────────────────────
+
+def _put(doc, n, who="owner", **kw):
+    """"Put it in effect" on a version (a new version is a draft until then)."""
+    return client(who).patch(f"/church/documents/{doc}/versions/{n}",
+                             json={"business_id": BIZ, "put_in_effect": True, **kw})
+
+
+def _crowd(db, k, team=None):
+    """k people on the roll (on `team` when given); their ids."""
+    ids = [f"eeeeeeee-0000-4000-8000-{i:012d}" for i in range(1, k + 1)]
+    db.t["contacts"] += [{"id": c, "business_id": BIZ, "name": f"Person {i:04d}"} for i, c in enumerate(ids, 1)]
+    if team:
+        db.t["group_members"] += [{"business_id": BIZ, "group_id": team, "contact_id": c, "role": "member"}
+                                  for c in ids]
+    return ids
+
+
+def _reads(db, doc, n, people):
+    db.t["church_document_reads"] += [
+        {"id": f"ffffffff-{n:04d}-4000-8000-{i:012d}", "business_id": BIZ, "document_id": doc, "version_n": n,
+         "contact_id": c, "user_id": None, "name": f"Person {i:04d}", "how": "tick",
+         "at": f"2026-12-0{1 + i % 5}T15:00:00+00:00"} for i, c in enumerate(people, 1)]
+
+
+def test_counts_and_needs_hold_past_the_thousand_row_limit(db):
+    # M2: every read and every team place is read, page by page; a short read
+    # would call people who read it "still to read".
+    team = _live(title="Child Safety Policy", audience="teams", audience_teams=[KIDS], ask="read", must_read=True)
+    crowd = _crowd(db, 1200, KIDS)
+    _reads(db, team, 1, crowd)
+    st = ok(_detail(team))["reads"]
+    assert (st["read"], st["of"]) == (1200, 1203)
+    assert [p["name"] for p in st["waiting"]] == ["Ana Rivera", "Ben Okafor", "Cara Diaz"]
+    need = next(x for x in _library()["needs"] if x["kind"] == "read")
+    assert need["line"] == "3 people haven’t read the Child Safety Policy."
+    faith = _live(title="Statement of Faith", kind="governing", audience="everyone", ask="read")
+    _reads(db, faith, 1, crowd)
+    assert ok(_detail(faith))["reads"]["read"] == 1200
+    card = next(c for c in _library()["documents"] if c["id"] == faith)
+    assert card["reads"] == {"asked": True, "n": 1, "read": 1200, "of": None}
+    assert _library()["tiles"]["reads_year"] == 2400
+
+
+def test_a_new_versions_reads_start_again_however_many_read_the_last(db, monkeypatch):
+    doc = _live(title="Child Safety Policy", audience="teams", audience_teams=[KIDS], ask="read")
+    crowd = _crowd(db, 1100, KIDS)
+    _reads(db, doc, 1, crowd)
+    ok(_typed(doc, "# Purpose\nNew words."))
+    ok(_put(doc, 2))
+    st = ok(_detail(doc))["reads"]
+    assert (st["n"], st["read"], st["of"]) == (2, 0, 1103) and len(st["waiting"]) == 1103
+    # And a read that fails partway is a 503, never a short list.
+    real = sb_clients.sb_get_as_service
+
+    def flaky(path, **kw):
+        if path.startswith("/group_members") and "contact_id=gt." in path:
+            return None                                                    # the second page fails
+        return real(path, **kw)
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", flaky)
+    assert _detail(doc).status_code == 503
+
+
+def test_at_owner_every_login_at_the_platform_owners_churches_has_it(db, monkeypatch):
+    # K1: the walls can be tried as the office, a viewer and a board member.
+    import member_asks
+    monkeypatch.setenv("CHURCH_DOCUMENTS", "owner")
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: str(b) == BIZ)
+    for who in ("owner", "admin", "care", "watcher", "deacon"):
+        assert ok(client(who).get("/church/documents/status", params={"business_id": BIZ}))["enabled"] is True, who
+    assert ok(client("watcher").get("/church/documents/status", params={"business_id": BIZ}))["manage"] is False
+    other = client("other_owner").get("/church/documents/status", params={"business_id": OTHER})
+    assert ok(other)["enabled"] is False                                   # every other church stays closed
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: False)
+    assert ok(client("care").get("/church/documents/status", params={"business_id": BIZ}))["enabled"] is False
+    assert ok(client("owner").get("/church/documents/status", params={"business_id": BIZ}))["enabled"] is True
+
+
+def test_outside_the_office_only_the_version_in_effect_and_older_ones(db):
+    # K2 / M1: never a version that hasn't started, nor a draft, by number or
+    # by the list; the history has no step still to come.
+    doc = _live(title="Bylaws", kind="governing", audience="staff", ask="read")
+    ok(client("owner").patch(f"/church/documents/{doc}/versions/1", json={"business_id": BIZ, "effective_on": "2025-01-01"}))
+    ok(_typed(doc, "# Article IV\nA quorum is 10%."))
+    ok(_put(doc, 2, effective_on="2026-06-01"))
+    ok(_typed(doc, "# Article IV\nA quorum is 15%."))
+    ok(_put(doc, 3, effective_on="2027-03-01"))
+    ok(_typed(doc, "# Article IV\nA quorum is 20%."))                     # version 4, a draft
+    mine = ok(_detail(doc, "care"))
+    assert mine["reading"]["n"] == 2 and [v["n"] for v in mine["versions"]] == [2, 1]
+    assert mine["document"]["coming"] is None and mine["document"]["versions"] == 2 and mine["draft"] is None
+    assert ok(_detail(doc, "care", n="1"))["reading"]["body"].startswith("# Purpose")
+    for n in ("3", "4"):
+        assert _detail(doc, "care", n=n).status_code == 404, n
+    assert not any(h.get("n") == 3 for h in _library("care")["history"])
+    office = ok(_detail(doc, "office"))
+    assert [v["n"] for v in office["versions"]] == [4, 3, 2, 1] and office["document"]["coming"]["n"] == 3
+    assert office["draft"]["n"] == 4 and office["versions"][0]["draft"] is True
+    assert ok(_detail(doc, "office", n="4"))["reading"]["draft"] is True
+    assert any(h.get("n") == 3 and h["next"] for h in _library("office")["history"])
+    # In effect, but only from a later day: nothing to read until then.
+    later = ok(_new(title="Social Media Policy", audience="staff"))["id"]
+    ok(_typed(later, "# Posting\nAsk first."))
+    ok(_patch(later, status="in_effect", effective_on="2027-03-01"))
+    theirs = ok(_detail(later, "care"))
+    assert theirs["reading"] is None and theirs["versions"] == [] and theirs["until"] == "March 1, 2027"
+    assert next(c for c in _library("care")["documents"] if c["id"] == later)["meta"] == "Takes effect March 1, 2027"
+    assert _detail(later, "care", n="1").status_code == 404
+    assert ok(_detail(later, "office"))["reading"]["n"] == 1
+
+
+def test_a_boards_drafts_are_the_offices(db):
+    # K3: a board member outside the office sees the board's papers once in
+    # effect, never its drafts.
+    draft = ok(_new("owner", kind="board", title="Deacons' covenant, draft", audience="board", audience_board=DEACONS))["id"]
+    ok(_typed(draft, "# Words"))
+    assert _detail(draft, "deacon").status_code == 404
+    assert not any(d["id"] == draft for d in _library("deacon")["documents"])
+    assert _detail(draft, "office").status_code == 200
+    ok(_patch(draft, status="in_effect"))
+    assert _detail(draft, "deacon").status_code == 200
+
+
+def test_a_new_version_is_a_draft_until_its_put_in_effect(db):
+    # K6: nobody is asked again until the office presses "Put it in effect".
+    doc = _live(ask="read", audience="staff")
+    ok(client("care").post(f"/church/documents/{doc}/read", json={"business_id": BIZ}))
+    got = ok(_typed(doc, "# Purpose\nNew words.", effective_on="2026-12-05"))   # an older app's day is ignored
+    assert got["document"]["version"]["n"] == 1 and got["draft"]["n"] == 2 and got["reads"]["read"] == 1
+    assert ok(_detail(doc, "care"))["me"]["read_at"] and _detail(doc, "care", n="2").status_code == 404
+    assert _put(doc, 2, "care").status_code == 403
+    got = ok(_put(doc, 2))
+    assert got["document"]["version"]["n"] == 2 and got["draft"] is None and got["reads"]["read"] == 0
+    assert got["versions"][0]["effective_on"] == "2026-12-05"
+    r = client("owner").patch(f"/church/documents/{doc}/versions/2", json={"business_id": BIZ, "effective_on": None})
+    assert r.status_code == 400 and "keeps one" in r.json()["detail"]
+
+
+def test_a_drafts_version_takes_the_day_it_goes_in_effect(db):
+    # N1: written in December, in effect in January, reads "in effect January".
+    doc = ok(_new())["id"]
+    assert ok(_typed(doc, "# Words"))["versions"][0]["effective_on"] is None
+    db.now = datetime(2027, 1, 20, 16, tzinfo=timezone.utc)
+    got = ok(_patch(doc, status="in_effect"))
+    assert got["versions"][0]["effective_on"] == "2027-01-20" and got["document"]["version"]["n"] == 1
+
+
+def test_a_member_level_login_reads_but_never_manages(db, monkeypatch):
+    # K7: Manager and up, with the Office area; a Member-level login that
+    # nothing places yet (the whole church) still only reads.
+    monkeypatch.setattr(church_areas, "my_areas", lambda biz, uid, role: {"areas": None})
+    assert ok(client("deacon").get("/church/documents/status", params={"business_id": BIZ}))["manage"] is False
+    assert _new("deacon").status_code == 403
+    assert ok(client("care").get("/church/documents/status", params={"business_id": BIZ}))["manage"] is True
+
+
+def test_an_archived_team_never_locks_a_documents_settings(db):
+    # S3: the team stays on the document until the office unticks it; only a
+    # new team that isn't this church's is refused.
+    doc = ok(_new(audience="teams", audience_teams=[KIDS, GREETERS]))["id"]
+    next(g for g in db.t["groups"] if g["id"] == KIDS)["active"] = False
+    got = ok(_patch(doc, title="Child Safety Policy, 2027", audience="teams", audience_teams=[KIDS, GREETERS]))
+    assert got["document"]["title"] == "Child Safety Policy, 2027"
+    assert got["audience"]["archived"] == [{"id": KIDS, "name": "Children's Church"}]
+    assert ok(_patch(doc, audience_teams=[GREETERS]))["document"]["audience_teams"] == [GREETERS]
+    assert _patch(doc, audience_teams=[GREETERS, KIDS]).status_code == 400      # gone now: a new pick
+    assert _patch(doc, audience_teams=[THEIR_TEAM]).status_code == 400
+    assert _new(title="New", audience="teams", audience_teams=[KIDS]).status_code == 400
+
+
+def test_a_document_that_left_draft_never_goes_back(db):
+    # S4: "retired, never deleted" has no back door.
+    doc = _live(title="Bylaws", kind="governing", ask="have")
+    r = _patch(doc, status="draft")
+    assert r.status_code == 400 and "retire" in r.json()["detail"]
+    assert client("owner").delete(f"/church/documents/{doc}", params={"business_id": BIZ}).status_code == 400
+    ok(_patch(doc, status="retired"))
+    assert _patch(doc, status="draft").status_code == 400
+
+
+def test_an_empty_audience_takes_the_offices(db):
+    # N5: the default never loses to an empty one in the body.
+    assert ok(_new(audience=""))["document"]["audience"] == "staff"
+
+
+def test_the_samples_follow_kevins_answers():
+    # K4: the rental agreement is the office's template until renters
+    # e-sign; N9: "count" teams are counting teams, never "Accountability".
+    import church_document_samples as cds
+    assert cds.get("facility_rental")["ask"] == "have"
+    teams = [{"id": "a", "name": "Counting Team"}, {"id": "b", "name": "Accountability Partners"},
+             {"id": "c", "name": "Ushers"}, {"id": "d", "name": "Counters"}]
+    assert cds.teams_for(cds.get("financial_controls"), teams) == ["a", "c", "d"]
 
 
 def test_a_church_that_leaves_takes_its_documents_and_their_files():

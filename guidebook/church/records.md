@@ -74,21 +74,23 @@ agreements the church signed, and the board's papers. Each one:
 
 - is a PDF, a Word file (.docx) or typed words, read right in the app on a white page, with the office's
   "In short" on top; a scanned PDF shows as the original;
-- says who sees it: everyone at church (members in the app and every login), one or more serving teams,
-  the office and staff, or one board;
-- says what people are asked to do: just have it, read it and say so, or sign it (on paper or by
-  e-signature, with the signed copy kept as a version);
+- says who sees it: everyone at church (every login; members in the app come next), one or more
+  serving teams, the office and staff, or one board;
+- says what people are asked to do: just have it, read it and say so, or sign it (each person taps
+  "I agree to this" in the app, and their name, the version and the time are kept);
 - keeps every version, with what changed, the day it takes effect and the board vote that adopted it;
 - comes up for review on a schedule (every year by default), with the review on the office's list.
 
-Saying "I've read this" keeps the person's name, the version and the time. The office sees who has read
-the version in effect and who hasn't; a new version asks everyone again. Search finds a phrase across every
-version in effect you're allowed to see, and names the part it's in.
+Saying "I've read this" or "I agree to this" keeps the person's name, the version and the time. The office
+sees who has read the version in effect and who hasn't. A new version is a draft until the office puts it
+in effect; then everyone is asked again. Outside the office, people read the version in effect and older
+ones, never one that hasn't started. Search finds a phrase across every version in effect you're allowed
+to see, and names the part it's in.
 
 No policies written yet? Start from a sample (child safety, volunteer screening, building use, facility
-rental, financial controls and more). A sample starts as a draft with "[Church name]" in it, and it isn't
-legal advice: ask your insurance company, your denomination or a lawyer in your state to read it before it
-goes in effect.
+rental, financial controls and more). A sample starts as a draft with your church's name already in it,
+and it isn't legal advice: ask your insurance company, your denomination or a lawyer in your state to read
+it before it goes in effect.
 
 The other files (members' files, papers out for signature, the move-in record) are one tap away under
 Other files.
@@ -96,10 +98,13 @@ Other files.
 ## Off-limits
 
 - Board papers are seen by the pastor and Admins unless shared.
-- Adding, changing, putting in effect and retiring church documents is for the owner, Admins and Office
-  logins. A team leader sees who on their team has read the team's policies, and nothing more.
-- A draft is seen only by the office, and no one is asked to read it. A document that was ever in effect
-  is retired, never deleted, so its record stays.
+- Adding, changing, putting in effect and retiring church documents is for the owner, Admins and
+  Managers with the Office area. Only they see who has and hasn't read a document; everyone else sees
+  how many have.
+- In Church documents, a board's papers are seen by that board, the owner, Admins and the Manager
+  who keeps the meetings.
+- A draft is seen only by the office (a board's drafts too), and no one is asked to read it. A document
+  that was ever in effect is retired, never deleted, so its record stays.
 - Saying you've read a document is your own act: no one, Chief included, can say it for you.
 
 ## Common questions

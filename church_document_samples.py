@@ -133,7 +133,9 @@ Worship services, funerals and weddings come before other uses. The office may m
         "title": "Facility Rental Agreement",
         "kind": "agreement",
         "short": "The agreement an outside group signs to rent the building: the rooms and times, fees, insurance and care.",
-        "ask": "sign", "must_read": False, "places": [], "review_months": 12,
+        # A template the office keeps (Kevin, K4): renters sign their own copy by e-signature (M-17 PR 2),
+        # so "Sign it" here would ask the office's own logins to sign a renter's contract.
+        "ask": "have", "must_read": False, "places": [], "review_months": 12,
         "body": """# The parties
 This agreement is between [Church name] (the church) and the group or person named below (the renter).
 
@@ -168,7 +170,7 @@ Signed by the renter and by the church's representative.
         "kind": "policy",
         "short": "How offerings are counted, who may spend and approve, and how the books are checked.",
         "ask": "read", "must_read": False, "places": [], "review_months": 12,
-        "teams_like": r"count|finance|money|treasur|usher",
+        "teams_like": r"\bcount(ing|ers?)?\b|financ|money|treasur|usher",   # never "Accountability"
         "body": """# Purpose
 [Church name] is a steward of what people give. These controls protect the gifts and the people who handle them.
 

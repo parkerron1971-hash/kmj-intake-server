@@ -107,7 +107,7 @@ ASKS = ("have", "read", "sign")
 PLACES = ("room_requests", "role_course")
 STATUSES = ("draft", "in_effect", "retired")
 KEEPERS = ("owner", "admin")
-WRITERS = ("owner", "admin", "manager", "member")
+WRITERS = ("owner", "admin", "manager")       # Kevin, K7: Manager and up; a Member-level login only reads
 OFFICE_AREA = "office"
 MEETINGS = "meetings"                 # church_duties: the one who keeps every board's minutes
 
@@ -130,7 +130,7 @@ AUDIENCE_WORDS = {"everyone": "Everyone at church", "teams": "A team", "staff": 
 AUDIENCE_ICON = {"everyone": "globe", "teams": "users", "staff": "lock", "board": "gavel"}
 ASK_WORDS = {"have": "Just have it", "read": "Read it and say so", "sign": "Sign it"}
 NOT_CHURCH = "Church documents are for churches"
-NOT_YOURS = "Only the owner, an admin or an office login adds and changes the church's documents."
+NOT_YOURS = "Only the owner, an admin or a Manager with the Office area adds and changes the church's documents."
 NOT_READY = "Church documents aren't set up on our side yet. Try again soon."
 SCANNED = ("This PDF is a scan, so its words can't be read out yet. It opens as the file; "
            "search and Chief can't look inside it.")
@@ -149,6 +149,7 @@ def mode() -> str:
 
 
 def open_to(user: Any) -> bool:
+    """The switch, for this login: on, or (owner) the platform owner's own login."""
     m = mode()
     if m == "on":
         return True
@@ -156,6 +157,25 @@ def open_to(user: Any) -> bool:
         owner = (os.environ.get("PLATFORM_OWNER_EMAIL") or "kmjcreativesolution@gmail.com").strip().lower()
         return (getattr(user, "email", "") or "").strip().lower() == owner
     return False
+
+
+def church_open(biz_id: Any) -> bool:
+    """The switch, for this church: on, or (owner) the platform owner's own
+    churches (member_asks.platform_church, as church_duties.church_open), so
+    every login there can try it as the office, a viewer and a board member
+    (Kevin, K1). An id that isn't one is a no."""
+    m = mode()
+    if m == "on":
+        return True
+    if m == "owner":
+        import member_asks
+        return member_asks.platform_church(biz_id)
+    return False
+
+
+def office_open(user: Any, biz_id: Any) -> bool:
+    """What the routes follow: the login (open_to) or the church (church_open)."""
+    return open_to(user) or church_open(biz_id)
 
 
 # ─── Small things ─────────────────────────────────────────────────────
@@ -195,6 +215,28 @@ def _need(path: str) -> List[Dict[str, Any]]:
     if not isinstance(rows, list):
         raise HTTPException(503, "The church's documents couldn't be read just now. Try again.")
     return rows
+
+
+def _all(path: str, key: str = "id", *, strict: bool = True) -> List[Dict[str, Any]]:
+    """Every row a read matches, page by page past the project's 1,000-row
+    limit. `path` has no limit or order of its own and selects `key` (unique
+    within the filter). A page that fails is a 503, never a short list; with
+    strict=False a first page that fails (a table before its migration) is
+    no rows."""
+    try:
+        rows = sb_clients.sb_get_all_as_service(path, key=key, strict=strict)
+    except sb_clients.PartialRead:
+        raise HTTPException(503, "The church's documents couldn't be read just now. Try again.")
+    return rows or []
+
+
+def _count(path: str) -> int:
+    """How many rows a read matches, counted by the database (no rows read,
+    so no row limit). A count that can't be read is a 503, never a zero."""
+    n = sb_clients.sb_count_as_service(path)
+    if n is None:
+        raise HTTPException(503, "The church's documents couldn't be read just now. Try again.")
+    return n
 
 
 def _saved(got: Any, what: str = "That didn't save. Try again.") -> Dict[str, Any]:
@@ -272,32 +314,22 @@ def in_office(biz_id: str, uid: str, role: str) -> bool:
 
 
 def _boards_seen(biz_id: str, user: AuthedUser, role: str) -> Tuple[bool, Set[str]]:
-    """(sees every board, the boards this login sits on), as Board & minutes
-    decides: the owner, admins and the Manager who keeps the meetings see
-    every board; anyone else the boards with a member row for their login.
-    Before Board & minutes' tables exist, nobody sits on a board."""
-    if role in KEEPERS:
-        return True, set()
-    every = False
-    if role == "manager":
-        try:
-            from church_duties import holds
-            every = holds(biz_id, user, MEETINGS)
-        except HTTPException:
-            every = False
-    rows = sb_clients.sb_get_as_service(
-        f"/church_board_members?business_id=eq.{_q(biz_id)}&user_id=eq.{_q(user.id)}&active=eq.true"
-        "&select=board_id&limit=200")
-    mine = {str(r["board_id"]) for r in rows if r.get("board_id")} if isinstance(rows, list) else set()
-    return every, mine
+    """(sees every board, the boards this login sits on), by Board & minutes'
+    own wall (church_board.sees_every_board, boards_of_login), so a change
+    there follows here. A read that fails is a 503, never "no boards"."""
+    import church_board
+    every = church_board.sees_every_board(biz_id, user, role)
+    return every, (set() if every else church_board.boards_of_login(biz_id, str(user.id)))
 
 
 def _access(business_id: Any, user: AuthedUser, *, ready: bool = True) -> Dict[str, Any]:
     """The church and this login's standing. 404 when the switch is closed
     to them, they have no login here, or it isn't a church."""
-    if not open_to(user):
+    if mode() == "off":
         raise HTTPException(404, "Not Found")
     biz_id = _uuid(business_id, "church")
+    if not office_open(user, biz_id):
+        raise HTTPException(404, "Not Found")
     role = business_access.assert_access(biz_id, user, "viewer")
     biz = _business(biz_id)
     import church_follow_up as cfu
@@ -317,15 +349,15 @@ def _manages(me: Dict[str, Any]) -> None:
 
 
 def login_sees(me: Dict[str, Any], doc: Dict[str, Any]) -> bool:
-    """Whether this login may see this document (and its files)."""
-    aud = doc.get("audience")
-    if aud == "board":
-        return me["every_board"] or str(doc.get("audience_board") or "") in me["boards"]
-    if me["manage"]:
-        return True
-    if doc.get("status") != "in_effect":
+    """Whether this login may see this document (and its files). Outside the
+    office only what's in effect, a board's papers too (Kevin, K3: a board's
+    drafts are the office's); a board's papers only to that board and the
+    logins that see every board."""
+    if not me["manage"] and doc.get("status") != "in_effect":
         return False
-    return aud in ("everyone", "staff", "teams")
+    if doc.get("audience") == "board":
+        return me["every_board"] or str(doc.get("audience_board") or "") in me["boards"]
+    return me["manage"] or doc.get("audience") in ("everyone", "staff", "teams")
 
 
 # ─── Reading the words out of a file ──────────────────────────────────
@@ -524,7 +556,9 @@ def links(biz_id: str, doc_id: str, v: Dict[str, Any]) -> Optional[Dict[str, Any
 # ─── Reading the rows ─────────────────────────────────────────────────
 
 def documents_of(biz_id: str) -> List[Dict[str, Any]]:
-    return _need(f"/church_documents?business_id=eq.{_q(biz_id)}&select={FIELDS}&order=created_at.asc&limit=1000")
+    rows = _all(f"/church_documents?business_id=eq.{_q(biz_id)}&select={FIELDS}")
+    rows.sort(key=lambda d: (str(d.get("created_at") or ""), str(d.get("id"))))
+    return rows
 
 
 def _document(me: Dict[str, Any], doc_id: Any) -> Dict[str, Any]:
@@ -542,36 +576,93 @@ def versions_of(biz_id: str, doc_ids: Iterable[str], *, body: bool = False) -> L
     out: List[Dict[str, Any]] = []
     fields = VERSION_FIELDS + (",body" if body else "")
     for ids in _chunks(doc_ids):
-        out += _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
-                     f"&select={fields}&order=n.desc&limit=5000")
+        out += _all(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
+                    f"&select={fields}")
     out.sort(key=lambda v: (str(v.get("document_id")), -int(v.get("n") or 0)))
     return out
 
 
-def reads_of(biz_id: str, doc_ids: Iterable[str]) -> List[Dict[str, Any]]:
+def reads_of(biz_id: str, current: Dict[str, int]) -> List[Dict[str, Any]]:
+    """Every read of each document's version in effect ({document id: n}),
+    newest first: only what's counted is read, page by page."""
     out: List[Dict[str, Any]] = []
-    for ids in _chunks(doc_ids):
-        out += _need(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
-                     f"&select={READ_FIELDS}&order=at.desc&limit=10000")
+    for ids in _chunks(current):
+        ns = ",".join(str(n) for n in sorted({int(current[i]) for i in ids}))
+        rows = _all(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
+                    f"&version_n=in.({ns})&select={READ_FIELDS}")
+        out += [r for r in rows if current.get(str(r.get("document_id"))) == int(r.get("version_n") or 0)]
+    out.sort(key=lambda r: (str(r.get("at") or ""), str(r.get("id") or "")), reverse=True)
+    return out
+
+
+def read_count(biz_id: str, doc_id: str, n: int) -> int:
+    """How many have read one version (an "everyone" document's number)."""
+    return _count(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(doc_id)}"
+                  f"&version_n=eq.{int(n)}&select=id")
+
+
+def newest_reads(biz_id: str, doc_id: str, n: int, most: int = 200) -> List[Dict[str, Any]]:
+    """The newest reads of one version (the names an "everyone" document shows the office)."""
+    return _need(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(doc_id)}"
+                 f"&version_n=eq.{int(n)}&select={READ_FIELDS}&order=at.desc&limit={int(most)}")
+
+
+def currents(versions: List[Dict[str, Any]], today: date) -> Dict[str, int]:
+    """{document id: the number of its version in effect}, for the documents that have one."""
+    by_doc: Dict[str, List[Dict[str, Any]]] = {}
+    for v in versions:
+        by_doc.setdefault(str(v.get("document_id")), []).append(v)
+    out: Dict[str, int] = {}
+    for did, vs in by_doc.items():
+        now, _ = in_effect(vs, today)
+        if now:
+            out[did] = int(now["n"])
     return out
 
 
 def in_effect(versions: List[Dict[str, Any]], today: date) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """(the version in effect: the newest whose day has come; the next one
-    waiting for its day), from one document's versions."""
+    waiting for its day), from one document's versions. A version with no
+    day is a draft (Kevin, K6: it waits until someone puts it in effect),
+    and counts as neither."""
     now, coming = None, None
     for v in sorted(versions, key=lambda x: -int(x.get("n") or 0)):
         d = _day(v.get("effective_on"))
-        if d is None or d <= today:
+        if d is None:
+            continue
+        if d <= today:
             now = v
             break
         coming = v
     return now, coming
 
 
+def draft_of(versions: List[Dict[str, Any]], current: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The newest version still a draft (no day), newer than the one in effect."""
+    top = int(current["n"]) if current else 0
+    drafts = [v for v in versions if not v.get("effective_on") and int(v.get("n") or 0) > top]
+    return max(drafts, key=lambda v: int(v.get("n") or 0)) if drafts else None
+
+
+def readable(versions: List[Dict[str, Any]], today: date) -> List[Dict[str, Any]]:
+    """The versions someone outside the office may read: the one in effect
+    and older ones, never one still to start or a draft (Kevin, K2)."""
+    return [v for v in versions if (_day(v.get("effective_on")) or date.max) <= today]
+
+
 def teams_of(biz_id: str) -> List[Dict[str, Any]]:
     """The church's serving teams (groups of kind team), by name."""
     return _need(f"/groups?business_id=eq.{_q(biz_id)}&kind=eq.team&active=eq.true&select=id,name&order=name.asc&limit=500")
+
+
+def _team_names(biz_id: str, ids: List[str]) -> List[Dict[str, str]]:
+    """The names of teams a document still names that are no longer active."""
+    if not ids:
+        return []
+    rows = _need(f"/groups?business_id=eq.{_q(biz_id)}&id=in.({','.join(_q(i) for i in ids[:TEAMS_MAX])})"
+                 "&select=id,name&limit=50")
+    named = {str(r["id"]): r.get("name") or "A team" for r in rows}
+    return [{"id": i, "name": named.get(i, "A team")} for i in ids]
 
 
 def boards_of(biz_id: str) -> List[Dict[str, Any]]:
@@ -608,16 +699,15 @@ def expected_readers(biz: Dict[str, Any], docs: List[Dict[str, Any]]) -> Dict[st
     team_ids = {str(t) for d in docs if d.get("audience") == "teams" for t in (d.get("audience_teams") or [])}
     board_ids = {str(d["audience_board"]) for d in docs if d.get("audience") == "board" and d.get("audience_board")}
     members: List[Dict[str, Any]] = []
-    for ids in _chunks(team_ids):
-        members += _need(f"/group_members?business_id=eq.{_q(biz_id)}&group_id=in.({','.join(ids)})"
-                         "&select=group_id,contact_id,role&limit=5000")
+    for gid in sorted(team_ids):                       # group_members has no id: page each team by person
+        members += _all(f"/group_members?business_id=eq.{_q(biz_id)}&group_id=eq.{_q(gid)}"
+                        "&select=group_id,contact_id,role", key="contact_id")
     board_rows: List[Dict[str, Any]] = []
     for ids in _chunks(board_ids):
-        got = sb_clients.sb_get_as_service(
-            f"/church_board_members?business_id=eq.{_q(biz_id)}&board_id=in.({','.join(ids)})&active=eq.true"
-            "&select=board_id,contact_id,user_id,name&limit=2000")
-        board_rows += got if isinstance(got, list) else []
+        board_rows += _all(f"/church_board_members?business_id=eq.{_q(biz_id)}&board_id=in.({','.join(ids)})"
+                           "&active=eq.true&select=id,board_id,contact_id,user_id,name", strict=False)
     names = _names(biz_id, [m.get("contact_id") for m in members] + [b.get("contact_id") for b in board_rows])
+
     staff: List[Dict[str, Any]] = []
     if any(d.get("audience") == "staff" for d in docs):
         logins = login_names(biz)
@@ -662,15 +752,17 @@ def _read_by(reads: List[Dict[str, Any]], person: Dict[str, Any]) -> Optional[Di
 
 
 def read_state(doc: Dict[str, Any], current: Optional[Dict[str, Any]], reads: List[Dict[str, Any]],
-               expected: List[Dict[str, Any]]) -> Dict[str, Any]:
+               expected: List[Dict[str, Any]], total: Optional[int] = None) -> Dict[str, Any]:
     """Who has read the version in effect, and who still hasn't: {asked,
     n, read, of, done: [...], waiting: [...]}. `of` is None for Everyone at
-    church (counted, not chased)."""
+    church (counted, not chased): its number is `total`, counted by the
+    database, and `reads` only its newest names."""
     n = int(current.get("n")) if current else None
     mine = [r for r in reads if str(r.get("document_id")) == str(doc["id"]) and n and int(r.get("version_n") or 0) == n]
     asked = doc.get("ask") in ("read", "sign") and current is not None
     if doc.get("audience") == "everyone" or not expected:
-        return {"asked": asked, "n": n, "read": len(mine), "of": None if doc.get("audience") == "everyone" else 0,
+        return {"asked": asked, "n": n, "read": total if total is not None else len(mine),
+                "of": None if doc.get("audience") == "everyone" else 0,
                 "done": [{"name": r.get("name") or "Someone", "at": r.get("at"), "how": r.get("how")} for r in mine[:200]],
                 "waiting": []}
     done, waiting = [], []
@@ -714,7 +806,7 @@ def _version_view(v: Dict[str, Any], current_n: Optional[int], coming_n: Optiona
             "source": v.get("source") or "typed", "scanned": bool(v.get("scanned")),
             "outline": list(v.get("outline") or [])[:OUTLINE_MAX], "created_at": v.get("created_at"),
             "adopted": decisions.get(str(v.get("adopted_decision") or "")), "current": n == current_n,
-            "coming": n == coming_n}
+            "coming": n == coming_n, "draft": not v.get("effective_on")}
 
 
 _YEARS = {1: "every year", 2: "every two years", 3: "every three years", 4: "every four years", 5: "every five years"}
@@ -743,8 +835,9 @@ def _review(doc: Dict[str, Any], today: date) -> Dict[str, Any]:
 
 def card(doc: Dict[str, Any], versions: List[Dict[str, Any]], reads: List[Dict[str, Any]],
          expected: List[Dict[str, Any]], today: date, team_names: Dict[str, str],
-         board_names: Dict[str, str]) -> Dict[str, Any]:
-    """One document as the library's shelves show it."""
+         board_names: Dict[str, str], total: Optional[int] = None, *, full: bool = True) -> Dict[str, Any]:
+    """One document as the library's shelves show it. Outside the office
+    (full=False) a version still to start is only its day."""
     current, coming = in_effect(versions, today)
     aud = doc.get("audience") or "staff"
     if aud == "teams":
@@ -760,7 +853,8 @@ def card(doc: Dict[str, Any], versions: List[Dict[str, Any]], reads: List[Dict[s
         d = _day(current.get("effective_on"))
         meta = f"Version {current['n']}" + (f" · in effect {day_words(d)}" if d else "")
     elif coming:
-        meta = f"Version {coming['n']} · in effect {day_words(_day(coming.get('effective_on')))}"
+        meta = (f"Version {coming['n']} · in effect {day_words(_day(coming.get('effective_on')))}" if full
+                else f"Takes effect {day_words(_day(coming.get('effective_on')))}")
     else:
         meta = "No file yet"
     return {
@@ -770,20 +864,21 @@ def card(doc: Dict[str, Any], versions: List[Dict[str, Any]], reads: List[Dict[s
         "audience_board": str(doc.get("audience_board") or "") or None,
         "ask": doc.get("ask"), "places": list(doc.get("places") or []), "must_read": bool(doc.get("must_read")),
         "chief_answers": doc.get("chief_answers") is not False, "sample_key": doc.get("sample_key"),
-        "meta": meta, "versions": len(versions),
+        "meta": meta, "versions": len(versions) if full else len(readable(versions, today)),
         "version": ({"n": int(current["n"]), "effective_on": current.get("effective_on"),
                      "source": current.get("source"), "pages": current.get("pages"),
                      "outline": list(current.get("outline") or [])[:8], "what_changed": current.get("what_changed") or ""}
                     if current else None),
         "coming": ({"n": int(coming["n"]), "effective_on": coming.get("effective_on"),
-                    "effective_words": day_words(_day(coming.get("effective_on")))} if coming else None),
-        "reads": {k: v for k, v in read_state(doc, current, reads, expected).items() if k in ("asked", "n", "read", "of")},
+                    "effective_words": day_words(_day(coming.get("effective_on")))} if coming and full else None),
+        "reads": {k: v for k, v in read_state(doc, current, reads, expected, total).items()
+                  if k in ("asked", "n", "read", "of")},
         "review": _review(doc, today), "updated_at": doc.get("updated_at"),
     }
 
 
 def history(cards: List[Dict[str, Any]], versions: List[Dict[str, Any]], decisions: Dict[str, Dict[str, Any]],
-            docs: Dict[str, Dict[str, Any]], today: date) -> List[Dict[str, Any]]:
+            docs: Dict[str, Dict[str, Any]], today: date, *, full: bool = True) -> List[Dict[str, Any]]:
     """How the church came to govern this way: each version of a governing
     document or a policy that has a day, with the vote that adopted it, and
     the next review. Oldest first, the last eight."""
@@ -792,6 +887,8 @@ def history(cards: List[Dict[str, Any]], versions: List[Dict[str, Any]], decisio
         doc = docs.get(str(v.get("document_id")))
         d = _day(v.get("effective_on"))
         if not doc or not d or doc.get("kind") not in ("governing", "policy") or doc.get("status") == "draft":
+            continue
+        if d > today and not full:
             continue
         n = int(v.get("n") or 0)
         title = doc.get("title") or ""
@@ -850,7 +947,10 @@ def library(me: Dict[str, Any]) -> Dict[str, Any]:
     docs = [d for d in documents_of(biz_id) if login_sees(me, d)]
     ids = [str(d["id"]) for d in docs]
     versions = versions_of(biz_id, ids) if ids else []
-    reads = reads_of(biz_id, ids) if ids else []
+    now_n = currents(versions, today)
+    everyone = {str(d["id"]) for d in docs if d.get("audience") == "everyone"}
+    reads = reads_of(biz_id, {k: v for k, v in now_n.items() if k not in everyone})
+    counts = {did: read_count(biz_id, did, now_n[did]) for did in everyone if did in now_n}
     teams = teams_of(biz_id)
     boards = boards_of(biz_id)
     team_names = {str(t["id"]): t.get("name") or "A team" for t in teams}
@@ -862,13 +962,15 @@ def library(me: Dict[str, Any]) -> Dict[str, Any]:
     cards, states = [], {}
     for d in docs:
         vs = by_doc.get(str(d["id"]), [])
-        c = card(d, vs, reads, expected.get(str(d["id"]), []), today, team_names, board_names)
+        c = card(d, vs, reads, expected.get(str(d["id"]), []), today, team_names, board_names,
+                 counts.get(str(d["id"])), full=me["manage"])
         cards.append(c)
         current, _ = in_effect(vs, today)
-        states[c["id"]] = read_state(d, current, reads, expected.get(str(d["id"]), []))
+        states[c["id"]] = read_state(d, current, reads, expected.get(str(d["id"]), []), counts.get(str(d["id"])))
     decisions = _decisions(biz_id, [v.get("adopted_decision") for v in versions if v.get("adopted_decision")])
     year0 = datetime(today.year, 1, 1, tzinfo=_tz(biz_id))
-    reads_year = sum(1 for r in reads if (_at(r.get("at")) or year0) >= year0)
+    reads_year = sum(_count(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(chunk)})"
+                            f"&at=gte.{_q(_iso(year0))}&select=id") for chunk in _chunks(ids))
     live = [c for c in cards if c["status"] == "in_effect"]
     return {
         "church": biz.get("name") or "",
@@ -878,7 +980,7 @@ def library(me: Dict[str, Any]) -> Dict[str, Any]:
         "tiles": {"documents": len(live), "everyone": sum(1 for c in live if c["audience"] == "everyone"),
                   "reads_year": reads_year,
                   "agreements": sum(1 for c in live if c["kind"] == "agreement")},
-        "history": history(cards, versions, decisions, {str(d["id"]): d for d in docs}, today),
+        "history": history(cards, versions, decisions, {str(d["id"]): d for d in docs}, today, full=me["manage"]),
         "choices": {"teams": [{"id": str(t["id"]), "name": t.get("name") or ""} for t in teams],
                     "boards": [{"id": str(b["id"]), "name": b.get("name") or ""} for b in boards]
                     if me["every_board"] else [{"id": str(b["id"]), "name": b.get("name") or ""}
@@ -903,32 +1005,49 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
     doc = _document(me, doc_id)
     did = str(doc["id"])
     today = _today(biz_id)
-    versions = versions_of(biz_id, [did])
-    current, coming = in_effect(versions, today)
+    every_version = versions_of(biz_id, [did])
+    current, coming = in_effect(every_version, today)
+    # Outside the office: the version in effect and older ones, never one
+    # still to start or a draft (Kevin, K2); any other number isn't here.
+    versions = every_version if me["manage"] else readable(every_version, today)
     want = None
     if n not in (None, ""):
         try:
             want = int(n)
         except (TypeError, ValueError):
             raise HTTPException(400, "That version isn't one we know.")
-    shown = next((v for v in versions if int(v.get("n") or 0) == want), None) if want else (current or coming
-                                                                                               or (versions[0] if versions else None))
+    if want:
+        shown = next((v for v in versions if int(v.get("n") or 0) == want), None)
+    elif me["manage"]:
+        shown = current or coming or (versions[0] if versions else None)
+    else:
+        shown = current
     if want and not shown:
         raise HTTPException(404, "That version isn't here.")
+    draft = draft_of(every_version, current) if me["manage"] and doc.get("status") != "draft" else None
     body = ""
     if shown:
         got = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(did)}"
                     f"&n=eq.{int(shown['n'])}&select=body&limit=1")
         body = (got[0].get("body") if got else "") or ""
-    reads = reads_of(biz_id, [did])
+    total: Optional[int] = None
+    if current and doc.get("audience") == "everyone":
+        total = read_count(biz_id, did, int(current["n"]))
+        reads = newest_reads(biz_id, did, int(current["n"]))
+        if not any(str(r.get("user_id") or "") == me["uid"] for r in reads):
+            reads += _need(f"/church_document_reads?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(did)}"
+                           f"&version_n=eq.{int(current['n'])}&user_id=eq.{_q(me['uid'])}&select={READ_FIELDS}&limit=1")
+    else:
+        reads = reads_of(biz_id, {did: int(current["n"])}) if current else []
     teams = {str(t["id"]): t.get("name") or "A team" for t in teams_of(biz_id)}
     boards = {str(b["id"]): b.get("name") or "A board" for b in boards_of(biz_id)}
     expected = expected_readers(biz, [doc]).get(did, [])
-    state = read_state(doc, current, reads, expected)
+    state = read_state(doc, current, reads, expected, total)
     decisions = _decisions(biz_id, [v.get("adopted_decision") for v in versions if v.get("adopted_decision")])
     mine = next((r for r in reads if current and int(r.get("version_n") or 0) == int(current["n"])
                  and str(r.get("user_id") or "") == me["uid"]), None)
-    c = card(doc, versions, reads, expected, today, teams, boards)
+    c = card(doc, every_version, reads, expected, today, teams, boards, total, full=me["manage"])
+    gone = [t for t in c["audience_teams"] if t not in teams] if me["manage"] else []
     return {
         "document": c,
         "reading": ({"n": int(shown["n"]), "body": body, "outline": list(shown.get("outline") or []),
@@ -936,14 +1055,20 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
                      "scanned_words": SCANNED if shown.get("scanned") else "", "pages": shown.get("pages"),
                      "sample_note": _sample_note() if shown.get("source") == "sample" else "",
                      "file": links(biz_id, did, shown), "current": bool(current) and int(shown["n"]) == int(current["n"]),
+                     "draft": not shown.get("effective_on"),
                      "effective_words": day_words(_day(shown.get("effective_on"))),
                      "what_changed": shown.get("what_changed") or ""} if shown else None),
         "versions": [_version_view(v, int(current["n"]) if current else None, int(coming["n"]) if coming else None,
                                    decisions) for v in versions],
         "reads": state if me["manage"] else {k: state[k] for k in ("asked", "n", "read", "of")},
         "audience": {"teams": [{"id": t, "name": teams[t]} for t in c["audience_teams"] if t in teams],
+                     "archived": _team_names(biz_id, gone),
                      "board": ({"id": c["audience_board"], "name": boards.get(c["audience_board"], "A board")}
                                if c["audience_board"] else None)},
+        "draft": ({"n": int(draft["n"]), "created_at": draft.get("created_at"),
+                   "what_changed": draft.get("what_changed") or ""} if draft else None),
+        "until": (day_words(_day(coming.get("effective_on"))) if coming and not current else ""),
+        "today": today.isoformat(),
         "me": {"manage": me["manage"], "read_at": (mine or {}).get("at"),
                "may_read": bool(current) and doc.get("status") == "in_effect" and asked_of(me, doc, expected)},
     }
@@ -1077,11 +1202,15 @@ def search(me: Dict[str, Any], q: str, *, chief: bool = False) -> Dict[str, Any]
 
 # ─── Writing ──────────────────────────────────────────────────────────
 
-def _teams_ok(biz_id: str, raw: Any) -> List[str]:
+def _teams_ok(biz_id: str, raw: Any, kept: Iterable[Any] = ()) -> List[str]:
+    """The teams a document is for: the church's serving teams, and any the
+    document already had (a team archived since stays until the office
+    unticks it, so it never locks Settings). Only a new unknown id is
+    refused."""
     if not isinstance(raw, list):
         raise HTTPException(400, "Choose the teams that see it.")
     ids = list(dict.fromkeys(_uuid(t, "team") for t in raw))[:TEAMS_MAX]
-    known = {str(t["id"]) for t in teams_of(biz_id)}
+    known = {str(t["id"]) for t in teams_of(biz_id)} | {str(k) for k in kept or []}
     if any(t not in known for t in ids):
         raise HTTPException(400, "One of those teams isn't this church's.")
     return ids
@@ -1151,14 +1280,16 @@ def clean_fields(me: Dict[str, Any], body: Dict[str, Any], doc: Optional[Dict[st
     if "status" in body:
         if body.get("status") not in STATUSES:
             raise HTTPException(400, "That isn't a state a document can be in.")
+        if body["status"] == "draft" and doc is not None and doc.get("status") != "draft":
+            raise HTTPException(400, "A document that's been in effect stays on the record: retire it instead.")
         out["status"] = body["status"]
     aud = body.get("audience", (doc or {}).get("audience", "staff"))
     if "audience" in body or "audience_teams" in body or "audience_board" in body:
         if aud not in AUDIENCES:
             raise HTTPException(400, "Choose who sees it.")
         out["audience"] = aud
-        out["audience_teams"] = _teams_ok(biz_id, body.get("audience_teams", (doc or {}).get("audience_teams") or [])) \
-            if aud == "teams" else []
+        out["audience_teams"] = _teams_ok(biz_id, body.get("audience_teams", (doc or {}).get("audience_teams") or []),
+                                          (doc or {}).get("audience_teams") or []) if aud == "teams" else []
         if aud == "teams" and not out["audience_teams"]:
             raise HTTPException(400, "Choose the teams that see it.")
         out["audience_board"] = _board_ok(me, body.get("audience_board", (doc or {}).get("audience_board"))) \
@@ -1177,7 +1308,7 @@ def create(me: Dict[str, Any], body: Dict[str, Any]) -> Dict[str, Any]:
     biz_id = str(me["biz"]["id"])
     if "title" not in body or "kind" not in body:
         raise HTTPException(400, "Give the document a title and a kind.")
-    fields = clean_fields(me, {"audience": body.get("audience") or "staff", **body})
+    fields = clean_fields(me, {**body, "audience": body.get("audience") or "staff"})
     fields.pop("status", None)
     if body.get("sample_key"):
         fields["sample_key"] = _plain(body.get("sample_key"))[:60]
@@ -1191,9 +1322,18 @@ def change(me: Dict[str, Any], doc_id: Any, body: Dict[str, Any]) -> Dict[str, A
     doc = _document(me, doc_id)
     fields = clean_fields(me, body, doc)
     biz_id = str(me["biz"]["id"])
+    undated: List[Dict[str, Any]] = []
     if fields.get("status") == "in_effect":
-        if not versions_of(biz_id, [str(doc["id"])]):
+        have = versions_of(biz_id, [str(doc["id"])])
+        if not have:
             raise HTTPException(400, "Add the file or the words first, then put it in effect.")
+        if doc.get("status") == "draft":
+            undated = [v for v in have if not v.get("effective_on")]
+    start = _today(biz_id)
+    if undated and body.get("effective_on") not in (None, ""):
+        start = _day(body.get("effective_on"))
+        if not start:
+            raise HTTPException(400, "Enter the day it takes effect as a date.")
     months = fields.get("review_months", doc.get("review_months"))
     if months and "review_by" not in fields and not doc.get("review_by") and \
             (fields.get("status", doc.get("status")) == "in_effect"):
@@ -1203,6 +1343,11 @@ def change(me: Dict[str, Any], doc_id: Any, body: Dict[str, Any]) -> Dict[str, A
     fields["updated_at"] = _iso(_now())
     _saved(sb_clients.sb_patch_as_service(
         f"/church_documents?id=eq.{_q(doc['id'])}&business_id=eq.{_q(biz_id)}", fields))
+    if undated:
+        # Its words take effect today, the day it went in effect, not the day they were typed.
+        _saved(sb_clients.sb_patch_as_service(
+            f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(doc['id'])}"
+            f"&effective_on=is.null", {"effective_on": start.isoformat()}))
     return detail(me, doc["id"])
 
 
@@ -1212,7 +1357,8 @@ def remove(me: Dict[str, Any], doc_id: Any) -> Dict[str, Any]:
     _manages(me)
     doc = _document(me, doc_id)
     biz_id = str(me["biz"]["id"])
-    if doc.get("status") != "draft" or reads_of(biz_id, [str(doc["id"])]):
+    if doc.get("status") != "draft" or _count(f"/church_document_reads?business_id=eq.{_q(biz_id)}"
+                                              f"&document_id=eq.{_q(doc['id'])}&select=id"):
         raise HTTPException(400, "A document that's been in effect is retired, not deleted, so its record stays.")
     paths = [v.get("file_path") for v in versions_of(biz_id, [str(doc["id"])]) if v.get("file_path")]
     if not sb_clients.sb_delete_as_service(f"/church_documents?id=eq.{_q(doc['id'])}&business_id=eq.{_q(biz_id)}"):
@@ -1227,14 +1373,16 @@ def add_version(me: Dict[str, Any], doc_id: Any, *, file_name: str = "", raw: Op
                 typed: str = "", what_changed: str = "", effective_on: Any = None,
                 source: str = "typed") -> Dict[str, Any]:
     """A new version: a file read for its words, or typed words. The next
-    number after the newest; its day defaults to today."""
+    number after the newest. It is a draft, with no day, until someone puts
+    it in effect (Kevin, K6): change_version with put_in_effect, or the
+    document going in effect. Nobody is asked again until then.
+    `effective_on` is no longer read here; it stays a parameter so an older
+    app's form still adds the version (as a draft)."""
     _manages(me)
     doc = _document(me, doc_id)
     biz_id = str(me["biz"]["id"])
     did = str(doc["id"])
-    d = _day(effective_on) if effective_on not in (None, "") else _today(biz_id)
-    if effective_on not in (None, "") and not d:
-        raise HTTPException(400, "Enter the day it takes effect as a date.")
+    d: Optional[date] = None
     have = versions_of(biz_id, [did])
     n = max([int(v.get("n") or 0) for v in have] or [0]) + 1
     if n > 999:
@@ -1277,17 +1425,23 @@ def change_version(me: Dict[str, Any], doc_id: Any, n: int, body: Dict[str, Any]
     biz_id = str(me["biz"]["id"])
     did = str(doc["id"])
     rows = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(did)}&n=eq.{int(n)}"
-                 "&select=id&limit=1")
+                 "&select=id,effective_on&limit=1")
     if not rows:
         raise HTTPException(404, "That version isn't here.")
     fields: Dict[str, Any] = {}
     if "what_changed" in body:
         fields["what_changed"] = _text(body.get("what_changed"), CHANGED_MAX)
-    if "effective_on" in body:
-        d = _day(body.get("effective_on"))
-        if body.get("effective_on") not in (None, "") and not d:
+    if body.get("put_in_effect") or "effective_on" in body:
+        raw = body.get("effective_on")
+        d = _day(raw) if raw not in (None, "") else None
+        if raw not in (None, "") and not d:
             raise HTTPException(400, "Enter the day it takes effect as a date.")
-        fields["effective_on"] = d.isoformat() if d else None
+        if body.get("put_in_effect"):
+            d = d or _today(biz_id)             # "Put it in effect": today, or the day picked
+        if not d and rows[0].get("effective_on"):
+            raise HTTPException(400, "A version that has its day keeps one: change the day instead.")
+        if d:
+            fields["effective_on"] = d.isoformat()
     if "adopted_decision" in body:
         raw = body.get("adopted_decision")
         if raw in (None, ""):

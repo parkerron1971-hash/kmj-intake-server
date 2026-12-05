@@ -27,7 +27,11 @@ await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
   CREATE TABLE public.church_board_decisions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), business_id uuid);
   CREATE SCHEMA storage;
   CREATE TABLE storage.buckets(id text PRIMARY KEY, name text, public boolean, file_size_limit bigint);
-  INSERT INTO storage.buckets VALUES ('church-documents', 'church-documents', true, null);`);
+  INSERT INTO storage.buckets VALUES ('church-documents', 'church-documents', true, null);
+  CREATE TABLE storage.objects(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text);
+  ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+  GRANT USAGE ON SCHEMA storage TO anon, authenticated;
+  GRANT SELECT, INSERT ON storage.objects TO anon, authenticated;`);
 await db.query('INSERT INTO businesses(id) VALUES ($1), ($2)', [b1, b2]);
 let checks = 0;
 const refuses = async (text, args, message) => {
@@ -40,6 +44,16 @@ await db.exec(await sql('APPLY-2026-12-05-church-documents.sql'));   // idempote
 
 // The bucket is private, even one that was made public by hand before.
 assert.equal((await one(`SELECT public, file_size_limit FROM storage.buckets WHERE id = 'church-documents'`)).public, false); checks++;
+
+// And its boundary holds should a broad storage policy ever be added (the
+// M-17 review's N7): a signed-in browser still reaches none of its files.
+await db.exec(`CREATE POLICY everything_open ON storage.objects FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+  INSERT INTO storage.objects(bucket_id, name) VALUES ('church-documents', 'b1/doc/1-x.pdf'), ('avatars', 'me.png');`);
+await db.exec('SET ROLE authenticated');
+assert.equal(Number((await one(`SELECT count(*) AS n FROM storage.objects WHERE bucket_id = 'church-documents'`)).n), 0);
+assert.equal(Number((await one(`SELECT count(*) AS n FROM storage.objects WHERE bucket_id = 'avatars'`)).n), 1); checks++;
+await refuses(`INSERT INTO storage.objects(bucket_id, name) VALUES ('church-documents', 'b1/doc/2-y.pdf')`, [], /row-level security/);
+await db.exec('RESET ROLE; DROP POLICY everything_open ON storage.objects');
 
 // A document: a draft for the office unless it says otherwise.
 const addDoc = `INSERT INTO church_documents(business_id, kind, title, audience, audience_teams, audience_board, places)
