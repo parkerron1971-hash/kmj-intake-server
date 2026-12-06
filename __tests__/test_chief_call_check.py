@@ -677,6 +677,12 @@ def test_after_a_cut_nothing_that_depended_on_it_is_said():
     ("The stream is ready.", ["That's next Sunday, December 13, not today."], False),
     ("The stream is ready.", ["I set Sunday's plan."], False),
     ("Welcome has 3 open.", ["I put you on Usher for the 20th."], False),
+    ("The stream is ready.", ["I moved it to Dec. 13."], False),
+    ("The stream is ready.", ["I moved it to September 6."], False),
+    # From the PR's review: a word that starts like a month is not a day ("decided 3", "maybe 5", "marked 3").
+    ("The stream is ready.", ["I decided 3 things."], True),
+    ("The stream is ready.", ["I told the team maybe 5 times."], True),
+    ("The stream is ready.", ["I marked 3 of them done."], True),
 ])
 def test_what_stands_alone_after_a_cut(sentence, cut, alone):
     assert cc.stands_alone(sentence, cut) is alone

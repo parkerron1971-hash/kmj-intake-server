@@ -1179,7 +1179,8 @@ _LEANS_BACK = re.compile(
 _DAY_NAMED = re.compile(
     r"\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last|coming)\s+(?:week|weekend|month|sunday|monday|"
     r"tuesday|wednesday|thursday|friday|saturday|service)|(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)"
-    r"(?:day)s?\b|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|"
+    r"(?:day)s?\b|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}\b|"
     r"\d{1,2}(?:st|nd|rd|th)\b|\d{4}-\d{2}-\d{2})", re.I)
 
 

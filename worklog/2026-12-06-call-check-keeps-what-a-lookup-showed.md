@@ -11,6 +11,7 @@ left_undone:
 decisions:
   - "\"I ran\" after a lookup word (the lookup I ran, the check we did, the report I pulled) or before one (I ran a quick check) is reading. \"The report I made\" and \"I ran the payroll\" are still work."
   - "After a cut, a later sentence is said only when it stands alone (stands_alone). It must not lean on the sentence before it (It's, That, They, So, Also...), and nothing cut may have named the day the answer was about (next Sunday, December 13, today, the 20th). Cautious on purpose: a true sentence dropped is a shorter answer; a true sentence kept without its day is a false one."
+  - "After the PR's review: the day pattern takes real month names and abbreviations only (\"decided 3\", \"maybe 5\" and \"marked 3\" no longer read as a day)."
 related: [2026-12-03-chief-call-reads-stand.md]
 ---
 On Kevin's thirteenth test call (Sunday 2026-12-06, 5:17 PM), he asked "Tell me everything that's going on this
@@ -39,7 +40,7 @@ Sunday's empty plan as today's.
     day takes only what leans back on it;
   - `stands_alone` cases.
 
-  10 of them fail on main. 394 pass on this branch, plus 162 in the other test files that use the call check.
+  10 of them fail on main. 399 pass on this branch, plus 162 in the other test files that use the call check.
 
 Chief impact: not needed because no verb or prompt changed; the call check keeps a true sentence and drops what depended on a cut one.
 Guidebook: not needed because no page, verb or how-to changed.
