@@ -2947,8 +2947,16 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         pass
 
     import chief_truth
+    # The church's own clock, by name, so a text's time is said as the church lives it (_format_sms_block).
+    # Kevin's thirteenth test call: texts sent at 12:02 PM in Michigan were listed as 17:02, and Chief said
+    # they went out "around 5 PM". Off the event loop; _business_clock keeps it ten minutes.
+    try:
+        _zone = await asyncio.to_thread(_business_clock, biz_id, biz)
+    except Exception:  # noqa: BLE001 — unread: the times are said as UTC, and labelled so
+        _zone = None
     _ctx = {
         "business": biz,
+        "clock_zone": (getattr(_zone, "key", None) or None) if _zone is not None else None,
         "contacts_total": contact_total,
         "contacts_loaded": len(contacts),
         "contacts_complete": contacts_available and contact_total == len(contacts),
@@ -3876,6 +3884,32 @@ def untrusted_taint() -> int:
     return _UNTRUSTED_TAINT.get()
 
 
+def _text_when(created_at: Any, zone_name: Optional[str]) -> str:
+    """When a text went out or came in, on the church's own clock: "Sun Dec 6, 12:02 PM". Without the
+    church's clock, the stored time labelled UTC, never a bare 17:02 that reads as the church's 5 PM."""
+    raw = str(created_at or "")
+    if not raw:
+        return ""
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return raw[:16]
+    zone = None
+    if zone_name:
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo(str(zone_name))
+        except Exception:  # noqa: BLE001 — an unknown name: said as UTC
+            zone = None
+    if zone is None:
+        return at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") + " UTC"
+    local = at.astimezone(zone)
+    hour = local.hour % 12 or 12
+    return f"{local:%a %b} {local.day}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+
+
 def _format_sms_block(ctx: Dict[str, Any]) -> str:
     """Render the recent SMS thread for the system prompt.
 
@@ -3896,6 +3930,8 @@ def _format_sms_block(ctx: Dict[str, Any]) -> str:
     lines: List[str] = [
         f"TEXT MESSAGES ({len(unread_in)} unread inbound, {len(msgs)} recent):",
         "  Format: arrow + name + body. -> outbound (you), <- inbound (them).",
+        ("  Times are the church's own clock (" + str(ctx.get("clock_zone")) + ")."
+         if ctx.get("clock_zone") else "  Times are UTC: say them in the church's own time."),
         "  When the practitioner asks 'did anyone text me?' / 'what did X say?' /",
         "  'text X back' — pull from this block. Quote text content verbatim;",
         "  drafted replies should be SHORT (under 160 chars), warm, first-name.",
@@ -3917,7 +3953,7 @@ def _format_sms_block(ctx: Dict[str, Any]) -> str:
         body = _neutralize_untrusted(m.get("message") or "").replace("\n", " ").strip()
         if len(body) > 140:
             body = body[:140] + "…"
-        when = (m.get("created_at") or "")[:16]
+        when = _text_when(m.get("created_at"), ctx.get("clock_zone"))
         # The ids a reply needs, on the line itself. Without them "reply
         # to that" became a hunt through three same-named contacts.
         digits = "".join(ch for ch in (m.get("phone_number") or "") if ch.isdigit())

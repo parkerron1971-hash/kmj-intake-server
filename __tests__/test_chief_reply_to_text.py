@@ -103,7 +103,7 @@ def test_texts_block_names_the_contact_id_and_last_four():
         "contacts_lookup": [KEVIN_PHONE],
     }
     block = cos._format_sms_block(ctx)
-    assert '<- Kevin McCloud [UNREAD] (2026-09-03T03:25): "Nice" [contact_id=c-phone …0578]' in block
+    assert '<- Kevin McCloud [UNREAD] (2026-09-03 03:25 UTC): "Nice" [contact_id=c-phone …0578]' in block
     assert "TO REPLY to a text: send_sms with the contact_id" in block
 
 
