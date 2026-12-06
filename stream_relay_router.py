@@ -1012,7 +1012,13 @@ _HLS = ('<script nonce="{n}" src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dis
 _PLAYER_JS = r"""(function () {
   var video = document.getElementById('v');
   var note = document.getElementById('note');
-  function say(text) { note.textContent = text; note.hidden = false; video.hidden = true; }
+  var badge = document.getElementById('live');
+  var sound = document.getElementById('sound');
+  function say(text) {
+    note.textContent = text; note.hidden = false; video.hidden = true;
+    if (badge) badge.hidden = true;
+    if (sound) sound.hidden = true;
+  }
   var src = video.getAttribute('data-src');
   if (video.getAttribute('data-kind') === 'file') {
     // The recording's smaller copy: one MP4 every browser plays itself.
@@ -1020,8 +1026,48 @@ _PLAYER_JS = r"""(function () {
     video.src = src;
     return;
   }
+  // A live service always plays at the live moment (Kevin, 2026-12-06: the
+  // play button "kept staying up but i can see the minutes go up"). The
+  // page used to load the newest part and wait paused; a press minutes
+  // later resumed from that old spot, which had already left the live
+  // window, so nothing played while the clock kept climbing. Now a live
+  // video starts on its own (muted if the browser insists, with a "Tap
+  // for sound" button), and any press of play that would be behind jumps
+  // to the live moment.
+  var live = video.getAttribute('data-live') === '1';
+  var hls = null;
+  function liveEdge() {
+    if (hls && typeof hls.liveSyncPosition === 'number' && isFinite(hls.liveSyncPosition)) return hls.liveSyncPosition;
+    var r = video.seekable;
+    if (r && r.length) return Math.max(r.start(0), r.end(r.length - 1) - 12);
+    return null;
+  }
+  function toLive() {
+    var edge = liveEdge();
+    if (edge !== null && video.currentTime < edge - 10) video.currentTime = edge;
+  }
+  function start() {
+    if (!live) return;
+    toLive();
+    var p = video.play();
+    if (!p || !p.catch) return;
+    p.catch(function () {
+      // Browsers only start a video by themselves without sound.
+      video.muted = true;
+      var q = video.play();
+      if (q && q.then) q.then(function () { if (sound) sound.hidden = false; }).catch(function () {});
+    });
+  }
+  if (live) {
+    if (badge) badge.hidden = false;
+    video.addEventListener('play', toLive);
+    video.addEventListener('volumechange', function () { if (sound && !video.muted) sound.hidden = true; });
+    if (sound) sound.addEventListener('click', function () {
+      video.muted = false; sound.hidden = true; toLive(); video.play();
+    });
+  }
   if (window.Hls && Hls.isSupported()) {
-    var hls = new Hls({ liveSyncDurationCount: 3, maxBufferLength: 30 });
+    hls = new Hls({ liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 10, maxBufferLength: 30 });
     var tries = 0;
     hls.on(Hls.Events.ERROR, function (_e, data) {
       if (!data.fatal) return;
@@ -1033,11 +1079,12 @@ _PLAYER_JS = r"""(function () {
       }
       say("The video stopped. Please refresh to try again.");
     });
-    hls.on(Hls.Events.MANIFEST_PARSED, function () { tries = 0; });
+    hls.on(Hls.Events.MANIFEST_PARSED, function () { tries = 0; start(); });
     hls.loadSource(src);
     hls.attachMedia(video);
   } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = src;   // Safari and iPhones play this natively
+    video.addEventListener('loadedmetadata', start, { once: true });
   } else {
     say("This browser can't play the video. Try another browser.");
   }
@@ -1049,7 +1096,12 @@ def _page(body: str, nonce: str, status: int) -> Response:
            "font:15px/1.4 system-ui,-apple-system,'Segoe UI',sans-serif}"
            "video{display:block;width:100%;height:100%;background:#000}"
            "#note{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center}"
-           "#note[hidden]{display:none}")
+           "#note[hidden]{display:none}"
+           "#live{position:absolute;top:10px;left:10px;padding:3px 8px;border-radius:4px;"
+           "background:#d1242f;color:#fff;font-weight:700;font-size:12px;letter-spacing:.06em}"
+           "#sound{position:absolute;top:10px;right:10px;padding:8px 12px;border:0;border-radius:6px;"
+           "background:rgba(0,0,0,.72);color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}"
+           "#live[hidden],#sound[hidden]{display:none}")
     doc = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
            '<meta name="viewport" content="width=device-width,initial-scale=1">'
            '<meta name="referrer" content="no-referrer"><title>Service video</title>'
@@ -1081,7 +1133,10 @@ def watch_page(session_id: str, t: str = Query(default="", max_length=200)):
                 f'<p id="note" hidden></p><script nonce="{nonce}">{_PLAYER_JS}</script>')
         return _page(body, nonce, 200)
     src = f"/stream-relay/media/{sid}/index.m3u8" + (f"?t={quote(t, safe='.')}" if t else "")
-    body = (f'<video id="v" controls playsinline preload="metadata" data-src="{_html.escape(src)}"></video>'
+    # Live: the player starts at the live moment and stays there (_PLAYER_JS).
+    live = ' data-live="1"' if s.get("status") == "live" else ""
+    body = (f'<video id="v" controls playsinline preload="metadata"{live} data-src="{_html.escape(src)}"></video>'
+            '<span id="live" hidden>LIVE</span><button id="sound" type="button" hidden>Tap for sound</button>'
             f'<p id="note" hidden></p>{_HLS.format(n=nonce)}<script nonce="{nonce}">{_PLAYER_JS}</script>')
     return _page(body, nonce, 200)
 
