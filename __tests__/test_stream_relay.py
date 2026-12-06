@@ -1351,6 +1351,34 @@ def test_live_plays_for_anyone_and_the_playlist_is_signed(db, ready, bucket):
     assert bucket and "X-Amz-Signature=" in bucket[0]          # the playlist itself was read signed too
 
 
+def test_a_live_service_plays_at_the_live_moment(db, ready, bucket):
+    """Kevin, 2026-12-06: the play button 'kept staying up but i can see the
+    minutes go up'. The page loaded the newest part, waited paused, and a
+    press minutes later resumed from a spot that had left the live window.
+    A live page now starts by itself and any late press jumps to live."""
+    c = _app()
+    full = _key(c)
+    sid = _start(c, full).json()["session_id"]
+    page = c.get(f"/stream-relay/watch/{sid}").text
+    assert 'data-live="1"' in page and '<span id="live" hidden>LIVE</span>' in page
+    assert '<button id="sound" type="button" hidden>Tap for sound</button>' in page
+    js = sr._PLAYER_JS
+    assert "video.addEventListener('play', toLive)" in js           # every press of play catches up
+    assert "hls.liveSyncPosition" in js and "liveMaxLatencyDurationCount" in js
+    assert "MANIFEST_PARSED, function () { tries = 0; start(); }" in js
+    assert "video.muted = true" in js                                # muted only when the browser insists
+    assert "loadedmetadata', start" in js                            # iPhones start at live too
+
+
+def test_a_recording_never_jumps_to_the_end(db, ready, bucket):
+    c = _app()
+    sid = _ended_draft(c, db)
+    link = c.get(f"/stream-relay?business_id={BIZ}").json()["recent"][0]["watch_url"]
+    path = urllib.parse.urlparse(link)
+    page = c.get(f"{path.path}?{path.query}").text
+    assert "data-src=" in page and 'data-live="1"' not in page       # plays from the start, no autoplay
+
+
 def test_an_unpublished_recording_plays_only_with_a_managers_link(db, ready, bucket):
     """Codex B1/R7: after the service, a member who kept the link gets nothing."""
     c = _app()

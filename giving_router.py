@@ -1007,8 +1007,19 @@ def _ways_blocks(business: Dict[str, Any]) -> tuple:
         return "", "", ""
     cfg = giving_settings(business.get("settings"))
     pay = PAY_WITH_BLOCK if giving_ways.bank_ready(business, cfg) else ""
-    ways = giving_ways.ways_html(giving_ways.stored_ways(cfg))
+    ways = giving_ways.ways_html(giving_ways.stored_ways(cfg), text_number=_text_to_give_number(business))
     return pay, ways, giving_ways.WAYS_CSS
+
+
+def _text_to_give_number(business: Dict[str, Any]) -> str:
+    """The church's own active texting number, where a GIVE text is answered
+    with this page (sms_routing.give_link), or "" when it has none or the
+    read fails: the page then shows no "Text to give" row, never a wrong one."""
+    try:
+        import new_here
+        return new_here.own_number(str(business.get("id") or ""))
+    except Exception:
+        return ""
 
 
 def _give_body(preset_btns: str, fund_block: str, pay_note: str, name: str = "", email: str = "",

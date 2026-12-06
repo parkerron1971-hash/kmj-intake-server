@@ -234,8 +234,9 @@ def giving(routed, monkeypatch):
     state = {"link": {"name": "Love City Church", "url": "https://lovecityc.com/give"},
              "own_name": None, "asked": []}
 
-    def give_link(business_id, phone):
+    def give_link(business_id, phone, word="", amount=None):
         state["asked"].append((business_id, phone))
+        state["words"] = state.get("words", []) + [(word, amount)]
         return state["link"]
 
     async def own_registration(client, business_id):
@@ -303,6 +304,38 @@ def _church(**over):
          "settings": {"giving": {"enabled": True}}}
     b.update(over)
     return b
+
+
+@pytest.mark.parametrize("text,word,amount", [
+    ("GIVE 50", "GIVE", "50"), ("give $25.50", "GIVE", "25.50"), ("Tithe 1,000", "TITHE", "1000"),
+    ("OFFERING 20!", "OFFERING", "20"), ("GIVE", "GIVE", None), ("give 10%", "GIVE", None),
+    ("give 50 60", "GIVE", None), ("give 0", "GIVE", None), ("give 30000", "GIVE", None)])
+def test_an_amount_in_the_give_text_rides_to_the_give_page(routed, giving, text, word, amount):
+    res = _run(sms_routing.route_inbound(from_number=CUSTOMER, text=text, to_number=OWN_A))
+    assert res["action"] == "give_link"
+    assert giving["words"] == [(word, amount)]
+
+
+def test_give_amount_reads_dollars_the_way_the_page_takes_them():
+    assert sms_routing.give_amount("GIVE 50") == "50"
+    assert sms_routing.give_amount("give $50.00") == "50"
+    assert sms_routing.give_amount("give 25.5") == "25.50"
+    assert sms_routing.give_amount("GIVE 25,000") == "25000"
+    for none in ("GIVE", "give 0.50", "give 25001", "give 10%", "give 5 and 6", ""):
+        assert sms_routing.give_amount(none) is None
+
+
+def test_the_give_link_carries_the_amount_and_the_fund_the_word_names(monkeypatch):
+    funds = _church(settings={"giving": {"enabled": True, "funds": ["Tithes", "Outreach", "Youth Department", "Offering"]}})
+    _link_db(monkeypatch, biz=funds)
+    base = "https://lovecityc.com/give"
+    assert sms_routing.give_link(BIZ_A, CUSTOMER, "GIVE", "50")["url"] == base + "?amount=50"
+    assert sms_routing.give_link(BIZ_A, CUSTOMER, "TITHE", "100")["url"] == base + "?amount=100&fund=Tithes"
+    assert sms_routing.give_link(BIZ_A, CUSTOMER, "OFFERING", None)["url"] == base + "?fund=Offering"
+    assert sms_routing.give_link(BIZ_A, CUSTOMER, "DONATE", None)["url"] == base
+    # A church without a fund by that name: the amount still rides, no fund.
+    _link_db(monkeypatch, biz=_church(settings={"giving": {"enabled": True, "funds": ["General", "Missions"]}}))
+    assert sms_routing.give_link(BIZ_A, CUSTOMER, "TITHE", "100")["url"] == base + "?amount=100"
 
 
 def test_give_link_needs_giving_on_and_no_opt_out(monkeypatch):
