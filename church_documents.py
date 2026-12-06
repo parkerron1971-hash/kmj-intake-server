@@ -1850,12 +1850,14 @@ async def documents_send_to_renter(doc_id: str, body: Dict[str, Any], user: Auth
 
 
 @router.get("/{doc_id}/signed-copy")
-async def documents_signed_copy(doc_id: str, business_id: str, person: str, user: AuthedUser = Depends(require_user)):
-    """The office opens one person's signed copy: {url}, good for minutes."""
-    import asyncio
+def documents_signed_copy(doc_id: str, business_id: str, person: str, user: AuthedUser = Depends(require_user)):
+    """The office opens one person's signed copy: {url}, good for minutes. A plain def, so FastAPI runs it off the
+    event loop and the access check stays a direct call (the ownership sweep follows calls, not to_thread's
+    arguments); the copy itself may be fetched from DocuSeal, which is async."""
+    import anyio.from_thread
     import church_documents_sign as cds
-    me = await asyncio.to_thread(_access, business_id, user)
-    return await cds.signed_copy(me, doc_id, person)
+    me = _access(business_id, user)
+    return anyio.from_thread.run(cds.signed_copy, me, doc_id, person)
 
 
 @router.post("")

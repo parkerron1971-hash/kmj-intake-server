@@ -219,7 +219,7 @@ def test_a_signed_copy_that_wasnt_kept_is_fetched_from_docuseal_and_kept(sign, m
     assert cds.on_signed(ana, {"id": BIZ}, None) is True            # the PDF didn't come in time: nothing kept
     path = cds.signed_path(BIZ, doc, 1, ANA)
     assert path not in sign.files
-    got = _run(cds.signed_copy(_me("office"), doc, ANA))
+    got = ok(client("office").get(f"/church/documents/{doc}/signed-copy", params={"business_id": BIZ, "person": ANA}))
     assert asked == [ana["document_id"]] and got["url"] == f"https://signed/{path}"
     assert sign.files[path] == (b"%PDF-from-docuseal", "application/pdf")          # kept now (the review's N6)
     _run(cds.signed_copy(_me("office"), doc, ANA))
