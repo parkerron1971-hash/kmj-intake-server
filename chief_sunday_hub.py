@@ -294,16 +294,6 @@ def _service(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[
 
 # ─── The reads ───────────────────────────────────────────────────────
 
-def _yours(church: Dict[str, Any], user: Any, svc: Dict[str, Any]) -> str:
-    """The asker's own serving spots at this service, as one line ('' when none or unread)."""
-    try:
-        day = datetime.fromisoformat(str(svc.get("starts_at")).replace("Z", "+00:00")).astimezone(_zone(church))
-    except (TypeError, ValueError):
-        return ""
-    import chief_serving_spots
-    return chief_serving_spots.yours_at(str(church["id"]), user, svc.get("id"), day.date().isoformat())
-
-
 def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     import sunday_summary
     svc = _service(church, user, action)
@@ -364,6 +354,16 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
         lines.append("Didn't load just now: " + _join(s["unavailable"]) + ".")
     return {"result": "\n".join(lines), "label": f"{title}, {svc['_when']}"[:80], "service_id": str(svc["id"]),
             "nav": NAV_SUNDAY}
+
+
+def _yours(church: Dict[str, Any], user: Any, svc: Dict[str, Any]) -> str:
+    """The asker's own serving spots at this service, as one line ('' when none or unread)."""
+    try:
+        day = datetime.fromisoformat(str(svc.get("starts_at")).replace("Z", "+00:00")).astimezone(_zone(church))
+    except (TypeError, ValueError):
+        return ""
+    import chief_serving_spots
+    return chief_serving_spots.yours_at(str(church["id"]), user, svc.get("id"), day.date().isoformat())
 
 
 def _roles_of_parts(parts: set, worship_team_name: Optional[str]) -> List[Tuple[str, str]]:
