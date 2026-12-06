@@ -1,6 +1,6 @@
 """Media's job gates and ChurchSavvy's parts read church duties
 (docs/CHURCH_DUTIES.md step 2b). Kevin, 2026-11-01: "church savvy should be
-connected with shapretta mcclain right from the list since she over media".
+connected with shoshanna mcclary right from the list since she over media".
 
 Pins, for a church (the owner, an Admin, or a login that holds the duty):
   * posts: the marketing desk's writes (business_marketing), Chief's desk
@@ -16,7 +16,7 @@ Pins, for a church (the owner, an Admin, or a login that holds the duty):
   * ChurchSavvy parts by duty: churchsavvy_team admin; sunday_plan and
     production_schedule planner; serve_schedule scheduler (who serves when,
     never the plan); stream media and booth. A Manager with none reads only
-    (Tiara, Naiya); volunteers are unchanged
+    (Tilda, Nayla); volunteers are unchanged
   * the team list names each office login, with its lane and its parts
   * "clips are ready" reaches everyone who does the clips duty, once each
 
@@ -53,7 +53,7 @@ import image_studio as images  # noqa: E402
 import public_site as ps  # noqa: E402
 import sb_clients  # noqa: E402
 import worship_team as wt  # noqa: E402
-from test_church_duties import (ADMIN, C_JESS, C_NAIYA, JESS, LAQ, MEM, NAIYA, SHAP, STRANGER, TIARA,  # noqa: E402
+from test_church_duties import (ADMIN, C_JENA, C_NAYLA, JENA, LAQ, MEM, NAYLA, SHAP, STRANGER, TILDA,  # noqa: E402
                                 DutyDB, _seat)
 from test_church_follow_up import BIZ, OTHER_BIZ, OWNER  # noqa: E402
 
@@ -67,13 +67,13 @@ CLIP = "22222222-2222-4222-8222-222222222222"
 @pytest.fixture
 def db(monkeypatch):
     seats = [
-        _seat(ADMIN, "admin", "minnie@lovecity.org", lane="treasurer", name="Minnie Tatum"),
-        _seat(NAIYA, "manager", "naiya@lovecity.org", lane="office_leadership", contact_id=C_NAIYA),
-        _seat(TIARA, "manager", "tiara@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
-              name="Tiara Adams"),
-        _seat(LAQ, "manager", "laquesha@lovecity.org", lane="sunday_serving", name="Laquesha Bailey-Smith"),
-        _seat(JESS, "manager", "jessica@lovecity.org"),
-        _seat(SHAP, "manager", "shapretta@lovecity.org", lane="media_comms", name="Shapretta McClain"),
+        _seat(ADMIN, "admin", "mirela@lovecity.org", lane="treasurer", name="Mirela Tabor"),
+        _seat(NAYLA, "manager", "nayla@lovecity.org", lane="office_leadership", contact_id=C_NAYLA),
+        _seat(TILDA, "manager", "tilda@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
+              name="Tilda Adams"),
+        _seat(LAQ, "manager", "laurette@lovecity.org", lane="sunday_serving", name="Laurette Baird-Weston"),
+        _seat(JENA, "manager", "jenessa@lovecity.org"),
+        _seat(SHAP, "manager", "shoshanna@lovecity.org", lane="media_comms", name="Shoshanna McClary"),
         _seat(MEM, "member", "web@lovecity.org"),
     ]
     other = [{**_seat(OTHER_MGR, "manager", "pat@fade.example"), "business_id": OTHER_BIZ},
@@ -84,11 +84,11 @@ def db(monkeypatch):
                     {"id": OTHER_BIZ, "name": "Fade Street", "type": "barber", "owner_id": OTHER_OWNER,
                      "settings": {}}],
         business_users=seats + other,
-        contacts=[{"id": C_NAIYA, "business_id": BIZ, "name": "Naiya  Clark", "email": "naiya@lovecity.org"},
-                  {"id": C_JESS, "business_id": BIZ, "name": "Jessica McCloud", "email": "Jessica@LoveCity.org"}],
+        contacts=[{"id": C_NAYLA, "business_id": BIZ, "name": "Nayla  Clark", "email": "nayla@lovecity.org"},
+                  {"id": C_JENA, "business_id": BIZ, "name": "Jenessa McCloud", "email": "Jenessa@LoveCity.org"}],
         church_role_defs=[{"business_id": BIZ, "key": "executive_pastor", "catalog_key": "executive_pastor",
                            "title": "Executive Pastor", "job": "pastoral", "status": "active"}],
-        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JESS, "role": "executive_pastor",
+        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JENA, "role": "executive_pastor",
                               "status": "active"}],
         church_duty_holders=[], church_duty_changes=[],
         worship_team=[{"business_id": BIZ, "user_id": VOL, "name": "Vic", "roles": ["booth"], "status": "active"}],
@@ -137,10 +137,10 @@ LANE_TEXT = " is the Media & Communications lane's job here. The owner or an adm
 # ─── posts ────────────────────────────────────────────────────────────
 
 def test_the_desk_opens_to_the_owner_an_admin_and_the_logins_that_do_posts(db):
-    for uid in (OWNER, ADMIN, SHAP, JESS):
+    for uid in (OWNER, ADMIN, SHAP, JENA):
         assert bm._poster_row(BIZ, uid)["id"] == BIZ, uid
-    assert _status(bm._poster_row, BIZ, NAIYA) == (403, "“Posts”" + LANE_TEXT)
-    assert _status(bm._poster_row, BIZ, TIARA) == (403, "“Posts”" + LANE_TEXT)
+    assert _status(bm._poster_row, BIZ, NAYLA) == (403, "“Posts”" + LANE_TEXT)
+    assert _status(bm._poster_row, BIZ, TILDA) == (403, "“Posts”" + LANE_TEXT)
     # A Member and a stranger: the desk's own words, never whose job it is.
     for uid in (MEM, STRANGER):
         assert _status(bm._poster_row, BIZ, uid) == (403, bm.OWNER_ONLY), uid
@@ -151,7 +151,7 @@ def test_the_desk_opens_to_the_owner_an_admin_and_the_logins_that_do_posts(db):
 def test_a_manager_whose_posts_moved_away_hears_whose_job_it_is(db):
     _move(db, "posts", LAQ)
     assert _status(bm._poster_row, BIZ, SHAP) == (
-        403, "“Posts” is Laquesha's job here. The owner or an admin can give it to you in Logins & areas.")
+        403, "“Posts” is Laurette's job here. The owner or an admin can give it to you in Logins & areas.")
     assert bm._poster_row(BIZ, LAQ)["id"] == BIZ
     assert bm._poster_row(BIZ, ADMIN)["id"] == BIZ, "nothing takes a duty from an admin"
 
@@ -159,21 +159,21 @@ def test_a_manager_whose_posts_moved_away_hears_whose_job_it_is(db):
 def test_the_desk_says_who_can_change_it(db):
     church = db.get(f"/businesses?id=eq.{BIZ}")[0]
     assert bm._may_post(BIZ, SHAP, church) and bm._may_post(BIZ, OWNER, church)
-    assert not bm._may_post(BIZ, NAIYA, church) and not bm._may_post(BIZ, MEM, church)
+    assert not bm._may_post(BIZ, NAYLA, church) and not bm._may_post(BIZ, MEM, church)
     assert not bm._may_post(BIZ, None, church)
 
 
 def test_chief_works_the_desk_and_posts_pictures_for_the_logins_that_do_posts(db):
     assert asyncio.run(cma._owner(BIZ, SHAP, "nothing was changed"))["id"] == BIZ
     with pytest.raises(cca.Refusal) as no:
-        asyncio.run(cma._owner(BIZ, NAIYA, "nothing was changed"))
+        asyncio.run(cma._owner(BIZ, NAYLA, "nothing was changed"))
     assert no.value.result.startswith("“Posts”" + LANE_TEXT) and no.value.result.endswith("Nothing was changed.")
     with pytest.raises(cca.Refusal) as member:
         asyncio.run(cma._owner(BIZ, MEM, "nothing was changed"))
     assert member.value.label == "Only the owner can change the desk"
     assert image_posting._require_owner(BIZ, SHAP) is None
     with pytest.raises(cca.Refusal) as pic:
-        asyncio.run(csa._require_owner(BIZ, NAIYA))
+        asyncio.run(csa._require_owner(BIZ, NAYLA))
     assert pic.value.result == "“Posts”" + LANE_TEXT + " So nothing was posted."
     assert _status(image_posting._require_owner, BIZ, MEM) == (403, image_posting.OWNER_ONLY)
 
@@ -181,16 +181,16 @@ def test_chief_works_the_desk_and_posts_pictures_for_the_logins_that_do_posts(db
 # ─── clips ────────────────────────────────────────────────────────────
 
 def test_clips_post_for_the_owner_an_admin_and_the_logins_that_do_clips(db):
-    for uid in (OWNER, ADMIN, SHAP, JESS):
+    for uid in (OWNER, ADMIN, SHAP, JENA):
         assert clip_posting._require_owner(BIZ, _u(uid)) is None, uid
-    assert _status(clip_posting._require_owner, BIZ, _u(NAIYA)) == (403, "“Clips and covers”" + LANE_TEXT)
+    assert _status(clip_posting._require_owner, BIZ, _u(NAYLA)) == (403, "“Clips and covers”" + LANE_TEXT)
     assert _status(clip_posting._require_owner, BIZ, _u(MEM)) == (403, clip_posting.OWNER_ONLY)
     with pytest.raises(cca.Refusal) as chief:
         asyncio.run(cca._require_owner(BIZ, LAQ))
     assert chief.value.result == "“Clips and covers”" + LANE_TEXT + " So nothing was posted."
-    _move(db, "clips", JESS)
+    _move(db, "clips", JENA)
     assert _status(clip_posting._require_owner, BIZ, _u(SHAP))[0] == 403
-    assert clip_posting._require_owner(BIZ, _u(JESS)) is None
+    assert clip_posting._require_owner(BIZ, _u(JENA)) is None
 
 
 def test_covers_are_made_as_the_owners_for_a_login_that_does_clips(db):
@@ -199,7 +199,7 @@ def test_covers_are_made_as_the_owners_for_a_login_that_does_clips(db):
     assert clip_finder.church_cover_owner(BIZ, OWNER) is None, "the owner goes the way they always did"
     assert clip_finder.church_cover_owner(BIZ, MEM) is None
     assert clip_finder.church_cover_owner(BIZ, STRANGER) is None
-    assert _status(clip_finder.church_cover_owner, BIZ, NAIYA) == (403, "“Clips and covers”" + LANE_TEXT)
+    assert _status(clip_finder.church_cover_owner, BIZ, NAYLA) == (403, "“Clips and covers”" + LANE_TEXT)
 
 
 def test_make_cover_binds_the_build_actor_to_the_owner_for_a_clips_login(db, monkeypatch):
@@ -215,7 +215,7 @@ def test_make_cover_binds_the_build_actor_to_the_owner_for_a_clips_login(db, mon
     assert seen == [({"business_id": BIZ, "user_id": OWNER}, OWNER), (None, OWNER)]
     assert images.build_actor.get() is None, "the actor never outlives the request"
     with pytest.raises(HTTPException) as no:
-        asyncio.run(cc.make_cover(UUID(BIZ), UUID(CLIP), body, SimpleNamespace(user=_u(NAIYA))))
+        asyncio.run(cc.make_cover(UUID(BIZ), UUID(CLIP), body, SimpleNamespace(user=_u(NAYLA))))
     assert no.value.status_code == 403 and len(seen) == 2
 
 
@@ -242,7 +242,7 @@ def test_the_cover_worker_makes_a_clips_logins_covers_as_the_owners(db, monkeypa
     assert asyncio.run(cc.cover_run(None, run)) == (1, None)
     assert seen == {"actor": {"business_id": BIZ, "user_id": OWNER}, "refs_for": OWNER}
     # Someone whose job clips no longer are: paused, nothing designed.
-    _move(db, "clips", JESS)
+    _move(db, "clips", JENA)
     with pytest.raises(HTTPException) as no:
         asyncio.run(cc.cover_run(None, {**run, "id": str(uuid4())}))
     assert no.value.status_code == 403
@@ -254,9 +254,9 @@ def test_the_site_builder_and_events_page_open_to_the_logins_that_do_the_website
     assert ps._require_business_owner(BIZ, _u(OWNER)) == "owner"
     assert ps._require_business_owner(BIZ, _u(ADMIN)) == "admin"
     assert ps._require_business_owner(BIZ, _u(SHAP)) == "manager"
-    assert _status(ps._require_business_owner, BIZ, _u(NAIYA)) == (403, "“The website”" + LANE_TEXT)
+    assert _status(ps._require_business_owner, BIZ, _u(NAYLA)) == (403, "“The website”" + LANE_TEXT)
     assert _status(ps._require_business_owner, BIZ, _u(MEM)) == (403, "not authorized for this business")
-    for uid in (OWNER, ADMIN, SHAP, JESS):
+    for uid in (OWNER, ADMIN, SHAP, JENA):
         assert ev._require_owner(BIZ, _u(uid))["id"] == BIZ, uid
     assert _status(ev._require_owner, BIZ, _u(LAQ)) == (403, "“The website”" + LANE_TEXT)
     assert _status(ev._require_owner, BIZ, _u(STRANGER)) == (403, "not authorized")
@@ -266,7 +266,7 @@ def test_the_admin_site_routes_open_to_a_website_manager_in_a_church(db):
     church = {**db.get(f"/businesses?id=eq.{BIZ}")[0]}
     assert ps._site_admin(BIZ, {**church, "_caller_role": "admin"}, ADMIN) is None
     assert ps._site_admin(BIZ, {**church, "_caller_role": "manager"}, SHAP) is None
-    assert _status(ps._site_admin, BIZ, {**church, "_caller_role": "manager"}, TIARA)[0] == 403
+    assert _status(ps._site_admin, BIZ, {**church, "_caller_role": "manager"}, TILDA)[0] == 403
     assert _status(ps._site_admin, BIZ, {**church, "_caller_role": "member"}, MEM) == (404, "business not found")
 
 
@@ -335,16 +335,16 @@ def test_each_churchsavvy_duty_gives_its_parts():
 def test_each_office_login_gets_its_churchsavvy_parts_from_its_duties(db):
     parts = lambda uid: wt.roles_of(BIZ, _u(uid), part=None)  # noqa: E731
     assert parts(OWNER) == set(wt.ROLES) and parts(ADMIN) == set(wt.ROLES)
-    # Shapretta (Media & Communications) is ChurchSavvy's admin (Kevin, 2026-11-02: "churchsavvy is
-    # shapretta"). Laquesha (Sunday & Serving, the volunteers) schedules who serves when by
+    # Shoshanna (Media & Communications) is ChurchSavvy's admin (Kevin, 2026-11-02: "churchsavvy is
+    # shoshanna"). Laurette (Sunday & Serving, the volunteers) schedules who serves when by
     # serve_schedule, and nothing else of ChurchSavvy's: never the order of service.
     assert parts(SHAP) == {"admin", "planner", "media", "booth"}
     assert parts(LAQ) == {"scheduler"}
-    assert parts(JESS) == {"admin", "planner", "scheduler", "media", "booth"}, "the Executive Pastor covers every lane"
+    assert parts(JENA) == {"admin", "planner", "scheduler", "media", "booth"}, "the Executive Pastor covers every lane"
     assert all(wt.can(parts(SHAP), k) for k in wt.CAN)
     assert wt.can(parts(LAQ), "serve") and not wt.can(parts(LAQ), "setup") and not wt.can(parts(LAQ), "plan")
-    # Tiara and Naiya read ChurchSavvy only: no plan, no schedule, no setup.
-    for uid in (TIARA, NAIYA):
+    # Tilda and Nayla read ChurchSavvy only: no plan, no schedule, no setup.
+    for uid in (TILDA, NAYLA):
         assert parts(uid) == set(), uid
         assert not any(wt.can(parts(uid), k) for k in wt.CAN), uid
         assert _status(wt.require, BIZ, _u(uid), "plan") == (403, wt.REFUSED["plan"])
@@ -359,15 +359,15 @@ def test_a_moved_duty_moves_the_part(db):
     assert wt.roles_of(BIZ, _u(SHAP), part=None) == {"planner", "media", "booth"}
     assert wt.roles_of(BIZ, _u(LAQ), part=None) == {"admin", "scheduler"}
     assert _status(wt.require, BIZ, _u(SHAP), "setup") == (403, wt.REFUSED["setup"])
-    _move(db, "stream", NAIYA)
-    assert wt.roles_of(BIZ, _u(NAIYA), part=None) == {"media", "booth"}
+    _move(db, "stream", NAYLA)
+    assert wt.roles_of(BIZ, _u(NAYLA), part=None) == {"media", "booth"}
     assert wt.roles_of(BIZ, _u(SHAP), part=None) == {"planner"}
 
 
 def test_a_manager_keeps_the_parts_the_team_gave_it(db):
-    db.t["worship_team"].append({"business_id": BIZ, "user_id": NAIYA, "name": "Naiya", "roles": ["worship"],
+    db.t["worship_team"].append({"business_id": BIZ, "user_id": NAYLA, "name": "Nayla", "roles": ["worship"],
                                  "status": "active"})
-    assert wt.roles_of(BIZ, _u(NAIYA), part=None) == {"worship"}
+    assert wt.roles_of(BIZ, _u(NAYLA), part=None) == {"worship"}
 
 
 # ─── the team list ────────────────────────────────────────────────────
@@ -377,17 +377,17 @@ def test_the_team_list_names_each_office_login_with_its_lane_and_parts(db):
     got = [(s["name"], s["role"], s["lane"], s["parts"]) for s in staff]
     assert got == [
         ("Pastor Kevin", "owner", None, list(wt.ROLES)),
-        ("Minnie Tatum", "admin", "Treasurer", list(wt.ROLES)),
-        ("Naiya Clark", "manager", "Office & Leadership", []),
-        ("Tiara Adams", "manager", "People & Care", []),
-        ("Laquesha Bailey-Smith", "manager", "Sunday & Serving", ["scheduler"]),
-        ("Jessica McCloud", "manager", "Over the office", ["planner", "booth", "media", "admin", "scheduler"]),
-        ("Shapretta McClain", "manager", "Media & Communications", ["planner", "booth", "media", "admin"]),
+        ("Mirela Tabor", "admin", "Treasurer", list(wt.ROLES)),
+        ("Nayla Clark", "manager", "Office & Leadership", []),
+        ("Tilda Adams", "manager", "People & Care", []),
+        ("Laurette Baird-Weston", "manager", "Sunday & Serving", ["scheduler"]),
+        ("Jenessa McCloud", "manager", "Over the office", ["planner", "booth", "media", "admin", "scheduler"]),
+        ("Shoshanna McClary", "manager", "Media & Communications", ["planner", "booth", "media", "admin"]),
     ]
-    assert "scheduler" in got[4][3], "Laquesha's list says she schedules"
+    assert "scheduler" in got[4][3], "Laurette's list says she schedules"
     assert not any("@" in s["name"] for s in staff), "never a bare email"
-    shap = next(s for s in staff if s["name"] == "Shapretta McClain")
-    assert shap["kind"] == "seat" and shap["email"] == "shapretta@lovecity.org" and shap["lanes"] == ["media_comms"]
+    shap = next(s for s in staff if s["name"] == "Shoshanna McClary")
+    assert shap["kind"] == "seat" and shap["email"] == "shoshanna@lovecity.org" and shap["lanes"] == ["media_comms"]
     assert staff[0]["you"] and not any(s["you"] for s in staff[1:])
     # The keys the app already reads are all still there.
     assert all({"name", "kind", "you"} <= set(s) for s in staff)
@@ -417,14 +417,14 @@ def _ready(biz, who):
 
 def test_clips_ready_reaches_the_media_team_once_each_never_the_owner_or_admins(db, pushed):
     _ready(BIZ, SHAP)
-    assert pushed == [SHAP, JESS], "the starter first, then the other Managers who do clips; not the owner or the treasurer"
+    assert pushed == [SHAP, JENA], "the starter first, then the other Managers who do clips; not the owner or the treasurer"
     pushed.clear()
     _ready(BIZ, OWNER)
-    assert pushed == [OWNER, JESS, SHAP], "the owner's own run tells the owner, then the media team"
+    assert pushed == [OWNER, JENA, SHAP], "the owner's own run tells the owner, then the media team"
     pushed.clear()
     _move(db, "clips", SHAP)
     _ready(BIZ, SHAP)
-    assert pushed == [SHAP], "moved to Shapretta alone: Jessica no longer hears"
+    assert pushed == [SHAP], "moved to Shoshanna alone: Jenessa no longer hears"
 
 
 def test_clips_ready_outside_a_church_reaches_only_the_starter(db, pushed):

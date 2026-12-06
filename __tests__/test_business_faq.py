@@ -291,11 +291,11 @@ def _ctx(settings, **site):
 
 def test_the_answer_check_reads_the_faq_chief_reads():
     """The withheld reply: `claim number has no evidence :: Where the church
-    meets: 1084 Allen Avenue, Muskegon.`"""
-    where = {"q": "Where does Love City Church meet?", "a": "1084 Allen Avenue, Muskegon, Michigan."}
+    meets: 2210 Cedar Avenue, Muskegon.`"""
+    where = {"q": "Where does Love City Church meet?", "a": "2210 Cedar Avenue, Muskegon, Michigan."}
     sources = truth.evidence_for_review(_ctx(_settings(where, KIDS)), None, [])
     source = sources["context:business_picture"]
-    assert "1084 Allen Avenue" in source["text"]
+    assert "2210 Cedar Avenue" in source["text"]
     assert "teen Bible study" in source["text"]
     assert source["kind"] == "context" and source["complete"] is True
 

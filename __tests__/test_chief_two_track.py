@@ -794,7 +794,7 @@ def test_flow_a_cut_line_gets_the_turned_over_lead_at_once(monkeypatch, restore_
     fake, _ = _fake_stream(lambda ep: [(0.05, "Let me check who leads, and I'll see who's free.")])
     monkeypatch.setattr(cft, "stream_text", fake)
     events, _ = asyncio.run(_run(_req("Who leads the prayer team?", client_surface="voice"),
-                                 turn_reply="Minnie leads it.", turn_delay=1.0))
+                                 turn_reply="Mirela leads it.", turn_delay=1.0))
     ds = _deltas(events)
     t_first = next(t for t, e in events if e["type"] == "delta")
     assert ds[0]["lead"] == "local" and ds[0]["text"] == "Let me take a look."
@@ -807,7 +807,7 @@ def test_flow_the_lead_turns_over_from_the_last_replies(monkeypatch, restore_cha
     monkeypatch.setattr(cft, "stream_text", fake)
     monkeypatch.setattr(cft, "VOICE_OPENER_HARD_CAP_S", 1.2)
     history = [chief.ChatMessage(role="user", content="How does the office work?"),
-               chief.ChatMessage(role="assistant", content="Let me take a look. Naiya is the hub."),
+               chief.ChatMessage(role="assistant", content="Let me take a look. Nayla is the hub."),
                chief.ChatMessage(role="user", content="Can you put someone in a role?"),
                chief.ChatMessage(role="assistant", content="One second. Yes, I can ask them.")]
     events, _ = asyncio.run(_run(_req(LIMITS, client_surface="voice", conversation_history=history),

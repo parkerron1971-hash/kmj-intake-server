@@ -1,5 +1,5 @@
 """The Executive Pastor's view of her team (church_team_week.py, church_my_week
-See as; Kevin, 2026-11-01: "Jessica will be over the admin team").
+See as; Kevin, 2026-11-01: "Jenessa will be over the admin team").
 
 Pins:
   * See as: whoever is over the lanes (oversee_lanes: the Executive Pastor by
@@ -43,12 +43,12 @@ from test_church_areas import db  # noqa: E402,F401
 from test_church_follow_up import BIZ, MARCUS, OWNER, ROBERT, TASHA  # noqa: E402
 from test_church_my_week import MARCUS_SEAT, week  # noqa: E402,F401
 
-JESS = "a5000000-0000-4000-8000-000000000005"       # the Executive Pastor (a Manager, by her record)
-NAIYA = "a2000000-0000-4000-8000-000000000002"      # Office & Leadership (a Manager, stored lane)
+JENA = "a5000000-0000-4000-8000-000000000005"       # the Executive Pastor (a Manager, by her record)
+NAYLA = "a2000000-0000-4000-8000-000000000002"      # Office & Leadership (a Manager, stored lane)
 ADMIN = "a1000000-0000-4000-8000-000000000001"      # the treasurer (an Admin login)
 MEMBER = "a7000000-0000-4000-8000-000000000007"     # a Member login
-C_JESS = "c5000000-0000-4000-8000-000000000005"
-C_NAIYA = "c2000000-0000-4000-8000-000000000002"
+C_JENA = "c5000000-0000-4000-8000-000000000005"
+C_NAYLA = "c2000000-0000-4000-8000-000000000002"
 MONDAY = datetime(2026, 11, 2, 14, 0, tzinfo=timezone.utc)     # Monday, 8:00 AM in Chicago
 EVERY_AREA = [a for a in ("worship_media", "people_care", "kids_youth", "groups_classes", "messages_safety",
                           "website_outreach", "office")]
@@ -83,38 +83,38 @@ def team(week, monkeypatch):
                                       "availability": {"timezone": "America/Chicago"}}
     t["business_users"] += [
         # The leadership plan: "Manager login with every area picked".
-        {"business_id": BIZ, "user_id": JESS, "invited_email": "jessica@lovecity.org", "role": "manager",
+        {"business_id": BIZ, "user_id": JENA, "invited_email": "jenessa@lovecity.org", "role": "manager",
          "status": "active", "areas": EVERY_AREA, "lane": None, "contact_id": None, "name": None},
-        {"business_id": BIZ, "user_id": NAIYA, "invited_email": "naiya@lovecity.org", "role": "manager",
-         "status": "active", "areas": None, "lane": "office_leadership", "contact_id": C_NAIYA, "name": None},
-        {"business_id": BIZ, "user_id": ADMIN, "invited_email": "minnie@lovecity.org", "role": "admin",
-         "status": "active", "areas": None, "lane": "treasurer", "contact_id": None, "name": "Minnie Tatum"},
+        {"business_id": BIZ, "user_id": NAYLA, "invited_email": "nayla@lovecity.org", "role": "manager",
+         "status": "active", "areas": None, "lane": "office_leadership", "contact_id": C_NAYLA, "name": None},
+        {"business_id": BIZ, "user_id": ADMIN, "invited_email": "mirela@lovecity.org", "role": "admin",
+         "status": "active", "areas": None, "lane": "treasurer", "contact_id": None, "name": "Mirela Tabor"},
         {"business_id": BIZ, "user_id": MEMBER, "invited_email": "helper@lovecity.org", "role": "member",
          "status": "active", "areas": None, "lane": None, "contact_id": None, "name": None},
     ]
-    t["contacts"] += [{"id": C_JESS, "business_id": BIZ, "name": "Jessica McCloud", "email": "Jessica@LoveCity.org"},
-                      {"id": C_NAIYA, "business_id": BIZ, "name": "Naiya Clark", "email": "naiya@lovecity.org"}]
+    t["contacts"] += [{"id": C_JENA, "business_id": BIZ, "name": "Jenessa McCloud", "email": "Jenessa@LoveCity.org"},
+                      {"id": C_NAYLA, "business_id": BIZ, "name": "Nayla Clark", "email": "nayla@lovecity.org"}]
     if not any(d.get("key") == "executive_pastor" for d in t["church_role_defs"]):
         t["church_role_defs"].append({"id": "def-xp", "business_id": BIZ, "key": "executive_pastor",
                                       "catalog_key": "executive_pastor", "title": "Executive Pastor",
                                       "job": "pastoral", "status": "active"})
-    t["church_leader_roles"].append({"id": "r-xp", "business_id": BIZ, "contact_id": C_JESS, "role": "executive_pastor",
+    t["church_leader_roles"].append({"id": "r-xp", "business_id": BIZ, "contact_id": C_JENA, "role": "executive_pastor",
                                      "scope": "", "status": "active"})
     day = lambda n: (MONDAY + timedelta(days=n)).date().isoformat()  # noqa: E731
     t["tasks"] = [
         {"id": "t1", "business_id": BIZ, "title": "Book the fellowship hall", "status": "todo", "due_date": day(-3),
-         "assigned_to": NAIYA},
+         "assigned_to": NAYLA},
         {"id": "t2", "business_id": BIZ, "title": "Order the paper", "status": "todo", "due_date": day(2),
-         "assigned_to": NAIYA},
+         "assigned_to": NAYLA},
         {"id": "t3", "business_id": BIZ, "title": "Done already", "status": "done", "due_date": day(-5),
-         "assigned_to": NAIYA},
+         "assigned_to": NAYLA},
         {"id": "t4", "business_id": BIZ, "title": "Print the youth flyers", "status": "todo", "due_date": day(-1),
          "assigned_to": MARCUS_SEAT},
-        {"id": "t5", "business_id": BIZ, "title": "Jessica's own", "status": "todo", "due_date": day(-1),
-         "assigned_to": JESS},
+        {"id": "t5", "business_id": BIZ, "title": "Jenessa's own", "status": "todo", "due_date": day(-1),
+         "assigned_to": JENA},
     ]
     t["church_follow_ups"] += [
-        {"id": "f-naiya", "business_id": BIZ, "contact_id": TASHA, "leader_contact_id": C_NAIYA, "status": "open",
+        {"id": "f-nayla", "business_id": BIZ, "contact_id": TASHA, "leader_contact_id": C_NAYLA, "status": "open",
          "due_at": (MONDAY - timedelta(days=1)).isoformat(), "created_at": (MONDAY - timedelta(days=4)).isoformat(),
          "card_key": "connect", "card_name": "Connect card"},
         {"id": "f-marcus", "business_id": BIZ, "contact_id": ROBERT, "leader_contact_id": MARCUS, "status": "open",
@@ -122,9 +122,9 @@ def team(week, monkeypatch):
          "card_key": "connect", "card_name": "Connect card"},
     ]
     t["ministry_care_requests"] += [
-        {"id": "c-naiya", "business_id": BIZ, "assigned_to": NAIYA, "status": "reviewed",
+        {"id": "c-nayla", "business_id": BIZ, "assigned_to": NAYLA, "status": "reviewed",
          "submission": {"text": "Pray for my brother's surgery"}},
-        {"id": "c-closed", "business_id": BIZ, "assigned_to": NAIYA, "status": "closed", "submission": {}}]
+        {"id": "c-closed", "business_id": BIZ, "assigned_to": NAYLA, "status": "closed", "submission": {}}]
     monkeypatch.setattr(ctw, "_now", lambda: MONDAY)
     monkeypatch.setattr(mw, "_now", lambda: MONDAY)
     import church_areas
@@ -152,8 +152,8 @@ def app(team, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     import business_access
-    who = {"id": JESS, "email": "jessica@lovecity.org"}
-    roles = {OWNER: "owner", JESS: "manager", NAIYA: "manager", MARCUS_SEAT: "manager", ADMIN: "admin",
+    who = {"id": JENA, "email": "jenessa@lovecity.org"}
+    roles = {OWNER: "owner", JENA: "manager", NAYLA: "manager", MARCUS_SEAT: "manager", ADMIN: "admin",
              MEMBER: "member"}
     monkeypatch.setattr(business_access, "_resolve_role", lambda b, u: roles.get(str(u)))
     monkeypatch.setenv("CHURCH_AREAS", "on")
@@ -168,8 +168,8 @@ def app(team, monkeypatch):
 
 
 def _as(app, uid):
-    app.who.update(id=uid, email={OWNER: "kmjcreativesolution@gmail.com", NAIYA: "naiya@lovecity.org",
-                                  ADMIN: "minnie@lovecity.org", MARCUS_SEAT: "marcus@example.com"}.get(uid, "jessica@lovecity.org"))
+    app.who.update(id=uid, email={OWNER: "kmjcreativesolution@gmail.com", NAYLA: "nayla@lovecity.org",
+                                  ADMIN: "mirela@lovecity.org", MARCUS_SEAT: "marcus@example.com"}.get(uid, "jenessa@lovecity.org"))
 
 
 def _see(app, target):
@@ -194,9 +194,9 @@ def test_the_executive_pastor_sees_another_managers_week_and_the_page_says_whose
     w = r.json()
     assert w["me"]["role"] == "manager" and [a["key"] for a in w["areas"]] == ["kids_youth"], "Marcus's week"
     assert w["seeing_as"] == {"user_id": MARCUS_SEAT, "name": "Marcus Taylor", "role": "manager", "lane": None}
-    naiya = _see(app, NAIYA).json()
-    assert naiya["seeing_as"]["name"] == "Naiya Clark" and naiya["seeing_as"]["lane"] == "Office & Leadership"
-    assert "@" not in str(naiya["seeing_as"])
+    nayla = _see(app, NAYLA).json()
+    assert nayla["seeing_as"]["name"] == "Nayla Clark" and nayla["seeing_as"]["lane"] == "Office & Leadership"
+    assert "@" not in str(nayla["seeing_as"])
 
 
 def test_an_admins_week_the_owners_and_a_members_stay_theirs(app):
@@ -207,26 +207,26 @@ def test_an_admins_week_the_owners_and_a_members_stay_theirs(app):
 
 
 def test_a_manager_without_the_duty_is_refused(app):
-    _as(app, NAIYA)
+    _as(app, NAYLA)
     r = _see(app, MARCUS_SEAT)
     assert r.status_code == 403 and "Only the owner, an admin or whoever is over the lanes" in r.json()["detail"]
     assert app.get(f"/church/my-week?business_id={BIZ}").status_code == 200, "her own week is fine"
 
 
 def test_a_duty_moved_away_takes_see_as_with_it(app, team):
-    team.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "oversee_lanes", "user_id": NAIYA}]
-    assert _see(app, MARCUS_SEAT).status_code == 403, "moved to Naiya: Jessica no longer oversees"
-    _as(app, NAIYA)
+    team.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "oversee_lanes", "user_id": NAYLA}]
+    assert _see(app, MARCUS_SEAT).status_code == 403, "moved to Nayla: Jenessa no longer oversees"
+    _as(app, NAYLA)
     assert _see(app, MARCUS_SEAT).status_code == 200
 
 
 def test_the_owner_and_an_admin_are_unaffected_and_see_anyone(app, monkeypatch):
     monkeypatch.setenv("CHURCH_TEAM_ROLLUP", "off")
     _as(app, OWNER)
-    assert _see(app, ADMIN).status_code == 200 and _see(app, JESS).status_code == 200
+    assert _see(app, ADMIN).status_code == 200 and _see(app, JENA).status_code == 200
     _as(app, ADMIN)
-    w = _see(app, NAIYA).json()
-    assert w["seeing_as"]["name"] == "Naiya Clark"
+    w = _see(app, NAYLA).json()
+    assert w["seeing_as"]["name"] == "Nayla Clark"
 
 
 def test_the_switch_closes_the_overseers_see_as(app, monkeypatch):
@@ -239,9 +239,9 @@ def test_the_switch_closes_the_overseers_see_as(app, monkeypatch):
     assert _see(app, MARCUS_SEAT).status_code == 200, "owner: the platform owner's own church"
 
 
-def _jess_works(team, areas):
+def _jena_works(team, areas):
     import church_areas
-    next(s for s in team.t["business_users"] if s["user_id"] == JESS)["areas"] = areas
+    next(s for s in team.t["business_users"] if s["user_id"] == JENA)["areas"] = areas
     church_areas._MY_CACHE.clear()
     cd._CACHE.clear()
 
@@ -250,30 +250,30 @@ def test_see_as_stays_inside_her_own_areas(app, team):
     """A duty never widens what a login sees: over the lanes but working only
     the Office, she sees Marcus's own tasks, never his People & care or Kids
     & youth."""
-    _jess_works(team, ["office"])
+    _jena_works(team, ["office"])
     w = _see(app, MARCUS_SEAT).json()
     assert w["areas"] == [] and w["handed"] == []
     items = [w["next"]] + w["needs"]
     assert [i["kind"] for i in items] == ["task"] and items[0]["title"] == "Print the youth flyers"
     assert "Robert" not in str(w) and "background check" not in str(w)
     assert w["seeing_as"]["name"] == "Marcus Taylor"
-    _jess_works(team, EVERY_AREA)
+    _jena_works(team, EVERY_AREA)
     w = _see(app, MARCUS_SEAT).json()
     assert [a["key"] for a in w["areas"]] == ["kids_youth"] and "Robert Hayes was handed to you." in str(w)
 
 
 def test_how_their_week_goes_stays_inside_her_own_areas_too(app, team):
     """The rhythm (church_my_week.rhythm) follows within's rule: over the
-    lanes but working only the Office, she sees Naiya's office jobs, never
+    lanes but working only the Office, she sees Nayla's office jobs, never
     the member chat's rules (Messages & safety) or Marcus's kids' jobs."""
-    _jess_works(team, ["office"])
-    naiya = _see(app, NAIYA).json()["rhythm"]
-    jobs = {i["key"] for d in naiya["days"] for i in d["items"]}
+    _jena_works(team, ["office"])
+    nayla = _see(app, NAYLA).json()["rhythm"]
+    jobs = {i["key"] for d in nayla["days"] for i in d["items"]}
     assert "weekly_text" in jobs and "leaders_note" in jobs and "chat_rules" not in jobs
-    assert naiya["count"] == len(jobs) and naiya["every_job"] is False
+    assert nayla["count"] == len(jobs) and nayla["every_job"] is False
     marcus = _see(app, MARCUS_SEAT).json()["rhythm"]
     assert marcus["days"] == [] and marcus["count"] == 0
-    _jess_works(team, EVERY_AREA)
+    _jena_works(team, EVERY_AREA)
     marcus = _see(app, MARCUS_SEAT).json()["rhythm"]
     assert [i["key"] for d in marcus["days"] for i in d["items"]] == ["kids", "youth", "background_checks"]
 
@@ -296,9 +296,9 @@ def _team(app):
 def test_the_team_page_says_each_managers_week_in_counts(app):
     page = _team(app)
     rows = {r["user_id"]: r for r in page["team"]}
-    assert set(rows) == {NAIYA, MARCUS_SEAT}, "Manager logins only, and never her own row"
-    n = rows[NAIYA]
-    assert n["name"] == "Naiya Clark" and n["lane"] == "Office & Leadership" and n["ok"] and n["status"] == 200
+    assert set(rows) == {NAYLA, MARCUS_SEAT}, "Manager logins only, and never her own row"
+    n = rows[NAYLA]
+    assert n["name"] == "Nayla Clark" and n["lane"] == "Office & Leadership" and n["ok"] and n["status"] == 200
     assert n["tasks"]["open"] == 2 and n["tasks"]["late"] == 1
     assert n["tasks"]["items"][0] == {"title": "Book the fellowship hall", "due": "2026-10-30",
                                       "due_text": "3 days late", "late": True}
@@ -338,14 +338,14 @@ def test_whats_due_this_week_follows_the_catalogs_days():
 def test_the_owner_and_an_admin_see_every_manager_including_her(app):
     _as(app, OWNER)
     rows = {r["user_id"]: r for r in _team(app)["team"]}
-    assert set(rows) == {JESS, NAIYA, MARCUS_SEAT} and ADMIN not in rows
-    assert rows[JESS]["name"] == "Jessica McCloud" and rows[JESS]["lane"] == "Over the office"
+    assert set(rows) == {JENA, NAYLA, MARCUS_SEAT} and ADMIN not in rows
+    assert rows[JENA]["name"] == "Jenessa McCloud" and rows[JENA]["lane"] == "Over the office"
     _as(app, ADMIN)
-    assert set(r["user_id"] for r in _team(app)["team"]) == {JESS, NAIYA, MARCUS_SEAT}
+    assert set(r["user_id"] for r in _team(app)["team"]) == {JENA, NAYLA, MARCUS_SEAT}
 
 
 def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
-    _as(app, NAIYA)
+    _as(app, NAYLA)
     r = app.get(f"/church/my-week/team?business_id={BIZ}")
     assert r.status_code == 403 and "job of whoever is over the office" in r.json()["detail"]
     app.who.update(id=MEMBER, email="helper@lovecity.org")
@@ -355,10 +355,10 @@ def test_a_manager_without_the_duty_is_told_whose_job_it_is(app):
 def test_one_logins_failed_read_is_a_503_for_its_row_alone(app, team, monkeypatch):
     real = team.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
-                        lambda path, **kw: None if path.startswith("/tasks") and NAIYA in path else real(path, **kw))
+                        lambda path, **kw: None if path.startswith("/tasks") and NAYLA in path else real(path, **kw))
     rows = {r["user_id"]: r for r in _team(app)["team"]}
-    assert rows[NAIYA]["ok"] is False and rows[NAIYA]["status"] == 503 and "tasks" not in rows[NAIYA]
-    assert "couldn't be read" in rows[NAIYA]["error"] and rows[NAIYA]["name"] == "Naiya Clark"
+    assert rows[NAYLA]["ok"] is False and rows[NAYLA]["status"] == 503 and "tasks" not in rows[NAYLA]
+    assert "couldn't be read" in rows[NAYLA]["error"] and rows[NAYLA]["name"] == "Nayla Clark"
     assert rows[MARCUS_SEAT]["ok"] and rows[MARCUS_SEAT]["tasks"]["late"] == 1
 
 
@@ -409,20 +409,20 @@ def test_the_team_page_switch_and_churches(app, team, monkeypatch):
 def test_on_the_churchs_monday_morning_she_gets_one_email_and_a_push(team):
     stats = ctw.rollup_tick(MONDAY)
     assert stats["sent"] == 1
-    assert [m["to"] for m in team.sent] == ["jessica@lovecity.org"], "the Manager over the lanes, never the owner or an admin"
+    assert [m["to"] for m in team.sent] == ["jenessa@lovecity.org"], "the Manager over the lanes, never the owner or an admin"
     m = team.sent[0]
-    assert m["subject"] == "Your team this week: 2 tasks late" and m["name"] == "Jessica McCloud"
+    assert m["subject"] == "Your team this week: 2 tasks late" and m["name"] == "Jenessa McCloud"
     html = m["html"]
-    assert "Hi Jessica" in html and "Naiya Clark, Office &amp; Leadership" in html
+    assert "Hi Jenessa" in html and "Nayla Clark, Office &amp; Leadership" in html
     assert "Late: “Book the fellowship hall” (due Friday, October 30)." in html
     assert "This week: Mon: The front desk · Mon: The Monday leaders note" in html and "Print the youth flyers" in html
-    assert "Jessica's own" not in html, "her own week is My week"
+    assert "Jenessa's own" not in html, "her own week is My week"
     assert "$" not in html and "deposit" not in html.lower() and "Treasurer" not in html, "no money"
     assert "surgery" not in html and "Tasha" not in html and "@" not in re.sub(r"<[^>]+>", " ", html).split("You’re")[0]
-    assert [p["to"] for p in team.pushes] == [JESS] and team.pushes[0]["nav"] == "operate:my-week"
+    assert [p["to"] for p in team.pushes] == [JENA] and team.pushes[0]["nav"] == "operate:my-week"
     assert team.pushes[0]["body"] == "2 tasks late on the team." and team.pushes[0]["business_id"] == BIZ
     rec = team.t["businesses"][0]["settings"][ctw.KEY]
-    assert rec["week"] == "2026-W45" and rec["state"] == "sent" and rec["to"] == [JESS]
+    assert rec["week"] == "2026-W45" and rec["state"] == "sent" and rec["to"] == [JENA]
     assert team.t["businesses"][0]["settings"]["practitioner_name"] == "Pastor Kevin", "no other setting touched"
 
 
@@ -452,9 +452,9 @@ def test_the_churchs_own_clock_decides(team):
 
 
 def test_quiet_when_no_manager_is_over_the_lanes(team):
-    # No Executive Pastor: Jessica is a Manager working People & care only.
+    # No Executive Pastor: Jenessa is a Manager working People & care only.
     team.t["church_leader_roles"] = [r for r in team.t["church_leader_roles"] if r.get("role") != "executive_pastor"]
-    next(s for s in team.t["business_users"] if s["user_id"] == JESS)["areas"] = ["people_care"]
+    next(s for s in team.t["business_users"] if s["user_id"] == JENA)["areas"] = ["people_care"]
     stats = ctw.rollup_tick(MONDAY)
     assert stats["sent"] == 0 and stats["no_one"] == 1 and not team.sent and not team.pushes
     assert ctw.KEY not in team.t["businesses"][0]["settings"], "no claim: a holder named later this morning still hears"
@@ -466,7 +466,7 @@ def test_a_duty_moved_to_an_admin_alone_sends_nothing(team):
 
 
 def test_an_email_that_fails_frees_the_week_for_the_next_hour(team):
-    team.fail_to = {"jessica@lovecity.org"}
+    team.fail_to = {"jenessa@lovecity.org"}
     assert ctw.rollup_tick(MONDAY)["unsent"] == 1 and not team.pushes
     assert ctw.KEY not in team.t["businesses"][0]["settings"]
     team.fail_to = set()
@@ -484,28 +484,28 @@ def test_the_roll_up_switch(team, monkeypatch):
 
 
 def test_follow_up_and_care_counts_are_people_and_cares(app, team):
-    _jess_works(team, ["office"])
+    _jena_works(team, ["office"])
     page = _team(app)
     assert page["care"] is False
     assert all("follow_ups" not in r and "care" not in r for r in page["team"])
-    assert next(r for r in page["team"] if r["user_id"] == NAIYA)["tasks"]["late"] == 1, "her team's tasks stand"
+    assert next(r for r in page["team"] if r["user_id"] == NAYLA)["tasks"]["late"] == 1, "her team's tasks stand"
     ctw.rollup_tick(MONDAY)
     html = team.sent[0]["html"]
     assert "follow-up" not in html and "care request" not in html and "Book the fellowship hall" in html
 
 
 def test_a_week_that_reached_some_tries_the_rest_and_no_one_twice(team):
-    team.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "oversee_lanes", "user_id": u} for u in (JESS, NAIYA)]
-    team.fail_to = {"naiya@lovecity.org"}
+    team.t["church_duty_holders"] = [{"business_id": BIZ, "duty": "oversee_lanes", "user_id": u} for u in (JENA, NAYLA)]
+    team.fail_to = {"nayla@lovecity.org"}
     first = ctw.rollup_tick(MONDAY)
     assert first["sent"] == 1 and first["unsent"] == 1
     rec = team.t["businesses"][0]["settings"][ctw.KEY]
-    assert rec["state"] == "partial" and rec["to"] == [JESS]
+    assert rec["state"] == "partial" and rec["to"] == [JENA]
     team.fail_to = set()
     again = ctw.rollup_tick(MONDAY + timedelta(hours=1))
-    assert again["sent"] == 1 and [m["to"] for m in team.sent] == ["jessica@lovecity.org", "naiya@lovecity.org"]
+    assert again["sent"] == 1 and [m["to"] for m in team.sent] == ["jenessa@lovecity.org", "nayla@lovecity.org"]
     rec = team.t["businesses"][0]["settings"][ctw.KEY]
-    assert rec["state"] == "sent" and sorted(rec["to"]) == sorted([JESS, NAIYA])
+    assert rec["state"] == "sent" and sorted(rec["to"]) == sorted([JENA, NAYLA])
     assert ctw.rollup_tick(MONDAY + timedelta(hours=2))["already"] == 1 and len(team.sent) == 2
 
 
@@ -527,8 +527,8 @@ def test_a_claim_another_replica_took_sends_nothing(team, monkeypatch):
 
 
 def test_manager_holders_names_only_managers_that_do_the_duty(team):
-    assert cd.manager_holders(BIZ, "oversee_lanes") == [JESS]
-    assert set(cd.manager_holders(BIZ, "weekly_text")) == {JESS, NAIYA}
+    assert cd.manager_holders(BIZ, "oversee_lanes") == [JENA]
+    assert set(cd.manager_holders(BIZ, "weekly_text")) == {JENA, NAYLA}
     team.t["businesses"][0]["type"] = "salon"
     cd._forget(BIZ)
     assert cd.manager_holders(BIZ, "oversee_lanes") == []

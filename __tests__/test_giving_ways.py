@@ -424,3 +424,36 @@ def test_the_treasurer_gets_every_fund_the_church_set(monkeypatch):
         monkeypatch.setattr(giving_ways, "switched_on", lambda bid, v=on_: v)
         got = giving_router.giving_ways_menu(BIZ, SimpleNamespace(id="u1"))
         assert got["funds"] == ["Tithes", "Outreach", "Youth Department", "Offering"]
+
+
+# ─── Text to give: the church's own number, read from its line ───────
+
+def test_text_to_give_leads_the_other_ways_with_the_churchs_own_number(on):
+    ways = [{"app": "cashapp", "handle": "$LoveCityC", "show": True}]
+    html = giving_ways.ways_html(ways, text_number="+12316254974")
+    assert "Text GIVE to (231) 625-4974" in html
+    assert 'href="sms:+12316254974?&amp;body=GIVE"' in html
+    assert html.index("Text to give") < html.index("Cash App")
+    assert "GIVE 50" in html and "Gifts sent the other ways go straight to the church" in html
+    only = giving_ways.ways_html([], text_number="+12316254974")
+    assert "Text to give" in only and "Gifts sent" not in only
+    assert "Gifts sent these ways" in giving_ways.ways_html(ways)
+    assert giving_ways.ways_html([]) == ""
+
+
+def test_the_give_page_takes_the_number_from_the_churchs_line_and_never_guesses(on, monkeypatch):
+    import new_here
+    asked = []
+    monkeypatch.setattr(new_here, "own_number", lambda bid: asked.append(bid) or "+12316254974")
+    biz = _church(settings={"giving": {"enabled": True, "funds": ["General"]}})
+    html = giving_router.render_give_page(biz, "https://x/give", "first-light", api_origin="https://api.example")
+    assert "Text GIVE to (231) 625-4974" in html and asked == [biz["id"]]
+    monkeypatch.setattr(new_here, "own_number", lambda bid: "")
+    html = giving_router.render_give_page(biz, "https://x/give", "first-light", api_origin="https://api.example")
+    assert "Text to give" not in html
+
+    def down(bid):
+        raise RuntimeError("read failed")
+    monkeypatch.setattr(new_here, "own_number", down)
+    html = giving_router.render_give_page(biz, "https://x/give", "first-light", api_origin="https://api.example")
+    assert "Text to give" not in html

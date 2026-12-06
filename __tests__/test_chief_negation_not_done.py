@@ -43,7 +43,7 @@ QUOTE = "makes one change to a church's leaders map"
     ("I haven't asked anyone yet.", False),
     ("I changed the map.", True),
     ("I set up your page.", True),
-    ("I asked Minnie.", True),
+    ("I asked Mirela.", True),
     ("Nothing was sent, but I updated the map.", True),
     ("I haven't texted her, and I moved the meeting.", True),
 ])

@@ -264,6 +264,15 @@ def boards_of_login(biz_id: str, uid: str) -> Set[str]:
     return {str(r["board_id"]) for r in rows if r.get("board_id")}
 
 
+def sees_every_board(biz_id: str, user: AuthedUser, role: str) -> bool:
+    """The owner and admins set the boards up and see every one. So does a
+    Manager that does the church's meetings (church_duties: the Office &
+    Leadership lane's by default, or whoever it was given to): the Church
+    Administrator keeps every board's minutes. A duty that can't be read is
+    a 503. Church documents follows this same wall (church_documents)."""
+    return role in BOSSES or (role == "manager" and holds(biz_id, user, MEETINGS))
+
+
 def _access(business_id: Any, user: AuthedUser) -> Dict[str, Any]:
     """The church, and this login's standing on its boards. 404 when the
     switch is closed to them, they have no login here, or it isn't a
@@ -278,12 +287,9 @@ def _access(business_id: Any, user: AuthedUser) -> Dict[str, Any]:
     if not cfu.is_church(biz):
         raise HTTPException(404, NOT_CHURCH)
     mine = boards_of_login(biz_id, str(user.id))
-    # The owner and admins set the boards up and see every one. So does a
-    # Manager that does the church's meetings (church_duties: the Office &
-    # Leadership lane's by default, or whoever it was given to): the Church
-    # Administrator keeps every board's minutes. A board's own members keep
-    # their boards as before. A duty that can't be read is a 503.
-    boss = role in BOSSES or (role == "manager" and holds(biz_id, user, MEETINGS))
+    # Every board for the owner, admins and the meetings Manager
+    # (sees_every_board); a board's own members keep their boards.
+    boss = sees_every_board(biz_id, user, role)
     if not boss and not mine:
         raise HTTPException(403, refusal(biz_id, MEETINGS) if role == "manager" else NOT_YOURS)
     return {"biz": biz, "role": role, "uid": str(user.id), "user": user, "boss": boss, "mine": mine,

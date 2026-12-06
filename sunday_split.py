@@ -14,9 +14,10 @@
 #     tab reaches the booth in about two seconds instead of on its 20-second
 #     re-read. The booth applies it at the next item while a service runs.
 #
-# SUNDAY_SPLIT = off | owner | on (default off while it is built, dark;
-# owner = the platform owner's own login, for Kevin's try; on = every church,
-# launched at once like M-7). It needs SUNDAY_HUB: with the hub off the app
+# SUNDAY_SPLIT = off | owner | on (default on: Kevin's "Push for every church",
+# 2026-12-05, launched for every church at once like M-7; it was built dark at
+# off). Railway is the rollback: owner = the platform owner's own login, off =
+# nobody, set on both services. It needs SUNDAY_HUB: with the hub off the app
 # draws the old screens, so the split is off too.
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from urllib.parse import quote
 import sb_clients
 
 SWITCH = "SUNDAY_SPLIT"
-DEFAULT = "off"
+DEFAULT = "on"
 MODES = ("off", "owner", "on")
 
 

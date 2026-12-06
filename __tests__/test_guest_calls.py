@@ -270,15 +270,15 @@ def test_with_no_manager_on_first_guests_the_owner_makes_the_call(g):
 
 def test_a_login_with_no_person_gets_one_made_once(g):
     g.t["business_users"] = [s for s in g.t["business_users"] if s["user_id"] != RENEE_SEAT]
-    g.t["business_users"].append({"business_id": BIZ, "user_id": NEW_SEAT, "invited_email": "tiara@lovecity.org",
-                                  "role": "manager", "lane": "people_care", "status": "active", "name": "Tiara Gold"})
+    g.t["business_users"].append({"business_id": BIZ, "user_id": NEW_SEAT, "invited_email": "tilda@lovecity.org",
+                                  "role": "manager", "lane": "people_care", "status": "active", "name": "Tilda Gold"})
     row = _connect(g)
-    made = [c for c in g.t["contacts"] if c.get("email") == "tiara@lovecity.org"]
-    assert len(made) == 1 and made[0]["source"] == "office_login" and made[0]["name"] == "Tiara Gold"
+    made = [c for c in g.t["contacts"] if c.get("email") == "tilda@lovecity.org"]
+    assert len(made) == 1 and made[0]["source"] == "office_login" and made[0]["name"] == "Tilda Gold"
     assert row["leader_contact_id"] == made[0]["id"]
     again = _connect(g, person=DANA)
     assert again["leader_contact_id"] == made[0]["id"]
-    assert len([c for c in g.t["contacts"] if c.get("email") == "tiara@lovecity.org"]) == 1
+    assert len([c for c in g.t["contacts"] if c.get("email") == "tilda@lovecity.org"]) == 1
 
 
 def test_the_call_is_due_in_due_days_at_six_church_time(g):

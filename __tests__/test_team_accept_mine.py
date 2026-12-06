@@ -46,15 +46,15 @@ def _seat(email):
 
 
 def test_a_waiting_invitation_is_taken_by_the_confirmed_address(fb, confirmed):
-    _invite("minnie.t@yahoo.com")
-    confirmed["u-minnie"] = "minnie.t@yahoo.com"
-    got = bu.accept_mine(bu.AcceptMineBody(name="Minnie"), _user("u-minnie", "minnie.t@yahoo.com"))
+    _invite("mirela.t@yahoo.com")
+    confirmed["u-mirela"] = "mirela.t@yahoo.com"
+    got = bu.accept_mine(bu.AcceptMineBody(name="Mirela"), _user("u-mirela", "mirela.t@yahoo.com"))
     assert got == {"ok": True, "accepted": ["b1"], "confirmed": True}
-    seat = _seat("minnie.t@yahoo.com")
-    assert seat["status"] == "active" and seat["user_id"] == "u-minnie" and seat["contact_id"] == "c-minnie"
-    assert bu.my_role("b1", _user("u-minnie", "minnie.t@yahoo.com"))["me"]["first_name"] == "Minnie"
+    seat = _seat("mirela.t@yahoo.com")
+    assert seat["status"] == "active" and seat["user_id"] == "u-mirela" and seat["contact_id"] == "c-mirela"
+    assert bu.my_role("b1", _user("u-mirela", "mirela.t@yahoo.com"))["me"]["first_name"] == "Mirela"
     # Asked again, nothing more waits.
-    assert bu.accept_mine(None, _user("u-minnie", "minnie.t@yahoo.com"))["accepted"] == []
+    assert bu.accept_mine(None, _user("u-mirela", "mirela.t@yahoo.com"))["accepted"] == []
 
 
 def test_an_address_not_confirmed_takes_nothing(fb, confirmed):

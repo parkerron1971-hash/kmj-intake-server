@@ -117,6 +117,7 @@ SWITCHES: Dict[str, str] = {
     "church_assignments": "church_over",        # CHURCH_ASSIGNMENTS: who is over whom, handing out work
     "church_threads": "church_threads",         # CHURCH_THREADS: member notes that read like texts
     "church_covenant": "church_covenant",       # CHURCH_COVENANT: the office covenant to sign
+    "church_documents": "church_documents",     # CHURCH_DOCUMENTS: bylaws, policies, agreements (M-17)
     "money_ticks": "church_money_ticks",        # CHURCH_MONEY_TICKS: giving work for an office login
     "funds": "funds",                           # FUNDS: Bookkeeping › Funds for the year
     "bank_statements": "bank_statements",       # BANK_STATEMENTS: statements before the bank feed

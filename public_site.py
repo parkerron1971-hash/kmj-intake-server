@@ -6462,6 +6462,44 @@ async def _serve_learner(path: str) -> HTMLResponse:
                             headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 
+async def _serve_name_pages(biz_id: str, norm: str, query: str = "") -> Optional[Response]:
+    """The pages a business's site serves in its own name, on either of its
+    addresses (its subdomain, _serve_site_by_slug, and its own domain,
+    _serve_site_by_custom_domain). Asked after a hand-built page has had its
+    chance to claim the path. None when the path isn't one of these:
+      /texting-terms, /texting-privacy  texting terms and privacy (2026-10-11,
+            docs/plans/ISV_TEXTING_PLAN_2026-10-11.md), the pages the
+            business's texting registration points Twilio's reviewers at
+      /texts  a church's texts sign-up page (2026-11-13), there once its
+            texting registration is sent. Never cached: it carries the
+            form's note
+      /new, /new/<code>  a church's New here card (new_here.py, 2026-11-14).
+            new_here.page_for's None means it isn't a church with New here,
+            and the address is served as it would be anyway (None here too)
+    """
+    if norm in ("/texting-terms", "/texting-privacy"):
+        import texting_registration
+        page = await texting_registration.page_for(
+            biz_id, "terms" if norm == "/texting-terms" else "privacy")
+        if page is None:
+            raise HTTPException(404, "Page not found")
+        return HTMLResponse(page, headers={**_PUBLIC_SITE_EDGE_CACHE_HEADERS})
+    if norm == "/texts":
+        import texting_registration
+        from urllib.parse import parse_qs
+        note = (parse_qs(query or "").get("note") or [None])[0]
+        page = await texting_registration.page_for(biz_id, "signup", note=note)
+        if page is None:
+            raise HTTPException(404, "Page not found")
+        return HTMLResponse(page, headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+    import new_here
+    if new_here.is_card_path(norm):
+        got = await new_here.page_for(biz_id, norm, query)
+        if got is not None:
+            return HTMLResponse(got[0], status_code=got[1], headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+    return None
+
+
 async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") -> HTMLResponse:
     """Shared logic: look up site by slug and return HTML.
     Pass 3: when site_config.use_smart_sites is true, attempt Smart Sites
@@ -6560,35 +6598,12 @@ async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") ->
         # URL the visitor has never seen (2026-08-13 gap list).
         if normalized_path == "/store":
             return await _serve_store_page(slug)
-        # Texting terms and privacy in the business's own name (2026-10-11,
-        # docs/plans/ISV_TEXTING_PLAN_2026-10-11.md): the pages its texting
-        # registration points Twilio's reviewers at.
-        if normalized_path in ("/texting-terms", "/texting-privacy"):
-            import texting_registration
-            page = await texting_registration.page_for(
-                biz_id, "terms" if normalized_path == "/texting-terms" else "privacy")
-            if page is None:
-                raise HTTPException(404, "Page not found")
-            return HTMLResponse(page, headers={**_PUBLIC_SITE_EDGE_CACHE_HEADERS})
-        # A church's texts sign-up page (2026-11-13): there once its texting
-        # registration is sent. Never cached: it carries the form's note.
-        if normalized_path == "/texts":
-            import texting_registration
-            from urllib.parse import parse_qs
-            note = (parse_qs(query or "").get("note") or [None])[0]
-            page = await texting_registration.page_for(biz_id, "signup", note=note)
-            if page is None:
-                raise HTTPException(404, "Page not found")
-            return HTMLResponse(page, headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-        # A church's New here card (new_here.py, 2026-11-14): /new and
-        # /new/<code>. Asked only after a hand-built page claimed the path;
-        # None means it isn't a church with New here, and the address is
-        # served as it would be anyway.
-        import new_here
-        if new_here.is_card_path(normalized_path):
-            got = await new_here.page_for(biz_id, normalized_path, query)
-            if got is not None:
-                return HTMLResponse(got[0], status_code=got[1], headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+        # Texting terms and privacy, the texts sign-up page and a church's
+        # New here card: the same on the church's own domain
+        # (_serve_name_pages).
+        _named = await _serve_name_pages(biz_id, normalized_path, query)
+        if _named is not None:
+            return _named
         # ─── Academy Phase 4 — /academy catalog + course pages ─────
         if normalized_path == "/academy" or normalized_path.startswith("/academy/"):
             return await _serve_academy(client, biz_id, normalized_path, standalone=False)
@@ -6788,6 +6803,13 @@ async def _serve_site_by_custom_domain(domain: str, path: str = "/", *, query: s
         # sent custom-domain visitors to a railway.app address mid-purchase.
         if _norm == "/store":
             return await _serve_store_page(slug)
+        # Texting terms and privacy, the texts sign-up page and the New here
+        # card (2026-12-05): the same parity gap /book had. New here's links
+        # and the texting registration's terms links are built on the
+        # church's own domain first, so here they were all a 404.
+        _named = await _serve_name_pages(biz_id, _norm, query)
+        if _named is not None:
+            return _named
 
         # ─── Findability bundle (2026-08-02), custom-domain parity ──
         if _norm == "/robots.txt":

@@ -3,8 +3,8 @@ title: The guidebook's nightly test church and the Monday misses list (M-15 guid
 date: 2026-12-04
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, after Kevin''s twelfth call: carry on with the M-15 order, the nightly test church (Kevin: "fine at about $0.50") and then the Spanish setup'
-status: in review
-prs: [kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2263, kmj-intake-server (the test church follow-up)]
 migrations: []
 left_undone:
   - "whos_who's [whos_who] not recorded lines and the guidebook's not-found lines are log lines, not rows, so the misses list doesn't read them yet; a small table (APPLY SQL for Kevin) would let it"
@@ -15,7 +15,7 @@ decisions:
   - "The test reads the book only: Chief's chat model gets the chapter exactly as its guidebook lookup returns it to a full-access login at the test church, and answers; Haiku grades. A full Chief turn with tools at a real church could write, and would cost several times the $0.50"
   - "The questions are the Help Center map's 333 how-tos plus each chapter's common questions (335 today), sorted by chapter, a contiguous seventh a night, so a chapter is mostly one night and each question is asked once a week"
   - "Wrong is section 5's four: another page, offering what isn't under What Chief can do here, contradicting the chapter's answer, and couldn't confirm. Naming no page isn't wrong. A question whose words don't find its chapter is a miss for the Monday list, not a fail: Chief picks the chapter from the table of contents"
-  - "The test church is the platform owner's first church (GUIDEBOOK_TEST_CHURCH names another), never a sample; nothing is written there"
+  - "The test church is the platform owner's church with test in its name (Grace Fellowship (test)), else its oldest (GUIDEBOOK_TEST_CHURCH names another), never a sample; nothing is written there. The follow-up PR added the name rule after the first read-only check in production picked an old placeholder church"
   - "A clean night doesn't move the chapter file's checked: date (the server can't commit); last_clean() reads it from the runs, and checked: stays a person's re-read"
   - "Spend: metered by llm_call like every call, stopped by the spend guard and at $1 a night, and each run's summary says what it spent (measured: a chapter is about 3,400 characters, so a night is about $0.30-0.50)"
   - "GUIDEBOOK_NIGHTLY is a kill switch (on unless off) like CHIEF_QUALITY: a platform job, not something a church sees"

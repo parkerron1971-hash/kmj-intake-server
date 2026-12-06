@@ -160,16 +160,56 @@ GIVE_WORDS = {"GIVE", "GIVING", "TITHE", "DONATE", "OFFERING"}
 
 
 def is_give_word(body: str) -> bool:
-    """'give', 'GIVE!', ' Tithe. ' — one word, punctuation ignored."""
+    """'give', 'GIVE!', ' Tithe. ', 'give 50' — one word, punctuation and
+    numbers ignored."""
     words = re.sub(r"[^A-Za-z ]", " ", body or "").split()
     return len(words) == 1 and words[0].upper() in GIVE_WORDS
 
 
-def give_link(business_id: str, phone: str) -> Optional[Dict[str, str]]:
+# The give page fills itself in from ?amount= within these dollars
+# (giving_router's link prefill); anything outside is left for the giver.
+GIVE_AMOUNT_MIN, GIVE_AMOUNT_MAX = 1, 25000
+# A give word that names a fund opens the page on that fund, when the
+# church has one by that name ("TITHE" → its "Tithes").
+GIVE_FUND_WORDS = {"TITHE": "tithe", "OFFERING": "offering"}
+
+
+def give_amount(body: str) -> Optional[str]:
+    """The dollars in a give text, as the give link carries them: 'GIVE 50'
+    → '50', 'tithe $25.50' → '25.50', 'Give 1,000' → '1000'. None when
+    there is no amount, more than one, a percent, or it's out of range:
+    the link then opens with nothing filled in, as plain GIVE does."""
+    text = body or ""
+    if "%" in text:
+        return None
+    found = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+    if len(found) != 1:
+        return None
+    raw = found[0].replace(",", "")
+    try:
+        dollars = float(raw)
+    except ValueError:
+        return None
+    if not (GIVE_AMOUNT_MIN <= dollars <= GIVE_AMOUNT_MAX):
+        return None
+    cents = round(dollars * 100)
+    return str(cents // 100) if cents % 100 == 0 else f"{cents / 100:.2f}"
+
+
+def give_word(body: str) -> str:
+    """The give word itself, upper-cased ('' when there isn't one)."""
+    words = re.sub(r"[^A-Za-z ]", " ", body or "").split()
+    return words[0].upper() if len(words) == 1 else ""
+
+
+def give_link(business_id: str, phone: str, word: str = "",
+              amount: Optional[str] = None) -> Optional[Dict[str, str]]:
     """{name, url} for the reply to GIVE on a business's own number, or None when it
     shouldn't answer: giving isn't on (no give page to send), the texter
-    has opted out of this business, or a read failed. Sync; call it in a
-    thread."""
+    has opted out of this business, or a read failed. `amount` (from
+    give_amount) and a fund the word names ride in the link, so 'TITHE 100'
+    opens the page with $100 to its Tithes; the giver still presses Give.
+    Sync; call it in a thread."""
     import sb_clients
     import giving_router
     import business_marketing_links as links
@@ -188,7 +228,20 @@ def give_link(business_id: str, phone: str) -> Optional[Dict[str, str]]:
     if not site:
         return None
     name = (rows[0].get("name") or "").strip() or "the church"
-    return {"name": name, "url": f"{links.origin(site)}/give"}
+    query: Dict[str, str] = {}
+    if amount:
+        query["amount"] = amount
+    hint = GIVE_FUND_WORDS.get((word or "").upper())
+    if hint:
+        funds = giving_router.configured_funds(giving_router.giving_settings(rows[0].get("settings")))
+        fund = next((f for f in funds if f.lower().startswith(hint)), None)
+        if fund:
+            query["fund"] = fund
+    url = f"{links.origin(site)}/give"
+    if query:
+        from urllib.parse import urlencode
+        url += "?" + urlencode(query)
+    return {"name": name, "url": url}
 RESERVED_WORDS = STOP_WORDS | START_WORDS | HELP_WORDS
 
 KEYWORD_RE = re.compile(r"^[A-Z0-9]{3,20}$")
@@ -444,7 +497,7 @@ async def route_inbound(
                     f"Msg & data rates may apply. Reply STOP to opt out."
                 )}
             if is_give_word(body):
-                link = await asyncio.to_thread(give_link, business_id, phone)
+                link = await asyncio.to_thread(give_link, business_id, phone, give_word(body), give_amount(body))
                 if link:
                     # Same sender rule as HELP: under the platform's brand
                     # until the church texts under its own registered name.

@@ -4,7 +4,7 @@
 entry (I couldn't find that — double-check the details and try again.);
 create invoice (name 'is_owner' is not defined)."
 
-The invoice (INV-2026-014, $10, Jessica McCloud) WAS created, with a
+The invoice (INV-2026-014, $10, Jenessa McCloud) WAS created, with a
 payment link. handle_create_invoice inserted the row, then raised
 NameError building its return value: `is_owner` had been deleted by the
 2026-07-11 owner-gate change and one reference survived. Every invoice
@@ -42,7 +42,7 @@ def _sb_recorder(routes):
 
 def test_a_created_invoice_is_reported_as_created(monkeypatch):
     fake_sb, calls = _sb_recorder({
-        ("GET", "/contacts"): [{"id": "c1", "name": "Jessica McCloud", "email": "j@x.com"}],
+        ("GET", "/contacts"): [{"id": "c1", "name": "Jenessa McCloud", "email": "j@x.com"}],
         ("GET", "/invoices"): [],
         ("POST", "/invoices"): lambda body: [{"id": "inv-1", **body}],
     })
@@ -54,7 +54,7 @@ def test_a_created_invoice_is_reported_as_created(monkeypatch):
     }))
     assert not cos._action_failed(res), res
     assert res["result"] == "drafted" and res["invoice_id"] == "inv-1"
-    assert res["total"] == 10.0 and "Jessica McCloud" in res["label"]
+    assert res["total"] == 10.0 and "Jenessa McCloud" in res["label"]
     assert res["stripe_auto_generated"] is False
     assert any(m == "POST" and p.startswith("/invoices") for m, p, _ in calls)
 
@@ -62,7 +62,7 @@ def test_a_created_invoice_is_reported_as_created(monkeypatch):
 def test_a_manual_pay_link_is_not_called_auto_generated(monkeypatch):
     biz = {**_BIZ, "settings": {"payments": {"stripe_link": "https://buy.stripe.com/manual"}}}
     fake_sb, _ = _sb_recorder({
-        ("GET", "/contacts"): [{"id": "c1", "name": "Jessica McCloud"}],
+        ("GET", "/contacts"): [{"id": "c1", "name": "Jenessa McCloud"}],
         ("POST", "/invoices"): lambda body: [{"id": "inv-2", **body}],
     })
     monkeypatch.setattr(cos, "_sb", fake_sb)
@@ -83,13 +83,13 @@ def test_a_module_entry_finds_the_module_by_name(monkeypatch):
         ("POST", "/module_entries"): lambda body: [{"id": "e1", **body}],
     })
     monkeypatch.setattr(cos, "_sb", fake_sb)
-    for action in ({"module_name": "Flyer Orders", "data": {"title": "Jessica McCloud flyer"}},
-                   {"module_id": "flyer-orders", "data": {"title": "Jessica McCloud flyer"}},
-                   {"module_slug": "flyer-orders", "data": {"title": "Jessica McCloud flyer"}}):
+    for action in ({"module_name": "Flyer Orders", "data": {"title": "Jenessa McCloud flyer"}},
+                   {"module_id": "flyer-orders", "data": {"title": "Jenessa McCloud flyer"}},
+                   {"module_slug": "flyer-orders", "data": {"title": "Jenessa McCloud flyer"}}):
         calls.clear()
         res = asyncio.run(cos.handle_create_module_entry(None, _BIZ, action))
         assert not cos._action_failed(res), (action, res)
-        assert res["label"] == "Flyer Orders: Jessica McCloud flyer"
+        assert res["label"] == "Flyer Orders: Jenessa McCloud flyer"
         posted = [b for m, p, b in calls if m == "POST" and p.startswith("/module_entries")]
         assert posted and posted[0]["module_id"] == "m1"
 

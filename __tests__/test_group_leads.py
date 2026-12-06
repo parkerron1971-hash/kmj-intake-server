@@ -130,7 +130,7 @@ def test_the_owner_names_a_leader_and_who_the_group_answers_to(lc):
     assert next(g for g in lc.t["groups"] if g["id"] == gid)["answers_to_contact_id"] == w["marcus"]
 
 
-@pytest.mark.parametrize("handle,ok", [("minnie", True), ("tiara", True), ("laquesha", False), ("shapretta", False)])
+@pytest.mark.parametrize("handle,ok", [("mirela", True), ("tilda", True), ("laurette", False), ("shoshanna", False)])
 def test_office_logins_name_leaders_only_when_they_look_after_groups(lc, handle, ok):
     w, o = lc.who[LC], Office(lc)
     gid = _gid(lc, LC, "Sisters in the City")
@@ -170,7 +170,7 @@ def test_a_stranger_is_refused_and_a_read_says_what_each_may_do(lc):
     assert r.json()["can"] == {"name_leader": True, "co_leaders": True, "answers_to": True}
     names = [p["name"] for p in r.json()["answer_choices"]]
     assert "Marcus Taylor" in names and "Gloria Hunt" not in names        # only people who hold a role
-    r = o.as_(w["laquesha@"]).get(f"/church/groups/{gid}/leads", params={"business_id": LC})
+    r = o.as_(w["laurette@"]).get(f"/church/groups/{gid}/leads", params={"business_id": LC})
     assert r.status_code == 200 and r.json()["can"]["name_leader"] is False and "answer_choices" not in r.json()
 
 
@@ -286,7 +286,7 @@ def test_the_choices_before_a_group_exists(lc):
     assert body["ready"] and body["can_name"] and "Marcus Taylor" in [p["name"] for p in body["answer_choices"]]
     assert body["classes"] == [{"id": "c0000000-0000-4000-8000-000000000002", "title": "The Making"}]
     assert isinstance(body["serve_options"], list)
-    r = o.as_(w["laquesha@"]).get("/church/groups/leads/choices", params={"business_id": LC})
+    r = o.as_(w["laurette@"]).get("/church/groups/leads/choices", params={"business_id": LC})
     assert r.status_code == 200 and r.json()["can_name"] is False and r.json()["answer_choices"] == []
 
 

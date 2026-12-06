@@ -116,26 +116,26 @@ def back(db):
 # ─── A login's task (church_office_tasks) ─────────────────────────────
 
 def test_an_office_seats_hand_off_to_a_pastors_login_is_taken_back_and_never_told(db):
-    tid = hand(db, 1, "Review the safety policy", by="minnie", to="jessica", notes="Before the board meets.")
+    tid = hand(db, 1, "Review the safety policy", by="mirela", to="jenessa", notes="Before the board meets.")
     stats = cot.sweep_tick(NOW)
     t = task(db, tid)
     assert stats["office_taken_back"] == 1 and stats["office_told"] == 0 and stats["office_rule_unread"] == 0
     assert t["assigned_to"] is None and t["assigned_contact_id"] is None, "handed to no one"
-    assert t["title"] == "Review the safety policy (Jessica McCloud)", "her name, as the board writes it"
-    assert t["description"] == ("Before the board meets.\n\nThis was handed to Jessica McCloud, then taken back. " + WHY)
+    assert t["title"] == "Review the safety policy (Jenessa McCloud)", "her name, as the board writes it"
+    assert t["description"] == ("Before the board meets.\n\nThis was handed to Jenessa McCloud, then taken back. " + WHY)
     assert t["status"] == "todo" and t["due_date"] == "2026-11-20" and t["seat_told_at"] is None, "the task stays"
     assert yours(db) == ([], []), "nobody is told it is theirs"
     [mail] = back(db)
-    assert mail["to"] == "minnie@lovecity.org" and mail["subject"] == "Love City Church: a task was taken back"
-    assert "Hi Minnie" in mail["html"] and "You handed Jessica McCloud a task: Review the safety policy." in mail["html"]
+    assert mail["to"] == "mirela@lovecity.org" and mail["subject"] == "Love City Church: a task was taken back"
+    assert "Hi Mirela" in mail["html"] and "You handed Jenessa McCloud a task: Review the safety policy." in mail["html"]
     assert WHY in mail["html"] and "for the owner to hand out" in mail["html"]
     [push] = db.pushes
-    assert push["to"] == login(db, "minnie") and push["title"] == "A task was taken back"
-    assert push["body"] == "Review the safety policy (Jessica McCloud)" and push["nav"] == "operate:tasks"
+    assert push["to"] == login(db, "mirela") and push["title"] == "A task was taken back"
+    assert push["body"] == "Review the safety policy (Jenessa McCloud)" and push["nav"] == "operate:tasks"
 
 
 def test_a_second_sweep_changes_nothing_more(db):
-    tid = hand(db, 1, "Review the safety policy", by="minnie", to="jessica")
+    tid = hand(db, 1, "Review the safety policy", by="mirela", to="jenessa")
     cot.sweep_tick(NOW)
     after, mails, pushes = dict(task(db, tid)), len(db.sent), len(db.pushes)
     again = cot.sweep_tick(NOW)
@@ -144,58 +144,58 @@ def test_a_second_sweep_changes_nothing_more(db):
 
 
 def test_to_someone_who_isnt_a_pastor_it_is_told_as_before(db):
-    tid = hand(db, 1, "Book the fellowship hall", by="minnie", to="naiya")
+    tid = hand(db, 1, "Book the fellowship hall", by="mirela", to="nayla")
     stats = cot.sweep_tick(NOW)
     assert stats["office_told"] == 1 and stats["office_taken_back"] == 0
-    assert task(db, tid)["assigned_to"] == login(db, "naiya") and task(db, tid)["title"] == "Book the fellowship hall"
-    assert yours(db) == (["naiya@lovecity.org"], [login(db, "naiya")]) and not back(db)
+    assert task(db, tid)["assigned_to"] == login(db, "nayla") and task(db, tid)["title"] == "Book the fellowship hall"
+    assert yours(db) == (["nayla@lovecity.org"], [login(db, "nayla")]) and not back(db)
 
 
 def test_the_owners_hand_off_to_a_pastor_is_told(db):
-    tid = hand(db, 1, "Review the safety policy", by="owner", to="jessica")
+    tid = hand(db, 1, "Review the safety policy", by="owner", to="jenessa")
     stats = cot.sweep_tick(NOW)
     assert stats["office_told"] == 1 and stats["office_taken_back"] == 0
-    assert task(db, tid)["assigned_to"] == login(db, "jessica") and task(db, tid)["seat_told_at"]
-    assert yours(db) == (["jessica@lovecity.org"], [login(db, "jessica")])
+    assert task(db, tid)["assigned_to"] == login(db, "jenessa") and task(db, tid)["seat_told_at"]
+    assert yours(db) == (["jenessa@lovecity.org"], [login(db, "jenessa")])
 
 
 def test_a_pastors_task_to_herself_and_one_no_login_handed_are_left_alone(db):
-    own = hand(db, 1, "Call the Owens family", by="jessica", to="jessica")
-    server = hand(db, 2, "Read the weekly report", by=None, to="jessica")
+    own = hand(db, 1, "Call the Owens family", by="jenessa", to="jenessa")
+    server = hand(db, 2, "Read the weekly report", by=None, to="jenessa")
     stats = cot.sweep_tick(NOW)
     assert stats["office_taken_back"] == 0 and stats["office_self"] == 1 and stats["office_told"] == 1
-    assert task(db, own)["assigned_to"] == task(db, server)["assigned_to"] == login(db, "jessica")
+    assert task(db, own)["assigned_to"] == task(db, server)["assigned_to"] == login(db, "jenessa")
     assert task(db, own)["seat_told_at"] and task(db, server)["seat_told_at"]
 
 
 def test_an_office_seat_never_hands_the_owner_who_is_the_senior_pastor_a_task(db):
-    tid = hand(db, 1, "Preach at the lodge", by="naiya", to="owner")
+    tid = hand(db, 1, "Preach at the lodge", by="nayla", to="owner")
     assert cot.sweep_tick(NOW)["office_taken_back"] == 1
     assert task(db, tid)["assigned_to"] is None and task(db, tid)["title"] == "Preach at the lodge (Kevin McCloud)"
-    assert yours(db) == ([], []) and [m["to"] for m in back(db)] == ["naiya@lovecity.org"]
+    assert yours(db) == ([], []) and [m["to"] for m in back(db)] == ["nayla@lovecity.org"]
 
 
 def test_a_login_that_has_left_has_no_standing_and_is_not_emailed(db):
-    tid = hand(db, 1, "Review the safety policy", by="laquesha", to="jessica")
-    next(s for s in db.t["business_users"] if s["user_id"] == login(db, "laquesha"))["status"] = "revoked"
+    tid = hand(db, 1, "Review the safety policy", by="laurette", to="jenessa")
+    next(s for s in db.t["business_users"] if s["user_id"] == login(db, "laurette"))["status"] = "revoked"
     assert cot.sweep_tick(NOW)["office_taken_back"] == 1
     assert task(db, tid)["assigned_to"] is None and yours(db) == ([], []) and not db.sent and not db.pushes
 
 
 def test_closed_every_hand_off_is_told_as_before_and_nothing_more_is_read(db, monkeypatch):
-    tid = hand(db, 1, "Review the safety policy", by="minnie", to="jessica")
+    tid = hand(db, 1, "Review the safety policy", by="mirela", to="jenessa")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     monkeypatch.setattr(co, "Church", lambda biz: pytest.fail("closed: who is a pastor is never read"))
     stats = cot.sweep_tick(NOW)
     assert stats["office_told"] == 1 and stats["office_taken_back"] == 0
-    assert task(db, tid)["assigned_to"] == login(db, "jessica") and task(db, tid)["title"] == "Review the safety policy"
-    assert yours(db)[0] == ["jessica@lovecity.org"] and not back(db)
+    assert task(db, tid)["assigned_to"] == login(db, "jenessa") and task(db, tid)["title"] == "Review the safety policy"
+    assert yours(db)[0] == ["jenessa@lovecity.org"] and not back(db)
 
 
 def test_who_is_a_pastor_unread_leaves_the_task_as_it_is_for_the_next_sweep(db, monkeypatch):
-    wrong = hand(db, 1, "Review the safety policy", by="minnie", to="jessica")
-    fine = hand(db, 2, "Book the fellowship hall", by="minnie", to="naiya")
-    owners = hand(db, 3, "Plan the staff retreat", by="owner", to="jessica")
+    wrong = hand(db, 1, "Review the safety policy", by="mirela", to="jenessa")
+    fine = hand(db, 2, "Book the fellowship hall", by="mirela", to="nayla")
+    owners = hand(db, 3, "Plan the staff retreat", by="owner", to="jenessa")
     before = {tid: dict(task(db, tid)) for tid in (wrong, fine)}
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
@@ -204,30 +204,30 @@ def test_who_is_a_pastor_unread_leaves_the_task_as_it_is_for_the_next_sweep(db, 
     assert stats["office_rule_unread"] == 2 and stats["office_taken_back"] == 0
     assert all(task(db, tid) == row for tid, row in before.items()), "never un-handed on a guess, never claimed"
     assert stats["office_told"] == 1 and task(db, owners)["seat_told_at"], "the owner's needs no asking"
-    assert yours(db) == (["jessica@lovecity.org"], [login(db, "jessica")]) and not back(db), "never told on a guess"
+    assert yours(db) == (["jenessa@lovecity.org"], [login(db, "jenessa")]) and not back(db), "never told on a guess"
     monkeypatch.setattr(sb_clients, "sb_get_as_service", real)
     stats = cot.sweep_tick(NOW)
     assert stats["office_taken_back"] == 1 and stats["office_told"] == 1 and stats["office_rule_unread"] == 0
     assert task(db, wrong)["assigned_to"] is None and task(db, fine)["seat_told_at"]
-    assert yours(db)[0] == ["jessica@lovecity.org", "naiya@lovecity.org"]
+    assert yours(db)[0] == ["jenessa@lovecity.org", "nayla@lovecity.org"]
 
 
 def test_several_taken_back_from_one_login_are_one_email_and_one_push(db):
-    hand(db, 1, "Review the safety policy", by="minnie", to="jessica")
-    hand(db, 2, "Preach at the lodge", by="minnie", to="owner")
-    hand(db, 3, "Book the fellowship hall", by="minnie", to="naiya")
+    hand(db, 1, "Review the safety policy", by="mirela", to="jenessa")
+    hand(db, 2, "Preach at the lodge", by="mirela", to="owner")
+    hand(db, 3, "Book the fellowship hall", by="mirela", to="nayla")
     stats = cot.sweep_tick(NOW)
     assert stats["office_taken_back"] == 2 and stats["office_told"] == 1
     [mail] = back(db)
     assert mail["subject"] == "Love City Church: 2 tasks were taken back"
-    assert "“Review the safety policy” (Jessica McCloud)" in mail["html"]
+    assert "“Review the safety policy” (Jenessa McCloud)" in mail["html"]
     assert "“Preach at the lodge” (Kevin McCloud)" in mail["html"] and "Book the fellowship hall" not in mail["html"]
     assert [p["title"] for p in db.pushes if p["tag"].startswith("task-back-")] == ["Tasks were taken back"]
 
 
 def test_the_email_failing_still_leaves_it_taken_back_with_why_on_the_task(db):
-    tid = hand(db, 1, "Review the safety policy", by="minnie", to="jessica")
-    db.fail_to.add("minnie@lovecity.org")
+    tid = hand(db, 1, "Review the safety policy", by="mirela", to="jenessa")
+    db.fail_to.add("mirela@lovecity.org")
     assert cot.sweep_tick(NOW)["office_taken_back"] == 1
     assert task(db, tid)["assigned_to"] is None and WHY in task(db, tid)["description"]
     assert not db.sent and not db.pushes
@@ -236,7 +236,7 @@ def test_the_email_failing_still_leaves_it_taken_back_with_why_on_the_task(db):
 # ─── One of the church's people (church_leader_tasks) ─────────────────
 
 def test_an_office_seats_hand_off_to_an_elder_is_taken_back_and_never_told(db):
-    tid = hand(db, 1, "Plan the elders' retreat", by="minnie", to_person="marcus")
+    tid = hand(db, 1, "Plan the elders' retreat", by="mirela", to_person="marcus")
     stats = clt.sweep_tick(NOW)
     t = task(db, tid)
     assert stats["taken_back"] == 1 and stats["told"] == 0 and stats["rule_unread"] == 0
@@ -245,13 +245,13 @@ def test_an_office_seats_hand_off_to_an_elder_is_taken_back_and_never_told(db):
     assert t["description"] == "This was handed to Marcus Taylor, then taken back. " + WHY
     assert yours(db) == ([], [])
     [mail] = back(db)
-    assert mail["to"] == "minnie@lovecity.org" and "You handed Marcus Taylor a task" in mail["html"]
+    assert mail["to"] == "mirela@lovecity.org" and "You handed Marcus Taylor a task" in mail["html"]
     again = clt.sweep_tick(NOW)
     assert again["taken_back"] == 0 and again["told"] == 0 and task(db, tid) == t and len(back(db)) == 1
 
 
 def test_a_leader_who_isnt_a_pastor_is_told_as_before(db):
-    tid = hand(db, 1, "Order the welcome gifts", by="minnie", to_person="tasha")
+    tid = hand(db, 1, "Order the welcome gifts", by="mirela", to_person="tasha")
     stats = clt.sweep_tick(NOW)
     assert stats["told"] == 1 and stats["taken_back"] == 0
     assert task(db, tid)["assigned_contact_id"] == person(db, "tasha") and task(db, tid)["leader_told_at"]
@@ -260,24 +260,24 @@ def test_a_leader_who_isnt_a_pastor_is_told_as_before(db):
 
 def test_the_owner_and_the_ministry_chain_still_hand_an_elder_work(db):
     owners = hand(db, 1, "Plan the elders' retreat", by="owner", to_person="marcus")
-    chain = hand(db, 2, "Visit the Owens family", by="jessica", to_person="marcus")     # Marcus answers to her on the map
-    other = hand(db, 3, "Lead the prayer night", by="jessica", to_person="tanya")       # Tanya answers to no one under her
+    chain = hand(db, 2, "Visit the Owens family", by="jenessa", to_person="marcus")     # Marcus answers to her on the map
+    other = hand(db, 3, "Lead the prayer night", by="jenessa", to_person="tanya")       # Tanya answers to no one under her
     stats = clt.sweep_tick(NOW)
     assert stats["told"] == 2 and stats["taken_back"] == 1
     assert task(db, owners)["leader_told_at"] and task(db, chain)["leader_told_at"]
     assert task(db, other)["assigned_contact_id"] is None
     assert task(db, other)["title"] == "Lead the prayer night (Tanya Brooks)"
-    assert [m["to"] for m in back(db)] == ["jessica@lovecity.org"]
+    assert [m["to"] for m in back(db)] == ["jenessa@lovecity.org"]
 
 
 def test_a_pastors_own_record_is_hers_to_hand_herself(db):
-    tid = hand(db, 1, "Read the weekly report", by="jessica", to_person="jessica")
+    tid = hand(db, 1, "Read the weekly report", by="jenessa", to_person="jenessa")
     stats = clt.sweep_tick(NOW)
-    assert stats["taken_back"] == 0 and task(db, tid)["assigned_contact_id"] == person(db, "jessica")
+    assert stats["taken_back"] == 0 and task(db, tid)["assigned_contact_id"] == person(db, "jenessa")
 
 
 def test_closed_an_elders_hand_off_is_told_as_before(db, monkeypatch):
-    tid = hand(db, 1, "Plan the elders' retreat", by="minnie", to_person="marcus")
+    tid = hand(db, 1, "Plan the elders' retreat", by="mirela", to_person="marcus")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     monkeypatch.setattr(co, "Church", lambda biz: pytest.fail("closed: who is a pastor is never read"))
     stats = clt.sweep_tick(NOW)
@@ -286,7 +286,7 @@ def test_closed_an_elders_hand_off_is_told_as_before(db, monkeypatch):
 
 
 def test_an_elders_hand_off_unread_waits_for_the_next_sweep(db, monkeypatch):
-    tid = hand(db, 1, "Plan the elders' retreat", by="minnie", to_person="marcus")
+    tid = hand(db, 1, "Plan the elders' retreat", by="mirela", to_person="marcus")
     before = dict(task(db, tid))
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
@@ -300,9 +300,9 @@ def test_an_elders_hand_off_unread_waits_for_the_next_sweep(db, monkeypatch):
 
 
 def test_handed_out_again_the_name_and_the_note_are_on_it_once(db):
-    tid = hand(db, 1, "Plan the elders' retreat", by="minnie", to_person="marcus")
+    tid = hand(db, 1, "Plan the elders' retreat", by="mirela", to_person="marcus")
     clt.sweep_tick(NOW)
-    task(db, tid).update(assigned_contact_id=person(db, "marcus"), handed_by=login(db, "minnie"))
+    task(db, tid).update(assigned_contact_id=person(db, "marcus"), handed_by=login(db, "mirela"))
     assert clt.sweep_tick(NOW)["taken_back"] == 1
     t = task(db, tid)
     assert t["assigned_contact_id"] is None and t["title"] == "Plan the elders' retreat (Marcus Taylor)"
@@ -313,7 +313,7 @@ def test_handed_out_again_the_name_and_the_note_are_on_it_once(db):
 
 def test_only_a_church_is_ever_asked(db, monkeypatch):
     monkeypatch.setattr(co, "Church", lambda biz: pytest.fail("not a church: nothing is read"))
-    rows = [{"id": "t1", "assigned_to": login(db, "jessica"), "handed_by": login(db, "minnie"), "title": "x"}]
+    rows = [{"id": "t1", "assigned_to": login(db, "jenessa"), "handed_by": login(db, "mirela"), "title": "x"}]
     stats: dict = {}
     assert clt.take_back({**c3.church(db, LOVE_CITY), "type": "salon"}, rows, "assigned_to", "seat_told_at",
                          stats, "office_") is rows
@@ -321,13 +321,13 @@ def test_only_a_church_is_ever_asked(db, monkeypatch):
 
 
 def test_what_is_asked_about_and_what_never_is(db):
-    biz, minnie, jess = c3.church(db, LOVE_CITY), login(db, "minnie"), login(db, "jessica")
+    biz, mirela, jena = c3.church(db, LOVE_CITY), login(db, "mirela"), login(db, "jenessa")
     ask = lambda by, to: co.asks_rule(biz, {"handed_by": by, "assigned_to": to}, "assigned_to")  # noqa: E731
-    assert ask(minnie, jess)
-    assert not ask(biz["owner_id"], jess), "the owner always may"
-    assert not ask(jess, jess), "a task to yourself"
-    assert not ask(None, jess), "the server's own, with no login behind it"
-    assert not ask(minnie, None), "handed to no one"
+    assert ask(mirela, jena)
+    assert not ask(biz["owner_id"], jena), "the owner always may"
+    assert not ask(jena, jena), "a task to yourself"
+    assert not ask(None, jena), "the server's own, with no login behind it"
+    assert not ask(mirela, None), "handed to no one"
 
 
 def test_the_words_are_the_boards_and_did_not_change(db):

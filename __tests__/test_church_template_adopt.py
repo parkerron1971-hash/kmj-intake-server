@@ -158,7 +158,7 @@ def test_adopting_again_makes_and_logs_nothing_and_undo_takes_out_exactly_the_dr
 
 
 def test_a_shape_waits_for_a_yes_on_each_live_change_and_the_boards_yes_is_the_owners(db):
-    admin = db.who[LC]["minnie@"]
+    admin = db.who[LC]["mirela@"]
     said = [w["line"] for w in ct.here(church(db, LC), ct.SHAPES["multi_staff"], "nondenom", cr.settings(LC))["waits"]]
     before = live(db, LC)
     out = adopt(db, LC, "shape", "multi_staff", role="admin", by=admin)
@@ -245,9 +245,9 @@ def _post(o, biz, **body):
 def test_the_route_is_the_owners_or_an_admins_behind_the_switch(db, monkeypatch):
     o = Office(db)
     media = {"kind": "role", "key": "any.media_lead"}
-    assert _post(o.as_(LC, "naiya"), LC, **media).status_code == 404, "a manager seat: the stranger's 404"
+    assert _post(o.as_(LC, "nayla"), LC, **media).status_code == 404, "a manager seat: the stranger's 404"
     assert "owner or an admin" in refused(adopt, db, LC, "role", "any.media_lead", role="manager", code=403)
-    r = _post(o.as_(LC, "minnie"), LC, **media)
+    r = _post(o.as_(LC, "mirela"), LC, **media)
     assert r.status_code == 200 and r.json()["made"][0]["name"] == "Media lead", "an admin adopts"
     assert _post(o.as_(LC), LC, **media).json()["said"] == "Media lead is already yours."
     assert _post(o, LC, kind="team", key="youth").status_code == 404

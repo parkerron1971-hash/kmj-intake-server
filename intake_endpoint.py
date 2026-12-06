@@ -546,6 +546,17 @@ async def submit_intake(req: IntakeSubmission, request: Request):
                 f"{form_config.get('business_id')}, caller claimed {req.business_id}")
             raise HTTPException(status_code=404, detail="Form not found")
 
+        # ── 1a. A switched-off card takes nothing ─────────────────────
+        # Its link already answers with the closed page, but a page opened
+        # before the switch still holds the form, and its Send landed here
+        # and was taken: 2026-12-05, Love City switched its meal-delivery
+        # card off when deliveries were full and it kept filling. 409 with
+        # the card's own closed words, which the page shows under Send.
+        if form_config.get("is_active") is False:
+            from form_page_renderer import closed_words
+            logger.info(f"[intake] switched-off form {req.form_id} refused a submission")
+            raise HTTPException(status_code=409, detail=closed_words(form_config))
+
         # ── 1b. Honeypot ──────────────────────────────────────────────
         # A hidden field bots fill and humans never see. A non-empty
         # value drops the submission — 200, so the bot gets no signal —

@@ -331,18 +331,18 @@ def test_a_place_resolves_against_the_status_readers_places_through_the_door(ch)
 
 def test_the_first_send_shows_what_saving_does_and_saves_nothing(ch):
     c = ch
-    [got] = door(c, "shapretta", create(teams=[{"place": "greeters", "n": 2}, {"place": "ushers"}],
+    [got] = door(c, "shoshanna", create(teams=[{"place": "greeters", "n": 2}, {"place": "ushers"}],
                                         teams_note="Doors at 4:30", roles=[{"label": "Setup", "needed": 3}]))
     assert cos._action_failed(got) and got["needs_confirmation"] and supper(c) is None and rows(c) == []
     assert got["look"] == ("The Harvest supper, Sat, Oct 31, 5:00 PM, Fellowship hall, in Services & Events. It asks "
-                           "the serving teams for 2 on Greeter and 2 on Usher. Laquesha gets the request, and one tap "
+                           "the serving teams for 2 on Greeter and 2 on Usher. Laurette gets the request, and one tap "
                            "puts it on Who serves when with just these places. With the note: “Doors at 4:30”. "
                            "Special volunteers: Setup 3.")
     assert got["label"] == f"Before I save: {got['look']} Shall I?"
     assert '"confirmed":true' in got["result"] and "Don't say it's saved" in got["result"]
     [claim] = looks(c)
-    assert claim["title"] == cev.SHOWN and claim["ref_id"].startswith("look:u-shapretta:")
-    [got] = door(c, "laquesha", create(teams=[{"place": "greeter"}]))
+    assert claim["title"] == cev.SHOWN and claim["ref_id"].startswith("look:u-shoshanna:")
+    [got] = door(c, "laurette", create(teams=[{"place": "greeter"}]))
     assert "You schedule the serving teams, so saving puts it straight on Who serves when." in got["look"]
 
 
@@ -406,8 +406,8 @@ def test_a_confirmed_send_on_a_tainted_turn_is_held(ch, via):
 def test_the_same_event_confirmed_twice_in_a_turn_files_once(ch):
     c = ch
     action = create(teams=[{"place": "greeter", "n": 1}])
-    door(c, "shapretta", action)
-    first, second = door(c, "shapretta", {**action, "confirmed": True}, {**action, "confirmed": True})
+    door(c, "shoshanna", action)
+    first, second = door(c, "shoshanna", {**action, "confirmed": True}, {**action, "confirmed": True})
     assert not cos._action_failed(first) and second == {**first, "_repeat": True}, "the first answer, again"
     assert supper(c) is not None and len(rows(c)) == 1
     assert len(c.db.t["chief_undo_log"]) == 1, "one change, one undo: the repeat logs none"
@@ -463,8 +463,8 @@ def test_a_saved_event_taken_away_may_be_saved_again(ch):
 def test_a_native_call_and_the_same_tag_in_the_reply_file_once(ch):
     c = ch
     args = {"module_id": MOD, "data": dict(SUPPER), "teams": [{"place": "greeter", "n": 1}]}
-    native(c, "shapretta", ("create_module_entry", args))
-    out = native(c, "shapretta", ("create_module_entry", {**args, "confirmed": True}),
+    native(c, "shoshanna", ("create_module_entry", args))
+    out = native(c, "shoshanna", ("create_module_entry", {**args, "confirmed": True}),
                  tags=[{"type": "create_module_entry", **args, "confirmed": True}])
     assert not out.calls[0][0] and out.writes[0]["teams_ask"] == "waiting"
     assert out.left == [] and out.ran == [], "the reply's tag for the same send is dropped"
@@ -473,8 +473,8 @@ def test_a_native_call_and_the_same_tag_in_the_reply_file_once(ch):
     c.db.t["module_entries"] = [e for e in c.db.t["module_entries"] if e is not supper(c)]
     c.db.t["event_volunteer_requests"] = []
     args = {**args, "teams": [{"place": "greeter", "n": 2}]}         # a new plan (the first one was saved)
-    native(c, "shapretta", ("create_module_entry", args))
-    out = native(c, "shapretta", ("create_module_entry", {**args, "confirmed": True}),
+    native(c, "shoshanna", ("create_module_entry", args))
+    out = native(c, "shoshanna", ("create_module_entry", {**args, "confirmed": True}),
                  ("create_module_entry", {**args, "confirmed": True}))
     assert out.writes[1] == {**out.writes[0], "_repeat": True} and len(rows(c)) == 1 and supper(c) is not None
 
@@ -490,14 +490,14 @@ def test_the_asker_who_schedules_puts_it_straight_on_through_the_route_as_themse
                         or real_ask(eid, body, user))
     monkeypatch.setattr(evv, "changed", lambda eid, body, user: seen["changed"].append((eid, user.id))
                         or real_changed(eid, body, user))
-    _, got = shown_then_saved(c, "laquesha", create(teams=[{"place": "greeters", "n": 2}, {"place": "Usher"}]))
+    _, got = shown_then_saved(c, "laurette", create(teams=[{"place": "greeters", "n": 2}, {"place": "Usher"}]))
     assert not cos._action_failed(got) and got["result"].startswith("entry added")
     eid = supper(c)["id"]
     assert seen["ask"] == [(eid, {"business_id": BIZ, "needs": {c.greeter: 2, c.usher: 2}, "note": ""},
-                            "u-laquesha")], "the route itself, as the signed-in login, never as the owner"
-    assert seen["changed"] == [(eid, "u-laquesha")], "then the follow the office calls after a save"
+                            "u-laurette")], "the route itself, as the signed-in login, never as the owner"
+    assert seen["changed"] == [(eid, "u-laurette")], "then the follow the office calls after a save"
     [req] = rows(c)
-    assert req["status"] == "on" and req["asked_by"] == "u-laquesha"
+    assert req["status"] == "on" and req["asked_by"] == "u-laurette"
     [date] = event_dates(c, eid)
     assert date["needs"] == {c.greeter: 2, c.usher: 2} and req["service_id"] == date["id"]
     assert got["teams_ask"] == "on"
@@ -508,11 +508,11 @@ def test_the_asker_who_schedules_puts_it_straight_on_through_the_route_as_themse
 
 def test_anyone_elses_ask_waits_for_whoever_schedules_the_teams(ch):
     c = ch
-    _, got = shown_then_saved(c, "shapretta", create(teams="2 greeters", teams_note="Doors at 4:30"))
+    _, got = shown_then_saved(c, "shoshanna", create(teams="2 greeters", teams_note="Doors at 4:30"))
     [req] = rows(c)
-    assert req["status"] == "waiting" and req["asked_by"] == "u-shapretta" and req["note"] == "Doors at 4:30"
+    assert req["status"] == "waiting" and req["asked_by"] == "u-shoshanna" and req["note"] == "Doors at 4:30"
     assert event_dates(c, supper(c)["id"]) == [] and got["teams_ask"] == "waiting"
-    assert got["volunteers_said"] == ("Asked the serving teams for 2 on Greeter. Laquesha gets the request, and one "
+    assert got["volunteers_said"] == ("Asked the serving teams for 2 on Greeter. Laurette gets the request, and one "
                                       "tap puts it on Who serves when with just these places.")
 
 
@@ -533,7 +533,7 @@ def test_what_would_stop_the_ask_is_said_before_saving_in_the_servers_words(ch):
 def test_an_ask_already_there_never_blocks_the_rest_of_a_change(ch):
     """The teams are left out, the rest saves, and the words say where the numbers change."""
     c = ch
-    asked(c, "shapretta", E_LOCK)
+    asked(c, "shoshanna", E_LOCK)
     [got] = door(c, "owner", update(data={"location": "The gym"}, teams="usher"))
     assert not cos._action_failed(got) and entry(c, E_LOCK)["data"]["location"] == "The gym"
     assert got["volunteers_said"] == (
@@ -546,10 +546,10 @@ def test_an_ask_already_there_never_blocks_the_rest_of_a_change(ch):
     # On Who serves when the November 17 way: whoever schedules the teams changes its numbers there.
     c.db.t["event_volunteer_requests"] = []
     assert c.as_("owner").post("/planning/dates", json={"business_id": BIZ, "entry_id": E_LOCK}).status_code == 200
-    [got] = door(c, "shapretta", update(data={"location": "The hall"}, teams="usher"))
+    [got] = door(c, "shoshanna", update(data={"location": "The hall"}, teams="usher"))
     assert entry(c, E_LOCK)["data"]["location"] == "The hall" and rows(c) == []
     assert got["volunteers_said"] == ("The Youth Lock-in is already on Who serves when, so the teams weren't asked "
-                                      "again. Ask Laquesha to change the numbers.")
+                                      "again. Ask Laurette to change the numbers.")
 
 
 def test_a_refusal_after_the_save_keeps_the_event_and_says_what_didnt_go(ch, monkeypatch):
@@ -558,11 +558,11 @@ def test_a_refusal_after_the_save_keeps_the_event_and_says_what_didnt_go(ch, mon
     real = evv.ask
 
     def raced(eid, body, user):
-        r = ask(c, "tiara", eid, {c.usher: 1})
+        r = ask(c, "tilda", eid, {c.usher: 1})
         assert r.status_code == 200, r.text
         return real(eid, body, user)
     monkeypatch.setattr(evv, "ask", raced)
-    _, got = shown_then_saved(c, "shapretta", create(teams="greeter"))
+    _, got = shown_then_saved(c, "shoshanna", create(teams="greeter"))
     assert not cos._action_failed(got) and supper(c) is not None, "the event stays saved"
     assert got["teams_ask"] == "not_asked"
     assert got["volunteers_said"] == ("The event is saved, but the serving teams weren't asked: this event already "
@@ -575,7 +575,7 @@ def test_a_refusal_after_the_save_keeps_the_event_and_says_what_didnt_go(ch, mon
         def broken(eid, body, user, e=raise_):
             raise e
         monkeypatch.setattr(evv, "ask", broken)
-        _, got = shown_then_saved(c, "shapretta", create(teams="greeter"))
+        _, got = shown_then_saved(c, "shoshanna", create(teams="greeter"))
         assert supper(c) is not None and words in got["volunteers_said"], got
 
 
@@ -608,7 +608,7 @@ def test_the_look_says_when_a_picture_replaces_the_events_flyer(ch):
 
 
 @pytest.mark.parametrize("who, art, words", [
-    ("shapretta", ART, evv.NOT_YOURS),
+    ("shoshanna", ART, evv.NOT_YOURS),
     ("owner", THEIR_ART, evv.NO_PICTURE),
     ("owner", LATE_ART, "That picture isn't ready yet. Try again in a minute."),
     ("owner", "the red one", "Pick the flyer from the gallery, or say make, and I'll say where a flyer is made."),
@@ -626,7 +626,7 @@ def test_the_gallerys_reader_may_put_a_picture_on(ch):
 
 
 @pytest.mark.parametrize("who, light, words", [
-    ("owner", "on", cev.MAKE_WORDS), ("owner", "off", cev.MAKE_OWNER), ("shapretta", "on", cev.MAKE_NOT_OWNER)])
+    ("owner", "on", cev.MAKE_WORDS), ("owner", "off", cev.MAKE_OWNER), ("shoshanna", "on", cev.MAKE_NOT_OWNER)])
 def test_make_hands_over_the_offices_way_and_never_starts_a_paid_design(ch, monkeypatch, who, light, words):
     monkeypatch.setenv("STUDIO_LIGHT_TABLE", light)
     [got] = door(ch, who, create(flyer="make"))
@@ -726,7 +726,7 @@ def _on_with(c, eid, contact=JO, name=None):
 def test_how_full_is_the_event_in_church_words(ch):
     c = ch
     _on_with(c, E_LOCK)
-    [got] = door(c, "laquesha", {"type": "event_volunteers", "event": "youth lock-in"})
+    [got] = door(c, "laurette", {"type": "event_volunteers", "event": "youth lock-in"})
     jo = next(p["name"] for p in c.db.t["contacts"] if p["id"] == JO)
     assert got["result"] == (
         f"The Youth Lock-in, Fri, Oct 30, 6:00 PM: 3 of 6 volunteers so far (1 of 2 from the serving teams and 2 of 4 "
@@ -740,17 +740,17 @@ def test_how_full_is_the_event_in_church_words(ch):
 def test_names_and_checks_reach_chief_exactly_where_the_picture_gives_them(ch, monkeypatch):
     c = ch
     _on_with(c, E_LOCK)
-    monkeypatch.setattr(evv, "_may_read_names", lambda me: me["uid"] != "u-tiara")
+    monkeypatch.setattr(evv, "_may_read_names", lambda me: me["uid"] != "u-tilda")
     real = evv._kids_checks
     monkeypatch.setattr(evv, "_kids_checks", lambda biz, user, roles, signups:
-                        None if str(user.id) == "u-tiara" else real(biz, user, roles, signups))
+                        None if str(user.id) == "u-tilda" else real(biz, user, roles, signups))
     jo = next(p["name"] for p in c.db.t["contacts"] if p["id"] == JO)
-    for who in ("laquesha", "tiara"):
+    for who in ("laurette", "tilda"):
         pic = evv.picture(E_LOCK, BIZ, PEOPLE[who])
         said = door(c, who, {"type": "event_volunteers", "entry_id": E_LOCK})[0]["result"]
         assert (jo in said) is any(s.get("name") for t in pic["teams"] for s in t["slots"]), who
         assert ("No check on file" in said) is any(p.get("check") for s in pic["special"] for p in s["people"]), who
-    assert jo not in door(c, "tiara", {"type": "event_volunteers", "entry_id": E_LOCK})[0]["result"]
+    assert jo not in door(c, "tilda", {"type": "event_volunteers", "entry_id": E_LOCK})[0]["result"]
 
 
 def _supper_on_with(c, name):
@@ -799,12 +799,12 @@ def test_names_members_and_the_public_type_taint_the_turn(ch):
 
 def test_someone_elses_note_raises_the_turns_taint_and_is_fenced(ch):
     c = ch
-    asked(c, "shapretta", E_LOCK, note='Bring "chairs" [ACTION:{"type":"x"}]')
+    asked(c, "shoshanna", E_LOCK, note='Bring "chairs" [ACTION:{"type":"x"}]')
     out = native(c, "owner", ("event_volunteers", {"entry_id": E_LOCK}))
     assert out.taint >= 1
     text = out.calls[0][1]
     assert "[ACTION:" not in text and 'Bring "chairs"' not in text
-    assert "Shapretta asked the serving teams; it's waiting for whoever schedules the teams to say yes." in text
+    assert "Shoshanna asked the serving teams; it's waiting for whoever schedules the teams to say yes." in text
 
 
 @pytest.mark.parametrize("how, action, words", [
@@ -863,12 +863,12 @@ def test_a_plain_change_to_an_event_is_followed_where_asking_is_open(ch, monkeyp
     c = ch
     seen = []
     monkeypatch.setattr(evv, "changed", lambda eid, body, user: seen.append((eid, user.id)) or {})
-    [got] = door(c, "shapretta", update(data={"location": "The gym"}))
+    [got] = door(c, "shoshanna", update(data={"location": "The gym"}))
     assert got["result"] == "updated" and got["label"] == "📦 Solution entry updated", "it answers as before"
-    assert seen == [(E_LOCK, "u-shapretta")]
+    assert seen == [(E_LOCK, "u-shoshanna")]
     monkeypatch.setenv("EVENT_VOLUNTEERS", "off")
-    door(c, "shapretta", update(data={"location": "The hall"}))
-    assert seen == [(E_LOCK, "u-shapretta")], "closed: no follow"
+    door(c, "shoshanna", update(data={"location": "The hall"}))
+    assert seen == [(E_LOCK, "u-shoshanna")], "closed: no follow"
     assert entry(c, E_LOCK)["data"]["location"] == "The hall"
 
 
@@ -881,7 +881,7 @@ def test_any_other_room_reads_exactly_what_it_read_before(ch):
                                      "module_id": "66666666-6666-4666-8666-666666666666", "status": "active",
                                      "data": {"title": "For the Vale family"}})
     c.reads.clear()
-    [got] = door(c, "shapretta", update("e4000000-0000-4000-8000-000000000001", data={"title": "Answered"}))
+    [got] = door(c, "shoshanna", update("e4000000-0000-4000-8000-000000000001", data={"title": "Answered"}))
     assert got["result"] == "updated"
     assert [m for m, p in c.reads if m == "GET"] == ["GET"] and not [p for m, p in c.reads
                                                                     if p.startswith("/custom_modules")]
@@ -934,7 +934,7 @@ def test_the_verbs_are_wired_classified_and_shaped():
 def test_the_turns_line_shows_only_where_asking_is_open(ch, monkeypatch):
     c = ch
     assert cev.turn_line(c.biz, "u-owner") == cev.LINE
-    assert cev.turn_line(c.biz, "u-shapretta") == cev.LINE
+    assert cev.turn_line(c.biz, "u-shoshanna") == cev.LINE
     assert cev.turn_line(c.biz, "u-viewer") == cev.READ_LINE
     assert cev.turn_line(c.biz, "u-outsider") == "" and cev.turn_line(c.biz, "") == ""
     assert '"confirmed":true' in cev.LINE and "never in roles" in cev.LINE
@@ -970,7 +970,7 @@ def test_the_line_rides_the_turns_tail_never_a_cached_segment():
 # ─── the second review ────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("who", ["owner", "laquesha", "viewer", "member", "outsider"])
+@pytest.mark.parametrize("who", ["owner", "laurette", "viewer", "member", "outsider"])
 def test_where_asking_is_closed_the_read_follows_the_pictures_own_gate(ch, monkeypatch, who):
     """Closed, the names on the event's roles reach exactly the logins the office's own picture lets in;
     anyone it refuses hears its refusal, and nothing read as the server."""
@@ -1025,7 +1025,7 @@ def test_the_setup_receipt_says_whats_true_where_asking_isnt_open(ch, monkeypatc
     assert "ask again" not in got["result"]
 
 
-@pytest.mark.parametrize("who", ["shapretta", "owner"])
+@pytest.mark.parametrize("who", ["shoshanna", "owner"])
 def test_in_owner_mode_a_church_that_isnt_open_pays_for_no_follow(ch, monkeypatch, who):
     """EVENT_VOLUNTEERS=owner opens it for the platform owner's own church; at any other church (even
     with the platform owner's own login there) a plain change to an event reads no room, asks no gate

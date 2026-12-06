@@ -770,3 +770,79 @@ def test_the_read_back_says_which(seats):
     assert chw.question(dict(held)) == "Should I ask them?"
     other = dict(held, person="Lee Ford")
     assert chw.says({"id": BIZ}, other) == "ask Lee Ford to serve on Doors, Sunday, October 25"
+
+
+# --- The speaker's own serving (Kevin's twelfth test call, 2026-12-04) -----------------------------------
+# "Teach me my role", part 2, "your week", listed the church's open spots and never said he had been asked to usher
+# that Sunday and hadn't answered, or that he was on Usher the Sunday after. His Usher ask was on a place with no
+# open spot left, so the day's read of open spots never showed it.
+
+def _as(monkeypatch, cid):
+    monkeypatch.setattr(css, "_my_id", lambda bid, user: cid)
+
+
+def test_my_own_serving_says_what_im_asked_and_what_i_said_yes_to(church, monkeypatch):
+    run("ask_to_serve", day=SUN, place="Doors", person="Ana")
+    run("ask_to_serve", day=sp_day(church, 1), place="Slides", person="Ana")
+    run("ask_to_serve", day=SUN, place="Sound", person="Kendra")              # someone else's: never in mine
+    doors, slides, _ = rows(church)
+    doors["notified_at"] = "2026-10-22T12:12:30+00:00"
+    slides["status"] = "yes"
+    before = [dict(r) for r in rows(church)]
+    _as(monkeypatch, ANA)
+    out = run("serving_spot", me=True)
+    assert not out.get("failed"), out
+    text = out["result"]
+    assert text.startswith("Your own serving, Sun Oct 25 10:30am to ")
+    assert ("- Doors (Welcome), Sunday, Oct 25 at 10:30am (Sunday service): you were asked and haven't answered "
+            "yet (it went to you Thu, Oct 22): you aren't on it until you say yes.") in text
+    assert "- Slides (Production), Sunday, Nov 1 at 10:30am (Sunday service): you said yes." in text
+    assert text.index("Doors (Welcome), Sunday, Oct 25") < text.index("Slides (Production), Sunday, Nov 1")
+    assert "Kendra" not in text and "Sound" not in text
+    assert "Places you're on: Slides (Production, trained); Doors (Welcome, trained)." in text
+    assert rows(church) == before, "a read writes nothing"
+
+
+def test_nothing_asked_of_me_is_said_plainly_with_the_places_im_on(church, monkeypatch):
+    _as(monkeypatch, LEE)
+    text = run("serving_spot", me=True, weeks=2)["result"]
+    assert text.startswith("Your own serving, Sun Oct 25 10:30am to Sun Nov 1 10:30am: nothing.")
+    assert "Places you're on: Doors (Welcome, trained)." in text
+
+
+def test_a_login_with_no_person_of_its_own_is_told_why(church, monkeypatch):
+    _as(monkeypatch, "")
+    out = run("serving_spot", me=True)
+    assert not out.get("failed") and "isn't tied to a person on the church's roll" in out["result"]
+
+
+def test_my_own_serving_needs_no_scheduling_duty(church, monkeypatch):
+    run("ask_to_serve", day=SUN, place="Sound", person="Kendra")
+    church["who"]["uid"] = "u-care"                                          # a Manager who schedules nothing
+    _as(monkeypatch, KENDRA)
+    text = run("serving_spot", me=True)["result"]
+    assert "- Sound (Production), Sunday, Oct 25 at 10:30am (Sunday service): you're asked, and it hasn't gone to " \
+           "you yet: you aren't on it until you say yes." in text
+
+
+def test_the_days_read_says_my_own_spot_even_when_its_place_is_full(church, monkeypatch):
+    run("ask_to_serve", day=SUN, place="Doors", person="Ana")                # Doors has one spot: now none open
+    _as(monkeypatch, ANA)
+    text = run("serving_spot", day=SUN)["result"]
+    assert "Doors (Welcome): 1 of 1 open" not in text
+    assert ("Yours that day: Doors (Welcome), spot 1: you (Ana Cruz), asked, not sent yet: your own ask, so you "
+            "aren't on it until you say yes") in text
+    _as(monkeypatch, LEE)
+    assert "Yours that day" not in run("serving_spot", day=SUN)["result"]
+
+
+def test_chief_is_told_how_to_read_your_own_serving():
+    props = css.TOOL["input_schema"]["properties"]
+    assert props["me"]["type"] == "boolean" and props["weeks"]["type"] == "integer"
+    assert "\"when am I serving?\"" in css.TOOL["description"] and "your week" in css.TOOL["description"]
+    assert 'serving_spot with "me": true reads the person you are talking with\'s own serving' in css.BLOCK
+
+
+def sp_day(church, n):
+    from test_sunday_planning import services as _svcs
+    return _svcs(church["db"])[n]["starts_at"][:10]

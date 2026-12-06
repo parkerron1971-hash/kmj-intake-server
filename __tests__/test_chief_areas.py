@@ -34,7 +34,7 @@ import chief_areas as ca  # noqa: E402
 BIZ = "11111111-1111-4111-8111-111111111111"
 OWNER = "00000000-0000-4000-8000-000000000001"
 CARLA = "00000000-0000-4000-8000-000000000002"     # People & Care
-JESS = "00000000-0000-4000-8000-000000000003"      # an admin
+JENA = "00000000-0000-4000-8000-000000000003"      # an admin
 NEW = "00000000-0000-4000-8000-000000000004"       # nothing places her yet
 MEDIA = "00000000-0000-4000-8000-000000000005"     # Media & Communications
 
@@ -54,7 +54,7 @@ def fresh(monkeypatch):
 def logins(monkeypatch):
     import business_users_router
     import church_areas
-    roles = {OWNER: "owner", CARLA: "manager", JESS: "admin", NEW: "manager", MEDIA: "manager"}
+    roles = {OWNER: "owner", CARLA: "manager", JENA: "admin", NEW: "manager", MEDIA: "manager"}
     views = {CARLA: {"areas": ["groups_classes", "people_care", "kids_youth"], "by": "picked"},
              NEW: {"areas": None, "by": "none"}, MEDIA: {"areas": ["website_outreach", "worship_media"], "by": "picked"}}
     reads = []
@@ -69,7 +69,7 @@ def test_only_a_limited_church_login_is_kept_to_its_areas(logins, monkeypatch):
     got = ca.scope_for(BIZ, CARLA)
     assert got == {"areas": ["people_care", "kids_youth", "groups_classes"], "role": "manager", "lane": "people_care"}
     assert ca.scope_for(BIZ, MEDIA)["lane"] == "media_comms"
-    for who in (OWNER, JESS, NEW, "00000000-0000-4000-8000-00000000dead"):
+    for who in (OWNER, JENA, NEW, "00000000-0000-4000-8000-00000000dead"):
         assert ca.scope_for(BIZ, who) is None, who
     assert ca.scope_for(BIZ, None) is None and ca.scope_for(None, CARLA) is None
     n = len(logins)
@@ -351,21 +351,21 @@ def test_a_lanes_turn_reads_and_is_told_only_its_own(prep, monkeypatch):
 
 # ─── Who's talking ────────────────────────────────────────────────────
 # Kevin 2026-10-28 (through kmj-intake-server-60): office logins were
-# greeted as Kevin, and an email Minnie had Chief send signed off as him.
+# greeted as Kevin, and an email Mirela had Chief send signed off as him.
 
 CHURCH = {"id": BIZ, "owner_id": OWNER, "name": "Love City Church", "type": "ministry",
           "settings": {"practitioner_name": "Pastor Kevin",
                        "email_templates": {"signature": {"name": "Pastor Kevin McCloud", "title": "Senior Pastor",
                                                          "business": "Love City Church", "phone": "216-555-0100"}}}}
-MINNIE = {"role": "admin", "name": "Minnie Tatum", "first_name": "Minnie"}
+MIRELA = {"role": "admin", "name": "Mirela Tabor", "first_name": "Mirela"}
 NAMELESS = {"role": "manager", "name": "", "first_name": ""}
 
 
 @pytest.fixture
 def seats(monkeypatch):
     import business_users_router
-    roles = {OWNER: "owner", JESS: "admin", CARLA: "manager", NEW: "manager"}
-    people = {JESS: {"name": "Minnie Tatum", "first_name": "Minnie", "contact_id": "c1"}}
+    roles = {OWNER: "owner", JENA: "admin", CARLA: "manager", NEW: "manager"}
+    people = {JENA: {"name": "Mirela Tabor", "first_name": "Mirela", "contact_id": "c1"}}
     reads = []
     monkeypatch.setattr(business_users_router, "role_of", lambda biz, uid: reads.append(uid) or roles.get(uid))
     monkeypatch.setattr(business_users_router, "seat_person", lambda biz, uid: people.get(uid))
@@ -383,12 +383,12 @@ def speaking(who):
 
 
 def test_who_is_talking(seats, monkeypatch):
-    assert ca.who_for(BIZ, JESS) == MINNIE
+    assert ca.who_for(BIZ, JENA) == MIRELA
     assert ca.who_for(BIZ, NEW) == NAMELESS, "a seat nothing names is no one by name"
     assert ca.who_for(BIZ, OWNER) is None and ca.who_for(BIZ, "stranger") is None
     n = len(seats)
     assert ca.who_for(BIZ, OWNER, owner_id=OWNER) is None and len(seats) == n, "the owner costs no read"
-    ca.who_for(BIZ, JESS)
+    ca.who_for(BIZ, JENA)
     assert len(seats) == n, "kept a minute"
     import business_users_router
 
@@ -396,7 +396,7 @@ def test_who_is_talking(seats, monkeypatch):
         raise RuntimeError("down")
     monkeypatch.setattr(business_users_router, "role_of", boom)
     ca.forget()
-    assert ca.who_for(BIZ, JESS) is None, "a failed read keeps today's Chief: it may be the owner"
+    assert ca.who_for(BIZ, JENA) is None, "a failed read keeps today's Chief: it may be the owner"
 
 
 def test_the_names_chief_writes_and_signs_with():
@@ -404,25 +404,25 @@ def test_the_names_chief_writes_and_signs_with():
     # The owner: exactly as before.
     assert ca.speaker(CHURCH, "the team") == "Pastor Kevin" and ca.sender(CHURCH, "Pastor Kevin McCloud") ==         "Pastor Kevin McCloud" and ca.signature(sig) is sig
     assert ca.speaker({"settings": {}}, "the practitioner") == "the practitioner"
-    with speaking(MINNIE):
-        assert ca.speaker(CHURCH, "the team") == "Minnie Tatum" and ca.speaker(CHURCH, short=True) == "Minnie"
-        assert ca.sender(CHURCH, "Pastor Kevin McCloud") == "Minnie Tatum"
-        assert ca.signature(sig) == {**sig, "name": "Minnie Tatum", "title": ""}
+    with speaking(MIRELA):
+        assert ca.speaker(CHURCH, "the team") == "Mirela Tabor" and ca.speaker(CHURCH, short=True) == "Mirela"
+        assert ca.sender(CHURCH, "Pastor Kevin McCloud") == "Mirela Tabor"
+        assert ca.signature(sig) == {**sig, "name": "Mirela Tabor", "title": ""}
     with speaking(NAMELESS):
         assert ca.speaker(CHURCH, "the team") == "" and ca.sender(CHURCH, "Pastor Kevin McCloud") == "Love City Church"
         assert ca.signature(sig)["name"] == "" and "Kevin" not in str(ca.signature(sig))
 
     import chief_of_staff as cos
     assert "Pastor Kevin McCloud" in cos._compose_body_with_signature("Hi Ruth,", CHURCH)
-    with speaking(MINNIE):
+    with speaking(MIRELA):
         body = cos._compose_body_with_signature("Hi Ruth,", CHURCH)
-    assert "Minnie Tatum" in body and "Love City Church" in body and "Kevin" not in body and "Senior Pastor" not in body
+    assert "Mirela Tabor" in body and "Love City Church" in body and "Kevin" not in body and "Senior Pastor" not in body
 
 
 def test_the_prompt_says_who_is_talking():
-    text = ca.block(None, MINNIE, CHURCH)
-    assert text.startswith("TALKING WITH: Minnie Tatum, an office login on Pastor Kevin's team. This is not "
-                           "Pastor Kevin. Call them Minnie, never Pastor Kevin.")
+    text = ca.block(None, MIRELA, CHURCH)
+    assert text.startswith("TALKING WITH: Mirela Tabor, an office login on Pastor Kevin's team. This is not "
+                           "Pastor Kevin. Call them Mirela, never Pastor Kevin.")
     assert "THIS LOGIN" not in text, "an admin keeps everything: no lane"
     text = ca.block(None, NAMELESS, CHURCH)
     assert "Their name isn't on file, so use no name for them and never call them Pastor Kevin" in text
@@ -446,9 +446,9 @@ def test_the_greeting_uses_their_own_name():
     owner = hello("morning")
     assert "Start with 'Good morning, Pastor Kevin.'" in owner and "Pastor Kevin's operational partner" in owner
     assert "Start with 'Hey Pastor Kevin.'" in hello("night")
-    with speaking(MINNIE):
+    with speaking(MIRELA):
         p = hello("morning")
-        assert "Start with 'Good morning, Minnie.'" in p and "Minnie's operational partner" in p
+        assert "Start with 'Good morning, Mirela.'" in p and "Mirela's operational partner" in p
         assert "Good morning, Pastor Kevin" not in p
     with speaking(NAMELESS):
         p = hello("morning")
@@ -477,9 +477,9 @@ def test_an_email_an_office_login_sends_is_from_them(monkeypatch):
            "body": "Hi {contact_name}, we prayed for you Sunday.\n\n{practitioner_name}", "contact_id": "c1",
            "action_type": "email"}
     assert asyncio.run(cos._send_queued_email(None, CHURCH, dict(row)))["sent"] is True
-    with speaking(MINNIE):
+    with speaking(MIRELA):
         assert asyncio.run(cos._send_queued_email(None, CHURCH, dict(row)))["sent"] is True
-    owner, minnie = seen
+    owner, mirela = seen
     assert owner["from_name"] == "Pastor Kevin McCloud" and "Pastor Kevin McCloud" in owner["body"]
-    assert minnie["from_name"] == "Minnie Tatum"
-    assert "Minnie Tatum" in minnie["body"] and "Kevin" not in minnie["body"] and "Senior Pastor" not in minnie["body"]
+    assert mirela["from_name"] == "Mirela Tabor"
+    assert "Mirela Tabor" in mirela["body"] and "Kevin" not in mirela["body"] and "Senior Pastor" not in mirela["body"]

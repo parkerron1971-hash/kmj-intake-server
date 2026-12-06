@@ -144,7 +144,7 @@ def test_the_whole_check_holds_a_done_claim_that_cites_only_a_capability():
 
 def test_the_offers_that_were_missed_are_found_now():
     for draft, verb in (("Want me to book Marcus for Tuesday at 2?", "book"),
-                        ("I can give Shapretta the December announcements as an assignment.", "assignment"),
+                        ("I can give Shoshanna the December announcements as an assignment.", "assignment"),
                         ("Want me to text her a reminder?", "text")):
         text = truth.actions_capability(draft)
         assert text and verb[:4] in text.lower(), draft
@@ -191,12 +191,12 @@ def test_an_ability_quoted_out_of_its_sentence_or_list_still_reads_as_one(claim,
 
 
 @pytest.mark.parametrize("claim,draft", [
-    ("asked Minnie into the prayer leader role", "I can help. I asked Minnie into the prayer leader role."),
+    ("asked Mirela into the prayer leader role", "I can help. I asked Mirela into the prayer leader role."),
     ("Jane is on the Hospitality Team", "Jane is on the Hospitality Team, and I can text her."),
-    ("Minnie leads the prayer team", "I can see Minnie leads the prayer team."),
-    ("Minnie leads prayer", "Here's who leads:\n- Minnie leads prayer"),
-    ("Minnie is the prayer leader", "I can ask people into roles; Minnie is the prayer leader."),
-    ("asked Minnie", "I can:\n- asked Minnie"),
+    ("Mirela leads the prayer team", "I can see Mirela leads the prayer team."),
+    ("Mirela leads prayer", "Here's who leads:\n- Mirela leads prayer"),
+    ("Mirela is the prayer leader", "I can ask people into roles; Mirela is the prayer leader."),
+    ("asked Mirela", "I can:\n- asked Mirela"),
     ("ask someone into a leader role", "I can't ask someone into a leader role."),
 ])
 def test_the_sentence_never_lends_an_ability_to_how_things_stand_or_work_done(claim, draft):

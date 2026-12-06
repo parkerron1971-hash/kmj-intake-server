@@ -64,7 +64,7 @@ def test_ordinary_talk_is_said_at_once(sentence):
     "Everyone has said yes.",
     "We've got six leaders.",
     "Monica prefers mornings.",                            # a real name with nothing to prove it
-    "Minnie leads prayer.",
+    "Mirela leads prayer.",
 ])
 def test_a_claim_is_still_held_for_the_reviewer(sentence):
     assert truth.streamable_sentence(_prover(), sentence) is False

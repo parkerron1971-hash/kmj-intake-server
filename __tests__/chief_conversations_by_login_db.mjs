@@ -21,8 +21,8 @@ const db = new PGlite();
 const b1 = '11111111-1111-4111-8111-111111111111';
 const b2 = '22222222-2222-4222-8222-222222222222';
 const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-const jessica = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';   // a Manager seat at b1
-const tiara = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';     // another seat at b1
+const jenessa = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';   // a Manager seat at b1
+const tilda = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';     // another seat at b1
 const books = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';     // b1's outside accountant
 const other = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';     // owns b2
 const gone = 'ffffffff-ffff-4fff-8fff-ffffffffffff';      // was on b1's team
@@ -57,7 +57,7 @@ await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_
   GRANT ALL ON public.chief_conversations TO service_role;`);
 await db.query('INSERT INTO businesses(id, owner_id) VALUES ($1, $2), ($3, $4)', [b1, owner, b2, other]);
 await db.query(`INSERT INTO business_users(business_id, user_id, role, status) VALUES
-  ($1, $2, 'manager', 'active'), ($1, $3, 'manager', 'active'), ($1, $4, 'member', 'removed')`, [b1, jessica, tiara, gone]);
+  ($1, $2, 'manager', 'active'), ($1, $3, 'manager', 'active'), ($1, $4, 'member', 'removed')`, [b1, jenessa, tilda, gone]);
 await db.query(`INSERT INTO business_collaborators(business_id, user_id, role, status) VALUES ($1, $2, 'accountant', 'active')`,
   [b1, books]);
 
@@ -75,8 +75,8 @@ const touched = (who, text, args) => as(who, async () => (await db.query(text, a
 
 // ── Before the file: the owner alone, and a seat's save is refused (why nothing of the team's was kept).
 await as(owner, () => db.query(`INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'owner, before')`, [b1]));
-await refused(jessica, `INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'jessica, before')`, [b1]);
-assert.deepEqual(await sees(jessica), []); checks++;
+await refused(jenessa, `INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'jenessa, before')`, [b1]);
+assert.deepEqual(await sees(jenessa), []); checks++;
 
 const file = await readFile(new URL('../supabase/APPLY-2026-11-24-chief-conversations-by-login.sql', import.meta.url), 'utf8');
 await db.exec(file);
@@ -98,17 +98,17 @@ assert.equal((await db.query(`SELECT count(*)::int AS n FROM chief_conversations
 const save = (biz, who, summary) => db.query(
   `INSERT INTO chief_conversations(business_id, user_id, summary) VALUES ($1, $2, $3)`, [biz, who, summary]);
 await save(b1, owner, 'owner, by the server');
-await save(b1, jessica, 'jessica 1');
-await save(b1, jessica, 'jessica 2');
-await save(b1, tiara, 'tiara 1');
+await save(b1, jenessa, 'jenessa 1');
+await save(b1, jenessa, 'jenessa 2');
+await save(b1, tilda, 'tilda 1');
 await save(b1, books, 'books 1');
 await save(b1, gone, 'gone 1');
 await save(b2, other, 'other church');
 
 // ── Who reads what.
 assert.deepEqual(await sees(owner), ['owner, before', 'owner, by the server']); checks++;   // never the team's, unnamed
-assert.deepEqual(await sees(jessica), ['jessica 1', 'jessica 2']); checks++;
-assert.deepEqual(await sees(tiara), ['tiara 1']); checks++;
+assert.deepEqual(await sees(jenessa), ['jenessa 1', 'jenessa 2']); checks++;
+assert.deepEqual(await sees(tilda), ['tilda 1']); checks++;
 assert.deepEqual(await sees(books), ['books 1']); checks++;                                 // the accountant, its own
 assert.deepEqual(await sees(gone), []); checks++;                                           // off the team: nothing
 assert.deepEqual(await sees(other), ['other church']); checks++;                            // another church's owner
@@ -116,25 +116,25 @@ assert.deepEqual(await as('99999999-9999-4999-8999-999999999999', async () =>
   (await db.query('SELECT 1 FROM chief_conversations')).rows), []); checks++;               // a stranger
 
 // ── Who writes what as themselves: the owner, the owner's own; nobody else, anything.
-await refused(jessica, `INSERT INTO chief_conversations(business_id, user_id, summary) VALUES ($1, $2, 'mine')`, [b1, jessica]);
-await refused(jessica, `INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'no login')`, [b1]);
-assert.equal(await touched(jessica, `UPDATE chief_conversations SET summary = 'changed' WHERE summary = 'jessica 1'`), 0); checks++;
-assert.equal(await touched(jessica, `DELETE FROM chief_conversations WHERE summary = 'jessica 1'`), 0); checks++;
-assert.equal(await touched(jessica, `UPDATE chief_conversations SET summary = 'x' WHERE summary = 'owner, before'`), 0); checks++;
+await refused(jenessa, `INSERT INTO chief_conversations(business_id, user_id, summary) VALUES ($1, $2, 'mine')`, [b1, jenessa]);
+await refused(jenessa, `INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'no login')`, [b1]);
+assert.equal(await touched(jenessa, `UPDATE chief_conversations SET summary = 'changed' WHERE summary = 'jenessa 1'`), 0); checks++;
+assert.equal(await touched(jenessa, `DELETE FROM chief_conversations WHERE summary = 'jenessa 1'`), 0); checks++;
+assert.equal(await touched(jenessa, `UPDATE chief_conversations SET summary = 'x' WHERE summary = 'owner, before'`), 0); checks++;
 // The owner's own app saves with no login (its four-hour sweep) and over a row the server wrote for the owner.
 await as(owner, () => db.query(`INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'owner, by the app')`, [b1]));
 assert.equal(await touched(owner, `UPDATE chief_conversations SET metadata = '{"t":1}' WHERE summary = 'owner, by the server'`), 1); checks++;
 // The owner can't put another login's name on a row, take one over, or change or remove the team's.
-await refused(owner, `INSERT INTO chief_conversations(business_id, user_id, summary) VALUES ($1, $2, 'as jessica')`, [b1, jessica]);
-await refused(owner, `UPDATE chief_conversations SET user_id = $1 WHERE summary = 'owner, before'`, [jessica]);
-assert.equal(await touched(owner, `UPDATE chief_conversations SET summary = 'x' WHERE summary = 'jessica 1'`), 0); checks++;
-assert.equal(await touched(owner, `DELETE FROM chief_conversations WHERE summary = 'tiara 1'`), 0); checks++;
+await refused(owner, `INSERT INTO chief_conversations(business_id, user_id, summary) VALUES ($1, $2, 'as jenessa')`, [b1, jenessa]);
+await refused(owner, `UPDATE chief_conversations SET user_id = $1 WHERE summary = 'owner, before'`, [jenessa]);
+assert.equal(await touched(owner, `UPDATE chief_conversations SET summary = 'x' WHERE summary = 'jenessa 1'`), 0); checks++;
+assert.equal(await touched(owner, `DELETE FROM chief_conversations WHERE summary = 'tilda 1'`), 0); checks++;
 // Another church's owner reaches nothing here.
 await refused(other, `INSERT INTO chief_conversations(business_id, summary) VALUES ($1, 'reach')`, [b1]);
 
 // ── Nothing was lost or changed by any of the refused tries.
 assert.deepEqual((await db.query('SELECT summary FROM chief_conversations ORDER BY summary')).rows.map(r => r.summary),
-  ['books 1', 'gone 1', 'jessica 1', 'jessica 2', 'other church', 'owner, before', 'owner, by the app',
-   'owner, by the server', 'tiara 1']); checks++;
+  ['books 1', 'gone 1', 'jenessa 1', 'jenessa 2', 'other church', 'owner, before', 'owner, by the app',
+   'owner, by the server', 'tilda 1']); checks++;
 
 console.log(`chief conversations by login: ${checks} checks passed`);

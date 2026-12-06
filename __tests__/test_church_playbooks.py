@@ -72,7 +72,7 @@ def test_a_verb_switched_off_here_is_never_promised(monkeypatch):
     assert pb.chief_can(["whos_who"], "on-here", handlers=handlers, allowed=lambda v: False) == []
 
 
-def test_a_place_on_a_team_is_one_shape_with_who_leads_it(chief):
+def test_a_place_on_a_team_is_one_shape_with_who_leads_it(chief, monkeypatch):
     out = ask(thing="what does a greeter do?")
     text = out["result"]
     assert not out.get("failed") and out["label"].startswith("Playbook")
@@ -80,7 +80,11 @@ def test_a_place_on_a_team_is_one_shape_with_who_leads_it(chief):
     for part in PARTS + ("6 Not yours:",):
         assert part in text
     assert "Held by Della Hart" in text and "Leon Jordan" not in text      # who serves isn't who it's held by
-    assert "Who serves when" in text and "(serving_spot)" in text
+    # Serving through Chief (CHIEF_SERVING_SPOTS) is the owner's church's by default, so Grace Baptist's playbook
+    # points to the page and promises no verb that would refuse (the M-15 review's M2); switched on, it does.
+    assert "Who serves when" in text and "(serving_spot)" not in text
+    monkeypatch.setenv("CHIEF_SERVING_SPOTS", "on")
+    assert "(serving_spot)" in ask(thing="what does a greeter do?")["result"]
 
 
 def test_a_group_and_a_duty_say_their_own_work(chief):
@@ -92,7 +96,7 @@ def test_a_group_and_a_duty_say_their_own_work(chief):
     assert "Held by Sharon Wells" in duty and "Money (giving" in duty
 
 
-def test_teach_me_my_role_is_every_part_of_mine(chief):
+def test_teach_me_my_role_is_every_part_of_mine(chief, monkeypatch):
     db = chief["db"]
     w = db.who[GRACE]
     chief["who"]["uid"] = "2a000000-0000-4000-8000-0000000000d1"
@@ -104,10 +108,50 @@ def test_teach_me_my_role_is_every_part_of_mine(chief):
     assert text.startswith("You")
     assert "leading “Welcome Team” (serve team)" in text and "a Member login" in text
     assert "Who you answer to:" in text and "Who to go to:" in text
-    assert "(offer_serving_spot)" in text
+    assert "(offer_serving_spot)" not in text            # off at Grace Baptist by default (the M-15 review's M2)
+    monkeypatch.setenv("CHIEF_SERVING_SPOTS", "on")
+    assert "(offer_serving_spot)" in ask(me=True)["result"]
     # A Member asking about the office: Sharon's roles, never her duties.
     sharon = ask(person="Sharon Wells")["result"]
     assert "The weekly text and email" not in sharon
+
+
+BIBLE = "e0000000-0000-4000-8000-0000000000b1"
+
+
+def test_a_member_seat_leader_with_no_role_row_is_themselves(chief):
+    """The M-15 review's M3: a login was joined to its person only through the office's list (office seats and role
+    holders). A Member seat tied to its record that leads a small group and serves as Greeter, with no role row, was
+    told its login "isn't tied to a person", named in the third person, and never offered the lesson. Every active
+    seat is now joined to its person."""
+    import chief_whos_who as cww
+    db = chief["db"]
+    w = db.who[GRACE]
+    uid = "2a000000-0000-4000-8000-0000000000e2"
+    chief["who"]["uid"] = uid
+    db.t["business_users"].append({
+        "business_id": GRACE, "user_id": uid, "role": "member", "status": "active", "contact_id": w["leon"],
+        "invited_email": "leon@example.com", "name": "Leon Jordan", "areas": [], "lane": None})
+    db.t["groups"].append({"id": BIBLE, "business_id": GRACE, "name": "Tuesday Bible Study", "active": True,
+                           "kind": "small_group", "answers_to_contact_id": None, "course_id": None,
+                           "serve_option": None})
+    db.t["group_members"].append({"group_id": BIBLE, "business_id": GRACE, "contact_id": w["leon"],
+                                  "role": "leader", "co_leader": False})
+    ww.forget()
+    mine = ask(me=True)["result"]
+    assert mine.startswith("You") and "isn't tied" not in mine, mine[:200]
+    assert "Tuesday Bible Study" in mine and "Greeter" in mine
+    part = ask(me=True, step=1)["result"]
+    assert part.startswith("TEACH ME MY ROLE, part 1 of 5") and "isn't tied" not in part
+    line = cww.turn_line(church(db, GRACE), uid)
+    assert "Tuesday Bible Study: you" in line and "Leon Jordan" not in line
+    pic = ww.picture(church(db, GRACE))
+    assert pic.people[pic.by_login[uid]]["seat"] == "member"
+    # A seat tied to no record stays unknown: nobody is guessed.
+    db.t["business_users"][-1]["contact_id"] = None
+    db.t["business_users"][-1]["invited_email"] = ""
+    ww.forget()
+    assert "isn't tied" in ask(me=True)["result"]
 
 
 def test_the_owner_and_an_office_manager(chief):
@@ -246,6 +290,122 @@ def test_on_a_call_each_part_is_said_not_read_and_never_given_a_count(chief):
     import church_skills as cs
     steps = next(s for s in cs.skills() if s["name"] == "teach-me-my-role")
     assert not count.search(repr(steps)) and "face to face" in repr(steps)
+
+
+def test_part_two_leads_with_their_own_serving_before_the_churchs_open_spots(chief):
+    """Kevin's twelfth call (2026-12-04): part 2 listed the church's open spots and never said he'd been asked to
+    usher that Sunday and hadn't answered, or that he was on Usher the Sunday after. Part 2 now opens with the
+    asker's own serving (serving_spot {"me": true}), for anyone, even a role with no serving read of its own, and
+    only then what the church needs filled; where the serving read is off or not theirs, it isn't offered."""
+    import chief_of_staff
+    import church_whos_who as ww
+    pic = ww.picture(church(chief["db"], GRACE))
+
+    def spot(*a, **k):
+        return {}
+
+    spot.open_here = lambda bid: True
+    on = {**chief_of_staff.ACTION_HANDLERS, "serving_spot": spot}
+    owner = next(p for p in pic.people.values() if p.get("seat") == "owner")
+    yvette = next(p for p in pic.people.values() if p["name"] == "Yvette Long")
+    for who in (owner, yvette):
+        for call in (False, True):
+            part = pb.lesson(pic, who, 2, business_id=GRACE, handlers=on, call=call)["text"]
+            assert pb.OWN_SERVING in part, (who["name"], call)
+            assert 'serving_spot {"me": true}' in part and "haven't said yet" in part
+            assert part.index(pb.OWN_SERVING) < part.index("Their week: "), "theirs leads the part"
+            if "on their plate" in part:
+                assert part.index(pb.OWN_SERVING) < part.index("on their plate") and "After their own serving" in part
+    # Whoever leads the Welcome Team still hears the church's open spots, after their own.
+    lead = next(p for p in pic.people.values()
+                if any("serving_spot" in b["verbs"] for b in pb._person_blocks(pic, p, [], "Grace Baptist")))
+    part = pb.lesson(pic, lead, 2, business_id=GRACE, handlers=on, call=False)["text"]
+    assert "After their own serving" in part and part.index(pb.OWN_SERVING) < part.index("serving_spot, ")
+    # The serving page off at this church, or the read not this login's: no line for it, and the plate reads as before.
+    spot_off = lambda *a, **k: {}  # noqa: E731
+    spot_off.open_here = lambda bid: False
+    for kw in ({"handlers": {**on, "serving_spot": spot_off}},
+               {"handlers": on, "allowed": lambda verb: verb != "serving_spot"}):
+        part = pb.lesson(pic, lead, 2, business_id=GRACE, call=False, **kw)["text"]
+        assert pb.OWN_SERVING not in part and "After their own serving" not in part, kw
+
+
+SWITCHES = ("CHIEF_SERVING_SPOTS", "CHURCH_ASSIGNMENTS", "CHURCH_SCHEDULE", "CHURCH_WEEK", "CHIEF_GROUP_LEADS")
+
+
+def _said_at(db, bid):
+    """Everything the playbooks, the lesson, the WHO'S WHO block and the guidebook's "what Chief can do here" say at
+    this church, for every person on its who's who."""
+    import chief_whos_who as cww
+    import church_guidebook as gb
+    import church_whos_who as ww
+    biz = church(db, bid)
+    pic = ww.picture(biz)
+    out = [cww.turn_line(biz, biz["owner_id"])]
+    for p in pic.people.values():
+        out.append(pb.person_playbook(pic, p, business_id=bid, church="Grace Baptist", you=True)["text"])
+        out += [pb.lesson(pic, p, n, business_id=bid, call=False)["text"] for n in range(1, 6)]
+    out += [gb.chapter_text(ch, "chief", business_id=bid)["text"] for ch in gb.chapters().values()]
+    return chr(10).join(out)
+
+
+def test_no_ability_switched_off_at_a_church_is_promised_there(chief, monkeypatch):
+    """The M-15 review's M2: since the push (#2250), at every church but the owner's, playbooks and "teach me my
+    role" promised serving, job-description and volunteers'-week abilities that are off there, and part 2 sent Chief
+    to serving_spot, which refuses. Each now carries its own switch (open_here), so a church where it's off never
+    hears it offered; switched on, it is."""
+    import re
+    import chief_church_jobs
+    import chief_church_schedule
+    import chief_group_leads
+    import chief_of_staff
+    import chief_serving_spots
+    closed = (set(chief_serving_spots.VERBS) | set(chief_church_jobs.HANDLERS) | set(chief_church_schedule.HANDLERS)
+              | set(chief_group_leads.VERBS))
+    verbs = set(chief_of_staff.ACTION_HANDLERS)
+
+    def named(text):
+        return {w for w in re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", text) if w in verbs}
+
+    for s in SWITCHES:
+        monkeypatch.delenv(s, raising=False)                 # every one at its default: the owner's church's
+    said = named(_said_at(chief["db"], GRACE))
+    assert not said & closed, sorted(said & closed)
+    assert pb.OWN_SERVING not in _said_at(chief["db"], GRACE)
+    for s in SWITCHES + ("GROUP_LEADS",):
+        monkeypatch.setenv(s, "on")
+    opened = named(_said_at(chief["db"], GRACE)) & closed
+    assert {"offer_serving_spot", "serving_spot"} <= opened, sorted(opened)    # the same people, switched on
+    assert pb.OWN_SERVING in _said_at(chief["db"], GRACE)
+
+
+def test_each_switched_verb_carries_its_own_switch(monkeypatch):
+    """Without a read, from each verb's own switch: on; owner, only the owner's church as already known (kept);
+    off, or can't tell, no."""
+    import chief_church_jobs
+    import chief_church_schedule
+    import chief_of_staff
+    import chief_serving_spots
+    import member_asks
+    handlers = chief_of_staff.ACTION_HANDLERS
+    cases = {"serving_spot": "CHIEF_SERVING_SPOTS", "offer_serving_spot": "CHIEF_SERVING_SPOTS",
+             "job_of": "CHURCH_ASSIGNMENTS", "whose_job": "CHURCH_ASSIGNMENTS", "who_is_away": "CHURCH_SCHEDULE",
+             "serving_week": "CHURCH_WEEK"}
+    for verb in set(chief_serving_spots.VERBS) | set(chief_church_jobs.HANDLERS) | set(chief_church_schedule.HANDLERS):
+        assert getattr(handlers[verb], "open_here", None), verb
+    kept = {}
+    monkeypatch.setattr(member_asks, "platform_church_kept", lambda bid: kept.get(bid))
+    for verb, switch in cases.items():
+        gate = handlers[verb].open_here
+        monkeypatch.setenv(switch, "on")
+        assert gate(GRACE) and not gate(""), verb
+        monkeypatch.setenv(switch, "owner")
+        assert not gate(GRACE), verb                         # not known to be the owner's: no read, no
+        kept[LC] = True
+        assert gate(LC), verb
+        kept.clear()
+        monkeypatch.setenv(switch, "off")
+        assert not gate(LC), verb
 
 
 def test_a_page_is_asked_about_and_opened_only_on_a_yes(chief):
