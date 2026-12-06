@@ -846,3 +846,21 @@ def test_chief_is_told_how_to_read_your_own_serving():
 def sp_day(church, n):
     from test_sunday_planning import services as _svcs
     return _svcs(church["db"])[n]["starts_at"][:10]
+
+
+def test_another_read_can_say_my_own_spots_at_one_service(church, monkeypatch):
+    """Kevin's thirteenth test call (2026-12-06): the Sunday hub read gave Welcome's one yes as a count, and Chief
+    said "Only one Welcome volunteer has said yes." It was him. yours_at is the line that read adds."""
+    run("ask_to_serve", day=SUN, place="Doors", person="Ana")
+    svc = next(s for s in css._sp()._Board(BIZ, SUN, 1).services if s["day"] == SUN)
+    _as(monkeypatch, ANA)
+    assert css.yours_at(BIZ, None, svc["id"], SUN).startswith(
+        "Yours that day: Doors (Welcome), spot 1: you (Ana Cruz), asked, not sent yet")
+    assert css.yours_at(BIZ, None, "not-that-service", SUN) == ""
+    _as(monkeypatch, LEE)
+    assert css.yours_at(BIZ, None, svc["id"], SUN) == "", "nothing of Lee's that day"
+    _as(monkeypatch, "")
+    assert css.yours_at(BIZ, None, svc["id"], SUN) == "", "a login with no person of its own"
+    _as(monkeypatch, ANA)
+    monkeypatch.setattr(css, "_sp", lambda: (_ for _ in ()).throw(RuntimeError("the board didn't load")))
+    assert css.yours_at(BIZ, None, svc["id"], SUN) == "", "a read that fails says nothing, never the read"

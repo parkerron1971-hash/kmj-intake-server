@@ -305,3 +305,23 @@ def test_the_verbs_are_open_only_where_the_block_is_and_never_read(monkeypatch):
     monkeypatch.setenv("CHIEF_SUNDAY_HUB", "off")
     assert not csh.open_here("lc")
     assert all(csh.HANDLERS[v].open_here is csh.open_here for v in csh.VERBS)
+
+
+def test_this_sunday_says_the_askers_own_spots_as_theirs(hubc, monkeypatch):
+    """Kevin's thirteenth test call: "Only one Welcome volunteer has said yes." was his own yes, read as a count."""
+    import chief_serving_spots
+    asked = []
+
+    def _yours(bid, user, service_id, day):
+        asked.append((bid, getattr(user, "id", None), service_id, day))
+        return "Yours that day: Greeter (Welcome), spot 1: you (Pastor Kevin), said yes."
+    monkeypatch.setattr(chief_serving_spots, "yours_at", _yours)
+    out = run("this_sunday")
+    lines = out["result"].splitlines()
+    assert "Yours that day: Greeter (Welcome), spot 1: you (Pastor Kevin), said yes." in lines
+    assert asked == [(BIZ, "u-owner", NEXT, "2030-01-06")], "this service, its day on the church's clock"
+    if any(ln.startswith("4. Serving") for ln in lines):
+        serving = next(i for i, ln in enumerate(lines) if ln.startswith("4. Serving"))
+        assert lines[serving + 1].startswith("Yours that day")
+    monkeypatch.setattr(chief_serving_spots, "yours_at", lambda *a: "")
+    assert "Yours that day" not in run("this_sunday")["result"]
