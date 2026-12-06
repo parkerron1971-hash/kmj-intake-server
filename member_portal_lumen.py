@@ -918,7 +918,8 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         pr = await asyncio.to_thread(_quiet, group_prayer.recent, bid, mine) if mine and not preview else []
         return got, pr
     import group_prayer
-    (groups, prayers), occ, classes, serving, asks, pastor, unread = await asyncio.gather(
+    import member_portal_documents as mpd
+    (groups, prayers), occ, classes, serving, asks, pastor, unread, documents = await asyncio.gather(
         groups_and_prayer(),
         asyncio.to_thread(mpc.upcoming_for, bid, me),
         asyncio.to_thread(_quiet, mcl.classes_for, bid, me) if tab else _nothing(),
@@ -928,9 +929,9 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         asyncio.to_thread(member_pastor.who, biz),
         # Each group's unread count: the top bar's own count, read for this
         # page already (member_portal_threads.counts keeps it 15 s).
-        mpt.counts(biz, me))
-    import member_portal_documents as mpd
-    documents = None if preview else await asyncio.to_thread(mpd.entry, biz, me)
+        mpt.counts(biz, me),
+        # Church documents' More row (member_portal_documents.entry: kept two minutes per member).
+        _nothing() if preview else asyncio.to_thread(mpd.entry, biz, me))
     per: Dict[str, int] = {}
     if unread:
         for gid, n in (unread.get("groups") or {}).items():

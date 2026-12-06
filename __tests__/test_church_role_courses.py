@@ -132,9 +132,12 @@ class DB:
 
     def post(self, path: str, body: Any, prefer: str = "return=representation"):
         """As sb_clients answers: the written rows for return=representation ([] when a duplicate is skipped),
-        and None for return=minimal, whose success body is empty: the same None as a failure."""
+        and None for return=minimal, whose success body is empty: the same None as a failure. A bulk insert whose
+        rows don't all have the same keys is refused whole, as PostgREST refuses it (PGRST102)."""
         self.prefers.append(prefer)
         table = path.split("?")[0].strip("/")
+        if isinstance(body, list) and len({frozenset(r) for r in body}) > 1:
+            return None
         out: Any = None
         if table == "academy_courses":
             row = {**body, "id": f"c{len(self.courses) + 1}"}
@@ -265,7 +268,8 @@ def test_the_churchs_documents_go_in_before_the_questions_and_never_count_as_an_
     titles = [l["title"] for l in db.lessons]
     assert titles.index("Read: Child Safety Policy") == titles.index("Three quick questions") - 1
     got = next(l for l in db.lessons if l["title"] == "Read: Child Safety Policy")
-    assert got["resource_url"] == "/my/documents/d1" and "resource_url" not in db.lessons[0]
+    assert got["resource_url"] == "/my/documents/d1" and db.lessons[0]["resource_url"] is None
+    assert len({frozenset(l) for l in db.lessons}) == 1                 # one insert, every row the same keys
     assert [l["sort_order"] for l in db.lessons] == list(range(7))
     rows = [{**l, "id": f"l{l['sort_order']}"} for l in db.lessons]
     assert crc.current_fingerprint(rows) == db.kept["place:p1"]["built_hash"]       # untouched, not "edited"

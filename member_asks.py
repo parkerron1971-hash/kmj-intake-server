@@ -597,7 +597,7 @@ def room_documents(biz: Dict[str, Any], me: Dict[str, Any]) -> List[Dict[str, An
         bid = str(biz["id"])
         if not cd.church_open(bid) or not cd._ready(bid):
             return []
-        return cd.for_place(bid, "room_requests", contact_id=str(me["id"]))
+        return cd.for_place(bid, "room_requests", contact_id=str(me["id"]), contact_email=str(me.get("email") or ""))
     except Exception as e:  # noqa: BLE001 — never stands between a member and their ask
         logger.warning(f"room documents not read: {type(e).__name__}")
         return []
@@ -1278,7 +1278,9 @@ def render_menu(biz, site, request: Request, me, asks: List[str], youth: bool) -
     return _page(biz, site, me, "Ask the church", body, back=("/my", "Home"))
 
 
-def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
+def render_care(biz, site, request: Request, me, kind: str, youth: bool,
+                docs: Optional[List[Dict[str, Any]]] = None) -> str:
+    """`docs`: the building's documents for a life event's room (room_documents), read off the event loop."""
     from member_portal import _e
     church = (biz.get("name") or "").strip() or "the church"
     picks = PICKS[kind]
@@ -1326,7 +1328,7 @@ def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
                 '<input class="mp-input" id="ask-life-end" type="time" name="end" step="900"></div></div>'
                 '<p class="ask-note"><span>With the day above, the room is asked for at once. Whoever books the '
                 'rooms sees your name, the room, the times and what it is (like A wedding), never what you write '
-                f'below.</span></p>{documents_html(room_documents(biz, me), required=False)}</fieldset>')
+                f'below.</span></p>{documents_html(docs or [], required=False)}</fieldset>')
     call = ('<label class="mp-check"><input type="checkbox" name="wants_call" value="yes"> '
             "I'd like someone to call me</label>")
     body = (f'{top}{_flash(request, church)}'
@@ -1533,7 +1535,8 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
         kind = {"help": KIND_HELP, "visit": KIND_VISIT, "life": KIND_LIFE}[page]
         if kind not in asks:
             return back
-        return render_care(biz, site, request, me, kind, young), 200
+        docs = await asyncio.to_thread(room_documents, biz, me) if kind == KIND_LIFE and not young else []
+        return render_care(biz, site, request, me, kind, young, docs), 200
     if page == "room" and "room" in asks:
         rooms = await asyncio.to_thread(open_rooms, biz)
         if not rooms:

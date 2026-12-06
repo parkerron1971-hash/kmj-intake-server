@@ -437,17 +437,18 @@ def person_sees(doc: Dict[str, Any], teams: Set[str], boards: Set[str]) -> bool:
 
 
 def record_read(biz_id: str, doc_id: str, n: int, *, name: str, how: str,
-                contact_id: Optional[str] = None, user_id: Optional[str] = None) -> None:
+                contact_id: Optional[str] = None, user_id: Optional[str] = None, at: Optional[str] = None) -> None:
     """Someone has read (or signed) version n. Once per person per version:
     a tick said twice keeps the first; an e-signature replaces a tick, since
-    the signed copy is the stronger record."""
+    the signed copy is the stronger record. `at`: when they e-signed, for a
+    signature filed late (church_documents_sign.signed_unfiled)."""
     if how not in ("tick", "esign", "room_request") or not (contact_id or user_id):
         raise HTTPException(400, "That read isn't one we keep.")
     who = "contact_id" if contact_id else "user_id"
     row = {"business_id": biz_id, "document_id": str(doc_id), "version_n": int(n), "name": (_plain(name) or "Someone")[:120],
            "how": how, who: str(contact_id or user_id)}
     if how == "esign":
-        row["at"] = _iso(_now())
+        row["at"] = at or _iso(_now())
     got = sb_clients.sb_post_as_service(
         f"/church_document_reads?on_conflict=document_id,version_n,{who}", row,
         prefer=("resolution=merge-duplicates,return=representation" if how == "esign"
@@ -466,6 +467,10 @@ def twin_read(biz: Dict[str, Any], doc_id: str, n: int, *, contact_email: str = 
     if contact_email:
         import church_board
         em = contact_email.strip().lower()
+        if not biz.get("owner_id"):
+            # The members app's church row has no owner_id, and the pastor is a login too (the review's S1).
+            got = _need(f"/businesses?id=eq.{_q(biz_id)}&select=id,owner_id&limit=1")
+            biz = {**biz, "owner_id": (got[0] if got else {}).get("owner_id")}
         uids = [u for u, e in church_board._seat_emails(biz).items() if e and e == em]
         if not uids:
             return None
@@ -490,12 +495,15 @@ def login_email(me: Dict[str, Any]) -> str:
     return str(getattr(me.get("user"), "email", "") or "").strip().lower()
 
 
-def for_place(biz_id: str, place: str, *, contact_id: Optional[str] = None,
+def for_place(biz_id: str, place: str, *, contact_id: Optional[str] = None, contact_email: str = "",
               me: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     """The documents in effect that show up at a place (with every room
     request, in a role's course) and that this person (a contact) or this
     login may see: [{id, title, short, kind, n, pages, read_at, how}], read_at
-    being when they said they'd read the version in effect (None: not yet)."""
+    being when they said they'd read the version in effect (None: not yet).
+    A contact who is also a login (contact_email) and read an Everyone
+    document in the office has read it here too (N8), so it isn't asked
+    again or counted twice."""
     if place not in PEOPLE_PLACES:
         return []
     docs = [d for d in documents_of(biz_id) if d.get("status") == "in_effect" and place in (d.get("places") or [])]
@@ -522,6 +530,8 @@ def for_place(biz_id: str, place: str, *, contact_id: Optional[str] = None,
             continue
         current = next(v for v in versions if str(v.get("document_id")) == did and int(v.get("n") or 0) == now_n[did])
         mine = reads.get(did)
+        if not mine and contact_id and "@" in contact_email and d.get("audience") == "everyone":
+            mine = twin_read({"id": biz_id}, did, now_n[did], contact_email=contact_email)
         out.append({"id": did, "title": d.get("title") or "", "short": d.get("short") or "", "kind": d.get("kind"),
                     "n": now_n[did], "pages": current.get("pages"), "read_at": (mine or {}).get("at"),
                     "how": (mine or {}).get("how")})
@@ -1218,6 +1228,15 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
     teams = {str(t["id"]): t.get("name") or "A team" for t in teams_of(biz_id)}
     boards = {str(b["id"]): b.get("name") or "A board" for b in boards_of(biz_id)}
     expected = expected_readers(biz, [doc]).get(did, [])
+    sent: Optional[Dict[str, Any]] = None
+    if doc.get("ask") == "sign" and current:
+        import church_documents_sign as cds
+        try:
+            asked_rows = cds.asked_rows(biz_id, did, int(current["n"]))
+        except HTTPException:
+            asked_rows = []
+        reads = reads + cds.signed_unfiled(biz_id, did, int(current["n"]), asked_rows, reads)   # S2
+        sent = cds.statuses(asked_rows)
     state = read_state(doc, current, reads, expected, total)
     decisions = _decisions(biz_id, [v.get("adopted_decision") for v in versions if v.get("adopted_decision")])
     mine = next((r for r in reads if current and int(r.get("version_n") or 0) == int(current["n"])
@@ -1226,12 +1245,7 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
         mine = twin_read(biz, did, int(current["n"]), login_email=login_email(me))
     c = card(doc, every_version, reads, expected, today, teams, boards, total, full=me["manage"])
     gone = [t for t in c["audience_teams"] if t not in teams] if me["manage"] else []
-    if doc.get("ask") == "sign" and current and me["manage"]:
-        import church_documents_sign as cds
-        try:
-            sent = cds.statuses(cds.asked_rows(biz_id, did, int(current["n"])))
-        except HTTPException:
-            sent = {}
+    if sent is not None and me["manage"]:
         for p in state.get("waiting") or []:
             p["sent"] = sent.get(cds.key_of(p))
     return {
@@ -1369,27 +1383,44 @@ def search(me: Dict[str, Any], q: str, *, chief: bool = False,
             since[did] = day_words(_day(now.get("effective_on")))
     hits: List[Dict[str, Any]] = []
     filt = "".join(f"&body=ilike.{_q('*' + w.replace('*', '') + '*')}" for w in words)
-    for ids in _chunks(current):
-        rows = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
-                     f"{filt}&select=document_id,n,body&limit=200")
-        for r in rows:
-            did = str(r["document_id"])
-            if current.get(did) != int(r.get("n") or 0):
-                continue
-            text, section = _snippet(r.get("body") or "", words)
-            d = docs[did]
-            hits.append({"doc_id": did, "title": d.get("title") or "", "kind": d.get("kind"), "n": int(r["n"]),
-                         "snippet": text, "section": section, "since": since.get(did, "")})
+    # Only the versions in effect are read, grouped by their number: older versions holding the same words can never
+    # crowd the current one out of the page (the review's N3).
+    by_n: Dict[int, List[str]] = {}
+    for did, n in current.items():
+        by_n.setdefault(n, []).append(did)
+    for n, dids in sorted(by_n.items()):
+        for ids in _chunks(dids):
+            rows = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
+                         f"&n=eq.{int(n)}{filt}&select=document_id,n,body&order=document_id.asc&limit=200")
+            hits += _passages(rows, current, docs, since, words)
     low = [w for w in words]
+    office = sees is None and bool(me.get("manage"))
     for did, d in docs.items():
         if did in {h["doc_id"] for h in hits}:
             continue
+        if did not in current and not office:
+            continue        # nothing in effect yet: outside the office, a coming version's In short isn't shown (N2)
         hay = f"{d.get('title') or ''} {d.get('short') or ''}".lower()
         if all(w in hay for w in low):
             hits.append({"doc_id": did, "title": d.get("title") or "", "kind": d.get("kind"),
                          "n": current.get(did), "snippet": _plain(d.get("short"))[:SNIPPET * 2], "section": "",
                          "since": since.get(did, "")})
     return {"q": _plain(q)[:120], "hits": hits[:SEARCH_MAX]}
+
+
+def _passages(rows: List[Dict[str, Any]], current: Dict[str, int], docs: Dict[str, Dict[str, Any]],
+              since: Dict[str, str], words: List[str]) -> List[Dict[str, Any]]:
+    """A passage from each version in effect that holds the words."""
+    hits: List[Dict[str, Any]] = []
+    for r in rows:
+        did = str(r["document_id"])
+        if current.get(did) != int(r.get("n") or 0):
+            continue
+        text, section = _snippet(r.get("body") or "", words)
+        d = docs[did]
+        hits.append({"doc_id": did, "title": d.get("title") or "", "kind": d.get("kind"), "n": int(r["n"]),
+                     "snippet": text, "section": section, "since": since.get(did, "")})
+    return hits
 
 
 # ─── Writing ──────────────────────────────────────────────────────────
@@ -1819,10 +1850,12 @@ async def documents_send_to_renter(doc_id: str, body: Dict[str, Any], user: Auth
 
 
 @router.get("/{doc_id}/signed-copy")
-def documents_signed_copy(doc_id: str, business_id: str, person: str, user: AuthedUser = Depends(require_user)):
+async def documents_signed_copy(doc_id: str, business_id: str, person: str, user: AuthedUser = Depends(require_user)):
     """The office opens one person's signed copy: {url}, good for minutes."""
+    import asyncio
     import church_documents_sign as cds
-    return cds.signed_copy(_access(business_id, user), doc_id, person)
+    me = await asyncio.to_thread(_access, business_id, user)
+    return await cds.signed_copy(me, doc_id, person)
 
 
 @router.post("")

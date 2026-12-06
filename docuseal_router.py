@@ -208,6 +208,10 @@ class SendBody(BaseModel):
 async def esign_send(body: SendBody,
                      user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
     biz = _owner(body.business_id, user)
+    if (body.source_ref or "").strip().lower().startswith("church_doc:"):
+        # A church document's request is made on the server only (church_documents_sign): a browser-made
+        # reference would file that a named person signed a paper they never saw (M-17 review S3).
+        raise HTTPException(400, "A church document is sent from its own page in Church documents.")
     headers = _auth_headers()
     email = (body.signer_email or "").strip().lower()
     if "@" not in email:
@@ -305,8 +309,11 @@ async def esign_send(body: SendBody,
 @router.get("/list")
 def esign_list(biz: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
     _owner(biz, user)
+    # A church document's requests show on the document's page and the booking, never here (Kevin, M-17 K3):
+    # a 60-person send would fill the list.
     rows = sb_clients.sb_get_as_service(
         f"/esign_documents?business_id=eq.{biz}"
+        f"&or=(source_ref.is.null,source_ref.not.like.church_doc:*)"
         f"&select=id,title,signer_name,signer_email,status,sent_at,completed_at"
         f"&order=sent_at.desc&limit=100") or []
     return {"ok": True, "documents": rows}
@@ -524,12 +531,16 @@ async def _apply_status(doc: Dict[str, Any], biz: Dict[str, Any],
         return {"status": doc.get("status"), "changed": False}
 
     if new_status == "completed":
-        import event_spine
-        event_spine.emit("contract_signed", biz_id, {
-            "contract_ref": doc["document_id"],
-            "title": doc.get("title"),
-            "signer_email": doc.get("signer_email"),
-        }, source="esign")
+        church_doc = str(doc.get("source_ref") or "").startswith("church_doc:")
+        if not church_doc:
+            # Kevin (M-17 K4): a church document is signed volunteer by volunteer, and each one would be an
+            # agent run and a "review the signed contract" item at a church with the background agent on.
+            import event_spine
+            event_spine.emit("contract_signed", biz_id, {
+                "contract_ref": doc["document_id"],
+                "title": doc.get("title"),
+                "signer_email": doc.get("signer_email"),
+            }, source="esign")
         # Document checks: the executed copy's SHA-256 goes into this row's
         # payload, which the ledger hash covers and the anchors publish. The
         # same bytes are the ones attached to both confirmation emails.
@@ -550,7 +561,7 @@ async def _apply_status(doc: Dict[str, Any], biz: Dict[str, Any],
         # A church document signed person by person (church_documents_sign):
         # the person has signed that version, and their copy is kept beside
         # the document. Best-effort: the signature already happened.
-        if str(doc.get("source_ref") or "").startswith("church_doc:"):
+        if church_doc:
             try:
                 import church_documents_sign
                 church_documents_sign.on_signed(doc, biz, pdf_bytes)

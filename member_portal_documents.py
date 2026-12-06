@@ -35,6 +35,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
+import sb_clients
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -45,11 +47,13 @@ _ENTRY: Dict[str, Tuple[float, Optional[Dict[str, int]]]] = {}
 _ID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 DONE = {"read": "Thank you. The church knows you've read it.",
         "agreed": "Thank you. The church has your name, the version and the time."}
+YOUNG = "This one is for reading. People under 18 don't sign church documents."
 ERRORS = {"preview": "This is a preview, so nothing was saved.",
           "error": "That didn't save. Please try again.",
           "slow": "That's a lot at once. Please wait a moment and try again.",
           "tick": "Tick the box first, to say you've read it.",
-          "newer": "A newer version came into effect while you were reading. Here it is."}
+          "newer": "A newer version came into effect while you were reading. Here it is.",
+          "young": YOUNG}
 
 CSS = """
 .cdm-h{margin:6px 0 4px;font-family:var(--mb-serif,inherit);font-size:32px;font-weight:600;letter-spacing:-.02em;line-height:1.1;color:var(--fg);}
@@ -143,9 +147,42 @@ def _theirs(biz_id: str, contact_id: str) -> Dict[str, Any]:
             "sees": (lambda d: cd.person_sees(d, teams, boards))}
 
 
+def _as_board_login(biz_id: str, contact_id: str, current: Dict[str, int]) -> Dict[str, Dict[str, Any]]:
+    """Someone seated on a board as one of the church's people and as a login (the same email: one seat with both)
+    who read a board paper in the office: that read is theirs here too, as the office counts it (the review's N1).
+    {document id: read}. A failed read leaves it waiting, never more."""
+    import church_documents as cd
+    rows = sb_clients.sb_get_as_service(
+        f"/church_board_members?business_id=eq.{cd._q(biz_id)}&contact_id=eq.{cd._q(contact_id)}&active=eq.true"
+        "&user_id=not.is.null&select=user_id&limit=20")
+    out: Dict[str, Dict[str, Any]] = {}
+    for uid in sorted({str(r["user_id"]) for r in rows if r.get("user_id")} if isinstance(rows, list) else set()):
+        for did, r in cd.person_reads(biz_id, current, user_id=uid).items():
+            out.setdefault(did, r)
+    return out
+
+
 def asked(doc: Dict[str, Any]) -> bool:
     """A document asks something of the people it's for: read it, or agree to it."""
     return (doc.get("ask") or "have") in ("read", "sign")
+
+
+def under_18(me: Dict[str, Any], *, youth_space: Optional[bool] = None) -> bool:
+    """Kevin (M-17 K2): someone under 18 reads a document to sign but never agrees to it, and nothing they do counts
+    as signing. By their birthday on record; with none on record, someone in the youth space counts as under 18.
+    `youth_space`: the space they're in, when it isn't this page's (a form posted outside member_portal.serve)."""
+    import member_spaces as msp
+    a = msp.age(me)
+    if a is not None:
+        return a < msp.ADULT_AGE
+    if youth_space is None:
+        youth_space = (msp.CURRENT.get() or {}).get("space") == "youth"
+    return bool(youth_space)
+
+
+def can_agree(doc: Dict[str, Any], me: Dict[str, Any], *, youth_space: Optional[bool] = None) -> bool:
+    """Whether this member's tick may be asked for: anything asked, except agreeing to sign under 18 (K2)."""
+    return asked(doc) and not (doc.get("ask") == "sign" and under_18(me, youth_space=youth_space))
 
 
 def library(biz: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
@@ -153,14 +190,21 @@ def library(biz: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
     version in effect, once (Waiting on you first, then where it belongs)."""
     import church_documents as cd
     bid, cid = str(biz["id"]), str(me["id"])
-    who = _theirs(bid, cid)
-    docs = [d for d in cd.documents_of(bid) if who["sees"](d)]
     out: Dict[str, Any] = {"waiting": [], "everyone": [], "groups": []}
+    shelf = [d for d in cd.documents_of(bid) if d.get("status") == "in_effect"]
+    if not shelf:
+        return out               # nothing in effect: no reads of their teams and boards (the review's S5)
+    who = _theirs(bid, cid)
+    docs = [d for d in shelf if who["sees"](d)]
     if not docs:
         return out
     versions = cd.versions_of(bid, [str(d["id"]) for d in docs])
     now_n = cd.currents(versions, cd._today(bid))
     reads = cd.person_reads(bid, now_n, contact_id=cid)
+    unread_board = {str(d["id"]): now_n[str(d["id"])] for d in docs
+                    if d.get("audience") == "board" and str(d["id"]) in now_n and str(d["id"]) not in reads}
+    for did, r in (_as_board_login(bid, cid, unread_board) if unread_board else {}).items():
+        reads.setdefault(did, r)
     since = {str(v["document_id"]): v.get("effective_on") for v in versions
              if now_n.get(str(v["document_id"])) == int(v.get("n") or 0)}
     teams = {str(t["id"]): t.get("name") or "A team" for t in cd.teams_of(bid)}
@@ -178,7 +222,7 @@ def library(biz: Dict[str, Any], me: Dict[str, Any]) -> Dict[str, Any]:
                       "board": str(d.get("audience_board") or "")})
     placed = set()
     for i in items:
-        if asked(i) and i["audience"] in ("teams", "board") and not i["read_at"]:
+        if can_agree(i, me) and i["audience"] in ("teams", "board") and not i["read_at"]:
             team = next((teams[t] for t in i["teams"] if t in who["teams"] and t in teams), "")
             out["waiting"].append({**i, "where": team or boards.get(i["board"], "")})
             placed.add(i["id"])
@@ -251,6 +295,8 @@ def reader(biz: Dict[str, Any], me: Dict[str, Any], doc_id: str) -> Optional[Dic
     mine = cd.person_reads(bid, {doc_id: n}, contact_id=cid).get(doc_id)
     if not mine and doc.get("audience") == "everyone" and "@" in str(me.get("email") or ""):
         mine = cd.twin_read(biz, doc_id, n, contact_email=str(me["email"]))   # read as an office login: once
+    if not mine and doc.get("audience") == "board":
+        mine = _as_board_login(bid, cid, {doc_id: n}).get(doc_id)
     team = None
     led = [t for t in (doc.get("audience_teams") or []) if str(t) in who["leads"]] if doc.get("audience") == "teams" else []
     if led and asked(doc):
@@ -280,13 +326,15 @@ def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str]) -> Dict[st
             "read": sum(1 for p in rows if p["at"])}
 
 
-def tick(biz: Dict[str, Any], me: Dict[str, Any], doc_id: str, n: Any) -> str:
+def tick(biz: Dict[str, Any], me: Dict[str, Any], doc_id: str, n: Any, *, youth_space: Optional[bool] = None) -> str:
     """The member says they've read (or agree to) the version they were shown. "ok", "newer" (another version came
-    into effect since), "gone" (not theirs, or nothing asked)."""
+    into effect since), "gone" (not theirs, or nothing asked), "young" (a document to sign, under 18: K2)."""
     import church_documents as cd
     got = reader(biz, me, doc_id)
     if not got or not got.get("current") or not asked(got["doc"]):
         return "gone"
+    if not can_agree(got["doc"], me, youth_space=youth_space):
+        return "young"
     try:
         shown = int(str(n))
     except (TypeError, ValueError):
@@ -479,6 +527,8 @@ def render_reader(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any
                 f"You agreed to version {n} on {_day(mine.get('at'))}." if sign else
                 f"You read version {n} on {_day(mine.get('at'))}.")
         act = f'<p class="cdm-done">{ui.icon("check", 17)}<span>{_e(said)}</span></p>'
+    elif sign and not can_agree(doc, me):
+        act = f'<p class="cdm-none">{_e(YOUNG)}</p>'                       # under 18: reading only (K2)
     elif asked(doc) and not preview:
         box = (f"I agree to the {title}, version {n}." if sign else f"I've read the {title}, version {n}, and I'll follow it.")
         note = ('<small>We keep your name, the version and the time.</small>' if sign else "")
@@ -559,14 +609,16 @@ async def read_it(request: Request, doc_id: str):
     if str(form.get("agree") or "") != "yes":
         return _go(doc_id, err="tick")
     try:
-        out = await asyncio.to_thread(tick, biz, me, doc_id, form.get("n"))
+        import member_spaces as msp
+        ctx = await msp.resolve_async(biz["id"], me, request.cookies.get(msp.COOKIE) or "")   # this post's space
+        out = await asyncio.to_thread(tick, biz, me, doc_id, form.get("n"), youth_space=ctx.get("space") == "youth")
     except Exception as e:  # noqa: BLE001
         print(f"[member_documents] read not kept: {type(e).__name__}", flush=True)
         return _go(doc_id, err="error")
     if out == "gone":
         return _go("")
-    if out == "newer":
-        return _go(doc_id, err="newer")
+    if out in ("newer", "young"):
+        return _go(doc_id, err=out)
     import church_documents as cd
     sign = False
     try:

@@ -64,11 +64,33 @@ def _fail(msg: str) -> Dict[str, Any]:
     return {"type": VERB, "failed": True, "result": f"Failed: {msg}", "label": msg[:80], "nav": NAV}
 
 
+NOT_HERE = "there's no document library like that for this business."
+
+
+def _a_church(biz: Any) -> Optional[bool]:
+    """Whether this business is a church: from its row when it came with its type, else one read. None: can't tell."""
+    import church_follow_up as cfu
+    row = biz if isinstance(biz, dict) and biz.get("type") else None
+    if row is None:
+        import sb_clients
+        got = sb_clients.sb_get_as_service(
+            f"/businesses?id=eq.{str((biz or {}).get('id') or '')}&select=id,type&limit=1")
+        if not isinstance(got, list):
+            return None
+        row = got[0] if got else {}
+    return cfu.is_church(row)
+
+
 def _open(biz: Any, action: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
     """(a refusal or None, the login's standing in the library: church_documents._access, its own walls)."""
+    church = _a_church(biz)
+    if church is False:
+        return _fail(NOT_HERE), {}              # a barber never hears about church documents (the review's N8)
     if action.get("_unattended"):
         return _fail("the church's documents are read when someone at the church asks."), {}
     import church_documents as cd
+    if church is None:
+        return _fail("the church's documents couldn't be read just now. Try again in a minute."), {}
     if cd.mode() == "off":
         return _fail(NOT_ON), {}
     import chief_church_assignments as cca

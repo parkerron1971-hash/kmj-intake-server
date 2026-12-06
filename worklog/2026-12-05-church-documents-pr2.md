@@ -13,6 +13,8 @@ left_undone:
   - "Not in PR 2 (as announced): the Board shelf fed from approved minutes, Chief drafting In short or reading scans, texting reminders, the covenant's words, parents in Kids, new board members and staff being asked automatically"
   - "A role course built before a document was placed in role courses doesn't get the new lesson (courses are built once per role and never written over); the office adds it in Course Studio, or a new role's course has it"
   - "The office's own booking sheet shows a room's documents in short (the app PR); it doesn't ask the office login to tick them, since the office books for other people"
+  - "N7's claim is per server: two taps landing on different Railway replicas could still make two requests. A unique claim across replicas needs a constraint on esign_documents, which is new SQL for Kevin"
+  - "K2 and the office's list: someone under 18 on a team stays under Still to sign on a document to sign (the send skips them, saying why). Leaving them off the list is Kevin's call"
 decisions:
   - "The members app (member_portal_documents.py): /my/documents (Waiting on you, For everyone, each team they serve on and board they sit on; ?q= searches with their own wall), /my/documents/{id} (the version in effect only: In short, part jumps, the words or Open the PDF, the tick), POST /my/documents/{id}/read. Entered from Connect's More and Me, only when there's something for them (kept two minutes per member). Never in Kids"
   - "Who a member sees is church_documents.person_sees: in effect only; everyone; a team's when they serve on one of its teams; a board's when they sit on it; never the office's papers. A failed board read shows fewer documents, never more"
@@ -28,9 +30,22 @@ decisions:
   - "Which agreement goes to renters is the office's mark, a third place beside room requests and role courses: rentals, agreements only (server check + a database check). Found in the browser check: offering every agreement in effect put the insurance policy and the volunteer covenant on a rental. The Facility Rental sample is marked; /for-place stays for the church's people (room_requests, role_course)"
   - "A rental by someone on the roll (contact_id, no renter email of its own) goes to their record's email"
   - "Replayed onto main after #2275 merged. #2280 (a role course's lessons written with return=minimal read as failed, so courses were made again and again) landed in between: build keeps #2280's writes and records (_keep, _drop, taking over a left-over course, no return=minimal) and adds this PR's document lessons before the questions; both sets of tests kept, and each rehearsed red"
+  - "Review M1: every role-course lesson row has the same keys (resource_url None when there isn't one): PostgREST refuses a bulk insert whose rows' keys differ (PGRST102), and the test's fake now refuses it too"
+  - "Review M2: build() is #2280's whole (return=representation, _keep, _drop, _left_over) with only the document lessons added before the questions"
+  - "Review S1: the members app looks up the owner when its church row has none, and a room request checks the twin read on an Everyone document, so the pastor and a login on the roll are counted once"
+  - "Review S2: a completed DocuSeal request whose read was never filed counts as signed, is never sent again, and is filed (with when they signed) the next time the page is opened or someone sends"
+  - "Review S3: the owner's own /esign/send refuses a church_doc: reference"
+  - "Review S4: Send for signature holds at most 5 requests at DocuSeal at once (SEND_AT_ONCE)"
+  - "Review S5: Connect reads the documents inside its gather, and a church with nothing in effect reads no teams or boards"
+  - "Review S6: the Life event form reads the building's documents with asyncio.to_thread"
+  - "Review N1: a board member seated as a person and a login who agreed in the office isn't waited on in the members app. N2: outside the office a document with no version in effect isn't found by its summary. N3: search reads only the versions in effect, grouped by number. N6: a signed copy that wasn't kept is fetched from DocuSeal when opened, and kept. N7: a double tap sends a renter one request (claimed per server). N8: Chief's tool at a business that isn't a church never says church documents"
+  - "Kevin K1: team leaders keep seeing who on their team has read a team document (names and dates only)"
+  - "Kevin K2: under 18 (by birthday; in the youth space with none on record) reads a document to sign but never agrees: no I agree, the tick is refused on the server, it isn't Waiting on you, and the office's send skips them"
+  - "Kevin K3: church documents' signature requests show only on the document and the booking, never in Other files' Out for signature (/esign/list leaves out church_doc: rows)"
+  - "Kevin K4: a church document's signature doesn't fire contract_signed for the background agent (the audit row stays)"
 related: [2026-12-05-church-documents.md, 2026-10-27-church-board.md, 2026-12-02-m15-role-courses-classes.md]
 ---
-PR 2 of Church documents. PR 1 (#2275) merged dark on 2026-12-05, and this PR now sits on main.
+PR 2 of Church documents. PR 1 (#2275) merged dark on 2026-12-05, and this PR now sits on main. The cross-review's M1, M2, S1-S8 and N1-N3, N6-N8 are fixed, with Kevin's K1-K4; N4 and N5 became K3 and K4.
 
 - `member_portal_documents.py` (new) and its wiring: `member_portal._serve_page`, Me's door (both looks),
   Connect's More row (`member_lumen_connect.more_rows`, `member_portal_lumen.connect_data`), `TAB_OF`, the router in

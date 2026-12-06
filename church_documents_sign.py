@@ -48,6 +48,12 @@ SOURCE = "church_doc"
 ROLE = "Signer"
 NOT_SET_UP = "E-signature isn't set up for the church yet, so nothing was sent."
 SEND_MAX = 200
+# Requests at DocuSeal at once. Each carries the whole version (its PDF too): 200 at once could hold gigabytes of
+# request bodies and meet DocuSeal's rate limit halfway down the list (the M-17 review's S4).
+SEND_AT_ONCE = 5
+# A renter's request being made right now, by its reference: checked and claimed with no await between, so a double
+# tap reaching this server can't make two (the review's N7). Per server: the app also holds the button while sending.
+_SENDING: set = set()
 _REF = re.compile(r"^church_doc:([0-9a-f-]{36}):(\d{1,3}):([cub]):([0-9a-f-]{36})$")
 
 
@@ -106,6 +112,31 @@ def statuses(rows: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def signed_unfiled(biz_id: str, doc_id: str, n: int, rows: List[Dict[str, Any]],
+                   reads: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Someone DocuSeal says has signed version n whose read was never filed (on_signed files it best-effort, and a
+    webhook said again changes nothing: the review's S2). Each is filed now, with when they signed, and the read
+    rows they stand for are returned, so they count as signed even when filing fails again. A renter's request
+    is its own record: never here."""
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        ref = parse_ref(r.get("source_ref"))
+        if r.get("status") != "completed" or not ref or ref["booking_id"] or ref["n"] != int(n):
+            continue
+        p = {"contact_id": ref["contact_id"], "user_id": ref["user_id"]}
+        if cd._read_by(reads + out, p):
+            continue
+        at = r.get("completed_at") or r.get("sent_at")
+        name = cd._plain(r.get("signer_name")) or "Someone"
+        try:
+            cd.record_read(biz_id, doc_id, n, name=name, how="esign", at=at, **p)
+        except HTTPException:
+            logger.warning("[church_doc_sign] a signature still isn't filed")
+        out.append({"business_id": biz_id, "document_id": str(doc_id), "version_n": int(n), "name": name,
+                    "how": "esign", "at": at, **p})
+    return out
+
+
 def emails_of(biz: Dict[str, Any], people: List[Dict[str, Any]]) -> Dict[str, str]:
     """Each person's email, by key: a person's from their record, a login's from its seat."""
     biz_id = str(biz["id"])
@@ -123,6 +154,20 @@ def emails_of(biz: Dict[str, Any], people: List[Dict[str, Any]]) -> Dict[str, st
             em = str(s.get("invited_email") or "").strip().lower()
             if "@" in em:
                 out[f"u:{s['user_id']}"] = em
+    return out
+
+
+def young_of(biz_id: str, people: List[Dict[str, Any]]) -> set:
+    """The keys of the church's people under 18 by the birthday on their record: Kevin (M-17 K2), nothing they do
+    counts as signing, so they're never sent a request to sign. A login has no birthday here."""
+    import member_spaces as msp
+    out = set()
+    cids = [p["contact_id"] for p in people if p.get("contact_id")]
+    for chunk in cd._chunks(cids):
+        for c in cd._need(f"/contacts?business_id=eq.{cd._q(biz_id)}&id=in.({','.join(chunk)})&select=id,birthdate&limit=200"):
+            a = msp.age(c)
+            if a is not None and a < msp.ADULT_AGE:
+                out.add(f"c:{c['id']}")
     return out
 
 
@@ -273,8 +318,9 @@ def _for_signing(me: Dict[str, Any], doc_id: Any) -> Dict[str, Any]:
     n = int(current["n"])
     expected = cd.expected_readers(me["biz"], [doc]).get(did, [])
     reads = cd.reads_of(biz_id, {did: n})
-    return {"doc": doc, "current": current, "expected": expected, "reads": reads,
-            "asked": statuses(asked_rows(biz_id, did, n))}
+    rows = asked_rows(biz_id, did, n)
+    reads = reads + signed_unfiled(biz_id, did, n, rows, reads)
+    return {"doc": doc, "current": current, "expected": expected, "reads": reads, "asked": statuses(rows)}
 
 
 async def send(me: Dict[str, Any], doc_id: Any, only: Optional[List[Any]] = None) -> Dict[str, Any]:
@@ -293,13 +339,15 @@ async def send(me: Dict[str, Any], doc_id: Any, only: Optional[List[Any]] = None
     for p in expected:
         if want and str(p.get("contact_id") or p.get("user_id") or "").lower() not in want:
             continue
-        if cd._read_by(got["reads"], p):
+        if cd._read_by(got["reads"], p) or (got["asked"].get(key_of(p)) or {}).get("status") == "completed":
             continue                                   # signed this version already
         if (got["asked"].get(key_of(p)) or {}).get("status") == "sent":
             skipped.append({"name": p["name"], "why": "already sent, not signed yet"})
             continue
         todo.append(p)
-    todo = todo[:SEND_MAX]
+    young = await asyncio.to_thread(young_of, str(me["biz"]["id"]), todo) if todo else set()
+    skipped += [{"name": p["name"], "why": "under 18: they don't sign"} for p in todo if key_of(p) in young]
+    todo = [p for p in todo if key_of(p) not in young][:SEND_MAX]
     if not todo:
         return {"sent": [], "skipped": skipped}
     emails = await asyncio.to_thread(emails_of, me["biz"], todo)
@@ -312,9 +360,12 @@ async def send(me: Dict[str, Any], doc_id: Any, only: Optional[List[Any]] = None
     body, pdf = await asyncio.to_thread(material, str(me["biz"]["id"]), str(doc["id"]), current)
     ready = [p for p in todo if key_of(p) in emails]
     skipped += [{"name": p["name"], "why": "no email on their record"} for p in todo if key_of(p) not in emails]
-    results = await asyncio.gather(*[
-        _create(me["biz"], doc, current, body, pdf, p, emails[key_of(p)], emailed=True, redirect=None)
-        for p in ready])
+    gate = asyncio.Semaphore(SEND_AT_ONCE)
+
+    async def one(p: Dict[str, Any]) -> Dict[str, Any]:
+        async with gate:
+            return await _create(me["biz"], doc, current, body, pdf, p, emails[key_of(p)], emailed=True, redirect=None)
+    results = await asyncio.gather(*[one(p) for p in ready])
     sent = [r["name"] for r in results if r.get("ok")]
     skipped += [{"name": r["name"], "why": "DocuSeal didn't take it; try again"} for r in results if not r.get("ok")]
     return {"sent": sent, "skipped": skipped}
@@ -390,12 +441,19 @@ async def send_to_renter(me: Dict[str, Any], doc_id: Any, booking_id: Any) -> Di
     if not current:
         raise HTTPException(400, "There's no version in effect to sign yet.")
     renter = {"booking_id": str(b["id"]), "name": cd._plain(b.get("renter_name")) or "The renter"}
-    mine = statuses(await asyncio.to_thread(asked_rows, biz_id, str(doc["id"]), int(current["n"]))).get(key_of(renter))
-    if mine and mine.get("status") in ("sent", "completed"):
-        raise HTTPException(400, "They've signed it already." if mine["status"] == "completed"
-                            else "It's sent and not signed yet. DocuSeal reminds them.")
-    body, pdf = await asyncio.to_thread(material, biz_id, str(doc["id"]), current)
-    made = await _create(me["biz"], doc, current, body, pdf, renter, email, emailed=True, redirect=None)
+    claim = source_ref(doc["id"], int(current["n"]), renter)
+    if claim in _SENDING:                          # a second tap while the first is still at DocuSeal (N7)
+        raise HTTPException(409, "It's being sent right now.")
+    _SENDING.add(claim)
+    try:
+        mine = statuses(await asyncio.to_thread(asked_rows, biz_id, str(doc["id"]), int(current["n"]))).get(key_of(renter))
+        if mine and mine.get("status") in ("sent", "completed"):
+            raise HTTPException(400, "They've signed it already." if mine["status"] == "completed"
+                                else "It's sent and not signed yet. DocuSeal reminds them.")
+        body, pdf = await asyncio.to_thread(material, biz_id, str(doc["id"]), current)
+        made = await _create(me["biz"], doc, current, body, pdf, renter, email, emailed=True, redirect=None)
+    finally:
+        _SENDING.discard(claim)
     if not made.get("ok"):
         raise HTTPException(503, "DocuSeal didn't take it. Try again in a moment.")
     return await asyncio.to_thread(rental_agreements, me, b["id"])
@@ -426,9 +484,33 @@ def on_signed(row: Dict[str, Any], biz: Dict[str, Any], pdf: Optional[bytes]) ->
     return True
 
 
-def signed_copy(me: Dict[str, Any], doc_id: Any, person: Any) -> Dict[str, Any]:
+async def signed_copy(me: Dict[str, Any], doc_id: Any, person: Any) -> Dict[str, Any]:
     """The office opens one signed copy (a person's, a login's, or a rental's by its booking id): {url}, good for
-    minutes."""
+    minutes. A copy that wasn't kept when it was signed (DocuSeal's PDF didn't come in time: the review's N6) is
+    fetched from DocuSeal now, and kept."""
+    w = await asyncio.to_thread(_copy_of, me, doc_id, person)
+    url = await asyncio.to_thread(_link, w)
+    if not url and w["submission"]:
+        import docuseal_router as dr
+        b64 = await dr._signed_pdf_b64(w["submission"])
+        if b64:
+            kept, status, _ = await asyncio.to_thread(cd.storage_put, w["path"], base64.b64decode(b64),
+                                                      "application/pdf")
+            if kept or status == 409:
+                url = await asyncio.to_thread(_link, w)
+    if not url:
+        raise HTTPException(503, "The signed copy isn't kept here yet, and DocuSeal didn't send it just now. "
+                                 "Try again in a minute.")
+    return {"url": url}
+
+
+def _link(w: Dict[str, Any]) -> Optional[str]:
+    import storage_links
+    return storage_links.signed_url_sync(cd.BUCKET, w["path"], ttl=cd.LINK_TTL, download_as=w["name"])
+
+
+def _copy_of(me: Dict[str, Any], doc_id: Any, person: Any) -> Dict[str, Any]:
+    """Where one signed copy is kept, its file name, and DocuSeal's submission it came from."""
     cd._manages(me)
     doc = cd._document(me, doc_id)
     biz_id, did = str(me["biz"]["id"]), str(doc["id"])
@@ -439,16 +521,17 @@ def signed_copy(me: Dict[str, Any], doc_id: Any, person: Any) -> Dict[str, Any]:
                      f"&or=(contact_id.eq.{pid},user_id.eq.{pid})&select={cd.READ_FIELDS}&order=at.desc&limit=1")
     if reads:
         n, who = int(reads[0]["version_n"]), cd._plain(reads[0].get("name")) or "them"
+        try:
+            sub = next((r.get("document_id") for r in asked_rows(biz_id, did, n) if r.get("status") == "completed"
+                        and (parse_ref(r.get("source_ref")) or {}).get("key") in (f"c:{pid}", f"u:{pid}")), None)
+        except HTTPException:
+            sub = None                     # only for fetching it again; the kept copy doesn't need it
     else:
         done = [r for r in asked_rows(biz_id, did) if r.get("status") == "completed"
                 and (parse_ref(r.get("source_ref")) or {}).get("booking_id") == pid]
         if not done:
             raise HTTPException(404, "That signed copy isn't here.")
         n, who = parse_ref(done[0]["source_ref"])["n"], cd._plain(done[0].get("signer_name")) or "the renter"
-    import storage_links
+        sub = done[0].get("document_id")
     name = f"{doc.get('title') or 'Agreement'} v{n}, signed by {who}.pdf"
-    url = storage_links.signed_url_sync(cd.BUCKET, signed_path(biz_id, did, n, pid), ttl=cd.LINK_TTL,
-                                        download_as=name[:150])
-    if not url:
-        raise HTTPException(503, "That signed copy couldn't be opened just now. Try again.")
-    return {"url": url}
+    return {"path": signed_path(biz_id, did, n, pid), "name": name[:150], "submission": str(sub or "")}

@@ -423,10 +423,12 @@ def build(business_id: str, key: str, block: Dict[str, Any], can: Sequence[str] 
         return None
     at = next((i for i, l in enumerate(spec) if (l.get("learning_design") or {}).get("questions")), len(spec))
     every = spec[:at] + document_lessons(business_id, teams) + spec[at:]
+    # Every row the same keys: PostgREST refuses a bulk insert whose rows' keys differ (PGRST102), and only a
+    # document's lesson has a resource.
     rows = [{"course_id": cid, "business_id": business_id, "title": l["title"], "content": l["content"],
              "lesson_type": l["lesson_type"], "duration_minutes": l["duration_minutes"], "sort_order": n,
-             "learning_design": l.get("learning_design") or {},
-             **({"resource_url": l["resource_url"]} if l.get("resource_url") else {})} for n, l in enumerate(every)]
+             "learning_design": l.get("learning_design") or {}, "resource_url": l.get("resource_url")}
+            for n, l in enumerate(every)]
     if _post("/academy_lessons", rows) is None or not _keep(business_id, key, block, cid, spec_fingerprint(spec)):
         _drop(cid)
         return None

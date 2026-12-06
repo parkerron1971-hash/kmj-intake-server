@@ -297,6 +297,60 @@ def test_a_login_on_the_roll_is_counted_once_on_an_everyone_document(db, monkeyp
     assert len([x for x in db.t["church_document_reads"] if x["document_id"] == ben_login_doc]) == 1
 
 
+def test_a_board_member_who_agreed_in_the_office_isnt_waited_on_in_the_members_app(db):
+    docs = _shelf(db)
+    darnell = "cccccccc-0000-4000-8000-000000000011"
+    db.t["contacts"].append({"id": darnell, "business_id": BIZ, "name": "Darnell Deacon", "email": "deacon@lovecity.org"})
+    db.t["church_board_members"][0]["contact_id"] = darnell              # one seat: his record and his login
+    assert _titles(mpd.library(_biz(db), _me(db, darnell))["waiting"]) == ["Deacons Minutes"]
+    ok(client("deacon").post(f"/church/documents/{docs['minutes']}/read", json={"business_id": BIZ}))
+    assert mpd.library(_biz(db), _me(db, darnell))["waiting"] == []                 # the review's N1
+    assert mpd.reader(_biz(db), _me(db, darnell), docs["minutes"])["mine"]["user_id"] == ID["deacon"]
+
+
+def _site_row(db):
+    """The church as the members app reads it (member_portal's site row): no owner_id."""
+    biz = _biz(db)
+    return {"id": biz["id"], "name": biz["name"], "type": biz["type"], "settings": biz["settings"],
+            "stripe_account_id": None, "is_sample": False}
+
+
+def _reads(db, doc_id):
+    return len([x for x in db.t["church_document_reads"] if x["document_id"] == doc_id])
+
+
+def test_the_pastor_who_read_it_in_the_office_isnt_asked_again_in_the_members_app(db, monkeypatch):
+    import church_board
+    monkeypatch.setattr(church_board, "owner_email", lambda uid: "pastor@lovecity.org" if uid == ID["owner"] else "")
+    docs = _shelf(db)
+    pastor = "cccccccc-0000-4000-8000-000000000010"
+    db.t["contacts"].append({"id": pastor, "business_id": BIZ, "name": "Pastor Made-Up", "email": "Pastor@LoveCity.org"})
+    ok(client("owner").post(f"/church/documents/{docs['bylaws']}/read", json={"business_id": BIZ}))
+    assert mpd.reader(_site_row(db), _me(db, pastor), docs["bylaws"])["mine"]      # the owner looked up
+    c = _app(db, monkeypatch, pastor)
+    monkeypatch.setattr(mp, "_church_for_request", lambda req: {"business": _site_row(db), "site": {}})
+    assert "You read version 1 on" in c.get(f"/my/documents/{docs['bylaws']}").text
+    c.post(f"/my/documents/{docs['bylaws']}/read", data={"n": "1", "agree": "yes"}, follow_redirects=False)
+    assert _reads(db, docs["bylaws"]) == 1 and ok(_detail(docs["bylaws"]))["reads"]["read"] == 1
+
+
+def test_a_login_who_read_the_building_rules_in_the_office_isnt_asked_again_with_a_room_request(db):
+    import member_asks
+    docs = _shelf(db)
+    ok(_patch(docs["bylaws"], places=["room_requests"]))
+    olivia = "cccccccc-0000-4000-8000-000000000009"
+    db.t["contacts"].append({"id": olivia, "business_id": BIZ, "name": "Olivia Office", "email": "Office@LoveCity.org"})
+    ok(client("office").post(f"/church/documents/{docs['bylaws']}/read", json={"business_id": BIZ}))
+    got = member_asks.room_documents(_site_row(db), _me(db, olivia))
+    assert [d["title"] for d in got] == ["Bylaws"] and got[0]["read_at"]            # "You've read it"
+    assert not member_asks.documents_missing(got, {})                               # no tick asked for
+    member_asks.file_agreed(_site_row(db), _me(db, olivia), got, {f"agree_{docs['bylaws']}": "yes"})
+    assert _reads(db, docs["bylaws"]) == 1 and ok(_detail(docs["bylaws"]))["reads"]["read"] == 1
+    # Someone who isn't a login is still asked, and their tick is kept.
+    got = member_asks.room_documents(_site_row(db), _me(db, BEN))
+    assert not got[0]["read_at"] and member_asks.documents_missing(got, {})
+
+
 # ─── a role's course ──────────────────────────────────────────────────
 
 def test_a_roles_course_reads_the_documents_for_its_team(db):
@@ -333,6 +387,88 @@ def test_connect_and_me_show_the_way_in_only_with_something_there(db, monkeypatc
     me = mp.render_me(_biz(db), {}, me=_me(db, BEN), people=[_me(db, BEN)], year=2026, gifts=[], give_url="",
                       this_year=2026, documents=got)
     assert 'href="/my/documents"' in me and "Church documents" in me
+
+
+def test_a_church_with_nothing_in_effect_reads_no_teams_or_boards(db, monkeypatch):
+    ok(_new(title="Draft Covenant", audience="everyone", ask="read"))         # a draft only
+    looked = []
+    monkeypatch.setattr(cd, "person_teams", lambda *a: looked.append("teams") or ([], []))
+    monkeypatch.setattr(cd, "person_boards", lambda *a: looked.append("boards") or [])
+    assert mpd.entry(_biz(db), _me(db, BEN)) is None and looked == []
+    _live(title="Bylaws", kind="governing", audience="everyone", ask="read")
+    mpd._ENTRY.clear()
+    assert mpd.entry(_biz(db), _me(db, BEN)) == {"total": 1, "waiting": 0} and looked == ["teams", "boards"]
+
+
+def test_connect_reads_the_documents_beside_its_other_reads():
+    import inspect
+    import member_portal_lumen as lumen
+    src = inspect.getsource(lumen.connect_data)
+    gather = src[src.index("await asyncio.gather("):]
+    gather = gather[:gather.index("per: Dict[str, int]")]
+    assert "asyncio.to_thread(mpd.entry, biz, me)" in gather                  # inside the gather (S5)
+    assert src.count("mpd.entry") == 1
+
+
+# ─── under 18 (Kevin, K2) ─────────────────────────────────────────────
+
+def _born(db, cid, birthdate):
+    next(c for c in db.t["contacts"] if c["id"] == cid)["birthdate"] = birthdate
+
+
+def _in_youth_space(monkeypatch):
+    import member_spaces as msp
+
+    async def resolve(b, me, wanted=""):
+        return {"space": "youth", "youth": True, "leader": {}, "kids_parent": False, "options": []}
+    monkeypatch.setattr(msp, "resolve_async", resolve)
+
+
+def test_under_18_by_birthday_reads_a_document_to_sign_but_never_agrees(db, monkeypatch):
+    docs = _shelf(db)
+    _born(db, BEN, "2012-03-01")                          # 14
+    lib = mpd.library(_biz(db), _me(db, BEN))
+    assert _titles(lib["waiting"]) == ["Child Safety Policy"]                       # reading still asked
+    assert "Volunteer Agreement" in [d["title"] for g in lib["groups"] for d in g["docs"]]
+    c = _app(db, monkeypatch, BEN)
+    page = c.get(f"/my/documents/{docs['agree']}").text
+    assert mp._e(mpd.YOUNG) in page and "I agree to this" not in page and 'name="agree"' not in page
+    r = c.post(f"/my/documents/{docs['agree']}/read", data={"n": "1", "agree": "yes"}, follow_redirects=False)
+    assert r.headers["location"].endswith("err=young") and not _reads(db, docs["agree"])
+    r = c.post(f"/my/documents/{docs['safety']}/read", data={"n": "1", "agree": "yes"}, follow_redirects=False)
+    assert r.headers["location"].endswith("done=read") and _reads(db, docs["safety"]) == 1   # "I've read this" is fine
+
+
+def test_no_birthday_in_the_youth_space_counts_as_under_18_and_an_adult_leader_still_agrees(db, monkeypatch):
+    docs = _shelf(db)
+    _in_youth_space(monkeypatch)
+    c = _app(db, monkeypatch, BEN)                         # no birthday on record
+    _in_youth_space(monkeypatch)
+    assert mp._e(mpd.YOUNG) in c.get(f"/my/documents/{docs['agree']}").text
+    r = c.post(f"/my/documents/{docs['agree']}/read", data={"n": "1", "agree": "yes"}, follow_redirects=False)
+    assert r.headers["location"].endswith("err=young") and not _reads(db, docs["agree"])
+    _born(db, BEN, "1990-03-01")                           # 18 or over by birthday: a leader in the youth space
+    r = c.post(f"/my/documents/{docs['agree']}/read", data={"n": "1", "agree": "yes"}, follow_redirects=False)
+    assert r.headers["location"].endswith("done=agreed") and _reads(db, docs["agree"]) == 1
+    assert mpd.can_agree({"ask": "sign"}, {"birthdate": None}, youth_space=False)   # no birthday, the church space
+
+
+def test_the_office_never_sends_someone_under_18_a_request_to_sign(db, monkeypatch):
+    import church_documents_sign as cds
+    from test_church_documents_sign import FakeDocuSeal, _agreement, _me as office_me, _run
+    import docuseal_router as dr
+    FakeDocuSeal.sent, FakeDocuSeal.fail = [], False
+    monkeypatch.setattr(cds.httpx, "AsyncClient", FakeDocuSeal)
+    monkeypatch.setattr(dr, "_api_key", lambda: "test-key")
+    monkeypatch.setattr(dr, "_auth_headers", lambda: {"X-Auth-Token": "test-key"})
+    db.t["esign_documents"] = []
+    for cid, em in ((ANA, "ana@example.org"), (BEN, "ben@example.org")):
+        next(c for c in db.t["contacts"] if c["id"] == cid)["email"] = em
+    _born(db, BEN, "2011-06-01")
+    out = _run(cds.send(office_me("office"), _agreement()))
+    assert out["sent"] == ["Ana Rivera"]
+    assert {"name": "Ben Okafor", "why": "under 18: they don't sign"} in out["skipped"]
+    assert len(FakeDocuSeal.sent) == 1
 
 
 def test_off_kids_or_a_failed_read_hides_it(db, monkeypatch):
@@ -406,6 +542,15 @@ def test_chief_refuses_plainly_where_its_off_or_unattended(db, monkeypatch):
     assert off["failed"] and ccd.NOT_ON in off["result"] and ccd.open_here(BIZ) is False
     monkeypatch.setenv("CHURCH_DOCUMENTS", "on")
     assert ccd.open_here(BIZ) is True
+
+
+def test_a_business_that_isnt_a_church_never_hears_about_church_documents(db, monkeypatch):
+    _shelf(db)
+    next(b for b in db.t["businesses"] if b["id"] == BIZ)["type"] = "salon"
+    for switch in ("on", "off"):
+        monkeypatch.setenv("CHURCH_DOCUMENTS", switch)
+        got = _chief(db, monkeypatch, "owner", "january")
+        assert got["failed"] and "church" not in got["result"].lower()             # the review's N8
 
 
 def test_chief_wired():

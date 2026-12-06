@@ -125,6 +125,27 @@ def test_the_office_sends_each_person_their_own_request(sign):
     assert len(FakeDocuSeal.sent) == 2
 
 
+def test_a_long_list_goes_to_docuseal_five_at_a_time(sign, monkeypatch):
+    for i in range(12):
+        cid = f"dddddddd-0000-4000-8000-{i:012d}"
+        sign.t["contacts"].append({"id": cid, "business_id": BIZ, "name": f"Helper {i:02d}", "email": f"h{i}@example.org"})
+        sign.t["group_members"].append({"business_id": BIZ, "group_id": KIDS, "contact_id": cid, "role": "member"})
+    at = {"now": 0, "most": 0}
+
+    class Counting(FakeDocuSeal):
+        async def post(self, url, headers=None, json=None):
+            at["now"] += 1
+            at["most"] = max(at["most"], at["now"])
+            await asyncio.sleep(0.001)
+            try:
+                return await super().post(url, headers=headers, json=json)
+            finally:
+                at["now"] -= 1
+    monkeypatch.setattr(cds.httpx, "AsyncClient", Counting)
+    out = _run(cds.send(_me("office"), _agreement()))
+    assert len(out["sent"]) == 14 and at["most"] == cds.SEND_AT_ONCE == 5
+
+
 def test_someone_who_agreed_with_the_tick_isnt_sent_it(sign):
     doc = _agreement()
     cd.record_read(BIZ, doc, 1, name="Ben Okafor", how="tick", contact_id=BEN)     # "I agree to this" (K4)
@@ -170,14 +191,112 @@ def test_signed_counts_over_a_tick_and_keeps_the_copy(sign):
     path = cds.signed_path(BIZ, doc, 1, ANA)
     assert sign.files[path] == (b"%PDF-signed", "application/pdf")
     assert path.startswith(f"{BIZ}/{doc}/1-signed-") and cd.file_key(BIZ, doc, path)
-    got = cds.signed_copy(_me("office"), doc, ANA)
+    got = _run(cds.signed_copy(_me("office"), doc, ANA))
     assert path in got["url"] and "signed by Ana Rivera" in got["url"]
     with pytest.raises(HTTPException) as e:
-        cds.signed_copy(_me("deacon"), doc, ANA)
+        _run(cds.signed_copy(_me("deacon"), doc, ANA))
     assert e.value.status_code == 403
     with pytest.raises(HTTPException) as e:
-        cds.signed_copy(_me(), doc, BEN)                  # Ben hasn't signed
+        _run(cds.signed_copy(_me(), doc, BEN))            # Ben hasn't signed
     assert e.value.status_code == 404
+
+
+def test_a_signed_copy_that_wasnt_kept_is_fetched_from_docuseal_and_kept(sign, monkeypatch):
+    import base64
+    import storage_links
+    monkeypatch.setattr(storage_links, "signed_url_sync",           # as Storage: no file, no link
+                        lambda bucket, path, ttl=0, download_as=None: f"https://signed/{path}" if path in sign.files else None)
+    asked = []
+
+    async def from_docuseal(submission):
+        asked.append(submission)
+        return base64.b64encode(b"%PDF-from-docuseal").decode() if submission else None
+    monkeypatch.setattr(dr, "_signed_pdf_b64", from_docuseal)
+    doc = _agreement()
+    _run(cds.send(_me("office"), doc, [ANA]))
+    ana = sign.t["esign_documents"][0]
+    ana.update(status="completed", completed_at="2026-12-05T15:00:00+00:00")
+    assert cds.on_signed(ana, {"id": BIZ}, None) is True            # the PDF didn't come in time: nothing kept
+    path = cds.signed_path(BIZ, doc, 1, ANA)
+    assert path not in sign.files
+    got = _run(cds.signed_copy(_me("office"), doc, ANA))
+    assert asked == [ana["document_id"]] and got["url"] == f"https://signed/{path}"
+    assert sign.files[path] == (b"%PDF-from-docuseal", "application/pdf")          # kept now (the review's N6)
+    _run(cds.signed_copy(_me("office"), doc, ANA))
+    assert len(asked) == 1                                                           # never fetched twice
+    monkeypatch.setattr(dr, "_signed_pdf_b64", lambda s: from_docuseal(""))
+    sign.files.pop(path)
+    with pytest.raises(HTTPException) as e:
+        _run(cds.signed_copy(_me("office"), doc, ANA))
+    assert e.value.status_code == 503 and "isn't kept here yet" in e.value.detail
+
+
+def test_someone_docuseal_says_signed_is_never_sent_it_again_and_counts_as_signed(sign, monkeypatch):
+    doc = _agreement()
+    _run(cds.send(_me("office"), doc))
+    ben = next(r for r in sign.t["esign_documents"] if r["source_ref"].endswith(f":c:{BEN}"))
+    ben.update(status="completed", completed_at="2026-12-05T15:00:00+00:00")   # signed; its read never filed
+    assert not [r for r in sign.t["church_document_reads"] if r["document_id"] == doc]
+    real = cd.record_read
+    monkeypatch.setattr(cd, "record_read", lambda *a, **k: (_ for _ in ()).throw(HTTPException(503, "no")))
+    detail = ok(_detail(doc, "office"))                     # filing fails again: still signed, not "still to sign"
+    assert [p["name"] for p in detail["reads"]["done"]] == ["Ben Okafor"] and detail["reads"]["read"] == 1
+    assert "Ben Okafor" not in [p["name"] for p in detail["reads"]["waiting"]]
+    again = _run(cds.send(_me("office"), doc, [BEN]))
+    assert again == {"sent": [], "skipped": []} and len(FakeDocuSeal.sent) == 2
+    monkeypatch.setattr(cd, "record_read", real)
+    ok(_detail(doc, "office"))                              # the page files it, with when he signed
+    filed = [r for r in sign.t["church_document_reads"] if r["document_id"] == doc]
+    assert [(r["contact_id"], r["how"], r["at"]) for r in filed] == [(BEN, "esign", "2026-12-05T15:00:00+00:00")]
+
+
+def test_the_owners_own_esign_send_cant_make_a_church_documents_request(sign):
+    doc = _agreement()
+    body = dr.SendBody(business_id=BIZ, pdf_url="https://example.org/x.pdf", title="Anything",
+                       signer_name="Owner", signer_email="owner@lovecity.org",
+                       source_ref=f"church_doc:{doc}:1:c:{BEN}")
+    with pytest.raises(HTTPException) as e:
+        _run(dr.esign_send(body, user=PEOPLE["owner"]))
+    assert e.value.status_code == 400 and "its own page" in e.value.detail
+    assert not FakeDocuSeal.sent and not sign.t["esign_documents"]
+
+
+def test_church_requests_stay_out_of_other_files_out_for_signature(sign):
+    doc = _agreement()
+    _run(cds.send(_me("office"), doc))
+    sign.t["esign_documents"] += [
+        {"id": "contract-1", "business_id": BIZ, "title": "Engagement letter", "status": "sent", "source_ref": None,
+         "sent_at": "2026-12-05T12:00:00+00:00"},
+        {"id": "contract-2", "business_id": BIZ, "title": "Proposal", "status": "sent", "source_ref": "aq_123",
+         "sent_at": "2026-12-05T12:00:00+00:00"}]
+    got = dr.esign_list(BIZ, user=PEOPLE["owner"])
+    assert sorted(d["id"] for d in got["documents"]) == ["contract-1", "contract-2"]     # Kevin, K3
+
+
+def test_a_church_signature_files_the_read_and_wakes_no_agent(sign, monkeypatch):
+    import audit_log
+    import event_spine
+    emitted = []
+    monkeypatch.setattr(event_spine, "emit", lambda kind, biz, payload, **k: emitted.append(kind))
+    monkeypatch.setattr(audit_log, "record", lambda *a, **k: None)
+
+    async def copy(document_id):
+        return None
+
+    async def mails(*a, **k):
+        return None
+    monkeypatch.setattr(dr, "_signed_copy_bounded", copy)
+    monkeypatch.setattr(dr, "_send_completion_emails", mails)
+    doc = _agreement()
+    _run(cds.send(_me("office"), doc, [ANA]))
+    ana = dict(sign.t["esign_documents"][0])
+    assert _run(dr._apply_status(ana, {"id": BIZ}, "completed"))["changed"] is True
+    assert emitted == []                                                             # Kevin, K4
+    assert [r["how"] for r in sign.t["church_document_reads"] if r["document_id"] == doc] == ["esign"]
+    sign.t["esign_documents"].append({"id": "contract-1", "business_id": BIZ, "document_id": "9001",
+                                      "title": "Engagement letter", "status": "sent", "source_ref": None})
+    _run(dr._apply_status(dict(sign.t["esign_documents"][-1]), {"id": BIZ}, "completed"))
+    assert emitted == ["contract_signed"]                                            # a business's contract still does
 
 
 def test_a_signature_for_something_else_or_a_gone_document_files_nothing(sign):
@@ -188,6 +307,25 @@ def test_a_signature_for_something_else_or_a_gone_document_files_nothing(sign):
 
 
 # ─── a renter ─────────────────────────────────────────────────────────
+
+def test_a_double_tap_sends_the_renter_one_request(sign, monkeypatch):
+    rental = _live(title="Facility Rental Agreement", kind="agreement", audience="staff", ask="have",
+                   places=["rentals"], words="# The room\nLeave it as you found it.")
+
+    class Slow(FakeDocuSeal):
+        async def post(self, url, headers=None, json=None):
+            await asyncio.sleep(0.01)                         # the first tap is still at DocuSeal
+            return await super().post(url, headers=headers, json=json)
+    monkeypatch.setattr(cds.httpx, "AsyncClient", Slow)
+
+    async def both():
+        return await asyncio.gather(cds.send_to_renter(_me("office"), rental, RENTAL),
+                                    cds.send_to_renter(_me("office"), rental, RENTAL), return_exceptions=True)
+    first, second = _run(both())
+    assert isinstance(second, HTTPException) and second.status_code == 409 and not isinstance(first, Exception)
+    assert len(FakeDocuSeal.sent) == 1 and len(sign.t["esign_documents"]) == 1     # the review's N7
+    assert not cds._SENDING                                                           # the claim is let go
+
 
 def test_a_renter_is_sent_the_agreement_from_their_rental(sign):
     rental = _live(title="Facility Rental Agreement", kind="agreement", audience="staff", ask="have",
