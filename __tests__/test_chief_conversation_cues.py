@@ -135,14 +135,17 @@ def test_tell_me_everything_leads_with_today_and_a_record_of_the_speaker_is_you(
     """Kevin's thirteenth call (2026-12-06): "Tell me everything that's going on this Sunday" drew about 170 words
     with advice he hadn't asked for, and his own Welcome yes was said as "one Welcome volunteer"."""
     flow = cues.VOICE_DELIVERY_BLOCK_FLOW
-    for kept in ("opens a subject; it is not yet", "Lead with what matters today", "a few short sentences",
-                 "give no advice they didn't ask for", "then offer the rest in your own words",
+    for kept in ("opens a subject; it is not yet", "the few things that matter most today",
+                 "a few short sentences in all", "then stop and offer the rest in your own words",
+                 "Not every lookup goes in", "No advice and no next step they didn't ask for, not even one",
                  "you're the one Welcome volunteer who's said yes", "never their name or"):
         assert kept in flow, kept
     # "Walk me through it" or a yes to the offer still gets the whole thing.
     assert "or a yes to your offer of the rest, gets the whole thing" in flow
     # Still no count, and the worked answer ends on a fact, not a set closing question.
     assert not re.search(r"\b(?:\d+|two|three|four|five)\s+(?:short\s+)?(?:words|sentences)\b", flow)
-    example = flow[flow.index("say something like \"Today's"):flow.index("and offer next Sunday.")]
-    assert "?" not in example and "Two hundred ten dollars" in example
+    example = flow[flow.index("say something like \"Today's"):flow.index("and offer the rest: next Sunday")]
+    assert "?" not in example and "two hundred ten dollars" in example
+    # Measured and not shipped: leaving the finished service's plan out brought advice back (3 of 3).
+    assert "Once today's service is over" not in flow
     assert "Tell me everything" not in cues.CUES_BLOCK and "Tell me everything" not in chief_models.VOICE_DELIVERY_BLOCK

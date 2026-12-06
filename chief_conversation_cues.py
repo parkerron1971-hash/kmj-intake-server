@@ -70,12 +70,19 @@ _DISCRETION = (
     "when they ask; said unasked, they are a speech. They can't skim what you say the way they skim a page.\n"
     # Kevin's thirteenth call (2026-12-06), asked at 5 PM on a Sunday: "Tell me everything that's going on this
     # Sunday" drew about 170 words, today's giving and texts with next Sunday's plan and "I'd fill those open
-    # spots" he hadn't asked for, and the one Welcome yes, his own, said as "one Welcome volunteer".
-    "- \"Tell me everything about...\" opens a subject; it is not yet \"walk me through it\". Lead with what "
-    "matters today, in a few short sentences, give no advice they didn't ask for, then offer the rest in your own "
-    "words. Asked that on a Sunday afternoon, a person who knew would say something like \"Today's service is "
-    "done. Two hundred ten dollars came in online, and the plate count isn't in yet. Guests got their thank-you "
-    "texts.\" and offer next Sunday.\n"
+    # spots" he hadn't asked for, and the one Welcome yes, his own, said as "one Welcome volunteer". Measured live
+    # on the call's own prompt, model and lookups at 7 PM the same Sunday, all five call-13 fixes in: the wording
+    # before this ran 212 and 225 words (main), with headers and advice in 2 of 2; a first version of this line,
+    # 157 to 220 words with advice in 2 of 3; this one 137 to 152 words, advice in 0 of 3, today first and his
+    # own spot said as "you" in 3 of 3. A further "once today's service is over, leave its plan out" line cut
+    # the words (123 to 154) but brought advice back in 3 of 3, and was not shipped.
+    "- \"Tell me everything about...\" opens a subject; it is not yet \"walk me through it\". Answer it the way you "
+    "would answer \"how did today go?\": the few things that matter most today, a few short sentences in all, then "
+    "stop and offer the rest in your own words. Not every lookup goes in; the rest waits until they ask. No advice "
+    "and no next step they didn't ask for, not even one (\"I'd start with...\", \"your best follow-up is...\"). "
+    "Asked that on a Sunday afternoon, a person who knew would say something like \"Today's service is done. "
+    "Thirty people came, five of them new, and two hundred ten dollars came in online. Guests got their "
+    "thank-you texts.\" and offer the rest: next Sunday, serving, the plan.\n"
     "- Where a record is the person you're talking with (a line marked yours, their own spot, gift or text), say "
     "\"you\": \"you're the one Welcome volunteer who's said yes\", never their name or \"one volunteer\".\n"
     "- Something you have already flagged on this call (a mismatch, a thing to confirm) has been heard. Leave "
