@@ -15,6 +15,7 @@ decisions:
   - "A lone stop only (the word, stop it/that/talking/there, a few soft words around it). \"Stop the stream\" or \"Stop texting Mary\" is an ask and gets the full turn."
   - "Rides CHIEF_FLOW for the church, as the call's natural flow does; kill switch CHIEF_CALL_STOP=off (two-way, like CHIEF_CALL_EARLIER, so no feature_switches row)."
   - "The cut answer is replaced by one line in the history the model reads (\"cut off: they said Stop. Treat it as never said...\"); the question, the stop and the Okay stay."
+  - "After the PR's review: a reply short enough to be heard whole (30 words or fewer: \"Want me to send it?\" then \"Stop\" is a no) and a reply that reports work or describes an action (the turn's own _looks_like_action_description and _described_action_phrase) are never withdrawn. A test pins that a stop between a read-back and a yes means the yes runs nothing: the stop is counted as a turn before the Okay."
 related: [2026-12-06-call-check-keeps-what-a-lookup-showed.md]
 ---
 On Kevin's thirteenth test call (Sunday 2026-12-06) he said "Stop" part-way through a long answer about Sunday.
@@ -45,7 +46,7 @@ next Sunday…". That corrected an answer he had chosen to stop.
 - through a real `chief_chat` turn, the cut answer's words are not in what the model is given (a typed chat
   keeps them).
 
-32 pass; the module doesn't exist on main. The stream, call-turn, spoken-yes, two-track, farewell, earlier-on-call
+36 pass; the module doesn't exist on main. The stream, call-turn, spoken-yes, two-track, farewell, earlier-on-call
 and switch tests pass.
 
 Chief impact: not needed because no verb or prompt changed; a lone "Stop" on a call is answered by the server, and the cut answer leaves the history the model reads.

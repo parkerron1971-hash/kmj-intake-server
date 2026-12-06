@@ -15,6 +15,13 @@ also drop the rest of the cut answer, so nothing from it is corrected or picked 
 A lone stop only: "Stop.", "Okay, stop.", "No, stop it.", "Chief, stop talking, please." Never "Stop the stream",
 "Stop texting Mary" or "Don't stop": those are asks, and the turn reads them.
 
+What is never withdrawn: a reply short enough to have been heard to the end ("Want me to send it?" then "Stop" is a
+no, and the question stays), and a reply that reports work or describes an action, by the turn's own tests for that
+(chief_of_staff._looks_like_action_description, _described_action_phrase): "Done, I sent the reminder" then "Stop"
+must not make Chief forget the reminder went. A pending read-back is not held open by a stop either: the stop is
+counted as a turn (chief_spoken_yes.turn_begins) and lapses what waited (chief_said_again.turn_begins) before the
+"Okay.", so a "yes" after it is not the yes to the read-back.
+
 THE SWITCH. Rides CHIEF_FLOW for the church (chief_flow.on_for), as the rest of the call's natural flow does. Kill
 switch CHIEF_CALL_STOP=off puts back the full turn for a "Stop" and the cut answer in the history.
 """
@@ -29,6 +36,9 @@ REPLY = "Okay."
 # Said in place of the answer a "Stop" cut, in the history the model reads.
 WITHDRAWN = ("(Your answer here was cut off: they said “Stop.” Treat it as never said. Don't repeat it, "
              "correct it or come back to it unless they ask.)")
+
+# A reply this short was heard to the end before anyone could stop it: it stays.
+HEARD_WHOLE_WORDS = 30
 
 _LEAD = frozenset("ok okay no nope alright chief hey oh please".split())
 _TAIL = frozenset("please now chief thanks".split())
@@ -99,15 +109,31 @@ def response(req: Any, user_id: Any, call_turn: Any):
         "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no"})
 
 
+def _stays(content: Any) -> bool:
+    """Is this answer kept though a "Stop" followed it? Yes when it was short enough to be heard whole, and when
+    it reports work or describes an action. A test that can't be run keeps it: hiding a report of work done is
+    the worse mistake."""
+    text = str(content or "")
+    if not text.strip() or text == REPLY or len(re.findall(r"[A-Za-z0-9']+", text)) <= HEARD_WHOLE_WORDS:
+        return True
+    try:
+        import chief_of_staff
+        return bool(chief_of_staff._looks_like_action_description(text)
+                    or chief_of_staff._described_action_phrase(text))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def withdrawn(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The history with each answer a lone "Stop" cut said as WITHDRAWN. Only the assistant turn just before the
-    stop; the stop and the "Okay." after it stay, so the model knows they asked it to stop."""
+    stop, and never one that _stays; the stop and the "Okay." after it stay, so the model knows they asked it to
+    stop."""
     if mode() == "off":
         return messages
     out = [dict(m) for m in messages]
     for i in range(1, len(out)):
         m, prev = out[i], out[i - 1]
         if m.get("role") == "user" and prev.get("role") == "assistant" and is_stop(m.get("content")):
-            if (prev.get("content") or "").strip() and prev.get("content") != REPLY:
+            if not _stays(prev.get("content")):
                 prev["content"] = WITHDRAWN
     return out

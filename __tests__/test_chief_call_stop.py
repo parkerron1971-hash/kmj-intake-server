@@ -35,8 +35,9 @@ BIZ = "33333333-3333-4333-8333-333333333333"
 USER = "44444444-4444-4444-8444-444444444444"
 SESSION = SimpleNamespace(user=SimpleNamespace(id=USER), token="jwt")
 QUESTION = "Tell me everything that's going on this Sunday."
-CUT = ("Today's service has wrapped up. Giving came to $210.00 in four gifts. Next Sunday's plan is empty, and "
-       "seven serving spots are open.")
+CUT = ("Today's service has wrapped up. Giving came to $210.00 in four gifts, all online. Thirty people came, five "
+       "of them new. Next Sunday's plan is empty, seven serving spots are open, and the stream is ready for next "
+       "week with one announcement set to show.")
 
 
 @pytest.fixture(autouse=True)
@@ -248,3 +249,47 @@ def test_through_a_real_turn_the_cut_answer_is_not_in_what_the_model_reads(chat_
     assert "$210.00" not in said and "cut off" in said and "Stop." in said
     # A typed chat reads its history as it was.
     assert "$210.00" in json.dumps(chat_turn(h, surface=""))
+
+
+@pytest.mark.parametrize("kept", [
+    "I'll text Mary: See you Sunday at ten. Want me to send it?",                        # heard whole: a no, kept
+    ("Done, I sent the reminder to Mary about Sunday at ten, and I added the staff meeting to Tuesday at ten on "
+     "the calendar, so both are set. The rest of this week looks quiet, with nothing else waiting on you."),
+])
+def test_a_reply_heard_whole_or_one_that_reports_work_stays(kept):
+    """Review of the first version: it withdrew any answer before a stop, so "Done, I sent the reminder" then
+    "Stop" made Chief forget the reminder went, and a read-back then "Stop" forgot what it asked."""
+    h = _history(("user", "Remind Mary about Sunday."), ("assistant", kept), ("user", "Stop."))
+    assert stop.withdrawn(h) == h
+
+
+def test_the_cut_answer_is_long_enough_to_have_been_cut_and_reports_no_work():
+    assert len(CUT.split()) > stop.HEARD_WHOLE_WORDS and not stop._stays(CUT)
+
+
+def test_a_stop_between_a_read_back_and_a_yes_means_the_yes_runs_nothing(monkeypatch, flow):
+    """Review of the first version: with no model turn, does a stop still close a read-back? It does: the stop is
+    counted as a turn before the "Okay.", so a yes after it is not the very next turn after the read-back."""
+    import chief_holds
+    import chief_spoken_yes
+    text = {"type": "send_sms", "contact_id": "c-1", "message": "See you Sunday at ten."}
+
+    def read_back():
+        chief_holds.clear()
+        chief_holds.turn_began(USER, BIZ)
+        chief_holds.remember(USER, BIZ, "send_sms", dict(text), now=time.time(), spoken=True)
+        chief_holds.turn_ended(USER, BIZ)
+
+    read_back()
+    assert chief_spoken_yes.turn_begins(USER, BIZ, "Yes.", voice=True, request_id="y0")[0] is True, \
+        "with nothing between, a plain yes is the go-ahead"
+    read_back()
+    _no_model(monkeypatch)
+
+    async def say_stop():
+        req = cos.ChatRequest(business_id=BIZ, message="Stop.", client_surface="voice", request_id="s2")
+        return await _frames_of(await cos.chief_chat_stream(req, SESSION))
+    assert asyncio.run(say_stop())[-1]["payload"]["response"] == "Okay."
+    assert chief_spoken_yes.turn_begins(USER, BIZ, "Yes.", voice=True, request_id="y1") == \
+        (False, "not right after a read-back")
+    chief_holds.clear()
