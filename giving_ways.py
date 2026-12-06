@@ -277,13 +277,27 @@ def give_page_ways(ways: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [w for w in ways if w.get("show") and (w.get("handle") or w.get("link"))]
 
 
-def ways_html(ways: List[Dict[str, Any]]) -> str:
-    """"Other ways to give" for the give page. Empty when none are shown."""
+def text_to_give_row(number: str) -> str:
+    """The "Text to give" row: the church's own texting number, where a
+    one-word GIVE (or "GIVE 50") is answered with a link back to this page
+    (sms_routing). A tap on a phone opens the text with GIVE filled in."""
+    from html import escape
+    import new_here
+    digits = re.sub(r"[^\d+]", "", number or "")
+    return (f'<a class="gv-way" href="sms:{escape(digits)}?&amp;body=GIVE">'
+            f'<span class="gv-way-name">Text to give</span>'
+            f'<span class="gv-way-handle">Text GIVE to {escape(new_here.pretty_phone(number))}</span></a>')
+
+
+def ways_html(ways: List[Dict[str, Any]], text_number: str = "") -> str:
+    """"Other ways to give" for the give page: text to give, when the
+    church has its own texting number (`text_number`), then the ways it
+    chose to show. Empty when there is neither."""
     from html import escape
     shown = give_page_ways(ways)
-    if not shown:
+    if not shown and not text_number:
         return ""
-    rows: List[str] = []
+    rows: List[str] = [text_to_give_row(text_number)] if text_number else []
     for w in shown:
         name = escape(label_of(w))
         handle = escape(str(w.get("handle") or ""))
@@ -299,11 +313,16 @@ def ways_html(ways: List[Dict[str, Any]]) -> str:
             rows.append(
                 f'<div class="gv-way"><span class="gv-way-name">{name}</span>{detail}'
                 f'<button type="button" class="gv-copy" data-copy="{handle}">Copy</button></div>')
+    notes: List[str] = []
+    if text_number:
+        notes.append("Text GIVE, or add an amount like GIVE 50, and we text back a link to give here.")
+    if shown:
+        notes.append(f"Gifts sent {'the other' if text_number else 'these'} ways go straight to the church, "
+                     "and the church office records them.")
     return ('<section class="gv-ways" aria-labelledby="gv-ways-h">'
             '<h2 class="gv-ways-h" id="gv-ways-h">Other ways to give</h2>'
             + "".join(rows) +
-            '<p class="gv-note">Gifts sent these ways go straight to the church, '
-            'and the church office records them.</p></section>')
+            f'<p class="gv-note">{" ".join(notes)}</p></section>')
 
 
 WAYS_CSS = """
