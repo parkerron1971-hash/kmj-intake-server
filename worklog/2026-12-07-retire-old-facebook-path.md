@@ -7,7 +7,7 @@ status: in progress
 prs: [kmj-intake-server#2301, solutionist-studio#1819]
 migrations: [supabase/APPLY-2026-12-07-retire-old-facebook-pages.sql (not applied; Kevin's call)]
 left_undone:
-  - "The app half: ContentStrategy's Publish Now, Image Studio's Facebook/Instagram choices and the Connect Facebook card in Integrations still call the retired addresses (they get 410 and say so). Merge the app half first or together."
+  - "Merge the app half (solutionist-studio#1819: ContentStrategy's Publish Now, Image Studio's Facebook/Instagram choices, the Connect Facebook card) first or together; until then those screens get the 410 sentence."
   - "Kevin: after deploy, run the APPLY file (deletes the 2 old Page rows and their tokens), remove the Solutionist app in Facebook's Business integrations, then META_APP_ID, META_APP_SECRET, META_REDIRECT_URI and META_OAUTH_STATE_SECRET can come out of Railway. Keep META_FRONTEND_RETURN_URL and the ads settings."
   - "Next PRs (Reach redesign, behind one new switch, default off): one place, one way to post, send for a yes enforced on the server, safety, from Sunday, the week/calendar/results. Plan in the app repo's worklog for this arc."
 decisions:
