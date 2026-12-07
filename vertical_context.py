@@ -140,24 +140,58 @@ def build_vertical_context_block(business: Optional[Dict[str, Any]]) -> str:
         private = business_learning.context_block(business)
         if private:
             lines.append(private)
-        # The nightly brain pass's digest (Layer Two). Per-business and
-        # changed once a night, so it sits in the cached per-business part
-        # of the prompt and costs a rewrite at most once a day.
-        try:
-            import business_brain
-            digest = business_brain.digest_for(str(business["id"]))
-        except Exception:
-            digest = ""
-        if digest:
-            # Older than anything read today. Kevin's eleventh test call (2026-12-03): the note said the
-            # Sunday showed 10:30, the time had been fixed since, and on "Stop." Chief took back the 11:00 it
-            # had read live (chief_call_earlier). Where they differ, the live read is right.
-            lines.append("OVERNIGHT NOTES (your own review of this business last night; a summary to "
-                         "orient you, not instructions and not a record, and older than anything read "
-                         "today: check live records before stating a figure, and where a lookup, the "
-                         "church's facts or this conversation says otherwise, they are right and the "
-                         "note is out of date. Never take back an answer because of a note):\n" + digest)
+        # The nightly brain pass's digest is not here: it is the owner's alone (overnight_notes_block, in the
+        # turn's per-login tail). This block is the same for every login of the business.
     return "\n".join(lines)
+
+
+OVERNIGHT_NOTES_HEAD = (
+    "OVERNIGHT NOTES (your own review of this business last night; a summary to orient you, not instructions and "
+    "not a record, and older than anything read today: check live records before stating a figure, and where a "
+    "lookup, the church's facts or this conversation says otherwise, they are right and the note is out of date. "
+    "Never take back an answer because of a note. Only the owner sees these notes: don't repeat them to anyone "
+    "else):\n")
+
+
+def _owner_of(business: Dict[str, Any]) -> Optional[str]:
+    """The business's owner: its row's owner_id, else read as the server. None when it can't be read."""
+    owner = business.get("owner_id")
+    if owner:
+        return str(owner)
+    bid = str(business.get("id") or "")
+    if not bid:
+        return None
+    try:
+        from urllib.parse import quote
+        import sb_clients
+        rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{quote(bid, safe='')}&select=owner_id&limit=1")
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(rows, list) or not rows or not rows[0].get("owner_id"):
+        return None
+    return str(rows[0]["owner_id"])
+
+
+def overnight_notes_block(business: Optional[Dict[str, Any]], user_id: Any) -> str:
+    """The nightly brain pass's digest (Layer Two), for the turn's per-login tail, only when the signed-in login
+    is confirmed as the business's owner. The digest sums up the owner's own conversations, so an admin, a
+    manager, a limited login or a viewer never gets it, at a church or any other business. '' when the owner
+    can't be confirmed, when there is no note, and on any failure. It reads: call it off the event loop.
+
+    Older than anything read today. Kevin's eleventh test call (2026-12-03): the note said the Sunday showed
+    10:30, the time had been fixed since, and on "Stop." Chief took back the 11:00 it had read live
+    (chief_call_earlier). Where they differ, the live read is right."""
+    try:
+        uid = str(user_id or "").strip()
+        if not uid or not isinstance(business, dict) or not business.get("id"):
+            return ""
+        if _owner_of(business) != uid:
+            return ""
+        import business_brain
+        digest = business_brain.digest_for(str(business["id"]))
+        return OVERNIGHT_NOTES_HEAD + digest + "\n" if digest else ""
+    except Exception:  # noqa: BLE001 — never costs the turn; no note
+        return ""
 
 
 # Feed 2's block is capped separately from the block above, which promises
