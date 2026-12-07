@@ -183,8 +183,12 @@ def _owners_own(bid: str) -> str:
     if not isinstance(rows, list):
         raise ReadFailed("businesses")
     owner = str((rows[0] if rows else {}).get("owner_id") or "")
-    # While turns keep their login, the owner's are the rows with the owner's login: a row with none is the app's
-    # own second copy of a chat the server already saved, and that copy carries no private mark (own_events).
+    # While the server saves every turn under its login (CHIEF_TURNS_BY_LOGIN on), the owner's are the rows with the
+    # owner's login: a row with none is the app's own second copy of a chat the server already saved, and that copy
+    # carries no private mark (own_events). With it off, the owner's turns are saved with no login again, so those
+    # count too, as before.
+    if not chief_turns_by_login.on():
+        return chief_turns_by_login.owners_own(owner or None)
     return f"&user_id=eq.{quote(owner, safe='')}" if owner else chief_turns_by_login.owners_own(None)
 
 

@@ -198,6 +198,10 @@ def test_the_nightly_pass_learns_from_the_owners_conversations_only(monkeypatch,
     # The owner's login only: a row with no login is the app's second copy of a chat the server saved, and it
     # carries no private mark.
     assert cbp._owners_own(BIZ["id"]) == f"&user_id=eq.{OWNER}"
+    # With CHIEF_TURNS_BY_LOGIN off, the owner's turns are saved with no login again: those count too, as before.
+    monkeypatch.setenv("CHIEF_TURNS_BY_LOGIN", "off")
+    assert cbp._owners_own(BIZ["id"]) == f"&or=(user_id.is.null,user_id.eq.{OWNER})"
+    monkeypatch.delenv("CHIEF_TURNS_BY_LOGIN")
     # A business with no owner on its row: only the rows with no login.
     reads["/businesses"] = [{}]
     assert cbp._owners_own(BIZ["id"]) == "&user_id=is.null"

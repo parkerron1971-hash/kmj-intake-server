@@ -875,6 +875,13 @@ def test_the_weekly_list_reads_only_turns_with_a_login(monkeypatch):
     monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: False)
     asyncio.run(gn.misses_tick(NOW))
     assert all("user_id" not in p for t, p in reads if t == "chief_conversations")
+    # With CHIEF_TURNS_BY_LOGIN off, turns are saved with no login again: every row is read then too.
+    reads.clear()
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setenv("CHIEF_TURNS_BY_LOGIN", "off")
+    asyncio.run(gn.misses_tick(NOW))
+    turns = [p for t, p in reads if t == "chief_conversations"]
+    assert turns and all("user_id" not in p for p in turns)
 
 
 # ─── An open Calendar or Home reads again (the app review of #1818) ──
@@ -899,3 +906,103 @@ def test_all_three_tell_an_open_calendar_to_read_again_and_nothing_more(store, m
     again = asyncio.run(chief._execute_actions(None, dict(BIZ), [{"type": "cancel_my_event", "event": "Doctor"}],
                                                user_id=ME))
     assert again[0].get("failed") and "data_changed" not in again[0]
+
+
+# ─── One word of a title isn't enough (the account-1 recheck at 9a5e823a) ──
+# One distinctive word marks a turn only with the event's own time or date, or "my" or "your" just before it.
+# All of a title's words, two or more, still do on their own. Church words and the church's own name are everyday.
+# "What do I have" counts only at the end of the question or before a time word.
+
+@pytest.mark.parametrize("title, asked, said", [
+    ("Lunch with Kim", "Who has keys to the hall?", "Kim and Lee do."),
+    ("Meeting with the pastor", "Who approves the flyer?", "The pastor does."),
+    ("Easter planning", "Who is singing at Easter?", "Dana."),
+    ("Reunión con Kim", "¿Quién sirve el domingo?", "Dana sirve con Lee.")])
+def test_one_word_of_a_title_doesnt_hide_ordinary_work(store, title, asked, said):
+    run("add_my_event", title=title, day="2026-12-28", time="9 AM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert not oe.private_this_turn(asked, said)
+
+
+def test_what_do_i_have_to_do_is_ordinary_work(store):
+    oe.turn_begins()
+    oe.turn_line(BIZ, ME)
+    assert not oe.private_this_turn("What do I have to do to add a visitor?", "Open People and press Add.")
+    assert oe.private_this_turn("What do I have on Thursday?", "Nothing yet.")
+    assert oe.private_this_turn("What do I have?", "Nothing yet.")
+    assert oe.private_this_turn("what do I have tomorrow", "Nothing yet.")
+
+
+def test_the_pastor_isnt_told_nobody_talked(store, monkeypatch):
+    import chief_of_staff as cos
+    import chief_team_conversations as team
+    import chief_turns_by_login
+    made = run("add_my_event", title="Doctor", day="2026-12-08", time="7 PM")
+    row = {**cos._conversation_row("biz-one", "Put the doctor on my calendar", "It's on.", [made]), "user_id": ME}
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setattr(team, "_asker", lambda: "login-owner")
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda path, **k: [row])
+    out = team.read_sync({**BIZ, "owner_id": "login-owner"}, {})
+    assert "Nobody" not in out["result"] and "doctor" not in str(out).lower()
+
+
+def test_one_word_with_the_events_own_time_is_still_private(store):
+    run("add_my_event", title="Lunch with Kim", day="2026-12-28", time="12 PM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert oe.private_this_turn("Anything on the 28th?", "Kim, at 12.")
+
+
+def test_my_or_your_just_before_the_word_still_marks_it(store):
+    run("add_my_event", title="Doctor", day="2026-12-28", time="9 AM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert oe.private_this_turn("Is everything ready?", "Your doctor's appointment is on the calendar.")
+    assert not oe.private_this_turn("Who is the doctor on call?", "Dr. Lee.")
+    # A number alone isn't its time: "at 9" is, "9 people" isn't.
+    assert not oe.private_this_turn("How many came to the doctor's talk?", "9 people.")
+    assert oe.private_this_turn("Anything at 9?", "The doctor.")
+
+
+def test_the_churchs_own_name_never_gives_a_title_away(store):
+    run("add_my_event", title="Grace Hill board prep", day="2026-12-28", time="9 AM")
+    oe.turn_begins()
+    oe.ahead({**BIZ, "name": "Grace Hill Church"}, ME, NOW)
+    assert not oe.private_this_turn("When is the Grace Hill picnic?", "On the 28th.")
+    # All of the title's words, as before, still do.
+    assert oe.private_this_turn("Grace Hill board prep?", "Done.")
+
+
+def test_with_own_events_open_every_team_answer_says_calendar_turns_are_left_out(store, monkeypatch):
+    import chief_of_staff as cos
+    import chief_team_conversations as team
+    import chief_turns_by_login
+    made = run("add_my_event", title="Doctor", day="2026-12-08", time="7 PM")
+    mine = {**cos._conversation_row("biz-one", "Put the doctor on my calendar", "It's on.", [made]), "user_id": ME,
+            "ended_at": "2026-12-07T19:00:00+00:00"}
+    oe.turn_begins()
+    theirs = {**cos._conversation_row("biz-one", "Who has the hall keys?", "Lee does.", []), "user_id": YOU,
+              "ended_at": "2026-12-07T19:30:00+00:00"}
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setattr(team, "_asker", lambda: "login-owner")
+    monkeypatch.setattr(team, "_who", lambda biz, uid: {"name": {ME: "Dana", YOU: "Lee"}[uid], "role": "admin"})
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda path, **k: [mine, theirs])
+    owner_biz = {**BIZ, "owner_id": "login-owner"}
+    told = team.read_sync(owner_biz, {})["result"]
+    assert "Turns about someone's own calendar aren't included." in told and "Dana" not in told
+    # Dana's only turn was her own calendar's: the pastor hears "nothing to show", never "nobody".
+    about = team.read_sync(owner_biz, {"person": "Dana"})["result"]
+    assert "Nobody" not in about and "no conversation with chief to show" in about.lower()
+    assert "doctor" not in about.lower()
+    # Said every time it is open, even when nothing was left out: it gives nobody away.
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda path, **k: [theirs])
+    assert "Turns about someone's own calendar aren't included." in team.read_sync(owner_biz, {})["result"]
+
+
+def test_a_zone_set_earlier_in_the_turn_is_the_one_used(store, monkeypatch):
+    seen = []
+    monkeypatch.setattr(oe, "zone_of", lambda biz: seen.append(dict(biz)) or ET)
+    run("add_my_event", title="Doctor", day="2026-12-28", time="9 AM")
+    # The verb reads the church's row again (only its id is passed), never the turn's copy from before the change.
+    assert seen and seen[0] == {"id": "biz-one"}

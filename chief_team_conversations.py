@@ -251,14 +251,25 @@ def read_sync(biz: Dict[str, Any], action: Dict[str, Any]) -> Dict[str, Any]:
     capped = len(rows) >= ROWS_MAX
     rows = [r for r in rows if isinstance(r, dict) and r.get("user_id") and str(r["user_id"]) != owner]
     # A turn that is its login's alone (their own calendar: chief_turns_by_login.is_private) is never read out.
+    # Wherever own events are open, every answer says so, and the counts below leave those turns out: said every
+    # time, it gives nobody away; said only when one was left out, it would. With none left to show, the answer
+    # is "nothing to show", never "nobody talked", which could be untrue (the account-1 review, 2026-12-07).
     import chief_turns_by_login
-    rows = [r for r in rows if not chief_turns_by_login.is_private(r)]
+    import own_events
+    kept_rows = [r for r in rows if not chief_turns_by_login.is_private(r)]
+    aside = (" Turns about someone's own calendar aren't included."
+             if own_events.open_for(bid) or len(kept_rows) < len(rows) else "")
+    rows = kept_rows
     span = f"the last {days} day{'s' if days != 1 else ''}"
-    cut = f" Only the newest {ROWS_MAX} turns of {span} were read; a shorter span reads them all." if capped else ""
+    cut = (f" Only the newest {ROWS_MAX} turns of {span} were read; a shorter span reads them all." if capped else "")
+    cut += aside
     least = "at least " if capped else ""
     if not rows:
+        if aside:
+            return {"type": ATYPE, "label": "Nothing to show", "people": [],
+                    "result": f"There is no team conversation with Chief to show from {span}." + cut}
         return {"type": ATYPE, "label": "Nobody yet", "people": [],
-                "result": f"Nobody on the team has a saved conversation with Chief in {span}."}
+                "result": f"Nobody on the team has a saved conversation with Chief in {span}." + cut}
 
     query = _norm((action or {}).get("query"))
     if query:
@@ -282,8 +293,9 @@ def read_sync(biz: Dict[str, Any], action: Dict[str, Any]) -> Dict[str, Any]:
             return {"type": ATYPE, "people": [], "team_words": True,
                     "label": "Which one?" if hits else "No such person here",
                     "result": (f"More than one person answers to that name: {names}. Say which." if hits else
-                               f"Nobody by that name has a saved conversation with Chief in {span}. "
-                               f"Who does: {names}.") + cut}
+                               (f"There is no conversation with Chief to show from anyone by that name in {span}. "
+                                if aside else f"Nobody by that name has a saved conversation with Chief in {span}. ")
+                               + f"Who does: {names}.") + cut}
         p = hits[0]
         turns, size = [], 0
         for r in p["rows"][:TURNS_MAX]:

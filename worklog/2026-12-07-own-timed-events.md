@@ -3,7 +3,7 @@ title: A meeting of your own on your calendar at its time, behind OWN_EVENTS (M-
 date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, on Kevin''s yes after his fourteenth test call: build his own timed events as proposed. An own_events table visible only to its owner; Chief''s add, move and cancel on the church''s clock; the Calendar at the real time and Church Home''s next meetings. Every login gets this for itself, at every church. Cover daylight saving changes, a meeting with no end time and two at once. Chief says the day and time back when it adds one and warns about a likely duplicate. Behind a switch, default off. A cross-review on account 1 before merging, since it is private data, and Kevin runs the SQL himself. Do not touch his existing staff-meeting tasks. Say whether a reminder before the meeting is a small addition on the alerts that exist; do not build it yet.'
-status: PR open. Account 1's review and its recheck said fix first; both rounds are fixed here (below), and it waits on account 1 again. Not to merge before that. Kevin applies the SQL by hand
+status: PR open. Account 1's review, its recheck and the final check each said fix first; all three rounds are fixed here (below), and it waits on account 1 again. Not to merge before that. Kevin applies the SQL by hand
 prs: [kmj-intake-server (this PR), solutionist-studio#1818 (the Calendar and Church Home half)]
 migrations: [supabase/APPLY-2026-12-07-own-events.sql (NOT APPLIED)]
 left_undone:
@@ -24,7 +24,7 @@ decisions:
   - "The clock is the church's hours' zone, then its owner's profile, and stops there: never PLATFORM_DEFAULT_TZ or UTC (business_tz goes on to those). No zone: Chief asks for it."
   - "An hour from 1 to 12 with no AM or PM is asked about (\"07:00\" and \"19:00\" are a 24-hour clock). A move or cancel acts on an exact name, or a title holding every word said; a name only alike is asked about by name. A day or a time that was said and couldn't be read refuses. from_time on a move and time on a cancel say which one; a six-letter id is in the turn's line and the which-one reply, and event_id takes it. Names match in any alphabet, and a title with no words left (\"1:1\") matches as written."
   - "The likely-duplicate warning reads only tasks given to this login or to nobody."
-  - "After the recheck (account 1, at aa09098c): Chief always sends the verb with what was said, a bare hour or no time zone included, and the server says what is missing, so a turn that only asked is still a try and is marked. Where the switch is on, asking about \"my calendar\", \"my schedule\", \"my appointment\", \"what do I have\" or \"am I free\" marks the turn too. Titles mark it from 30 days back to 400 ahead, cancelled ones included (one read, which also gives the week): one distinctive word is enough, whole words only, and a title of everyday words needs two or more, all there (own_events.EVERYDAY), so \"the rest of the staff keys\" stays readable for the pastor."
+  - "After the recheck (account 1, at aa09098c): Chief always sends the verb with what was said, a bare hour or no time zone included, and the server says what is missing, so a turn that only asked is still a try and is marked. Where the switch is on, asking about \"my calendar\", \"my schedule\", \"my appointment\", \"what do I have\" or \"am I free\" marks the turn too. Titles mark it from 30 days back to 400 ahead, cancelled ones included (one read, which also gives the week): one distinctive word was enough then (narrowed after the final check, below), whole words only, and a title of everyday words needs two or more, all there (own_events.EVERYDAY), so \"the rest of the staff keys\" stays readable for the pastor."
   - "The overnight pass and the weekly couldn't-answer list read only rows with a login while turns keep one: a row with none is the app's second copy of a chat the server saved, without the mark."
   - "Names: as written first, then the same words, then every word said; a number is dropped only when it is a time (AM, PM or a colon), so Week 4 never cancels Week 3, and \"Kim\" asks between \"1:1 with Kim\" and \"Lunch with Kim\". An id and a name that disagree ask. A failed try's History says \"Their own calendar wasn't changed\" on both its lines."
   - "The shared guide still maps \"Put my staff meeting on my calendar Tuesday at 10\" to a task (unchanged where the switch is off); the login's block names that line and replaces it for this login."
@@ -83,6 +83,20 @@ Home's next meetings never lists it. He said yes to a calendar of one's own.
   header's clock sentence.
 - The login's block replaces the shared guide's task line for this login, tried on the real prompt (above).
 - `__tests__/test_own_events.py` now has 93 tests, the recheck's nine among them.
+
+**Fixed after the final check (same PR):**
+- One distinctive word of a title no longer marks a turn on its own: it needs the event's own time or date said as
+  one ("at 12", "7 PM", "the 28th", its weekday, today or tomorrow; never a bare number), or "my" or "your" just
+  before it. All of a title's words, two or more, still do. Church words (pastor, Easter, baptism, wedding, usher
+  ...) are everyday, and so are the words of the church's own name; small words like "con" never count.
+- "What do I have" counts only at the end of the question or before a time word, so "What do I have to do to add a
+  visitor?" is ordinary work.
+- The owner's read of the team never says "nobody" where own events are open: it says there is nothing to show,
+  and every answer adds "Turns about someone's own calendar aren't included" (said every time, it gives nobody
+  away).
+- The verb reads the church's row again for its time zone, so a zone changed earlier in the same turn is the one
+  used. With CHIEF_TURNS_BY_LOGIN off, the overnight pass and the weekly list count rows with no login again.
+- `__tests__/test_own_events.py` now has 105 tests, the final check's four among them.
 
 **To apply (Kevin):** run `supabase/APPLY-2026-12-07-own-events.sql` in the SQL editor. Its checks after are in the
 file. Then set `OWN_EVENTS=owner` on both services to try it.

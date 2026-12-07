@@ -439,8 +439,10 @@ async def misses_tick(now: Optional[datetime] = None) -> Dict[str, Any]:
             # While turns keep their login, a row with none is the app's second copy of a chat the server already
             # saved, and it carries no private mark (own_events): read only the server's own, by login.
             import chief_turns_by_login
-            by_login = ({"user_id": "not.is.null"}
-                        if await asyncio.to_thread(chief_turns_by_login.keeps_login) is not False else {})
+            # Rows with no login are the app's second copy while the server saves each turn under its login;
+            # with CHIEF_TURNS_BY_LOGIN off they are the only copy, and they count.
+            by_login = ({"user_id": "not.is.null"} if chief_turns_by_login.on()
+                        and await asyncio.to_thread(chief_turns_by_login.keeps_login) is not False else {})
             for start in range(0, MAX_CONVO_ROWS, 500):
                 page = await _rows(c, headers, "chief_conversations", {
                     "select": "messages,metadata", "message_count": "eq.2", "ended_at": f"gte.{since}",

@@ -388,7 +388,8 @@ def _signed(atype: str, biz: Any, action: Dict[str, Any]) -> Tuple[Optional[Dict
         return _fail(atype, "your own calendar is for someone signed in."), "", "", None
     if not open_for(bid):
         return _fail(atype, NOT_ON), "", "", None
-    tz = zone_of(biz)
+    # The church's row read again, not the turn's: a zone set or changed earlier in this same turn is the one used.
+    tz = zone_of({"id": bid})
     if tz is None:
         return _fail(atype, no_zone_words()), "", "", None
     try:
@@ -627,17 +628,25 @@ PROGRESS = {"add_my_event": "putting it on your calendar", "move_my_event": "mov
 #   - one of the verbs ran or was tried (Chief always sends the verb with what was said; the server says what is
 #     missing, so "Morning or evening?" comes after a try, not instead of one);
 #   - where the switch is on, the person asked about their own calendar ("my calendar", "my schedule", "my
-#     appointment", "what do I have", "am I free");
+#     appointment", "am I free", and "what do I have" at the end or before a time word, never "what do I have to
+#     do to ...");
 #   - what was said or answered names one of their own events, from 30 days back to 400 ahead, cancelled ones
-#     too: one distinctive word is enough ("doctor"); a title made only of everyday words needs two or more, all
-#     of them there ("staff" alone never hides a turn about the staff keys).
+#     too: all of a title's words, two or more ("doctor, test results"); or one distinctive word of it with
+#     something else that points at that event: its own time or date ("Kim, at 12" for lunch with Kim on the
+#     28th at noon, "on the 28th", "tomorrow"), or "my" or "your" just before the word ("your doctor's
+#     appointment"). One word alone never does: "Kim has the keys" stays readable for the pastor. Church words
+#     (pastor, Easter, baptism ...) and the church's own name count as everyday, never distinctive.
+# (The account-1 reviews, 2026-12-07: the last one found one distinctive word alone hid ordinary work.)
 # chief_of_staff marks its saved row (chief_turns_by_login.PRIVATE) and those readers skip it; the login's own
 # recall still reads it. The holder is set once per turn and mutated after, so a mark made in a worker thread
 # (asyncio.to_thread runs in a copy of the context) or a child task still reaches the save.
 
 _TURN: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("own_events_turn", default=None)
 
-_ASKS = re.compile(r"\bmy\s+(?:own\s+)?(?:calendar|schedule|appointments?|diary)\b|\bwhat\s+do\s+i\s+have\b"
+_DAYS = "monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+_ASKS = re.compile(r"\bmy\s+(?:own\s+)?(?:calendar|schedule|appointments?|diary)\b"
+                   r"|\bwhat\s+do\s+i\s+have(?=\s*(?:[?.!]|$)|\s+(?:on|at|today|tonight|tomorrow|this|next|coming\s+up"
+                   r"|planned|scheduled|" + _DAYS + r")\b)"
                    r"|\bam\s+i\s+(?:free|busy|booked|available)\b", re.I)
 
 # Words too ordinary to give a title away on their own: the words of everyday church and office work, and the
@@ -658,29 +667,72 @@ still store study sunday sync talk team teams tech test tests than that the thei
 those three thursday time to today tomorrow tonight training travel trip tuesday two up update updates us very
 video visit visits volunteer volunteers walk we wednesday week weekly welcome what when where which who why will
 with women womens work workshop worship write writing yes yet you your youth zoom
+advent altar anniversary baptism baptisms bible board bulletin camp choir christmas communion confirmation
+congregation dedication easter fellowship funeral funerals good greeter greeters holy hymn hymns lent memorial
+mission missions nursery palm parking pastor pastors potluck praise revival sanctuary sunday thanksgiving trustee
+trustees usher ushers vbs vigil wedding weddings
 """.split())
+# Small words that never name anything on their own, in English and Spanish ("con" in "Reunión con Kim").
+_SMALL = frozenset("a an the of to and or in on at for with my our your de la el los las con y en del al un una mi "
+                   "tu su para por".split())
+_POSSESSIVE = r"\b(?:my|your|mi|tu)\s+(?:own\s+)?"
+
+
+def _when_words(at: datetime, today: Optional[date] = None) -> str:
+    """A pattern for the words that point at an event's own time or date: its clock time said as one ("at 7",
+    "7 PM", "7:00", "19:00", noon or midnight), its day ("the 28th", "on the 28", "Dec 28", "Monday"), and
+    today, tonight or tomorrow when it is. A bare number never counts: "7 people" isn't "at 7"."""
+    h12, h24, mm, d = at.hour % 12 or 12, at.hour, at.minute, at.day
+    hrs = f"(?:{h12}|{h24})" if h12 != h24 else str(h12)
+    mins = f"(?::{mm:02d})?" if mm == 0 else f":{mm:02d}"
+    month = at.strftime("%B").lower()
+    parts = [rf"\bat\s+{hrs}{mins}\b(?!\s*(?:people|kids|of|percent|%))", rf"\b{h12}{mins}\s*[ap]\.?m\b",
+             rf"\b{hrs}:{mm:02d}\b", rf"\b{d}(?:st|nd|rd|th)\b", rf"\b(?:the|on)\s+{d}\b(?!\s*(?:people|of)\b)",
+             rf"\b(?:{month}|{month[:3]})\.?\s+{d}\b", rf"\b{at.strftime('%A').lower()}s?\b"]
+    if (h24, mm) == (12, 0):
+        parts.append(r"\bnoon\b")
+    if (h24, mm) == (0, 0):
+        parts.append(r"\bmidnight\b")
+    if today is not None:
+        if at.date() == today:
+            parts.append(r"\b(?:today|tonight|this\s+(?:morning|afternoon|evening))\b")
+        elif at.date() == today + timedelta(days=1):
+            parts.append(r"\btomorrow\b")
+    return "|".join(parts)
 
 
 def _tokens(text: Any) -> set:
     return set(re.findall(r"\w+", str(text or "").casefold().replace("’", "'")))
 
 
-def _named(title: Any, said: set) -> bool:
-    """Does what was said name this title? One distinctive word of it, as a whole word (a plural or a
-    possessive too), or, for a title of everyday words only, two or more of them, all there."""
-    words = [w for w in re.findall(r"\w+", str(title or "").casefold()) if len(w) > 1 or not w.isascii()]
+def _named(event: Any, said: set, text: str, plain: frozenset = frozenset()) -> bool:
+    """Does what was said name this event (above)? All of its title's words, two or more, as before; or one
+    distinctive word of it with the event's own time or date (_when_words), or with "my" or "your" just before
+    it. Whole words, a plural or a possessive too. `plain`: more words that count as everyday here (the
+    church's own name)."""
+    if isinstance(event, dict):
+        title, when = event.get("title"), str(event.get("when") or "")
+    else:
+        title, when = event, ""
+    words = [w for w in re.findall(r"\w+", str(title or "").casefold().replace("’", "'"))
+             if (len(w) > 1 or not w.isascii()) and not w.isdigit()]
 
     def there(w: str) -> bool:
         return w in said or w + "s" in said or (len(w) > 3 and w.endswith("s") and w[:-1] in said)
-    rare = [w for w in words if w not in EVERYDAY and not w.isdigit() and (len(w) >= 3 or not w.isascii())]
-    if rare:
-        return any(there(w) for w in rare)
-    plain = [w for w in words if not w.isdigit()]
-    return len(set(plain)) >= 2 and all(there(w) for w in plain)
+    if len(set(words)) >= 2 and all(there(w) for w in words):
+        return True
+    hit = [w for w in words if w not in EVERYDAY and w not in _SMALL and w not in plain
+           and (len(w) >= 3 or not w.isascii()) and there(w)]
+    if not hit:
+        return False
+    if when and re.search(when, text):
+        return True
+    return any(re.search(_POSSESSIVE + re.escape(w), text) for w in hit)
+
 
 
 def turn_begins() -> None:
-    _TURN.set({"tried": False, "on": False, "titles": []})
+    _TURN.set({"tried": False, "on": False, "titles": [], "plain": frozenset()})
 
 
 def _holder() -> Optional[Dict[str, Any]]:
@@ -694,11 +746,15 @@ def note_tried() -> None:
         h["tried"] = True
 
 
-def note_week(titles: List[str]) -> None:
-    """The titles that mark this turn private when they are named (30 days back to 400 ahead, cancelled too)."""
+def note_week(titles: List[Any], plain: Any = ()) -> None:
+    """The events that mark this turn private when they are named (30 days back to 400 ahead, cancelled too):
+    a title, or {title, when} with the words of its own time and date (_when_words). `plain`: words that count
+    as everyday here, the church's own name."""
     h = _holder()
     if h is not None:
-        h["titles"] = [str(x) for x in titles if str(x or "").strip()]
+        h["titles"] = [x if isinstance(x, dict) else str(x) for x in titles
+                       if str((x.get("title") if isinstance(x, dict) else x) or "").strip()]
+        h["plain"] = frozenset(w for w in plain or () if w)
 
 
 def note_on() -> None:
@@ -718,8 +774,10 @@ def private_this_turn(message: Any, reply: Any) -> bool:
         return True
     if h.get("on") and _ASKS.search(str(message or "").replace("’", "'")):
         return True
-    said = _tokens(message) | _tokens(reply)
-    return any(_named(t, said) for t in h.get("titles") or [])
+    text = f"{message or ''}\n{reply or ''}".casefold().replace("’", "'")
+    said = _tokens(text)
+    plain = h.get("plain") or frozenset()
+    return any(_named(t, said, text, plain) for t in h.get("titles") or [])
 
 
 # ─── The turn's line ──────────────────────────────────────────────────
@@ -758,7 +816,9 @@ def ahead(biz: Dict[str, Any], uid: str, now: Optional[datetime] = None, tz=None
         f"&starts_at=gte.{_q(_iso(now - timedelta(days=TITLES_BACK)))}"
         f"&starts_at=lt.{_q(_iso(now + timedelta(days=TITLES_AHEAD)))}"
         f"&select=id,title,starts_at,ends_at,cancelled_at&order=starts_at.asc&limit=1000")
-    note_week([_plain(r.get("title"), 80) for r in around])
+    today = now.astimezone(tz).date()
+    note_week([{"title": _plain(r.get("title"), 80), "when": _when_words(_ts(r["starts_at"]).astimezone(tz), today)}
+               for r in around], _tokens(biz.get("name")))
     week_end = now + timedelta(days=AHEAD_DAYS)
     rows = [r for r in around if not r.get("cancelled_at") and _ts(r["starts_at"]) < week_end
             and _span(r)[1] > now]
