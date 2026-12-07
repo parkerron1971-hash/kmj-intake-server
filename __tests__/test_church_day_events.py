@@ -51,7 +51,7 @@ def _entry(db, title, when, **more):
 
 
 def _group(db, name, meet_day=6, meet_time="18:00:00", **more):
-    db.t["groups"].append({"id": f"g-{name}", "business_id": BIZ, "name": name, "kind": "group", "active": True,
+    db.t["groups"].append({"id": f"g-{name}", "business_id": BIZ, "name": name, "kind": "small_group", "active": True,
                            "meet_day": meet_day, "meet_time": meet_time, "meet_every": 1, "meet_from": None,
                            "meet_nth": None, "meet_skips": [], **more})
 
@@ -147,9 +147,13 @@ def test_a_group_meets_on_its_own_cycle(hubc):
     _group(hubc.db, "First Sundays", meet_every=4, meet_nth=1)
     _group(hubc.db, "Skipped today", meet_skips=["2030-01-06"])
     _group(hubc.db, "No time set", meet_time=None)
-    assert _titles(cde.on_day(_church(), DAY, PEOPLE["owner"])) == ["Every Sunday", "First Sundays"]
+    # Every kind the table keeps, as the church calendar reads them (useChurchCalendar: every active group).
+    _group(hubc.db, "Worship team rehearsal", kind="team")
+    _group(hubc.db, "Membership class", kind="class", meet_time="09:00:00")
+    assert _titles(cde.on_day(_church(), DAY, PEOPLE["owner"])) == [
+        "Membership class", "Every Sunday", "First Sundays", "Worship team rehearsal"]
     assert _titles(cde.on_day(_church(), date(2030, 1, 13), PEOPLE["owner"])) == [
-        "Every other Sunday", "Every Sunday", "Skipped today"]
+        "Membership class", "Every other Sunday", "Every Sunday", "Skipped today", "Worship team rehearsal"]
 
 
 # ─── The wall ────────────────────────────────────────────────────────
