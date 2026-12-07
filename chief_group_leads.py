@@ -24,8 +24,9 @@ an answers-to person holds a role and isn't one of the group's leaders). The rea
 (leads_read, any seat that sees groups) and Leaders & roles' (church_leaders_all.everyone, a manager seat
 and up, by business_access's own role check). The one leader row stays the one record: Chief writes no copy.
 
-THE SWITCH. CHIEF_GROUP_LEADS = off | owner (the default: the platform owner's own church, until a Thursday
-flip) | on. Under it, the page's own GROUP_LEADS. Someone signed in at the keyboard, never an unattended run
+THE SWITCH. CHIEF_GROUP_LEADS = off | owner | on (the default: every church, pushed 2026-12-07 on Kevin's yes;
+it ran at owner, the platform owner's own church, from 2026-11-29). Railway is the rollback: owner or off, set on
+BOTH services. Under it, the page's own GROUP_LEADS. Someone signed in at the keyboard, never an unattended run
 or an outside agent (registry chief_only; the writes are action tags, never native write tools). A write on
 a tainted turn waits for the person to say it again. How to use them rides the turn's tail only where it is
 open (turn_line), never a cached segment.
@@ -110,7 +111,7 @@ def _said(e: HTTPException, atype: str) -> str:
 # ─── The switch, and who is at the keyboard ───────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_GROUP_LEADS") or "owner").strip().lower()
+    m = (os.environ.get("CHIEF_GROUP_LEADS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

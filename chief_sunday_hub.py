@@ -26,8 +26,9 @@ leader row (set_group_lead, People › Groups); Ministry operations is the Sunda
 together (People › Duties); Pastor is the owner and the Admin seats, given only by the owner on Team. Chief says
 so rather than writing any of those another way.
 
-THE SWITCH. CHIEF_SUNDAY_HUB = off | owner (the default: the platform owner's own church, until a Thursday
-flip) | on. Under it, the hub's own SUNDAY_HUB. Someone signed in at the keyboard, never an unattended run or an
+THE SWITCH. CHIEF_SUNDAY_HUB = off | owner | on (the default: every church, pushed 2026-12-07 on Kevin's yes;
+it ran at owner, the platform owner's own church, from 2026-11-29). Railway is the rollback: owner or off, set on
+BOTH services. Under it, the hub's own SUNDAY_HUB. Someone signed in at the keyboard, never an unattended run or an
 outside agent (registry chief_only; the writes are action tags, never native write tools). A write on a tainted
 turn waits for the person to say it again. How to use them rides the turn's tail only where it is open
 (turn_line), never a cached segment.
@@ -139,7 +140,7 @@ def _said(e: HTTPException, atype: str) -> str:
 # ─── The switch, and who is at the keyboard ───────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHIEF_SUNDAY_HUB") or "owner").strip().lower()
+    m = (os.environ.get("CHIEF_SUNDAY_HUB") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

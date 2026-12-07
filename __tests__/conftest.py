@@ -67,6 +67,12 @@ for _name, _was in (("SUNDAY_HUB", "off"), ("GUEST_PATH", "owner"), ("CHURCH_MOV
 for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSAVVY_BILLING", "off")):
     os.environ.setdefault(_name, _was)
 
+# Chief's side of group leaders and This Sunday, pushed to every church on 2026-12-07 (M-15 push list, rows 3
+# and 4): their code defaults became on. The suite was written while they defaulted to owner, so it keeps that;
+# each switch's own test pins that unset is now on.
+for _name in ("CHIEF_GROUP_LEADS", "CHIEF_SUNDAY_HUB"):
+    os.environ.setdefault(_name, "owner")
+
 # The member app's main alert kinds are on by default for every church from
 # member_push.DEFAULT_ON_FROM (Kevin, 2026-11-24). The many tests written
 # against "a kind is on only where the church turned it on" run that way
