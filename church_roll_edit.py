@@ -68,8 +68,8 @@ PARTICLES = {"de", "la", "del", "della", "der", "van", "von", "da", "di", "du", 
 SUFFIX_UP = {"ii", "iii", "iv", "vi"}
 SUFFIX_CAP = {"jr": "Jr", "sr": "Sr", "jr.": "Jr.", "sr.": "Sr."}
 # The tables whose rows point at a person and move on a merge. Anything
-# not here, or refused (two rows for the same group would collide), stays
-# on the kept-but-hidden record: nothing is lost, it is only not moved.
+# not here, or refused, stays on the kept-but-hidden record: nothing is
+# lost, it is only not moved.
 MOVE: Tuple[Tuple[str, str], ...] = (
     ("events", "contact_id"), ("sms_messages", "contact_id"), ("attendance", "contact_id"),
     ("invoices", "contact_id"), ("church_follow_ups", "contact_id"), ("group_members", "contact_id"),
@@ -77,6 +77,11 @@ MOVE: Tuple[Tuple[str, str], ...] = (
     ("serve_trained", "contact_id"), ("serve_assignments", "contact_id"), ("church_shepherds", "shepherd_contact_id"),
     ("church_pledges", "contact_id"), ("agent_queue", "contact_id"),
 )
+# The ones that hold a person once per service, group, family, place or
+# campaign. When both records are in the same one, the database refuses the
+# whole move, so the rows are moved without the ones they share.
+ONCE: Dict[str, str] = {"attendance": "entry_id", "group_members": "group_id", "household_adults": "household_id",
+                        "serve_trained": "position_id", "church_pledges": "campaign_id"}
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 TWO_RE = re.compile(r"^([A-Za-z][A-Za-z'’\-]*)\s+(?:and|&)\s+([A-Za-z][A-Za-z'’\-]*)\s+([A-Za-z][A-Za-z'’\- ]*)$", re.I)
 GUESS_SAID = re.compile(r"\b(?:this is|it'?s|it is|my name is|i am|i'm|im)\s+([A-Za-z][a-z'’\-]{1,20})\b", re.I)
@@ -632,6 +637,29 @@ def _move_register(b: str, drop: str, keep: str) -> bool:
     return ok
 
 
+def _move(b: str, table: str, col: str, drop: str, keep: str) -> bool:
+    """Move one table's rows from `drop` to `keep`. True when nothing of
+    theirs was left behind. Two check-ins to one service are the same Sunday,
+    so the one that stays isn't missed; a group, family, place or pledge they
+    share can differ (who leads it, how much), so that one is said."""
+    theirs = f"/{table}?business_id=eq.{_q(b)}&{col}=eq.{_q(drop)}"
+    if isinstance(sb_clients.sb_patch_as_service(theirs, {col: keep}), list):
+        return True
+    on = ONCE.get(table)
+    if not on:
+        return False
+    mine = cr._soft_all(f"/{table}?business_id=eq.{_q(b)}&{col}=eq.{_q(keep)}&select={on}", order=f"{on}.asc")
+    rows = cr._soft_all(f"{theirs}&select={on}", order=f"{on}.asc")
+    if mine is None or rows is None:
+        return False
+    have = {str(r.get(on)) for r in mine}
+    want = {str(r.get(on)) for r in rows}
+    for part in cr._chunks(want - have):
+        if not isinstance(sb_clients.sb_patch_as_service(f"{theirs}&{on}=in.({','.join(_q(x) for x in part)})", {col: keep}), list):
+            return False
+    return table == "attendance" or not (want & have)
+
+
 def merge(b: str, keep_id: str, drop_id: str, *, use_number: bool = False) -> Dict[str, Any]:
     keep_id, drop_id = cr._uuid(keep_id), cr._uuid(drop_id)
     if keep_id == drop_id:
@@ -669,8 +697,7 @@ def merge(b: str, keep_id: str, drop_id: str, *, use_number: bool = False) -> Di
 
     moved, left = [], []
     for table, col in MOVE:
-        done = sb_clients.sb_patch_as_service(f"/{table}?business_id=eq.{_q(b)}&{col}=eq.{_q(drop_id)}", {col: keep_id})
-        (moved if isinstance(done, list) else left).append(table)
+        (moved if _move(b, table, col, drop_id, keep_id) else left).append(table)
     (moved if _move_register(b, drop_id, keep_id) else left).append("church_register_entries")
 
     dm.update({"merged_into": keep_id, "merged_at": _now().isoformat(), "inactive_reason": "merged"})
