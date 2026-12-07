@@ -16,6 +16,7 @@ decisions:
   - "Either order: the code asks action_proposals.owner_only(), the column when the row has it and the spec line otherwise, so it works before the SQL; the SQL's trigger marks a new row whichever code is running. Twice: add column if not exists, create or replace, drop ... if exists."
   - "The rows from before are marked by one UPDATE on the pattern: nothing selects or returns a row's words. The checks after give counts and policy names only."
   - "The new seat read rule: (a seat, and the row isn't marked) or the owner. The owner reads every row of their business here too, so a marked row never depends on the owner also holding a seat; their own write policies are not touched, so they approve and dismiss as before."
+  - "After the PR's automated review: the SQL waits at most 5 seconds for the queue table (lock_timeout; run it again if it times out); a non-owner's waiting total, when drafts run past the page, leaves out every waiting suggestion of the owner's (one count by the same pattern; unknown if that count can't be read); approve latest looks past up to 50 of the owner's own."
   - "Server reads (the service role, past RLS): Chief's snapshot queue and its last-day activity for a login that isn't the owner, Chief's queue verbs (approve or edit or dismiss by id, approve latest, bulk approve and dismiss), and the app's approve and dismiss routes (manager and up) leave a marked row out, as if it weren't there (404 for the routes). A run with nobody signed in acts for the owner."
 related: [2026-12-07-overnight-notes-owner-only.md]
 ---
