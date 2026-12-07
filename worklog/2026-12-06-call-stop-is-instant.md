@@ -51,3 +51,7 @@ and switch tests pass.
 
 Chief impact: not needed because no verb or prompt changed; a lone "Stop" on a call is answered by the server, and the cut answer leaves the history the model reads.
 Guidebook: not needed because no page, verb or how-to changed.
+
+## After merge (2026-12-07)
+
+Merged with the other call-13 fixes as #2290. Its review found the switch missing from `.env.example`, the list of every variable, so a follow-up PR adds `CHIEF_CALL_STOP=on` there with what `off` does.
