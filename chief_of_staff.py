@@ -16969,6 +16969,11 @@ async def chief_chat(
                 if _is_greeting(m.content):
                     continue
                 api_messages.append({"role": role, "content": m.content})
+            # On a call, an answer cut by a lone "Stop" is taken out of what the model reads, so nothing from it
+            # is corrected or picked up later (chief_call_stop). The app sends it back whole each turn.
+            if _flow_on and chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice":
+                import chief_call_stop
+                api_messages = chief_call_stop.withdrawn(api_messages)
 
             # Fix 1: re-hint prior assistant turns that described actions.
             # The raw output had [ACTION:{...}] tags; _extract_actions_and_clean
@@ -17843,9 +17848,18 @@ async def chief_chat_stream(
     # the reply that did not stream is said with them too.
     tone_turn = chief_tone.ToneTurn()
 
+    # A lone "Stop" on a call is answered at once, with no model turn (chief_call_stop). Kevin's thirteenth test
+    # call: he said "Stop" and waited five seconds for the full turn, which then corrected the answer he stopped.
+    import chief_call_stop
+    try:
+        _stop_now = await chief_call_stop.answers_at_once(req)
+    except Exception as e:  # noqa: BLE001 — unread: the full turn answers, as before
+        logger.warning(f"[chat/stream] stop not checked: {e}")
+        _stop_now = False
+
     import chief_fast_track
     try:
-        track = chief_fast_track.plan(req, user_session)
+        track = None if _stop_now else chief_fast_track.plan(req, user_session)
     except Exception as e:  # pragma: no cover — the router may only ever add
         logger.warning(f"[chat/stream] router plan failed, plain stream: {e}")
         track = None
@@ -17872,6 +17886,11 @@ async def chief_chat_stream(
                                      request_id=req.request_id, over_reply=req.voice_over_reply)
     except Exception as e:  # noqa: BLE001 — chief_chat counts it, if it runs
         logger.warning(f"[chat/stream] turn not counted: {e}")
+
+    if _stop_now:
+        # "Okay." and done. The turn it cut was already stopped above if it was still going and had changed
+        # nothing (chief_call_turns.begin); its answer is not read again (chief_call_stop.withdrawn).
+        return chief_call_stop.response(req, getattr(getattr(user_session, "user", None), "id", None), call_turn)
 
     def _start_turn() -> "asyncio.Task":
         """The full turn. Started at once unless the first track may answer
