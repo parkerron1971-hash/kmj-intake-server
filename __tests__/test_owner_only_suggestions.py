@@ -178,3 +178,49 @@ def test_the_snapshot_drops_them_for_other_logins_and_fixes_the_total():
     # Nothing marked: the total is left as it was.
     same = chief._queue_for_login({"queue": [dict(ORDINARY[0])], "queue_total": None})
     assert "queue_total" not in same
+
+
+def test_approving_the_owners_suggestion_by_id_from_another_login_finds_nothing(monkeypatch):
+    import chief_of_staff as chief
+
+    async def sb(client, method, path, body=None):
+        assert method == "GET", "nothing may be written"
+        return [_rule()]
+    monkeypatch.setattr(chief, "_sb", sb)
+
+    async def go(uid, action):
+        token = chief._TURN_USER_ID.set(uid)
+        try:
+            return await chief.handle_approve_draft(None, dict(BIZ), action)
+        finally:
+            chief._TURN_USER_ID.reset(token)
+    out = asyncio.run(go(ADMIN, {"queue_id": "q-rule"}))
+    assert out.get("failed") and "couldn't find" in out["result"] and out.get("label")   # as a missing draft
+    # "Approve the latest" looks past a run of the owner's own (up to 50), never only the newest few.
+    src = inspect.getsource(chief.handle_approve_draft)
+    assert "limit=50&select=id,channel,action_type,body" in src
+
+
+@pytest.mark.parametrize("marked, want", [(3, 22), (0, 25), (None, None)])
+def test_a_non_owners_total_past_the_page_leaves_out_every_one_of_the_owners(monkeypatch, marked, want):
+    import chief_of_staff as chief
+    import sb_clients
+    asked = []
+
+    async def count(client, path, **k):
+        asked.append(path)
+        return marked
+    monkeypatch.setattr(sb_clients, "sb_count_as_current_context", count)
+    page = [_rule(), *[dict(ORDINARY[0], id=f"q-{i}") for i in range(9)]]
+    out = asyncio.run(chief._queue_total_for_login(None, dict(BIZ), {"queue": page, "queue_total": 25}))
+    assert out == {"queue_total": want}
+    assert "status=eq.draft" in asked[0] and "body=like.*" in asked[0] and "chief%3Anightly" in asked[0]
+    # Every draft on the page: no read, the page's own total stands.
+    asked.clear()
+    assert asyncio.run(chief._queue_total_for_login(None, dict(BIZ), {"queue": page, "queue_total": 10})) == {}
+    assert not asked
+
+
+def test_the_sql_waits_at_most_five_seconds_for_the_table():
+    body = open(SQL, encoding="utf-8").read()
+    assert body.index("set local lock_timeout = '5s'") < body.index("alter table public.agent_queue")

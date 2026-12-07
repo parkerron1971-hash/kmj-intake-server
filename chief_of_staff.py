@@ -2467,6 +2467,26 @@ def _queue_for_login(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+async def _queue_total_for_login(client, biz: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """The waiting total for a login that isn't the owner, when drafts run past the page: the total less every
+    waiting rule suggestion of the owner's (one count, by the same spec line action_proposals.owner_only reads).
+    None (unknown) when that count can't be read. {} when the page holds every draft (_queue_for_login's total
+    is then exact)."""
+    total, page = ctx.get("queue_total"), ctx.get("queue") or []
+    if not isinstance(total, int) or total <= len(page):
+        return {}
+    import action_proposals
+    from urllib.parse import quote
+    marked = await sb_clients.sb_count_as_current_context(
+        client, f"/agent_queue?{_waiting_drafts_filter(biz['id'])}&channel=eq.{action_proposals.CHANNEL}"
+                f"&action_type=eq.{action_proposals.ACTION_TYPE}"
+                f"&body=like.{quote('*' + action_proposals.OWNER_ONLY_MARK + '*', safe='*')}&select=id",
+        allow_service_fallback=True)
+    if not isinstance(marked, int):
+        return {"queue_total": None}
+    return {"queue_total": max(len(action_proposals.for_login(page, False)), total - marked)}
+
+
 def _turn_is_owner(biz: Dict[str, Any]) -> bool:
     """Whether this turn's login is the business's owner. A run with nobody signed in acts for the owner."""
     uid = _TURN_USER_ID.get()
@@ -8683,7 +8703,7 @@ async def handle_approve_draft(client, biz, action) -> Dict:
     if qid == "latest":
         latest = await _queue_rows(client, biz,
             f"/agent_queue?business_id=eq.{biz['id']}&status=eq.draft"
-            f"&order=created_at.desc&limit=5&select=id,channel,action_type,body")
+            f"&order=created_at.desc&limit=50&select=id,channel,action_type,body")
         if not latest:
             return {"type": "approve_draft", "result": "no drafts found", "label": "No pending drafts", "nav": _nav("operate", "queue")}
         qid = latest[0]["id"]
@@ -16492,7 +16512,8 @@ async def chief_chat(
             # row: nobody gets it. Other logins' snapshot is then its own cached version, without it.
             # The owner's own rule suggestions in the queue are theirs alone too (action_proposals.owner_only).
             if str(biz.get("owner_id") or "") != str(user_session.user.id):
-                ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx)}
+                ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx),
+                       **await _queue_total_for_login(client, biz, ctx)}
             # A login kept to its lane reads only its own (chief_areas).
             if chief_areas.TURN.get() is not None:
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())

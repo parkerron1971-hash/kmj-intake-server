@@ -25,6 +25,7 @@
 -- 2026_06_10_hotfix_rls_recursion.sql), never an inline EXISTS across tables (docs/RLS_MODEL.md, 42P17).
 
 begin;
+set local lock_timeout = '5s';   -- never queue behind a long transaction on the approval queue: if it times out, run it again
 
 -- 1a. The column.
 alter table public.agent_queue add column if not exists owner_only boolean not null default false;
