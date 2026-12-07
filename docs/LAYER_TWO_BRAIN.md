@@ -23,8 +23,10 @@ One loop around one object, the **business brain**:
    knows page (`/brain/{business_id}`).
 5. **Remember.** Rules are owner facts with a polarity in the private
    operating profile (`business_learning.py`). They are capped at 25 and
-   render first. The nightly digest sits in the per-business cached prompt
-   segment.
+   render first. The nightly digest is the owner's alone: it sits in the
+   turn's per-login tail for a login confirmed as the owner
+   (`vertical_context.overnight_notes_block`), never in the per-business
+   segment every login shares.
 6. **Prove.** Each distinct brain (profile revision + rules + digest + model
    lanes) is one append-only, fingerprinted row in `business_brain_versions`.
    Chief's ledger rows carry the AI context in `payload._ai`. The ledger hash
