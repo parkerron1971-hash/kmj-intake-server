@@ -759,7 +759,8 @@ WRITE_TOOL_SCHEMAS: Dict[str, Tuple[str, Dict[str, Any]]] = {
         "this is the practitioner's own record. Returns session_id. Their own "
         "meeting or a block with nobody named is not a session: use "
         "create_task with due_date that day and the time in its title "
-        "(\"Staff meeting, 10:00 AM\").",
+        "(\"Staff meeting, 10:00 AM\"), or, where YOUR OWN CALENDAR is in the turn, "
+        "add_my_event at its time.",
         _obj({"title": {"type": "string"},
               "scheduled_for": _WHEN,
               "duration_minutes": {"type": "integer", "minimum": 5,

@@ -504,6 +504,10 @@ app.include_router(church_schedule_limits_router)
 # tables (church_away_commitments is in that file).
 from church_schedule_repeats import router as church_schedule_repeats_router
 app.include_router(church_schedule_repeats_router)
+# A login's own timed events, for the calendar and Church Home (own_events.py; GET /own-events/mine, its own rows
+# only, 404 while OWN_EVENTS is off there). BEFORE public_site_router.
+from own_events import router as own_events_router
+app.include_router(own_events_router)
 # The week (/church/week, /church/week/status; church_week.py): every
 # department's volunteers for one week, with hours, read only, for whoever
 # keeps Who serves when (2026-11-19; CHURCH_WEEK off | owner | on, owner when unset).

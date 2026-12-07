@@ -268,6 +268,7 @@ from chief_bills import handle_bills, handle_add_bill, handle_remove_bill
 from chief_duties import handle_list_duties, handle_move_duty, handle_undo_duty
 import chief_church_assignments as _church_assign  # church assignments: whoever is over people (PR D)
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
+import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default off)
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
@@ -443,6 +444,7 @@ _ACTION_PHRASES = {
     "list_duties": "reading who does what",
     **_church_assign.PROGRESS,
     **_church_schedule.PROGRESS,
+    **_own_events.PROGRESS,
     **_event_volunteers.PROGRESS,
     **_sunday_hub_chief.PROGRESS,
     **_serving_spots.PROGRESS,
@@ -5320,6 +5322,10 @@ async def handle_create_session(client, biz, action) -> Dict:
         if contact_name:
             return _fail("create_session", f"nobody named “{str(contact_name).strip()[:80]}” is in your contacts, "
                                            "so nothing was added to the calendar.")
+        # With their own calendar on here (own_events, OWN_EVENTS), a meeting of their own goes there, at its time.
+        if await asyncio.to_thread(_own_events.open_for, biz.get("id")):
+            return _fail("create_session", SESSION_NEEDS_A_PERSON.split(" A meeting of your own")[0]
+                         + " A meeting of your own goes on your own calendar at its time: add_my_event.")
         return _fail("create_session", SESSION_NEEDS_A_PERSON)
 
     title = action.get("title") or "New session"
@@ -12894,6 +12900,8 @@ ACTION_HANDLERS = {
     **_church_assign.HANDLERS,
     # The leaders schedule (chief_church_schedule): who is away, asking and answering, what repeats, the week.
     **_church_schedule.HANDLERS,
+    # A login's own timed events (own_events): add, move and cancel one on the business's own clock.
+    **_own_events.HANDLERS,
     # An event's volunteers (chief_event_volunteers): how full one event is, both kinds.
     **_event_volunteers.HANDLERS,
     # The one Sunday hub (chief_sunday_hub, M-7): its summary, roles, parts and live changes, as the signed-in login.
@@ -16831,6 +16839,13 @@ async def chief_chat(
                 if _whos_line:
                     chief_truth.record('context:whos_who', _whos_line, kind='context')
                     _login_block += _whos_line
+            # Their own calendar (own_events): where OWN_EVENTS is open here, any login, any business: the verbs
+            # and their own next week. The tail, never a cached segment (it is one login's). The week is proof for
+            # the answer check, like a lookup's receipt. A read that fails adds the verbs without the week.
+            _own_line = await asyncio.to_thread(_own_events.turn_line, biz, str(user_session.user.id))
+            if _own_line:
+                chief_truth.record('context:own_events', _own_line, kind='context')
+                _login_block += _own_line
             # NEEDS A LOOK (inbound_hold): cards held before anything ran, with their plain reasons, so Chief
             # never suggests welcoming one. Only where the switch is on and someone waits; the tail, never a
             # cached segment. A read that fails adds nothing.
