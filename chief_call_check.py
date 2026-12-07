@@ -24,7 +24,8 @@ only reads what Chief SAYS about work, after the fact, against the receipts the 
 Typed chat keeps the full check (`chief_truth._finalize_reply`); nothing here touches it.
 
 Switch: CHIEF_CALL_CHECK = narrow (default) | full. It applies only to a voice turn on which CHIEF_FLOW is
-on, so it is owner-only for as long as CHIEF_FLOW is. `full` puts a call back on the full check.
+on (every church since 2026-12-07; CHIEF_FLOW=owner on Railway takes it back to Kevin's own). `full` puts a
+call back on the full check.
 """
 from __future__ import annotations
 

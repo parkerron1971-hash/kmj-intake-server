@@ -9,7 +9,7 @@ for:
 - office
 - team leader
 owner: chief
-checked: '2026-12-02'
+checked: '2026-12-07'
 spoken: This is how to work with me. Ask in your own words, by chat or a call. I show you anything big before it
   happens, and most things can be undone.
 pages: []
@@ -70,6 +70,12 @@ not_yet: []
 ## What it is
 
 Working with Chief anywhere: chat and calls, approvals and undo, what Chief remembers, standing permissions, errands, and Chief's computer.
+
+On a call, Chief talks the way a person would: a short first line that fits what you asked, then an answer as long
+as the question needs, not a set length. It follows the cues of a conversation: "just asking", "never mind" and
+"you already said that" are taken as said, and a plain "Stop." stops it at once. Later in the call it still knows
+what it looked up and did earlier. Before anything that can't be undone, it says what it's about to do and asks
+one yes-or-no question.
 
 ## Off-limits
 
