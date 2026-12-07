@@ -31,7 +31,7 @@ import church_documents as cd  # noqa: E402
 import member_portal as mp  # noqa: E402
 import member_portal_documents as mpd  # noqa: E402
 from test_church_documents import (ANA, BEN, BIZ, CARA, DEACONS, GREETERS, ID, KIDS, _detail, _live, _new,  # noqa: E402,F401
-                                   _patch, _typed, client, db, ok)
+                                   _file, _patch, _pdf, _typed, client, db, ok)
 
 HOST = "love-city.mysolutionist.app"
 
@@ -174,6 +174,27 @@ def test_the_reader_shows_in_short_the_parts_and_the_tick(db, monkeypatch):
     assert "Version 1 · in effect" in page
     assert f'action="/my/documents/{docs["bylaws"]}/read"' in page and 'name="n" value="1"' in page
     assert "I&#x27;ve read the Bylaws, version 1, and I&#x27;ll follow it." in page
+
+
+def test_a_pdf_reads_in_parts_and_paragraphs_on_the_phone(db, monkeypatch):
+    """A PDF's printed lines were each their own paragraph here (Kevin, 2026-12-06: "mashed together"). The reader
+    takes the words shaped (cd.reflow): a wrapped sentence is one paragraph, a part an h2, a sub-head an h3, a
+    numbered item hangs its number, and the jumps are the parts."""
+    doc = ok(_new(title="Bylaws", kind="governing", audience="everyone", ask="read"))["id"]
+    lines = ["BYLAWS", "I. Membership",
+             "A member is a person who has professed faith, been baptized, and completed the membership",
+             "class the elders offer each season, and who keeps the covenant of this church.",
+             "A. Voting:", "1. Every member aged eighteen or over may vote at a meeting of the members.",
+             "II. Meetings", "The members meet every January, and at any other time the elders call them together."]
+    ok(_file(doc, "bylaws.pdf", _pdf(lines)))
+    ok(_patch(doc, status="in_effect"))
+    page = _app(db, monkeypatch, BEN).get(f"/my/documents/{doc}").text
+    assert "<p>A member is a person who has professed faith, been baptized, and completed the membership class " \
+           "the elders offer each season, and who keeps the covenant of this church.</p>" in page
+    assert '<h2 id="p-i-membership">I. Membership</h2>' in page and '<h3 id="p-a-voting">A. Voting:</h3>' in page
+    assert '<p class="cdm-item">1. Every member aged eighteen' in page
+    nav = page.split('class="cdm-jump"')[1].split("</nav>")[0]
+    assert 'href="#p-i-membership"' in nav and 'href="#p-ii-meetings"' in nav and "p-a-voting" not in nav
 
 
 def test_names_and_words_are_escaped(db, monkeypatch):

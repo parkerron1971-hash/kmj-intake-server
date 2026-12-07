@@ -20,6 +20,7 @@ from __future__ import annotations
 import copy
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -298,6 +299,10 @@ def test_in_the_week_media_doesnt_rename_or_move_the_sunday(week):
 
 
 def test_on_a_sunday_the_pastor_opened_media_may_change_the_order_as_before(week):
+    # Opening a Sunday lasts until its day ends on the church's clock, so the
+    # service has to be on the real clock's day: the fixture's fixed date
+    # passed on 2026-12-07 and turned this test red from then on.
+    _row(week)["starts_at"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     assert week.as_("owner").put(f"/worship/services/{S1}/live-ok", json={"business_id": BIZ, "on": True}).status_code == 200
     items = copy.deepcopy(WEEK)
     items.reverse()
