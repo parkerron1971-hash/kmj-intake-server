@@ -9,7 +9,8 @@
 # `unavailable`, and the rest still answers. The offering is in the answer
 # only for a login the giving gate already lets see it (giving_services._gate,
 # what Giving > by service keeps): for anyone else the key is left out, never
-# set to null. Shapes: kai/reviews/M-7-api-contract.md section 2.
+# set to null. Shapes: kai/reviews/M-7-api-contract.md section 2. `events` (2026-12-07): the day's other
+# gatherings on the church calendar, Services & Events and the groups that meet (church_day_events).
 from __future__ import annotations
 
 import logging
@@ -201,6 +202,14 @@ def _offering(biz: str, day: Optional[date]) -> Optional[Dict[str, Any]]:
     return {"total_cents": total["all"], "gifts": total["gifts"]}
 
 
+def _events(church: Dict[str, Any], day: Optional[date], user: AuthedUser) -> List[Dict[str, Any]]:
+    """That day's other gatherings on the church calendar: Services & Events occasions (not the service itself)
+    and the groups that meet (church_day_events). Kevin's fourteenth test call (2026-12-07): December 13 is the
+    Church Anniversary, made in Services & Events, and This Sunday never said so."""
+    import church_day_events
+    return church_day_events.on_day(church, day, user)
+
+
 # ─── the route ────────────────────────────────────────────────────────
 
 
@@ -244,6 +253,7 @@ def sunday_summary(service_id: str, business_id: str, user: AuthedUser = Depends
         after["offering"] = part("after.offering", lambda: _offering(biz, day))
     out = {
         "service": _service(row, biz),
+        "events": part("events", lambda: _events(church, day, user)),
         "plan": part("plan", lambda: _plan(biz, row, teams)),
         "songs": part("songs", lambda: _songs(biz, row, areas)),
         "screens": part("screens", lambda: _screens(biz, row)),
