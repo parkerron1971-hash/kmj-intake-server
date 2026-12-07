@@ -3,11 +3,10 @@ title: "Push for every church: Church documents (CHURCH_DOCUMENTS, M-17), with u
 date: 2026-12-06
 agent: Claude Code (Claude Opus 5.5)
 asked: "KAI, on Kevin's word: merge PR 2 dark (#2279, then #1805), then one follow-up PR with the under-18 list change (the send's birthday rule, in the office's Still to sign list and counts and a team leader's list, for documents to sign) and the launch itself: CHURCH_DOCUMENTS' code default to on, with its feature_switches row, What's New and worklog, the way W5 did SUNDAY_SPLIT's push. Get it green; don't merge until Kevin has run both SQL files and says push. Don't change Railway variables."
-status: in progress
-prs: ["kmj-intake-server#2291 (green, not merged: waits on Kevin's push)"]
+status: shipped
+prs: ["kmj-intake-server#2291 (merged 2026-12-06 on Kevin's push, f145a76e; live)", "solutionist-studio#1808 (the app's PR 2 worklog, merged)"]
 migrations: []
 left_undone:
-  - "Not merged: Kevin says push. Both SQL files are applied (he ran them 2026-12-06) and checked"
   - "After the deploy, open one church that isn't Love City: /church/documents/status says enabled and ready, and Office › Church documents opens"
 decisions:
   - "Straight from off to on: CHURCH_DOCUMENTS is set on neither Railway service (checked both, read-only), so the code default is what's live and it never ran at owner. Kevin's launch rule: every church at once, not a pilot"
@@ -18,6 +17,7 @@ decisions:
   - "Under 18, by the birthday on record: church_documents.under_18 is the one rule; expected_readers leaves them out of a document to sign, so the office's Still to sign list, its count, the library's needs line and Send for signature all follow it. The send's own birthday check (young_of) is gone with it. A team leader's list in the members app (team_reads) leaves them out the same way. No birthday on record isn't under 18 in the office (it has no youth space to go by)"
   - "A document to read still lists them: reading isn't signing"
   - "The double-tap test from PR 2 assumed the first of two simultaneous taps wins; either can, so it now asks that exactly one is refused (it failed once in a full run)"
+  - "Kevin said push 2026-12-06 after running both SQL files; merged at the green head bf0a41d4. Railway deployed it (/health reports f145a76e, clean startup, no errors in the log): Church documents is on for every church"
 related: [2026-12-05-church-documents-pr2.md, 2026-12-05-church-documents.md, 2026-12-05-sunday-split-push.md]
 ---
 # Push for every church: Church documents (M-17)
