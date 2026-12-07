@@ -212,7 +212,8 @@ def test_the_switch_owner_mode_and_the_pages_own(chief, monkeypatch):
     assert cgv.PAGE_OFF.rstrip(".") in run("group_leaders", group=SISTERS)["result"]
     assert cgv.mode() == "on"
     monkeypatch.delenv("CHIEF_GROUP_LEADS")
-    assert cgv.mode() == "owner"                       # the default until a Thursday flip
+    assert cgv.mode() == "on"                          # every church since 2026-12-07
+    assert cgv.church_open(GRACE)
 
 
 def test_a_tainted_turn_holds_the_write_but_not_the_read(chief):

@@ -806,6 +806,17 @@
       "needs": []
     },
     {
+      "name": "REACH_SOCIAL",
+      "words": "Reach, redesigned: Social media in one place, posts that wait for a yes",
+      "modules": [
+        "reach_social.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "On Reach, press Make a post: Create opens at Start blank with the cursor in the words. Then, as a volunteer, send one for a yes and say yes from the pastor's login.",
+      "needs": []
+    },
+    {
       "name": "SERMON_PICTURES",
       "words": "Series covers, sermon pictures and the Library",
       "modules": [

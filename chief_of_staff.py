@@ -16449,6 +16449,11 @@ async def chief_chat(
             if not ctx:
                 raise HTTPException(404, "Business not found")
             biz = ctx["business"]
+            # The standing playbook (chief_playbook) sums up the owner's own memories, so it is the owner's alone,
+            # like the overnight notes: on chat and on a call, at a church or any other business. No owner on the
+            # row: nobody gets it. Other logins' snapshot is then its own cached version, without it.
+            if str(biz.get("owner_id") or "") != str(user_session.user.id):
+                ctx = {**ctx, "playbook_block": ""}
             # A login kept to its lane reads only its own (chief_areas).
             if chief_areas.TURN.get() is not None:
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())
@@ -16801,6 +16806,12 @@ async def chief_chat(
             if _asks_read is not None:
                 _asks_text, _asks_told = _asks_read
                 _login_block += _asks_text
+            # OVERNIGHT NOTES (vertical_context.overnight_notes_block): the nightly digest sums up the owner's own
+            # conversations, so only a login confirmed as the business's owner gets it, on chat and on a call, at
+            # a church or any other business. Never chief_areas.WHO: it is None for the owner and when its read
+            # failed. '' when the owner can't be confirmed.
+            import vertical_context as _notes
+            _login_block += await asyncio.to_thread(_notes.overnight_notes_block, biz, str(user_session.user.id))
             # Church assignments (chief_church_assignments): a short block only where they're open for the
             # church and this login has an office seat; a read that fails adds nothing.
             if _cfu.is_church(biz):
