@@ -58,6 +58,7 @@ from pydantic import BaseModel, Field
 # centralizes the PostgREST header logic; auth_supabase ships the JWT
 # verification + UserSession dependency.
 import module_vocabulary
+from merged_contacts import NOT_MERGED
 import sb_clients
 import mailbox_policy
 from auth_supabase import UserSession, require_user_session
@@ -2588,7 +2589,7 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
             # The allowlist rides in ctx as email_known_senders (see
             # mailbox_policy.split_for_prompt), which no prompt or review
             # evidence renders.
-            f"/contacts?business_id=eq.{biz_id}"
+            f"/contacts?business_id=eq.{biz_id}{NOT_MERGED}"
             f"&select=id,name,email,status,health_score,lead_score,role,last_interaction,created_at&limit=500"),
         # ai_reasoning rides along only so the onboarding welcome note can
         # be recognised and dropped (onboarding_welcome, after the gather).
@@ -2805,7 +2806,7 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         _soft(_block("blueprint", _lazy_sync, "business_blueprint",
                      "context_block", biz_id), ""),
         # Counts use PostgREST's exact aggregate, independently of sampled rows.
-        _sb_count(client, f'/contacts?business_id=eq.{biz_id}&select=id'),
+        _sb_count(client, f'/contacts?business_id=eq.{biz_id}{NOT_MERGED}&select=id'),
         # Every door the site can open, live or not, and what each needs
         # (site_doors, 2026-10-04): Chief connects them to the site.
         _soft(_block("site_doors", _lazy_sync, "site_doors", "site_doors", biz_id), []),
@@ -5265,7 +5266,7 @@ async def handle_create_session(client, biz, action) -> Dict:
         try:
             rows = await _sb(
                 client, "GET",
-                f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{contact_name}*&select=id,name,email&limit=2",
+                f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{contact_name}*{NOT_MERGED}&select=id,name,email&limit=2",
             ) or []
         except Exception:
             rows = []
@@ -5424,7 +5425,7 @@ async def handle_update_contact(client, biz, action) -> Dict:
         try:
             rows = await _sb(
                 client, "GET",
-                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{name_query}*"
+                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{name_query}*{NOT_MERGED}"
                 f"&select=id,name,email&limit=2",
             ) or []
         except Exception:
@@ -5601,7 +5602,7 @@ async def handle_delete_contact(client, biz, action) -> Dict:
         try:
             rows = await _sb(
                 client, "GET",
-                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{name}*&select=id,name&limit=2",
+                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{name}*{NOT_MERGED}&select=id,name&limit=2",
             ) or []
         except Exception:
             rows = []
@@ -5673,7 +5674,7 @@ async def handle_update_session(client, biz, action) -> Dict:
             try:
                 rows = await _sb(
                     client, "GET",
-                    f"/contacts?business_id=eq.{biz_id}&name=ilike.*{contact_name}*&select=id,name&limit=1",
+                    f"/contacts?business_id=eq.{biz_id}&name=ilike.*{contact_name}*{NOT_MERGED}&select=id,name&limit=1",
                 ) or []
             except Exception:
                 rows = []
@@ -9223,7 +9224,7 @@ async def _resolve_project_contact(client, biz_id: str, action: Dict) -> Tuple[O
         try:
             rows = await _sb(
                 client, "GET",
-                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{contact_name}*&select=id,name&limit=1",
+                f"/contacts?business_id=eq.{biz_id}&name=ilike.*{contact_name}*{NOT_MERGED}&select=id,name&limit=1",
             ) or []
             if rows:
                 return rows[0].get("id"), rows[0].get("name")
@@ -11650,7 +11651,7 @@ async def handle_send_sms(client, biz, action) -> Dict:
     if not contact_id and contact_name:
         safe = contact_name.replace("%", "")
         rows = await _sb(client, "GET",
-            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*"
+            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*{NOT_MERGED}"
             f"&select=id,name,phone&limit=5") or []
         # A contact with no phone cannot be texted, so it is not a
         # candidate — it is noise. Seen live 2026-09-02: three "Kevin
@@ -11788,7 +11789,7 @@ async def handle_mark_reply_read(client, biz, action) -> Dict:
     if not contact_id and contact_name:
         safe = contact_name.replace("%", "")
         rows = await _sb(client, "GET",
-            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*"
+            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*{NOT_MERGED}"
             f"&select=id,name&limit=2") or []
         if rows:
             contact_id = rows[0].get("id") or ""
@@ -11828,7 +11829,7 @@ async def handle_mark_sms_read(client, biz, action) -> Dict:
     if not contact_id and contact_name:
         safe = contact_name.replace("%", "")
         rows = await _sb(client, "GET",
-            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*"
+            f"/contacts?business_id=eq.{biz['id']}&name=ilike.*{safe}*{NOT_MERGED}"
             f"&select=id,name&limit=2") or []
         if rows:
             contact_id = rows[0].get("id") or ""

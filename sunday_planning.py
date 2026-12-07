@@ -79,6 +79,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 import serve_dates as sd
 from auth_supabase import AuthedUser, require_user
@@ -965,7 +966,7 @@ def find_people(business_id: str, q: str = "", user: AuthedUser = Depends(requir
     if len(term) < 2:
         return {"people": []}
     safe = re.sub(r"[^\w .'-]", "", term)
-    rows = _read(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.*{_q(safe)}*&select=id,name,birthdate"
+    rows = _read(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.*{_q(safe)}*{NOT_MERGED}&select=id,name,birthdate"
                  f"&order=name.asc&limit=20")
     today = _now().date()
     return {"people": [{"contact_id": str(r["id"]), "name": (r.get("name") or "").strip() or "Someone",

@@ -34,6 +34,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 logger = logging.getLogger(__name__)
@@ -139,7 +140,7 @@ def search(business_id: str, q: Optional[str] = None, limit: Any = DEFAULT_LIMIT
     size = _clamp(limit, 1, MAX_LIMIT, DEFAULT_LIMIT)
     start = _clamp(offset, 0, MAX_OFFSET, 0)
     rows = sb_clients.sb_get_as_service(
-        f"/contacts?business_id=eq.{_q(business_id)}{name_filter(words)}"
+        f"/contacts?business_id=eq.{_q(business_id)}{name_filter(words)}{NOT_MERGED}"
         f"&select=id,name,email&order=name.asc.nullslast,id.asc"
         f"&limit={size + 1}&offset={start}", redact=True)
     if not isinstance(rows, list):

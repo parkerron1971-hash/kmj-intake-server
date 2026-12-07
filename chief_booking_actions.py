@@ -38,6 +38,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 logger = logging.getLogger("chief_booking_actions")
@@ -171,7 +172,7 @@ def _resolve_contact(business_id: str, action: Dict[str, Any]) -> Dict[str, Any]
 
     safe = name.replace("*", "").replace(",", " ")
     rows = sb_clients.sb_get_as_service(
-        f"/contacts?business_id=eq.{business_id}&name=ilike.*{safe}*"
+        f"/contacts?business_id=eq.{business_id}&name=ilike.*{safe}*{NOT_MERGED}"
         f"&select=id,name,email,phone&limit=3") or []
     if len(rows) == 1:
         return {"contact": rows[0]}

@@ -19,6 +19,7 @@ Members roll's own gate (inbound_hold.MIN_ROLE). Never unattended.
 """
 from __future__ import annotations
 
+from merged_contacts import NOT_MERGED
 import asyncio
 import uuid
 from typing import Any, Dict, Optional, Tuple
@@ -75,7 +76,7 @@ def _person(biz_id: str, action: Dict[str, Any]) -> Tuple[Optional[str], str]:
         return None, "say who: their name, or the person from the list."
     import sb_clients
     safe = quote(name.replace("*", ""), safe="")
-    rows = sb_clients.sb_get_as_service(f"/contacts?business_id=eq.{quote(biz_id, safe='')}&name=ilike.*{safe}*"
+    rows = sb_clients.sb_get_as_service(f"/contacts?business_id=eq.{quote(biz_id, safe='')}&name=ilike.*{safe}*{NOT_MERGED}"
                                         "&select=id,name&limit=3")
     if not isinstance(rows, list):
         return None, "the people couldn't be read just now. Try again in a minute."

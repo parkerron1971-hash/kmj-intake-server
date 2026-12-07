@@ -53,6 +53,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
+from merged_contacts import NOT_MERGED
 import church_areas as ca
 import church_map as cm
 import church_map_batch as batch
@@ -271,7 +272,7 @@ class _Names:
         hit = self._named(self.held, w) or self._titled(w)
         if not hit:     # the server finds who it could be: a church's people run past one read's 1,000 rows
             pat = "*".join(re.sub(r"[*%\\]", "", x).replace("_", "\\_") for x in w.split(" ")) + "*"
-            rows = cm._need(f"/contacts?business_id=eq.{cm._q(self.bid)}&name=ilike.{cm._q(pat)}"
+            rows = cm._need(f"/contacts?business_id=eq.{cm._q(self.bid)}&name=ilike.{cm._q(pat)}{NOT_MERGED}"
                             "&select=id,name&order=id.asc&limit=1000")
             if len(rows) >= 1000:
                 _bad(f"Too many people here are called “{_plain(raw)}” to tell apart: say their whole name")
