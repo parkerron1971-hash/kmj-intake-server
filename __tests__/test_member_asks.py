@@ -526,6 +526,25 @@ def _life(days=40, **kw):
             "text": "Our wedding, about 80 guests", **kw}
 
 
+def test_the_life_events_building_documents_are_read_off_the_event_loop(fake, monkeypatch):
+    import asyncio
+    fake.turn_on("life_event")
+    on_loop = []
+
+    def docs(biz, me):
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)                 # read inline: the page's event loop runs in this thread
+        except RuntimeError:
+            on_loop.append(False)                # a worker thread (asyncio.to_thread)
+        return [{"id": "d1", "title": "Building Use Policy", "short": "Leave it as you found it.", "n": 1,
+                 "read_at": None}]
+    monkeypatch.setattr(ma, "room_documents", docs)
+    page = _app(fake, monkeypatch, ANA).get("/my/ask/life").text
+    assert "Building Use Policy" in page and "Will you need the building?" in page
+    assert on_loop == [False]                                           # the review's S6
+
+
 def test_a_life_event_asks_for_the_room_where_book_a_room_is_off(fake, monkeypatch):
     fake.turn_on("life_event")                       # Book a room is off, as at Love City
     c = _app(fake, monkeypatch, ANA)

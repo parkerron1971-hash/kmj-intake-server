@@ -81,6 +81,8 @@ LOOKUPS: Dict[str, Tuple[str, ...]] = {
     "operate:invoices": ("show_view",),
     "operate:inventory": ("check_inventory",),
     "operate:monthly-report": ("monthly_report_draft",),
+    # M-17: what the bylaws and policies say, the version in effect, walled per login.
+    "operate:documents": ("church_documents",),
     "grow:goals": ("check_goals",),
     "build:custom-modules": ("list_module_entries", "summarize_module"),
     # Media (Video studio and Video Clips are tabs of Create: church_findway.TAKEN_BY)
@@ -127,7 +129,6 @@ NO_LOOKUP: Dict[str, str] = {
     "operate:messaging": "member messaging",
     "operate:news": "news and celebrations",
     "build:email-templates": "email templates",
-    "operate:documents": "files and policies",
     "operate:spaces": "rooms and their bookings",
     "operate:rentals": "rentals",
     "operate:checks": "check requests",

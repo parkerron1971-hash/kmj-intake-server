@@ -918,7 +918,8 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         pr = await asyncio.to_thread(_quiet, group_prayer.recent, bid, mine) if mine and not preview else []
         return got, pr
     import group_prayer
-    (groups, prayers), occ, classes, serving, asks, pastor, unread = await asyncio.gather(
+    import member_portal_documents as mpd
+    (groups, prayers), occ, classes, serving, asks, pastor, unread, documents = await asyncio.gather(
         groups_and_prayer(),
         asyncio.to_thread(mpc.upcoming_for, bid, me),
         asyncio.to_thread(_quiet, mcl.classes_for, bid, me) if tab else _nothing(),
@@ -928,7 +929,9 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         asyncio.to_thread(member_pastor.who, biz),
         # Each group's unread count: the top bar's own count, read for this
         # page already (member_portal_threads.counts keeps it 15 s).
-        mpt.counts(biz, me))
+        mpt.counts(biz, me),
+        # Church documents' More row (member_portal_documents.entry: kept two minutes per member).
+        _nothing() if preview else asyncio.to_thread(mpd.entry, biz, me))
     per: Dict[str, int] = {}
     if unread:
         for gid, n in (unread.get("groups") or {}).items():
@@ -939,7 +942,7 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
                 per[gid] = per.get(gid, 0) + int(v["unread"])
     return {"groups": samples.fill(groups, "groups", preview), "occasions": samples.fill(occ, "occasions", preview),
             "classes": samples.fill(classes, "classes", preview) if tab else None, "serving": serving,
-            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per}
+            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per, "documents": documents}
 
 
 def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data: Dict[str, Any],
@@ -987,6 +990,6 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     directory = (member_directory.church_on(biz) and (ctx.get("space") or "church") == "church"
                  and not ctx.get("youth"))
     parts.append(lc.more_rows(biz, pastor=data.get("pastor"), week_events=lc.week_count(data.get("occasions"), now.date()),
-                              directory=directory))
+                              directory=directory, documents=data.get("documents")))
     body = f'<div class="lm-cx">{"".join(p for p in parts if p)}</div>'
     return _shell(biz, site, "Connect", body, tab="connect", who=me, lumen_top=lc.top(biz))

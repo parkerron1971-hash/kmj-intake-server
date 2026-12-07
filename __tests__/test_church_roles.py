@@ -11,6 +11,7 @@ writes are the real paths."""
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import os
 import sys
 import uuid
@@ -37,7 +38,11 @@ def _cmp(row, col, op, val):
     v = row.get(col)
     if op == "not":
         inner_op, _, inner = val.partition(".")
+        if inner_op == "like" and v is None:
+            return False                       # SQL: NULL is neither like nor not like anything
         return not _cmp(row, col, inner_op, inner)
+    if op == "like":                           # case-sensitive, * is the wildcard
+        return v is not None and fnmatch.fnmatchcase(str(v), val)
     if op == "is":
         return v is None if val == "null" else str(v).lower() == val
     if op == "in":

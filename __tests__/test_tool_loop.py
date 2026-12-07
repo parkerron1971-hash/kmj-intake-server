@@ -100,7 +100,9 @@ def test_the_toolbox_is_the_mcp_read_surface_minus_display():
                                          # filtered for the signed-in login before Chief sees it.
                                          "whos_who",
                                          # The guidebook (chief_guidebook, M-15): walled per login.
-                                         "guidebook"}
+                                         "guidebook",
+                                         # The church's documents (chief_church_documents, M-17): the same.
+                                         "church_documents"}
     assert all(not action_registry.may_expose_to_agent(n) for n in chief_only)
     assert names == (exposed - {"show_view"}) | chief_only, (
         "The only extra reads are Chief's private ones: coordination tools (bots cannot see one "

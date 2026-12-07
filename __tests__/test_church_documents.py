@@ -122,6 +122,9 @@ class DocsDB(FakeDB):
             if f[0] != "or" and f[1] == "ilike":
                 if not _ilike(row, f[0], f[2]):
                     return False
+            elif f[0] != "or" and f[1] == "like":           # case-sensitive, * is the wildcard
+                if row.get(f[0]) is None or not fnmatch.fnmatchcase(str(row[f[0]]), f[2]):
+                    return False
             else:
                 plain.append(f)
         return super()._match(row, plain)
@@ -154,12 +157,15 @@ class DocsDB(FakeDB):
             have = self.t.setdefault(table, [])
             fresh = []
             for r in rows:
-                dup = any(h["document_id"] == r["document_id"] and h["version_n"] == r["version_n"]
-                          and ((r["user_id"] and h["user_id"] == r["user_id"])
-                               or (r["contact_id"] and h["contact_id"] == r["contact_id"])) for h in have)
-                if dup and "ignore-duplicates" not in (prefer or ""):
+                same = [h for h in have if h["document_id"] == r["document_id"] and h["version_n"] == r["version_n"]
+                        and ((r["user_id"] and h["user_id"] == r["user_id"])
+                             or (r["contact_id"] and h["contact_id"] == r["contact_id"]))]
+                if same and "merge-duplicates" in (prefer or ""):
+                    same[0].update(r)                          # an e-signature over a tick
+                    continue
+                if same and "ignore-duplicates" not in (prefer or ""):
                     return None
-                if not dup:
+                if not same:
                     fresh.append(r)
             rows = fresh
         return super().post(path, rows, prefer=prefer, **kw) if rows else []
@@ -634,6 +640,26 @@ def test_search_finds_the_passage_and_its_heading_in_the_version_in_effect(db):
     office = ok(client("office").get("/church/documents/search", params={"business_id": BIZ, "q": "screened"}))["hits"]
     assert {h["title"] for h in office} == {"Child Safety Policy"}         # a draft has no version in effect
     assert ok(client("care").get("/church/documents/search", params={"business_id": BIZ, "q": "  "}))["hits"] == []
+
+
+def test_older_versions_with_the_same_words_never_crowd_out_the_one_in_effect(db):
+    doc = _live(title="Bylaws", audience="staff", words="# Quorum\nA quorum is ten members (version 1).")
+    db.t["church_document_versions"][0]["effective_on"] = "2026-01-01"
+    for n in range(2, 252):                                          # more that match than one page of 200 holds
+        db.t["church_document_versions"].append({
+            "business_id": BIZ, "document_id": doc, "n": n, "body": f"# Quorum\nA quorum is {n} members.",
+            "outline": ["Quorum"], "source": "typed", "effective_on": "2026-11-01" if n == 251 else "2026-01-01"})
+    hits = cd.search(cd._access(BIZ, PEOPLE["owner"]), "quorum")["hits"]
+    assert [(h["title"], h["n"]) for h in hits] == [("Bylaws", 251)] and "251 members" in hits[0]["snippet"]
+
+
+def test_outside_the_office_a_document_with_nothing_in_effect_yet_isnt_found_by_its_summary(db):
+    doc = ok(_new(title="Safe Sanctuary Policy", audience="everyone", ask="read", short="Who watches the doors."))["id"]
+    ok(_typed(doc, "# Doors\nWho watches the doors."))
+    ok(_patch(doc, status="in_effect", effective_on="2027-03-01"))   # only a coming version
+    assert [h["title"] for h in cd.search(cd._access(BIZ, PEOPLE["owner"]), "doors")["hits"]] == ["Safe Sanctuary Policy"]
+    assert cd.search(cd._access(BIZ, PEOPLE["deacon"]), "doors")["hits"] == []          # the review's N2
+    assert cd.search({"biz": cd._access(BIZ, PEOPLE["owner"])["biz"]}, "sanctuary", sees=lambda d: True)["hits"] == []
 
 
 def test_chief_searches_only_documents_that_let_it_answer(db):

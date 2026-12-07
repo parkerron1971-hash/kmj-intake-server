@@ -222,7 +222,9 @@
   "POST /church/documents/{doc_id}/versions": "a new version is a PDF or Word file from the office's own computer (or typed words) that becomes what the church is held to on its effective day; it is uploaded and checked on the document's page",
   "PATCH /church/documents/{doc_id}/versions/{n}": "tying a version to the board vote that adopted it, and the day it takes effect, is the office's record of what the board decided, set on the document's page",
   "POST /church/documents/{doc_id}/read": "saying you've read a policy is a person's own acknowledgement, kept with their name, the version and the time; Chief pressing it for them would make the record untrue",
-  "POST /church/documents/{doc_id}/reviewed": "saying a policy was reviewed and needs no change is the reviewers' judgement (the elders, the trustees), recorded by the office on the document's page"
+  "POST /church/documents/{doc_id}/reviewed": "saying a policy was reviewed and needs no change is the reviewers' judgement (the elders, the trustees), recorded by the office on the document's page",
+  "POST /church/documents/{doc_id}/send-for-signature": "sending a church paper for e-signature asks people outside the conversation to sign their name to it: the office sends it from the document's page, choosing who; Chief answers from the documents, it doesn't ask anyone to sign",
+  "POST /church/documents/{doc_id}/send-to-renter": "a rental agreement goes to someone outside the church to sign: the office sends it from the rental booking, after checking the booking and the agreement; Chief doesn't send contracts"
  },
  "gaps": {
   "_next": [
