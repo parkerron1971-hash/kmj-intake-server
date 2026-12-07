@@ -2451,6 +2451,34 @@ def _queue_kinds_path(biz_id: str) -> str:
             f"&select=agent,action_type&limit={_QUEUE_KINDS_LIMIT}")
 
 
+def _queue_for_login(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """The snapshot's queue for a login that isn't the owner: without the owner's own rule suggestions
+    (action_proposals.owner_only), and the waiting total less the ones taken off the page."""
+    import action_proposals
+    queue = ctx.get("queue") or []
+    kept = action_proposals.for_login(queue, False)
+    out: Dict[str, Any] = {"queue": kept,
+                           "recent_queue_24h": action_proposals.for_login(ctx.get("recent_queue_24h") or [], False)}
+    gone = len(queue) - len(kept)
+    if gone and isinstance(ctx.get("queue_total"), int):
+        out["queue_total"] = max(len(kept), ctx["queue_total"] - gone)
+    return out
+
+
+def _turn_is_owner(biz: Dict[str, Any]) -> bool:
+    """Whether this turn's login is the business's owner. A run with nobody signed in acts for the owner."""
+    uid = _TURN_USER_ID.get()
+    return not uid or str(uid) == str((biz or {}).get("owner_id") or "")
+
+
+async def _queue_rows(client, biz: Dict[str, Any], path: str) -> List[Dict[str, Any]]:
+    """A read of queue rows for one of Chief's queue verbs: the owner's own rule suggestions only when this
+    turn's login is the owner (action_proposals.owner_only). For anyone else such a row isn't there, so it is
+    never shown, approved, dismissed or edited from their chat."""
+    import action_proposals
+    return action_proposals.for_login(await _sb(client, "GET", path), _turn_is_owner(biz))
+
+
 def _queue_total(page, kept, drafts) -> Optional[int]:
     """How many drafts wait for review, the welcome note aside. A page that
     came back under the read's limit is every draft; a full page needs the
@@ -2595,7 +2623,9 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         # be recognised and dropped (onboarding_welcome, after the gather).
         _sb(client, "GET",
             f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft"
-            f"&select=id,agent,action_type,subject,priority,contact_id,created_at,ai_reasoning"
+            # body rides along only so the owner's own suggestions can be kept from other logins
+            # (_queue_for_login); the prompt shows the subject.
+            f"&select=id,agent,action_type,subject,priority,contact_id,created_at,ai_reasoning,body"
             f"&order=priority.asc,created_at.desc&limit={_LIST_LIMITS['queue']}"),
         _sb(client, "GET",
             f"/events?business_id=eq.{biz_id}&order=created_at.desc&limit=20"
@@ -8649,14 +8679,14 @@ async def handle_approve_draft(client, biz, action) -> Dict:
     # this business. Lets the Chief chain a draft + "approve it" across
     # turns without needing to know the UUID it just created.
     if qid == "latest":
-        latest = await _sb(client, "GET",
+        latest = await _queue_rows(client, biz,
             f"/agent_queue?business_id=eq.{biz['id']}&status=eq.draft"
-            f"&order=created_at.desc&limit=1&select=id")
+            f"&order=created_at.desc&limit=5&select=id,channel,action_type,body")
         if not latest:
             return {"type": "approve_draft", "result": "no drafts found", "label": "No pending drafts", "nav": _nav("operate", "queue")}
         qid = latest[0]["id"]
 
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("approve_draft", f"Draft {qid} not found")
@@ -8699,7 +8729,7 @@ async def handle_dismiss_draft(client, biz, action) -> Dict:
     qid = action.get("queue_id")
     if not qid:
         return _fail("dismiss_draft", "queue_id required")
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("dismiss_draft", f"Draft {qid} not found")
@@ -8727,7 +8757,7 @@ async def handle_edit_draft(client, biz, action) -> Dict:
         return _fail("edit_draft", "queue_id required")
     if not new_body:
         return _fail("edit_draft", "new_body required")
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("edit_draft", f"Draft {qid} not found")
@@ -8775,7 +8805,7 @@ async def handle_save_draft(client, biz, action) -> Dict:
         return _fail("save_draft", "queue_id required")
     if not new_body:
         return _fail("save_draft", "new_body required")
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("save_draft", f"Draft {qid} not found")
@@ -8812,7 +8842,7 @@ async def handle_rewrite_draft(client, biz, action) -> Dict:
     if not instruction:
         return _fail("rewrite_draft", "instruction required")
 
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("rewrite_draft", f"Draft {qid} not found")
@@ -8920,7 +8950,10 @@ async def _query_queue_by_filter(client, biz_id: str, filter_str: str) -> List[D
 
 async def handle_bulk_approve(client, biz, action) -> Dict:
     filter_str = action.get("filter", "all")
-    items = await _query_queue_by_filter(client, biz["id"], filter_str)
+    # The owner's own rule suggestions only on the owner's turn (_queue_rows).
+    import action_proposals
+    items = action_proposals.for_login(await _query_queue_by_filter(client, biz["id"], filter_str),
+                                       _turn_is_owner(biz))
     if not items:
         return {"type": "bulk_approve", "result": "no matching drafts", "label": "Bulk approve", "nav": None}
     approved: List[str] = []
@@ -8966,7 +8999,10 @@ async def handle_bulk_approve(client, biz, action) -> Dict:
 
 async def handle_bulk_dismiss(client, biz, action) -> Dict:
     filter_str = action.get("filter", "all")
-    items = await _query_queue_by_filter(client, biz["id"], filter_str)
+    # The owner's own rule suggestions only on the owner's turn (_queue_rows).
+    import action_proposals
+    items = action_proposals.for_login(await _query_queue_by_filter(client, biz["id"], filter_str),
+                                       _turn_is_owner(biz))
     if not items:
         return {"type": "bulk_dismiss", "result": "no matching drafts", "label": "Bulk dismiss", "nav": None}
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -16452,8 +16488,9 @@ async def chief_chat(
             # The standing playbook (chief_playbook) sums up the owner's own memories, so it is the owner's alone,
             # like the overnight notes: on chat and on a call, at a church or any other business. No owner on the
             # row: nobody gets it. Other logins' snapshot is then its own cached version, without it.
+            # The owner's own rule suggestions in the queue are theirs alone too (action_proposals.owner_only).
             if str(biz.get("owner_id") or "") != str(user_session.user.id):
-                ctx = {**ctx, "playbook_block": ""}
+                ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx)}
             # A login kept to its lane reads only its own (chief_areas).
             if chief_areas.TURN.get() is not None:
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())

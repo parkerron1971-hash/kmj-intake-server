@@ -91,13 +91,17 @@ def _require_manager(business_id: str, user: AuthedUser) -> str:
     return require_role(business_id, str(user.id), "manager")
 
 
-def _load_draft(business_id: str, queue_id: str) -> Dict[str, Any]:
+def _load_draft(business_id: str, queue_id: str, owner: bool = True) -> Dict[str, Any]:
     """Load the queue item SCOPED TO THIS BUSINESS — a queue id that
     belongs to another tenant is indistinguishable from a missing one
-    (404), which is the point. 409 when it isn't a draft anymore."""
+    (404), which is the point. 409 when it isn't a draft anymore. The
+    owner's own rule suggestions (action_proposals.owner_only) are missing
+    the same way for anyone but the owner."""
+    import action_proposals
     rows = sb_clients.sb_get_as_service(
         f"/agent_queue?id=eq.{queue_id}&business_id=eq.{business_id}"
         f"&limit=1&{_QUEUE_SELECT}") or []
+    rows = action_proposals.for_login(rows, owner)
     if not rows:
         raise HTTPException(404, "draft not found")
     item = rows[0]
@@ -136,7 +140,7 @@ async def approve_draft_endpoint(
 ) -> Dict[str, Any]:
     biz = _load_biz(business_id)
     _require_manager(business_id, user)
-    item = _load_draft(business_id, queue_id)
+    item = _load_draft(business_id, queue_id, str(biz.get("owner_id") or "") == str(user.id))
 
     payload = payload or ApproveBody()
 
@@ -231,9 +235,9 @@ async def dismiss_draft_endpoint(
     payload: Optional[DismissBody] = None,
     user: AuthedUser = Depends(require_user),
 ) -> Dict[str, Any]:
-    _load_biz(business_id)
+    biz = _load_biz(business_id)
     _require_manager(business_id, user)
-    item = _load_draft(business_id, queue_id)
+    item = _load_draft(business_id, queue_id, str(biz.get("owner_id") or "") == str(user.id))
 
     payload = payload or DismissBody()
 
