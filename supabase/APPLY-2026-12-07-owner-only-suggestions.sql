@@ -23,9 +23,16 @@
 --
 -- Uses public.is_business_member and public.is_business_owner (SECURITY DEFINER, __migrations__/
 -- 2026_06_10_hotfix_rls_recursion.sql), never an inline EXISTS across tables (docs/RLS_MODEL.md, 42P17).
+--
+-- Before running it, list the queue's policies (names and rules only, no rows):
+--   select policyname, permissive, cmd, roles, qual from pg_policies
+--    where schemaname = 'public' and tablename = 'agent_queue' order by 1;
+-- Permissive SELECT policies add up: if one besides tenant_member_read lets any member read every row of a
+-- business, this file hides nothing until that one is changed too. Stop and say so.
 
 begin;
 set local lock_timeout = '5s';   -- never queue behind a long transaction on the approval queue: if it times out, run it again
+set local statement_timeout = '30s';   -- and if any step ever runs long, it stops and the whole file undoes itself
 
 -- 1a. The column.
 alter table public.agent_queue add column if not exists owner_only boolean not null default false;

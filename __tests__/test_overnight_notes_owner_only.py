@@ -200,6 +200,7 @@ def test_the_owners_own_suggestions_reach_only_the_owners_turn(prep, monkeypatch
     ctx = _seen(prep, monkeypatch, CHURCH, uid, surface,
                 extra={"queue": rows, "recent_queue_24h": rows, "queue_total": 2})["ctx"]
     seen = [[q["id"] for q in ctx.get(k) or []] for k in ("queue", "recent_queue_24h")]
+    assert not any("body" in q for q in ctx.get("queue") or [])    # read only to tell; no login's Chief gets it
     if uid == "owner":
         assert seen == [["q-rule", "q-email"]] * 2 and ctx["queue_total"] == 2
     else:

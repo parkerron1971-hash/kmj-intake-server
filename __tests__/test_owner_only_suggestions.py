@@ -162,9 +162,10 @@ def test_chiefs_queue_verbs_read_the_owners_suggestions_only_for_the_owner(monke
 def test_approve_and_dismiss_by_id_go_through_the_owner_aware_read():
     import chief_of_staff as chief
     src = inspect.getsource(chief)
-    # Every read of one queue row by id in a queue verb, and approve "latest", use _queue_rows.
+    # Every read of one queue row by id in a queue verb uses _queue_rows, or _approvable_rows where it approves
+    # (approve, its "latest", and edit): the owner signed in, never a run with nobody.
     assert not re.search(r'_sb\(client, "GET",\s*f"/agent_queue\?id=eq\.\{qid\}', src)
-    assert 'latest = await _queue_rows(client, biz,' in src
+    assert 'latest = await _approvable_rows(client, biz,' in src
 
 
 def test_the_snapshot_drops_them_for_other_logins_and_fixes_the_total():
@@ -224,3 +225,241 @@ def test_a_non_owners_total_past_the_page_leaves_out_every_one_of_the_owners(mon
 def test_the_sql_waits_at_most_five_seconds_for_the_table():
     body = open(SQL, encoding="utf-8").read()
     assert body.index("set local lock_timeout = '5s'") < body.index("alter table public.agent_queue")
+
+
+# ─── Never quoted where other logins read (W3's review of 0fa0c8f4) ───────────────────────────────
+
+import json
+
+WORDS = "A made-up rule."
+UBIZ = {**BIZ, "id": "11111111-1111-4111-8111-111111111111"}
+
+
+def _db(monkeypatch, *rows):
+    """Queue reads give only the selected columns. Returns everything posted."""
+    import push_notifications
+    import sample_church
+    import sb_clients
+    posted = []
+
+    def get(path, **k):
+        if path.startswith("/businesses"):
+            return [dict(UBIZ)]
+        if not path.startswith("/agent_queue"):
+            return []
+        cols = re.search(r"select=([^&]+)", path).group(1)
+        return [dict(r) if cols == "*" else {c: r.get(c) for c in cols.split(",")} for r in rows]
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda *a, **k: [{"id": "q"}])
+    monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda path, row, **k: posted.append((path, row)) or [row])
+    monkeypatch.setattr(sample_church, "exclude", lambda *a, **k: "")
+    monkeypatch.setattr(sample_church, "drop_samples", lambda rows, *a, **k: rows)
+    monkeypatch.setattr(push_notifications, "send_to_user", lambda *a, **k: 1)
+    return posted
+
+
+def _as(uid, make):
+    import chief_of_staff as chief
+
+    async def go():
+        token = chief._TURN_USER_ID.set(uid)
+        try:
+            return await make()
+        finally:
+            chief._TURN_USER_ID.reset(token)
+    return asyncio.run(go())
+
+
+def test_the_shared_words_stand_in_for_the_owners_suggestion_only():
+    assert ap.shared_subject(_rule()) == ap.OWNER_ONLY_WORDS == "A suggested rule for you to look at"
+    assert ap.shared_subject(ORDINARY[0]) == "A reply" and ap.shared_subject(None, "draft") == "draft"
+    rows = ap.shared_rows([{**_rule(), "ai_reasoning": "Because of a made-up chat."}, dict(ORDINARY[0])])
+    assert rows[0] == {k: v for k, v in rows[0].items() if k not in ("body", "ai_reasoning")}
+    assert rows[0]["subject"] == ap.OWNER_ONLY_WORDS and rows[1]["subject"] == "A reply"
+    assert all("body" not in r for r in rows) and WORDS not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("job", ["remind_due", "expire_due"])
+def test_the_reminder_and_the_expiry_never_quote_the_owners_suggestion(monkeypatch, job):
+    import proposal_life
+    posted = _db(monkeypatch, _rule(business_id=UBIZ["id"]))
+    getattr(proposal_life, job)()
+    assert WORDS not in json.dumps(posted)
+    # Not even a notification every login reads: the owner's phone has it.
+    assert not [p for p, _ in posted if p == "/chief_notifications"]
+    # An ordinary proposal still says what it is.
+    posted = _db(monkeypatch, _rule(actor="agent:helper", surface="mcp", business_id=UBIZ["id"]))
+    getattr(proposal_life, job)()
+    assert WORDS in json.dumps(posted)
+
+
+def test_the_reminder_counts_only_what_every_login_may_see(monkeypatch):
+    import proposal_life
+    pushed = []
+    posted = _db(monkeypatch, _rule(business_id=UBIZ["id"]), {**ORDINARY[0], "business_id": UBIZ["id"]})
+    import push_notifications
+    monkeypatch.setattr(push_notifications, "send_to_user", lambda uid, **k: pushed.append((uid, k)) or 1)
+    proposal_life.remind_due()
+    [(path, row)] = posted
+    assert row["title"] == "One thing needs your hand" and row["body"].startswith("A reply")
+    assert pushed and pushed[0][0] == OWNER and pushed[0][1]["title"] == "2 things need your hand"
+
+
+@pytest.mark.parametrize("gather", ["_gather_morning_data", "_gather_midday_data", "_gather_evening_data"])
+def test_the_daily_briefs_are_never_given_the_owners_suggestion(monkeypatch, gather):
+    import notification_engine as ne
+
+    async def sb(client, method, path, body=None):
+        if not path.startswith("/agent_queue"):
+            return []
+        cols = re.search(r"select=([^&]+)", path).group(1).split(",")
+        return [{c: _rule(status="approved").get(c) for c in cols}]
+
+    async def none_held(biz_id):
+        return set(), ""
+    monkeypatch.setattr(ne, "_sb", sb)
+    monkeypatch.setattr(ne, "_needs_a_look", none_held)
+    data = asyncio.run(getattr(ne, gather)(None, UBIZ["id"]))
+    assert WORDS not in json.dumps(data) and WORDS not in ne._format_data_for_prompt(data)
+    assert ap.OWNER_ONLY_WORDS in json.dumps(data)
+
+
+def test_the_weekly_briefing_is_never_given_the_owners_suggestion():
+    import growth_engine
+    src = inspect.getsource(growth_engine)
+    assert "pending = action_proposals.shared_rows(onboarding_welcome.without_welcome(" in src
+    assert "{onboarding_welcome.SELECT_COLUMNS},channel,body" in src
+
+
+def test_history_never_quotes_the_owners_dismissed_suggestion(monkeypatch):
+    from types import SimpleNamespace
+    import approvals_router as ar
+    import turn_linkage
+    _db(monkeypatch, _rule(business_id=UBIZ["id"]))
+    kept = []
+    monkeypatch.setattr(ar, "_require_manager", lambda *a: "owner")
+    monkeypatch.setattr(turn_linkage, "mark_reviewed", lambda *a: None)
+    monkeypatch.setattr(ar.audit_log, "record", lambda *a, **k: kept.append(k) or True)
+    out = asyncio.run(ar.dismiss_draft_endpoint(UBIZ["id"], "q-rule", None, SimpleNamespace(id=OWNER)))
+    assert kept and WORDS not in json.dumps(kept) and WORDS not in json.dumps(out)
+
+
+def test_history_of_an_approval_leaves_out_what_running_it_said():
+    import approvals_router as ar
+    src = inspect.getsource(ar.approve_draft_endpoint)
+    assert "result=None if mine else delivery" in src and "_unquoted(delivery or {}) if mine" in src
+    assert '"subject": action_proposals.shared_subject(item) or None' in src
+    assert ar._unquoted({"reason": "action_ran", "action_label": WORDS, "message": WORDS}) == {"reason": "action_ran"}
+
+
+@pytest.mark.parametrize("uid", [OWNER, ADMIN])
+def test_what_needs_me_lists_the_suggestion_for_the_owner_only(monkeypatch, uid):
+    import chief_responsibilities as cr
+    _db(monkeypatch, _rule(), ORDINARY[0])
+    out = json.dumps(_as(uid, lambda: cr.handle_responsibility_status(None, dict(UBIZ), {"source": "approvals"})))
+    assert (WORDS in out) is (uid == OWNER)
+    assert "A reply" in out
+
+
+@pytest.mark.parametrize("uid, runs", [(OWNER, 1), ("", 0), (ADMIN, 0)])
+def test_only_the_owner_signed_in_approves_their_suggestion(monkeypatch, uid, runs):
+    import chief_of_staff as chief
+    approved = []
+
+    async def sb(client, method, path, body=None):
+        return [_rule()]
+
+    async def approve(client, biz, item, **k):
+        approved.append(item["id"])
+        return {"ok": True, "sent": False, "reason": "action_ran", "action_label": f"Rule saved: {WORDS}"}
+
+    async def reviewed(qid):
+        return None
+    monkeypatch.setattr(chief, "_sb", sb)
+    monkeypatch.setattr(chief, "_do_approve_one", approve)
+    monkeypatch.setattr(chief, "_mark_draft_reviewed", reviewed)
+    out = _as(uid, lambda: chief.handle_approve_draft(None, dict(BIZ), {"queue_id": "latest"}))
+    assert len(approved) == runs
+    # The receipt goes to History and the activity list: never the words, even for the owner.
+    assert WORDS not in json.dumps(out) and out.get("result") and out.get("label")
+    # Edit approves too: the same rule. Bulk approve as well.
+    edited = _as(uid, lambda: chief.handle_edit_draft(None, dict(BIZ), {"queue_id": "q-rule", "new_body": "x"}))
+    assert bool(edited.get("failed")) is (uid != OWNER)
+    bulk = inspect.getsource(chief.handle_bulk_approve)
+    assert "_owner_signed_in(biz))" in bulk
+
+
+def test_receipts_for_dismiss_save_and_rewrite_never_quote_it(monkeypatch):
+    import chief_of_staff as chief
+
+    async def sb(client, method, path, body=None):
+        return [_rule()] if method == "GET" else [{"id": "q-rule"}]
+
+    async def reviewed(qid):
+        return None
+
+    async def keep(qid, item):
+        return None
+    monkeypatch.setattr(chief, "_sb", sb)
+    monkeypatch.setattr(chief, "_mark_draft_reviewed", reviewed)
+    monkeypatch.setattr(chief, "_keep_draft_original", keep)
+    out = _as(OWNER, lambda: chief.handle_dismiss_draft(None, dict(BIZ), {"queue_id": "q-rule"}))
+    assert out["label"] == f"Dismissed: {ap.OWNER_ONLY_WORDS}"
+    out = _as(OWNER, lambda: chief.handle_save_draft(None, dict(BIZ), {"queue_id": "q-rule", "new_body": "x"}))
+    assert out["label"] == f"Saved: {ap.OWNER_ONLY_WORDS}"
+    assert "Rewrote: {_receipt_subject(item)}" in inspect.getsource(chief.handle_rewrite_draft)
+
+
+def test_full_autopilot_never_approves_the_owners_suggestion(monkeypatch):
+    import chief_of_staff as chief
+    approved = []
+
+    async def full(*a, **k):
+        return True, "full_auto"
+
+    async def approve(client, biz, item, **k):
+        approved.append(item["id"])
+        raise RuntimeError("stop here")      # the sweep catches this, so nothing after it runs
+    monkeypatch.setattr(chief, "_should_auto_approve", full)
+    monkeypatch.setattr(chief, "_do_approve_one", approve)
+    for row in (_rule(), dict(ORDINARY[0])):
+        asyncio.run(chief._process_autopilot_for_draft(None, dict(BIZ), row))
+    assert approved == ["q-email"]
+
+
+def test_a_suggestion_is_never_a_document_or_a_contract(monkeypatch):
+    import chief_contract_actions as cca
+    import doc_guard
+    _db(monkeypatch, _rule())
+    with pytest.raises(HTTPException) as e:
+        doc_guard.load_document("q-rule", BIZ["id"])
+    assert e.value.status_code == 404
+    assert cca._find_contract_draft(BIZ["id"], {"queue_id": "q-rule"}, None) == {"error": "I couldn't find that draft."}
+    _db(monkeypatch, dict(ORDINARY[0]))
+    assert doc_guard.load_document("q-email", BIZ["id"])["id"] == "q-email"
+
+
+def test_a_non_owners_kinds_say_nothing_once_a_suggestion_is_taken_out():
+    import chief_of_staff as chief
+    page = chief._queue_marked([_rule(), dict(ORDINARY[0])])
+    assert all("body" not in r for r in page) and page[0]["owner_only"] is True and "owner_only" not in page[1]
+    out = chief._queue_for_login({"queue": page, "queue_total": 2, "queue_kinds": [["chief/chief_action", 1]]})
+    assert [r["id"] for r in out["queue"]] == ["q-email"] and out["queue_kinds"] is None
+    assert "queue_kinds" not in chief._queue_for_login({"queue": [dict(ORDINARY[0])], "queue_total": 1})
+
+
+def test_the_sql_also_stops_after_thirty_seconds():
+    body = open(SQL, encoding="utf-8").read()
+    assert body.index("set local statement_timeout = '30s'") < body.index("alter table public.agent_queue")
+    assert body.index("from pg_policies") < body.index("begin;")      # the list to run before it, too
+
+
+def test_the_old_copies_file_uses_the_same_words_and_mark_and_leaves_history_alone():
+    old = open(os.path.join(ROOT, "supabase", "APPLY-2026-12-07-owner-suggestion-old-copies.sql"),
+               encoding="utf-8").read()
+    assert f"'{ap.OWNER_ONLY_WORDS}'" in old
+    assert f"'%{ap.OWNER_ONLY_MARK}%'" in old
+    code = "\n".join(l for l in old.splitlines() if not l.lstrip().startswith("--"))
+    assert "audit_log" not in code
+    assert set(re.findall(r"update\s+public\.(\w+)", code, re.I)) == {"chief_notifications", "chief_activity"}
+    assert "set local statement_timeout = '30s'" in code and "expected_notifications int := null" in code

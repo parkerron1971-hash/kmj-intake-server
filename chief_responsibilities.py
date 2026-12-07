@@ -38,7 +38,8 @@ def source_queries(bid):
         'missions': f'/chief_missions?business_id=eq.{bid}&status=in.(draft,active,awaiting_approval,paused)&select=id,title,status,steps,updated_at&order=updated_at.desc&limit={LIMIT}',
         'jobs': f'/chief_jobs?business_id=eq.{bid}&or=(status.in.(queued,running,failed),result->>status.in.(held,needs_answer,needs_hand,done_with_gaps),created_at.gte.{since})&select=id,kind,status,params,result,created_at,finished_at&order=created_at.desc&limit={LIMIT}',
         'errands': f'/chief_errands?business_id=eq.{bid}&status=in.(planned,approved,running,needs_you,paused,interrupted,failed)&select=id,job_id,title,status,created_at&order=created_at.desc&limit={LIMIT}',
-        'approvals': f'/agent_queue?business_id=eq.{bid}&status=eq.draft&select=id,subject,channel,created_at&order=created_at.desc&limit={LIMIT}',
+        # action_type and body only to tell the owner's own suggestions (snapshot's owner)
+        'approvals': f'/agent_queue?business_id=eq.{bid}&status=eq.draft&select=id,subject,channel,action_type,body,created_at&order=created_at.desc&limit={LIMIT}',
         # Problems Chief is keeping an eye on (chief_cases, 2026-10-05): open
         # ones, and results from the last week the owner has not closed.
         'cases': f'/chief_cases?business_id=eq.{bid}&or=(status.eq.open,and(status.eq.checked,checked_at.gte.{since}))&select=id,status,symptom,cause,fix,measure,baseline,expected,check_on,result,verdict,created_at,updated_at,checked_at&order=updated_at.desc&limit={LIMIT}',
@@ -110,7 +111,9 @@ def normalize(source, row):
     return item
 
 
-async def snapshot(business_id):
+async def snapshot(business_id, owner=True):
+    """owner: whether the login asking is the owner. Anyone else never sees the owner's own rule suggestions
+    (action_proposals.owner_only); the web route is the owner's already."""
     bid = str(UUID(str(business_id)))
     queries = source_queries(bid)
     import chief_event_delivery
@@ -127,6 +130,10 @@ async def snapshot(business_id):
             return name, [], 'Could not read this part of Chief\'s work.'
 
     results = await asyncio.gather(*(read(k, q) for k, q in queries.items()))
+    if not owner:
+        import action_proposals
+        results = [(name, action_proposals.for_login(rows, False) if name == 'approvals' else rows, error)
+                   for name, rows, error in results]
     sources = {name: {'available': error is None, 'limited': len(rows) == LIMIT}
                for name, rows, error in results}
     errors = [{'source': name, 'message': error} for name, _, error in results if error]
@@ -142,7 +149,8 @@ async def snapshot(business_id):
 
 
 async def handle_responsibility_status(client, biz, action):
-    out = await snapshot(biz['id'])
+    import chief_of_staff
+    out = await (snapshot(biz['id']) if chief_of_staff._turn_is_owner(biz) else snapshot(biz['id'], owner=False))
     source = action.get('source')
     if source:
         if source not in ('assignments','missions','jobs','errands','approvals','cases','events'):

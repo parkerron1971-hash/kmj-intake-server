@@ -111,6 +111,11 @@ def _load_draft(business_id: str, queue_id: str, owner: bool = True) -> Dict[str
     return item
 
 
+def _unquoted(delivery: Dict[str, Any]) -> Dict[str, Any]:
+    """What running the owner's own suggestion said, without its words (its label and message can quote it)."""
+    return {k: v for k, v in delivery.items() if k not in ("action_label", "message")}
+
+
 def _standing_offer(biz: Dict[str, Any], item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Only an action proposal (channel "action") can earn a standing
     permission; an ordinary email draft never asks. Best-effort."""
@@ -189,7 +194,12 @@ async def approve_draft_endpoint(
                                   or {"error": "document_blocked"}))
 
     ok = error is None and bool(delivery.get("ok"))
-    label = chief_of_staff._approve_label(item.get("subject"), delivery or {})
+    # History can never be edited and every login reads it: the owner's own suggestion is never quoted there
+    # (action_proposals.shared_subject), and what running it said stays out.
+    import action_proposals
+    mine = action_proposals.owner_only(item)
+    label = chief_of_staff._approve_label(action_proposals.shared_subject(item),
+                                          _unquoted(delivery or {}) if mine else (delivery or {}))
 
     audit_log.record(
         business_id,
@@ -198,11 +208,11 @@ async def approve_draft_endpoint(
         verb="approve_draft",
         ok=ok,
         error=error,
-        summary=label if ok else f"Approve failed: {item.get('subject') or queue_id}",
+        summary=label if ok else f"Approve failed: {action_proposals.shared_subject(item) or queue_id}",
         payload={"queue_id": queue_id, "agent": item.get("agent"),
-                 "subject": item.get("subject"),
+                 "subject": action_proposals.shared_subject(item) or None,
                  **({"edited": True} if edits else {})},
-        result=delivery,
+        result=None if mine else delivery,
         target_type="agent_queue",
         target_id=queue_id,
         source=_source(payload.source),
@@ -248,19 +258,21 @@ async def dismiss_draft_endpoint(
     import turn_linkage
     turn_linkage.mark_reviewed(queue_id, str(user.id))
 
+    import action_proposals   # never the owner's own suggestion's words in History (shared_subject)
+    shared = action_proposals.shared_subject(item)
     audit_log.record(
         business_id,
         actor_type="user",
         actor_id=str(user.id),
         verb="dismiss_draft",
         ok=True,
-        summary=f"Dismissed: {item.get('subject') or 'draft'}",
+        summary=f"Dismissed: {shared or 'draft'}",
         payload={"queue_id": queue_id, "agent": item.get("agent"),
-                 "subject": item.get("subject")},
+                 "subject": shared or None},
         target_type="agent_queue",
         target_id=queue_id,
         source=_source(payload.source),
     )
 
     return {"ok": True, "status": "dismissed",
-            "label": f"Dismissed: {item.get('subject') or 'draft'}"}
+            "label": f"Dismissed: {shared or 'draft'}"}
