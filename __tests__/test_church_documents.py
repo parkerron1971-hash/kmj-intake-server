@@ -460,6 +460,39 @@ def test_a_pdfs_words_are_read_and_a_scan_says_so(db):
     assert scan["scanned"] is True and "scan" in scan["scanned_words"] and scan["n"] == 2
 
 
+def test_a_pdf_reads_in_paragraphs_and_headings_not_printed_lines(db, monkeypatch):
+    """Kevin, 2026-12-06: the bylaws "looks mashed together". The office's reader gets a PDF's words shaped
+    (cd.reflow): a wrapped sentence joined, its parts and sub-heads marked; the record keeps the words as read."""
+    doc = ok(_new(kind="governing", title="Constitution and Bylaws"))["id"]
+    lines = ["BYLAWS", "I. Membership",
+             "A member is a person who has professed faith, been baptized, and completed the membership",
+             "class the elders offer each season, and who keeps the covenant of this church.",
+             "A. Voting:", "Every member aged eighteen or over may vote at a meeting of the members."]
+    writes = []
+    real_patch = sb_clients.sb_patch_as_service
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service",
+                        lambda path, body, *a, **kw: (writes.append(body), real_patch(path, body, *a, **kw))[1])
+    r = ok(_file(doc, "bylaws.pdf", _pdf(lines)))["reading"]
+    assert not [w for w in writes if "outline" in w]          # kept right at the upload: nothing to mend after
+    assert r["source"] == "pdf"
+    assert r["body"].split("\n\n") == [
+        "# BYLAWS", "# I. Membership",
+        "A member is a person who has professed faith, been baptized, and completed the membership class the "
+        "elders offer each season, and who keeps the covenant of this church.",
+        "## A. Voting:", "Every member aged eighteen or over may vote at a meeting of the members."]
+    assert r["outline"] == ["BYLAWS", "I. Membership"]
+    kept = db.t["church_document_versions"][-1]
+    assert "#" not in kept["body"] and "the membership\nclass the elders" in kept["body"]
+    assert kept["outline"] == ["BYLAWS", "I. Membership"]          # the library's Contents too
+    # A PDF kept before the reflow holds the headings read line by line: the first open keeps the reflowed ones.
+    kept["outline"] = ["BYLAWS", "class the elders offer"]
+    ok(_patch(doc, status="in_effect"))
+    assert ok(_detail(doc))["document"]["version"]["outline"] == ["BYLAWS", "I. Membership"]
+    assert kept["outline"] == ["BYLAWS", "I. Membership"]
+    shelf = next(cd_ for cd_ in _library()["documents"] if cd_["id"] == doc)
+    assert shelf["version"]["outline"] == ["BYLAWS", "I. Membership"]
+
+
 def test_anything_but_a_pdf_or_a_word_file_is_refused_in_words(db, monkeypatch):
     doc = ok(_new())["id"]
     r = _file(doc, "policy.doc", b"\xd0\xcf\x11\xe0 old word")

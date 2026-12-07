@@ -190,8 +190,9 @@ def _field(tag: str, name: str, size: str) -> str:
             f'style="{_SIZES[size]} display: inline-block;"></{tag}>')
 
 
-def page_html(church: str, title: str, n: int, since: str, body: str) -> str:
-    """The version's words as one page to sign: its headings, paragraphs and lists, then the signature."""
+def page_html(church: str, title: str, n: int, since: str, body: str, *, marked: bool = False) -> str:
+    """The version's words as one page to sign: its headings, paragraphs and lists, then the signature. In marked
+    words (a PDF's, reflowed) only a '#' line is a heading."""
     parts: List[str] = [f"<h1>{escape(title)}</h1>",
                         f"<p><i>{escape(church)} · version {int(n)}{(' · in effect ' + escape(since)) if since else ''}"
                         "</i></p>"]
@@ -207,7 +208,7 @@ def page_html(church: str, title: str, n: int, since: str, body: str) -> str:
         if not s:
             close()
             continue
-        if s.startswith("#") or cd._is_heading(s):
+        if s.startswith("#") or not marked and cd._is_heading(s):
             close()
             parts.append(f"<h2>{escape(cd._plain(s.lstrip('#')))}</h2>")
         elif cd._BULLET.match(s):
@@ -246,7 +247,9 @@ def payload(church: str, doc: Dict[str, Any], current: Dict[str, Any], body: str
                                          "areas": [area]}]}]
         return "pdf", out
     since = cd.day_words(cd._day(current.get("effective_on")))
-    out["documents"] = [{"name": name[:100], "html": page_html(church, title, n, since, body)}]
+    shaped, _, _ = cd.reading_of(body, current.get("source") or "typed")       # a PDF's words, shaped for reading
+    out["documents"] = [{"name": name[:100], "html": page_html(church, title, n, since, shaped,
+                                                               marked=current.get("source") == "pdf")}]
     return "html", out
 
 
