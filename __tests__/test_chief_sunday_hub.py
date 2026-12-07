@@ -259,7 +259,9 @@ def test_the_switches(hubc, monkeypatch):
     monkeypatch.setenv("SUNDAY_HUB", "off")
     assert csh.PAGE_OFF.rstrip(".") in run("this_sunday")["result"]
     monkeypatch.delenv("CHIEF_SUNDAY_HUB")
-    assert csh.mode() == "owner"                       # the default until a Thursday flip
+    assert csh.mode() == "on"                          # every church since 2026-12-07
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
+    assert csh.church_open(BIZ)
 
 
 def test_the_block_shows_only_where_it_is_open(hubc, monkeypatch):
