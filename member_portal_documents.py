@@ -300,14 +300,15 @@ def reader(biz: Dict[str, Any], me: Dict[str, Any], doc_id: str) -> Optional[Dic
     team = None
     led = [t for t in (doc.get("audience_teams") or []) if str(t) in who["leads"]] if doc.get("audience") == "teams" else []
     if led and asked(doc):
-        team = team_reads(bid, doc_id, n, [str(t) for t in led])
+        team = team_reads(bid, doc_id, n, [str(t) for t in led], sign=doc.get("ask") == "sign")
     return {"doc": doc, "current": current, "body": (got[0].get("body") if got else "") or "",
             "file": cd.links(bid, doc_id, current), "mine": mine, "team": team}
 
 
-def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str]) -> Dict[str, Any]:
+def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str], *, sign: bool = False) -> Dict[str, Any]:
     """What a team's leader sees: each person on the teams they lead that a document is for, and whether (and
-    when) they've read version n. Only that: never anyone else's, never more about them."""
+    when) they've read version n. Only that: never anyone else's, never more about them. A document to sign
+    leaves out anyone under 18 by their birthday, as the office's list does (cd.under_18): they never sign it."""
     import church_documents as cd
     teams = {str(t["id"]): t.get("name") or "Your team" for t in cd.teams_of(biz_id)}
     people: List[str] = []
@@ -317,6 +318,9 @@ def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str]) -> Dict[st
             c = str(r.get("contact_id") or "")
             if c and c not in people:
                 people.append(c)
+    if sign and people:
+        young = cd.under_18(biz_id, people)
+        people = [c for c in people if c not in young]
     names = cd._names(biz_id, people)
     reads = {str(r.get("contact_id")): r for r in cd.reads_of(biz_id, {doc_id: n}) if r.get("contact_id")}
     rows = sorted(({"name": names.get(c, "Someone on the team"), "at": (reads.get(c) or {}).get("at"),

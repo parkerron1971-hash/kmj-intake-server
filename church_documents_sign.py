@@ -157,20 +157,6 @@ def emails_of(biz: Dict[str, Any], people: List[Dict[str, Any]]) -> Dict[str, st
     return out
 
 
-def young_of(biz_id: str, people: List[Dict[str, Any]]) -> set:
-    """The keys of the church's people under 18 by the birthday on their record: Kevin (M-17 K2), nothing they do
-    counts as signing, so they're never sent a request to sign. A login has no birthday here."""
-    import member_spaces as msp
-    out = set()
-    cids = [p["contact_id"] for p in people if p.get("contact_id")]
-    for chunk in cd._chunks(cids):
-        for c in cd._need(f"/contacts?business_id=eq.{cd._q(biz_id)}&id=in.({','.join(chunk)})&select=id,birthdate&limit=200"):
-            a = msp.age(c)
-            if a is not None and a < msp.ADULT_AGE:
-                out.add(f"c:{c['id']}")
-    return out
-
-
 # ─── What is signed ───────────────────────────────────────────────────
 
 def material(biz_id: str, doc_id: str, current: Dict[str, Any]) -> Tuple[str, Optional[str]]:
@@ -345,9 +331,7 @@ async def send(me: Dict[str, Any], doc_id: Any, only: Optional[List[Any]] = None
             skipped.append({"name": p["name"], "why": "already sent, not signed yet"})
             continue
         todo.append(p)
-    young = await asyncio.to_thread(young_of, str(me["biz"]["id"]), todo) if todo else set()
-    skipped += [{"name": p["name"], "why": "under 18: they don't sign"} for p in todo if key_of(p) in young]
-    todo = [p for p in todo if key_of(p) not in young][:SEND_MAX]
+    todo = todo[:SEND_MAX]              # no one under 18: expected_readers leaves them out of a document to sign
     if not todo:
         return {"sent": [], "skipped": skipped}
     emails = await asyncio.to_thread(emails_of, me["biz"], todo)

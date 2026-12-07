@@ -3,18 +3,14 @@ title: "Church documents PR 2 (M-17): the members app, e-signature, room request
 date: 2026-12-05
 agent: Claude Code (Claude Opus 5.5)
 asked: "Please carry on with the rest as PR 2, on branches stacked on PR 1's (server and app), dark, without merging. Then, after the cross-review and Kevin's K1-K7: fix PR 1, report when it's green, then carry on with PR 2. Launch rule: when it goes on, it goes on for every church at once, not a Love City pilot. Don't merge."
-status: in progress
-prs: ["kmj-intake-server#2279 (on main after #2275 merged)", "solutionist-studio#1805 (draft, on module-system after #1804 merged)"]
-migrations: ["supabase/APPLY-2026-12-05-church-documents-rentals.sql (not applied; Kevin applies it AFTER PR 1's APPLY-2026-12-05-church-documents.sql)"]
+status: merged
+prs: ["kmj-intake-server#2279 (merged dark 2026-12-06, 12dd889a)", "solutionist-studio#1805 (merged dark 2026-12-06, 56f67c59)"]
+migrations: ["supabase/APPLY-2026-12-05-church-documents-rentals.sql (Kevin ran it 2026-12-06, after PR 1's APPLY-2026-12-05-church-documents.sql; both checked: RLS on, no policies, private bucket, both constraints)"]
 left_undone:
-  - "Merge order: #2275 and #1804 (PR 1) merged dark 2026-12-05 on Kevin's go; then this PR's server, then its app. Not merged by me: W8 reviews PR 2"
-  - "Kevin applies supabase/APPLY-2026-12-05-church-documents-rentals.sql after PR 1's SQL: it lets a document's places include rentals (agreements only). Until then marking an agreement Sent to renters is refused by the database"
-  - "CHURCH_DOCUMENTS stays off until Kevin says so; then on for every church at once (his launch rule). PR 2 is what K5 waited for"
+  - "CHURCH_DOCUMENTS stays off until Kevin says push: the push is kmj-intake-server (the push PR) (code default on, for every church at once), green and not merged"
   - "Not in PR 2 (as announced): the Board shelf fed from approved minutes, Chief drafting In short or reading scans, texting reminders, the covenant's words, parents in Kids, new board members and staff being asked automatically"
   - "A role course built before a document was placed in role courses doesn't get the new lesson (courses are built once per role and never written over); the office adds it in Course Studio, or a new role's course has it"
   - "The office's own booking sheet shows a room's documents in short (the app PR); it doesn't ask the office login to tick them, since the office books for other people"
-  - "N7's claim is per server: two taps landing on different Railway replicas could still make two requests. A unique claim across replicas needs a constraint on esign_documents, which is new SQL for Kevin"
-  - "K2 and the office's list: someone under 18 on a team stays under Still to sign on a document to sign (the send skips them, saying why). Leaving them off the list is Kevin's call"
 decisions:
   - "The members app (member_portal_documents.py): /my/documents (Waiting on you, For everyone, each team they serve on and board they sit on; ?q= searches with their own wall), /my/documents/{id} (the version in effect only: In short, part jumps, the words or Open the PDF, the tick), POST /my/documents/{id}/read. Entered from Connect's More and Me, only when there's something for them (kept two minutes per member). Never in Kids"
   - "Who a member sees is church_documents.person_sees: in effect only; everyone; a team's when they serve on one of its teams; a board's when they sit on it; never the office's papers. A failed board read shows fewer documents, never more"
@@ -43,6 +39,9 @@ decisions:
   - "Kevin K2: under 18 (by birthday; in the youth space with none on record) reads a document to sign but never agrees: no I agree, the tick is refused on the server, it isn't Waiting on you, and the office's send skips them"
   - "Kevin K3: church documents' signature requests show only on the document and the booking, never in Other files' Out for signature (/esign/list leaves out church_doc: rows)"
   - "Kevin K4: a church document's signature doesn't fire contract_signed for the background agent (the audit row stays)"
+  - "Kevin, 2026-12-06: N7 stays per server (no third SQL file for a claim across replicas)"
+  - "Kevin, 2026-12-06: someone under 18 comes off the office's Still to sign list and its counts on a document to sign, by the send's birthday rule, and off a team leader's list the same way: in kmj-intake-server (the push PR)"
+  - "Merged 2026-12-06 at the commits that went green (#2279 at 7c51bf84, then #1805 at e8309af2), ahead of the Chief fixes on Kevin's word; Railway and Vercel deploys checked healthy"
 related: [2026-12-05-church-documents.md, 2026-10-27-church-board.md, 2026-12-02-m15-role-courses-classes.md]
 ---
 PR 2 of Church documents. PR 1 (#2275) merged dark on 2026-12-05, and this PR now sits on main. The cross-review's M1, M2, S1-S8 and N1-N3, N6-N8 are fixed, with Kevin's K1-K4; N4 and N5 became K3 and K4.

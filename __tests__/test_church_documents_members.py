@@ -466,9 +466,28 @@ def test_the_office_never_sends_someone_under_18_a_request_to_sign(db, monkeypat
         next(c for c in db.t["contacts"] if c["id"] == cid)["email"] = em
     _born(db, BEN, "2011-06-01")
     out = _run(cds.send(office_me("office"), _agreement()))
-    assert out["sent"] == ["Ana Rivera"]
-    assert {"name": "Ben Okafor", "why": "under 18: they don't sign"} in out["skipped"]
-    assert len(FakeDocuSeal.sent) == 1
+    assert out["sent"] == ["Ana Rivera"] and "Ben Okafor" not in [s["name"] for s in out["skipped"]]
+    assert len(FakeDocuSeal.sent) == 1                     # he isn't on the list to send to at all
+
+
+def test_someone_under_18_is_off_every_still_to_sign_list_and_count_on_a_document_to_sign(db, monkeypatch):
+    docs = _shelf(db)
+    _born(db, BEN, "2011-06-01")                           # 15: Kevin, off the list by the send's birthday rule
+    _born(db, CARA, "1988-02-01")
+    agree = ok(_detail(docs["agree"], "owner"))["reads"]
+    assert agree["of"] == 2 and sorted(p["name"] for p in agree["waiting"]) == ["Ana Rivera", "Cara Diaz"]
+    need = next(n for n in ok(client("owner").get("/church/documents", params={"business_id": BIZ}))["needs"]
+                if n["kind"] == "read" and n["doc_id"] == docs["agree"])
+    assert need["count"] == 2 and "Ben" not in need["line"]
+    lead = mpd.reader(_biz(db), _me(db, ANA), docs["agree"])["team"]                 # Ana leads Children's Church
+    assert sorted(p["name"] for p in lead["people"]) == ["Ana Rivera", "Cara Diaz"]
+    # A document to read still asks him: reading isn't signing.
+    safety = ok(_detail(docs["safety"], "owner"))["reads"]
+    assert safety["of"] == 3 and "Ben Okafor" in [p["name"] for p in safety["waiting"]]
+    assert "Ben Okafor" in [p["name"] for p in mpd.reader(_biz(db), _me(db, ANA), docs["safety"])["team"]["people"]]
+    # No birthday on record isn't under 18 in the office: he's asked to sign again.
+    _born(db, BEN, None)
+    assert ok(_detail(docs["agree"], "owner"))["reads"]["of"] == 3
 
 
 def test_off_kids_or_a_failed_read_hides_it(db, monkeypatch):

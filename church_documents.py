@@ -90,7 +90,9 @@ owner for the platform owner's church): the members app
 team they're on, or a board they sit on. Chief answers from the documents a
 login may see (chief_church_documents.py).
 
-Switched by CHURCH_DOCUMENTS: off | owner | on (off until Kevin says).
+Switched by CHURCH_DOCUMENTS: off | owner | on, on when unset (Kevin's push for every church at once, after
+both SQL files; it was built dark at off). Railway is the rollback: owner = the platform owner's own churches,
+off = nobody, set on both services.
 Until supabase/APPLY-2026-12-05-church-documents.sql is applied the status
 says ready false and every other route answers 503, never 500.
 """
@@ -164,7 +166,7 @@ READ_FIELDS = "id,document_id,version_n,contact_id,user_id,name,how,at"
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_DOCUMENTS") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_DOCUMENTS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -879,7 +881,8 @@ def login_names(biz: Dict[str, Any]) -> Dict[str, str]:
 def expected_readers(biz: Dict[str, Any], docs: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     """Who each document asks to read it, by document id: a team's people
     (group_members), a board's members, or the office's logins. Everyone at
-    church asks no list (it's counted, not chased)."""
+    church asks no list (it's counted, not chased). A document to sign leaves
+    out anyone under 18 by their birthday (under_18)."""
     biz_id = str(biz["id"])
     team_ids = {str(t) for d in docs if d.get("audience") == "teams" for t in (d.get("audience_teams") or [])}
     board_ids = {str(d["audience_board"]) for d in docs if d.get("audience") == "board" and d.get("audience_board")}
@@ -924,6 +927,26 @@ def expected_readers(biz: Dict[str, Any], docs: List[Dict[str, Any]]) -> Dict[st
             people = [dict(p) for p in staff]
         people.sort(key=lambda p: p["name"].lower())
         out[did] = people
+    signing = [str(d["id"]) for d in docs if d.get("ask") == "sign"]
+    ids = {p["contact_id"] for did in signing for p in out.get(did, []) if p.get("contact_id")}
+    young = under_18(biz_id, ids) if ids else set()
+    for did in signing:                     # someone under 18 never signs, so a document to sign never lists them
+        out[did] = [p for p in out[did] if p.get("contact_id") not in young]
+    return out
+
+
+def under_18(biz_id: str, contact_ids: Iterable[Any]) -> Set[str]:
+    """The contacts under 18 by the birthday on their record. Kevin (M-17 K2): nothing they do counts as signing,
+    so a document to sign doesn't ask them: they're not on the office's Still to sign list or in its counts, and
+    the office's Send for signature never reaches them. No birthday on record isn't under 18 here: the office
+    has no youth space to go by."""
+    import member_spaces as msp
+    out: Set[str] = set()
+    for chunk in _chunks(contact_ids):
+        for c in _need(f"/contacts?business_id=eq.{_q(biz_id)}&id=in.({','.join(chunk)})&select=id,birthdate&limit=200"):
+            a = msp.age(c)
+            if a is not None and a < msp.ADULT_AGE:
+                out.add(str(c["id"]))
     return out
 
 

@@ -321,8 +321,9 @@ def test_a_double_tap_sends_the_renter_one_request(sign, monkeypatch):
     async def both():
         return await asyncio.gather(cds.send_to_renter(_me("office"), rental, RENTAL),
                                     cds.send_to_renter(_me("office"), rental, RENTAL), return_exceptions=True)
-    first, second = _run(both())
-    assert isinstance(second, HTTPException) and second.status_code == 409 and not isinstance(first, Exception)
+    got = _run(both())
+    refused = [g for g in got if isinstance(g, HTTPException)]             # either tap can be the one that wins
+    assert len(refused) == 1 and refused[0].status_code == 409 and len([g for g in got if isinstance(g, dict)]) == 1
     assert len(FakeDocuSeal.sent) == 1 and len(sign.t["esign_documents"]) == 1     # the review's N7
     assert not cds._SENDING                                                           # the claim is let go
 

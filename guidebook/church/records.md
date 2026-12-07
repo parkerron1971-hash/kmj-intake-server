@@ -11,7 +11,7 @@ for:
 owner: church-office
 checked: '2026-12-06'
 spoken: Board, records and policies keeps the board's minutes, the church register, your policies and papers to
-  sign. Once Church documents is on, I can tell you what your bylaws and policies say, quoting the line.
+  sign. I can tell you what your bylaws and policies say, quoting the line.
 pages:
 - operate:board
 - operate:register
@@ -118,7 +118,8 @@ tap away under Other files.
   that was ever in effect is retired, never deleted, so its record stays.
 - Saying you've read a document is your own act: no one, Chief included, can say it for you.
 - Someone under 18 reads a document to sign but never agrees to it, and nothing they do counts as signing:
-  by their birthday on record, and in the youth space when there's none on record.
+  by their birthday on record, and in the youth space when there's none on record. By their birthday on
+  record, they aren't on the office's or a team leader's list of who still has to sign, or in its counts.
 - Members see only what's for everyone, for a team they serve on or a board they sit on, and only the
   version in effect: never the office's papers or a draft. A team's leader sees who on their team has read
   it, nothing more.
