@@ -4,9 +4,10 @@ Kevin, 2026-11-28 (through KAI, M-9: "Chief always knows what's changed"): M-7 g
 hub (This Sunday step by step, Sunday roles, the pastor's "approve this Sunday for live changes") and Chief
 had no verb for any of it. These are the hub's own pages, from a chat:
 
-    this_sunday ............... {day?, time?}: This Sunday, step by step, for one service (the coming one
-                                unless said): the plan, the songs, the screens, who's serving, the stream and
-                                what comes after. Changes nothing.
+    this_sunday ............... {day?, time?}: This Sunday, step by step, for one service (today's on a day
+                                the church has one, else the coming one, unless said), with the next one
+                                named: the plan, the songs, the screens, who's serving, the stream and what
+                                comes after. Changes nothing.
     sunday_roles .............. who holds which Sunday role (Pastor, Planner, Team leader, Media & tech,
                                 Ministry operations), by the hub's own rule. Changes nothing.
     give_sunday_role .......... {person, part}: a Sunday team part (Planner, Worship leader, Booth or Media)
@@ -79,7 +80,8 @@ TOOLS = (
                      "whether the pastor opened it for live changes. Changes nothing. For \"how's Sunday looking?\", "
                      "\"is everything ready for Sunday?\", \"what's still open?\"."),
      "input_schema": {"type": "object", "properties": {
-         "day": {"type": "string", "description": "The service's day, YYYY-MM-DD; the coming service unless said"},
+         "day": {"type": "string", "description": ("The service's day, YYYY-MM-DD; unless said, today's service "
+                                                    "on a day the church has one, else the coming one")},
          "time": {"type": "string", "description": "The service's time, as 10:30am, when that day has more than one"}}}},
     {"name": "sunday_roles",
      "description": ("Only where the turn's SUNDAY HUB line shows: who holds which Sunday role (Pastor, Planner, Team "
@@ -217,6 +219,11 @@ def _open(atype: str, biz: Any, action: Dict[str, Any]) -> Tuple[Optional[Dict[s
 
 # ─── Naming the service ──────────────────────────────────────────────
 
+def _now() -> datetime:
+    """Now, in UTC: one place, so a test can say what time it is."""
+    return datetime.now(timezone.utc)
+
+
 def _zone(church: Dict[str, Any]):
     import business_marketing
     return business_marketing.business_tz(church)
@@ -255,7 +262,7 @@ def _service(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[
         if not rows:
             raise HTTPException(404, "That service isn't there any more")
         return {**rows[0], "_when": _when(rows[0], zone)}
-    since = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    since = (_now() - timedelta(hours=3)).isoformat()
     day = _plain(action.get("day"))
     if day and not _DAY.match(day):
         raise HTTPException(400, "Say the day as YYYY-MM-DD")
@@ -275,7 +282,7 @@ def _service(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[
             return datetime.fromisoformat(str(r.get("starts_at")).replace("Z", "+00:00")).astimezone(zone)
         except ValueError:
             return None
-    want_day = date.fromisoformat(day) if day else (local(rows[0]) or datetime.now(zone)).date()
+    want_day = date.fromisoformat(day) if day else (local(rows[0]) or _now().astimezone(zone)).date()
     same = [r for r in rows if local(r) and local(r).date() == want_day]
     if not same:
         nxt = rows[0]
@@ -294,12 +301,43 @@ def _service(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[
 
 # ─── The reads ───────────────────────────────────────────────────────
 
+def _todays(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """With no service, day or time said: today's service, on a day the church has one. Kevin's thirteenth test
+    call (Sunday 2026-12-06, 5:17 PM): "Tell me everything that's going on this Sunday" read next Sunday's plan,
+    because the coming service is counted from three hours ago and the morning's had passed. None on any other
+    day, on a day with more than one service (the coming one is still the one to read), or when it can't be
+    read; the read then goes on as before."""
+    if any(_plain(action.get(k)) for k in ("service_id", "day", "time")):
+        return None
+    today = _now().astimezone(_zone(church)).date()
+    try:
+        return _service(church, user, {"day": today.isoformat()})
+    except HTTPException as e:
+        if e.status_code == 400:
+            return None
+        raise
+
+
+def _next_after(church: Dict[str, Any], svc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The service after this one, to name in a line, or None (none planned, or it couldn't be read)."""
+    import sb_clients
+    import serve_dates as sd
+    rows = sb_clients.sb_get_as_service(
+        f"/worship_services?business_id=eq.{_q(church['id'])}&archived_at=is.null&is_template=eq.false"
+        f"{sd.plans_only()}&starts_at=gt.{_q(svc.get('starts_at'))}&select=id,title,starts_at"
+        "&order=starts_at.asc&limit=1")
+    return rows[0] if isinstance(rows, list) and rows else None
+
+
 def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     import sunday_summary
-    svc = _service(church, user, action)
+    svc = _todays(church, user, action)
+    today = svc is not None
+    if svc is None:
+        svc = _service(church, user, action)
     s = sunday_summary.sunday_summary(str(svc["id"]), str(church["id"]), user)
     title = _plain((s.get("service") or {}).get("title")) or "The service"
-    lines = [f"{title}, {svc['_when']}:"]
+    lines = [f"{title}, today, {svc['_when']}:" if today else f"{title}, {svc['_when']}:"]
     plan = s.get("plan")
     if plan:
         ser = plan.get("sermon")
@@ -347,6 +385,11 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
                  + "." if live.get("on") else "Not open for live changes (only the pastor or an admin opens it).")
     if s.get("unavailable"):
         lines.append("Didn't load just now: " + _join(s["unavailable"]) + ".")
+    if today:
+        nxt = _next_after(church, svc)
+        if nxt:
+            lines.append(f"The next service: {_plain(nxt.get('title')) or 'a service'}, "
+                         f"{_when(nxt, _zone(church))}. Not read here: say its day to read it.")
     return {"result": "\n".join(lines), "label": f"{title}, {svc['_when']}"[:80], "service_id": str(svc["id"]),
             "nav": NAV_SUNDAY}
 
