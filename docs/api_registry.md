@@ -13,7 +13,6 @@
 | Twilio | TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER | SMS rail — keywords, two-way texting, booking reminders | sms_service.py, sms_routing.py, sms_alerts.py |
 | Resend | RESEND_API_KEY | Transactional + nurture email, ticket replies, reports | email senders (chief_of_staff.py, agents) |
 | Stripe | STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET | Subscriptions, payment links, PAYG (dormant until enforcement) | billing routers, stripe_webhook_events |
-| Meta (FB/IG) | META_APP_ID, META_APP_SECRET | Facebook + Instagram OAuth and publishing | meta integration router |
 | Web Push | VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY | Chief notifications to phones (PWA push) | push sender |
 | Google Fonts | (no key) | Font pairings on composed sites (css2) | brand_dna.py |
 

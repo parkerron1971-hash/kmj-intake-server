@@ -42,10 +42,7 @@
    "design_flyer",
    "generate_image"
   ],
-  "POST /ai/images/{image_id}/publish": [
-   "publish_post",
-   "publish_to_site"
-  ],
+  "POST /ai/images/{image_id}/publish": "publish_to_site",
   "POST /approvals/{business_id}/{queue_id}/approve": "approve_draft",
   "POST /approvals/{business_id}/{queue_id}/dismiss": "dismiss_draft",
   "POST /balances/{business_id}/consume": "consume_balance",
@@ -637,7 +634,6 @@
   ],
   "/connect": [
    "DELETE /connect/google/disconnect",
-   "DELETE /connect/meta/disconnect",
    "POST /connect/square/start"
   ],
   "/consent": [
@@ -648,9 +644,7 @@
    "POST /contacts-import/{business_id}/columns"
   ],
   "/content": [
-   "POST /content/{business_id}/autonomy",
-   "POST /content/{business_id}/posts/{post_id}/approve",
-   "POST /content/{business_id}/posts/{post_id}/unapprove"
+   "POST /content/{business_id}/autonomy"
   ],
   "/contractors": [
    "DELETE /contractors/{contractor_id}",
@@ -948,9 +942,6 @@
    "POST /program-outcomes/{business_id}/preview",
    "POST /program-outcomes/{business_id}/reports",
    "POST /program-outcomes/{business_id}/reports/{report_id}/approve"
-  ],
-  "/publish": [
-   "POST /publish"
   ],
   "/quickbooks": [
    "DELETE /quickbooks/disconnect",
