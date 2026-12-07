@@ -172,6 +172,7 @@ def test_the_snapshot_drops_them_for_other_logins_and_fixes_the_total():
     rows = [_rule(), dict(ORDINARY[0])]
     out = chief._queue_for_login({"queue": rows, "recent_queue_24h": rows, "queue_total": 7})
     assert [r["id"] for r in out["queue"]] == ["q-email"]
+    assert "body" not in out["queue"][0]          # read only to tell; the lane trim sees the row as before
     assert [r["id"] for r in out["recent_queue_24h"]] == ["q-email"]
     assert out["queue_total"] == 6
     # Nothing marked: the total is left as it was.

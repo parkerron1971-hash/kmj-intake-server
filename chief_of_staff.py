@@ -2453,10 +2453,12 @@ def _queue_kinds_path(biz_id: str) -> str:
 
 def _queue_for_login(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """The snapshot's queue for a login that isn't the owner: without the owner's own rule suggestions
-    (action_proposals.owner_only), and the waiting total less the ones taken off the page."""
+    (action_proposals.owner_only), and the waiting total less the ones taken off the page. The queue rows lose
+    the body read only to tell (chief_areas' lane trim reads a body when there is one), so every other row is
+    exactly as before."""
     import action_proposals
     queue = ctx.get("queue") or []
-    kept = action_proposals.for_login(queue, False)
+    kept = [{k: v for k, v in r.items() if k != "body"} for r in action_proposals.for_login(queue, False)]
     out: Dict[str, Any] = {"queue": kept,
                            "recent_queue_24h": action_proposals.for_login(ctx.get("recent_queue_24h") or [], False)}
     gone = len(queue) - len(kept)
