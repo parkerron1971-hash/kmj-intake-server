@@ -4,7 +4,7 @@ date: 2026-12-06
 agent: Claude Code (Claude Opus 5.5)
 asked: "Kevin: \"can you do me a favor and go and update the view of the church bylaws that I put into there. it looks mashed to gether. you would hvae to see it from chrome to know what I am talking about\""
 status: in progress
-prs: ["kmj-intake-server (this PR, server half: merge first)", "solutionist-studio (the app half: merge after)"]
+prs: ["kmj-intake-server#2293 (the server half: merge first)", "solutionist-studio#1810 (the app half: merge after)"]
 migrations: []
 left_undone:
   - "Merge the server PR first, then the app PR, and open the bylaws in Office › Church documents in Kevin's Chrome to see the result on the real document (desktop and phone)"
