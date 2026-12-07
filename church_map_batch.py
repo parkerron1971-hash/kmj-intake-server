@@ -50,6 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
 
 import church_map as cm
+from merged_contacts import NOT_MERGED
 import church_roles as cr
 import church_shepherding as shep
 import sb_clients
@@ -136,7 +137,7 @@ def _one(rows: List[Dict[str, Any]], v: Any, what: str, *cols: str) -> str:
 def _person(bid: str, v: Any) -> Optional[str]:
     if not v or _uuid(v):
         return _uuid(v) if v else None
-    return _one(cm._need(f"/contacts?business_id=eq.{cm._q(bid)}&name=eq.{cm._q(cm._plain(v))}"
+    return _one(cm._need(f"/contacts?business_id=eq.{cm._q(bid)}&name=eq.{cm._q(cm._plain(v))}{NOT_MERGED}"
                          "&select=id,name&limit=5"), v, "person", "name")
 
 
