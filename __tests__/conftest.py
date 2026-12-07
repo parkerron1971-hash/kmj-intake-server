@@ -152,8 +152,9 @@ os.environ.setdefault("CHURCH_DOCUMENTS", "off")
 import pytest
 
 
-# CHIEF_FLOW's code default is owner (chief_flow.py): under it every Chief turn asks who owns the
-# business, a read that read-counting tests would see. Tests run with it off unless they set it.
+# CHIEF_FLOW's code default is on (chief_flow.py, pushed for every church 2026-12-07; owner before, under
+# which every Chief turn asked who owns the business). The suite was written with it off, so tests run with it
+# off unless they set it; test_chief_flow_question_line.test_the_switch pins that unset is on.
 @pytest.fixture(autouse=True)
 def _chief_flow_off_unless_set(monkeypatch):
     import os as _os
