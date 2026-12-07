@@ -4,10 +4,10 @@ date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Via KAI, after Kevin approved the Reach design: "Everything else sits behind one new switch (off / owner / on, default off), with its feature_switches.json row. Switch off means today''s Reach, unchanged. It launches for every church at once, on Kevin''s word." Then: "the small server PR for the new switch, then the One place app PR behind it."'
 status: in progress
-prs: [kmj-intake-server (this PR)]
+prs: [kmj-intake-server#2302, solutionist-studio#1820]
 migrations: []
 left_undone:
-  - "The app half (next): lib/reachFlag + GET /reach/status, and step 1 One place behind it (solutionist-studio worklog 2026-12-07-reach-redesign-build.md)."
+  - "The app half is solutionist-studio#1820 (lib/reachSocial asks GET /reach/status; step 1, One place, behind it). Merge this first."
   - "The server checks that come with later steps (Send for a yes, safety) must call reach_social.open_for themselves; the status route only decides what the app draws."
   - "Launch: a PR that changes DEFAULT to on, on Kevin's word, for every church at once."
 decisions:
