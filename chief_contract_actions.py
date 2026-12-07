@@ -74,6 +74,7 @@ import asyncio
 import logging
 from typing import Any, Dict, Optional
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 logger = logging.getLogger("chief_contract_actions")
@@ -122,7 +123,7 @@ def _resolve_contact(business_id: str, action: Dict[str, Any]) -> Dict[str, Any]
 
     safe = name.replace("*", "").replace(",", " ")
     rows = sb_clients.sb_get_as_service(
-        f"/contacts?business_id=eq.{business_id}&name=ilike.*{safe}*"
+        f"/contacts?business_id=eq.{business_id}&name=ilike.*{safe}*{NOT_MERGED}"
         f"&select=*&limit=3") or []
     if len(rows) == 1:
         return {"contact": rows[0]}

@@ -60,6 +60,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 NAV = {"tab": "operate", "sub": "leaders"}
@@ -159,7 +160,7 @@ def _ask_person(names: Any, bid: str, raw: Any) -> str:
     if _uuid(w):
         return names.person(raw)
     pat = "*".join(re.sub(r"[*%\\]", "", x).replace("_", "\\_") for x in w.split(" ")) + "*"
-    rows = cm._need(f"/contacts?business_id=eq.{cm._q(bid)}&name=ilike.{cm._q(pat)}"
+    rows = cm._need(f"/contacts?business_id=eq.{cm._q(bid)}&name=ilike.{cm._q(pat)}{NOT_MERGED}"
                     "&select=id,name&order=id.asc&limit=1000")
     if len(rows) >= 1000:
         raise HTTPException(400, f"Too many people here are called “{_plain(raw)}” to tell apart: say their whole name")

@@ -34,6 +34,7 @@ Names are the church's own records (its people and its groups).
 """
 from __future__ import annotations
 
+from merged_contacts import NOT_MERGED
 import asyncio
 import os
 from typing import Any, Dict, List, Optional, Tuple
@@ -245,7 +246,7 @@ def _person(bid: str, raw: Any, *, among: Optional[List[Dict[str, Any]]] = None)
         raise HTTPException(400, "Who? Say their name")
     word = max(words, key=len)
     found = sb_clients.sb_get_as_service(
-        f"/contacts?business_id=eq.{cgl._q(bid)}&name=ilike.{cgl._q('*' + word + '*')}"
+        f"/contacts?business_id=eq.{cgl._q(bid)}&name=ilike.{cgl._q('*' + word + '*')}{NOT_MERGED}"
         f"&select=id,name&order=name.asc&limit={PEOPLE_FOUND}")
     if not isinstance(found, list):
         raise HTTPException(503, cgl.UNREAD)

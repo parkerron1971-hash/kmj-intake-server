@@ -566,3 +566,42 @@ def test_two_in_one_says_when_they_arent_in_one_family(church, monkeypatch):
     monkeypatch.setattr(church_families, "make_family", lambda *a, **k: None)
     d = t.post("/church/roll/tidy/split", params=Q, json={"id": TWO}).json()
     assert len(d["ids"]) == 2 and "Meyah Tornes to a family" in d["warning"]
+
+
+# ─── after a merge, nothing finds the hidden record ───────────────────
+
+def test_the_hidden_record_gives_up_the_phone_and_email_the_kept_one_has(church, monkeypatch):
+    """A text, a gift and a sign-up take the first record with that phone or
+    email. The old record is often the first, and nobody sees it."""
+    import text_room
+    t = _client(monkeypatch)
+    old = _c(church, NUMBER)                                              # older, and first in the table
+    old.update(name="Ruth Abner", email="Ruth@Example.com", phone="+15550142290")
+    _add(church, TWICE, "Ruth Abner", phone="(555) 014-2290", email="ruth@example.com")
+    assert t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": NUMBER}).status_code == 200
+    old = _c(church, NUMBER)
+    assert old["phone"] is None and old["email"] is None
+    assert old["metadata"]["merged_phone"] == "+15550142290" and old["metadata"]["merged_email"] == "Ruth@Example.com"
+    assert old["name"] == "Ruth Abner"                                    # old rows still say who
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: [
+        c for c in church.t["contacts"] if "0142290" in "".join(ch for ch in str(c["phone"] or "") if ch.isdigit())])
+    assert text_room._contact_by_phone(BIZ, "+15550142290")["id"] == TWICE
+
+
+def test_a_number_that_moves_to_the_kept_record_comes_off_the_hidden_one(church, monkeypatch):
+    t = _client(monkeypatch)
+    _add(church, TWICE, "Ruth Abner", phone="(555) 300-9999")
+    ask = {"keep": TWICE, "drop": NUMBER, "use_number": True}
+    assert t.post("/church/roll/merge", params=Q, json=ask).status_code == 200
+    assert _c(church, TWICE)["phone"] == "+15550142290" and _c(church, NUMBER)["phone"] is None
+
+
+def test_a_phone_or_email_only_the_hidden_record_had_stays_on_it(church, monkeypatch):
+    """Someone may sign in with it: taking it off would lock them out."""
+    t = _client(monkeypatch)
+    _c(church, NUMBER).update(name="Ruth Abner", email="old@example.com")
+    _add(church, TWICE, "Ruth Abner", phone="(555) 300-9999", email="new@example.com")
+    assert t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": NUMBER}).status_code == 200
+    old = _c(church, NUMBER)
+    assert old["phone"] == "+15550142290" and old["email"] == "old@example.com"
+    assert _c(church, TWICE)["metadata"]["other_phones"] == ["+15550142290"]
