@@ -875,3 +875,27 @@ def test_the_weekly_list_reads_only_turns_with_a_login(monkeypatch):
     monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: False)
     asyncio.run(gn.misses_tick(NOW))
     assert all("user_id" not in p for t, p in reads if t == "chief_conversations")
+
+
+# ─── An open Calendar or Home reads again (the app review of #1818) ──
+# The app reads again on the chat's change event (useRereadOnChange), which the chat sends only for a result that
+# carries data_changed.business_id. Each of the three verbs gets it on success, from the dispatcher, and nothing else
+# rides on it: the business id only, never a title or a time.
+
+def test_all_three_tell_an_open_calendar_to_read_again_and_nothing_more(store, monkeypatch):
+    from unittest.mock import AsyncMock
+    import chief_of_staff as chief
+    import policy_engine
+    monkeypatch.setattr(chief, "_gate_class_c", AsyncMock(return_value=("pass", None)))
+    monkeypatch.setattr(chief, "_record_undoable", AsyncMock())
+    monkeypatch.setattr(policy_engine, "evaluate", lambda *a, **k: type("V", (), {"allowed": True, "rule": "test"})())
+    from datetime import timedelta
+    day = (datetime.now(ET) + timedelta(days=30)).date().isoformat()      # the verbs run on the real clock
+    acts = [{"type": "add_my_event", "title": "Doctor", "day": day, "time": "7 PM"},
+            {"type": "move_my_event", "event": "Doctor", "time": "8 PM"},
+            {"type": "cancel_my_event", "event": "Doctor"}]
+    out = asyncio.run(chief._execute_actions(None, dict(BIZ), acts, user_id=ME))
+    assert [o.get("data_changed") for o in out] == [{"business_id": "biz-one"}] * 3, [o.get("result") for o in out]
+    again = asyncio.run(chief._execute_actions(None, dict(BIZ), [{"type": "cancel_my_event", "event": "Doctor"}],
+                                               user_id=ME))
+    assert again[0].get("failed") and "data_changed" not in again[0]
