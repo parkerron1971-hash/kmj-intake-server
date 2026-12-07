@@ -16791,6 +16791,12 @@ async def chief_chat(
             # Whose login this is, when it isn't the owner's, and the lane it
             # keeps to: the turn's tail, never a cached segment (it differs by login).
             _login_block = chief_areas.block(chief_areas.TURN.get(), chief_areas.WHO.get(), biz) + _who_card
+            # OVERNIGHT NOTES (vertical_context.overnight_notes_block): the nightly digest sums up the owner's own
+            # conversations, so only a login confirmed as the business's owner gets it, on chat and on a call, at
+            # a church or any other business. Never chief_areas.WHO: it is None for the owner and when its read
+            # failed. '' when the owner can't be confirmed.
+            import vertical_context as _notes
+            _login_block += await asyncio.to_thread(_notes.overnight_notes_block, biz, str(user_session.user.id))
             # Is this right? (church_map_asks): an office login's check of its work, what came of its asks,
             # and for the owner and an admin how many wait. Read alongside the context; a read that fails adds
             # nothing. What it tells is marked told once the reply is out (below).
