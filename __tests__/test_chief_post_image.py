@@ -439,7 +439,7 @@ def test_the_prompt_teaches_the_tag_and_its_rules():
     src = inspect.getsource(chief_prompt)
     assert '"type":"post_image"' in src and '"image":"latest"' in src
     rule = src[src.index('POSTING A FLYER, DESIGN OR PHOTO'):][:2000]
-    for must in ('only when the owner asks', 'prefer it over publish_post', 'state the caption and the accounts',
+    for must in ('only when the owner asks', 'state the caption and the accounts',
                  'never claim it was posted unless the result says so', 'never wrap post_image in schedule_action'):
         assert must in rule, must
 

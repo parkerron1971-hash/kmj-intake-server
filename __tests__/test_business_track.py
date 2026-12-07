@@ -357,11 +357,13 @@ def test_a_page_connected_through_post_for_me_finishes_the_facebook_step(monkeyp
     assert "platform=in.(facebook,instagram)" in asked[0]
 
 
-def test_a_page_connected_straight_to_facebook_still_counts(monkeypatch):
+def test_a_page_connected_straight_to_facebook_no_longer_counts(monkeypatch):
+    """That path is retired (meta_retired.py) and cannot post, so an old
+    Page row must not tick the step: only a connected account does."""
     monkeypatch.setattr(btr, "_exists", lambda path: path.startswith("/social_accounts"))
-    assert btr._done_meta({"id": "b1"}) is True
-    monkeypatch.setattr(btr, "_exists", lambda path: False)
     assert btr._done_meta({"id": "b1"}) is False
+    monkeypatch.setattr(btr, "_exists", lambda path: path.startswith("/social_connections"))
+    assert btr._done_meta({"id": "b1"}) is True
 
 
 def test_the_steps_open_payments_and_social_media_not_integrations():

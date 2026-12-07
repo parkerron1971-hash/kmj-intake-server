@@ -19,9 +19,18 @@ The ratchet: a verb in ACTION_HANDLERS must be either
   (b) ON THE TOOL-LOOP SURFACE (MCP or Chief-only native reads) — Chief reaches it
       mid-thought without needing a tag.
 
-No third bucket, no hand-kept exception list to rot. A future PR that
-registers a handler without giving Chief the words fails here with the
-verb's name in the message.
+No hand-kept exception list to rot. A future PR that registers a handler
+without giving Chief the words fails here with the verb's name in the
+message.
+
+One case is neither (2026-12-07, publish_post): a verb RETIRED in
+action_registry (its "why" starts with RETIRED). It stays registered only
+so an old queued run, an old prompt or a hardcoded caller is refused by
+name; dropped from ACTION_HANDLERS, a stray tag would reach
+chief_action_reasoner, which may remap it into something that runs. The
+registry says which verbs those are, not this file, and
+test_a_retired_verb_is_never_taught holds them to the opposite rule: no
+words, no tool.
 """
 from __future__ import annotations
 
@@ -32,6 +41,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from __tests__._chief_source import chief_source  # noqa: E402
+import action_registry
 import chief_of_staff as cos
 import mcp_server
 import chief_tool_loop
@@ -85,14 +95,26 @@ def _documented_verbs() -> set:
     return out
 
 
+def _retired() -> set:
+    """Verbs action_registry marks RETIRED: kept only to refuse by name."""
+    return {v for v, e in action_registry.REGISTRY.items()
+            if str(e.get("why") or "").startswith("RETIRED")}
+
+
+def _tool_surface() -> set:
+    tools = set(mcp_server.exposed_tools())
+    # Chief-only native reads are callable without exposing them to MCP agents.
+    tools.update(tool['name'] for tool in chief_tool_loop.read_tool_definitions())
+    return tools
+
+
 def test_every_verb_has_words_or_a_tool_path():
     documented = _documented_verbs()
-    tool_surface = set(mcp_server.exposed_tools())
-    # Chief-only native reads are callable without exposing them to MCP agents.
-    tool_surface.update(tool['name'] for tool in chief_tool_loop.read_tool_definitions())
+    tool_surface = _tool_surface()
+    retired = _retired()
     wordless = sorted(
         v for v in cos.ACTION_HANDLERS
-        if v not in documented and v not in tool_surface
+        if v not in documented and v not in tool_surface and v not in retired
     )
     assert not wordless, (
         f"verbs with handlers but NO way to be invoked: {wordless}. "
@@ -101,6 +123,17 @@ def test_every_verb_has_words_or_a_tool_path():
         "them a TOOL_SCHEMAS entry. A handler without words is dead weight "
         "wearing a registry entry."
     )
+
+
+def test_a_retired_verb_is_never_taught():
+    """The other side of the RETIRED bucket: Chief is never given the tag
+    or the tool for a verb that only refuses, and it still has a handler
+    to refuse with (never the reasoner's guess)."""
+    retired = _retired()
+    assert "publish_post" in retired, "the registry no longer marks publish_post RETIRED"
+    taught = sorted(retired & (_documented_verbs() | _tool_surface()))
+    assert not taught, f"retired verbs still taught to Chief: {taught}"
+    assert retired <= set(cos.ACTION_HANDLERS), sorted(retired - set(cos.ACTION_HANDLERS))
 
 
 def test_the_twelve_resurrected_verbs_are_documented():

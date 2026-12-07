@@ -28,7 +28,6 @@ verbs:
 - design_flyer
 - generate_image
 - post_image
-- publish_post
 - plan_content
 - plan_campaign
 - launch_campaign
