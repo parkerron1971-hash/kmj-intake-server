@@ -15,8 +15,9 @@ THE TABLE (supabase/APPLY-2026-12-07-own-events.sql). The server writes every ro
 login it verified on the turn; RLS lets a signed-in login read its own rows and nothing else, and no login
 writes through the API. A row is cancelled, never deleted, so a cancel can be undone.
 
-THE CLOCK. A day and a time are said on the business's own clock (business_marketing.business_tz, by way of
-group_gatherings.zone); a clock that can't be read refuses, never guesses. Daylight saving: a time that doesn't
+THE CLOCK. A day and a time are said on the business's own clock (zone_of: its hours' time zone, read again when
+the turn's row lacks it, else its owner's; never the platform's default or UTC); a clock that can't be read
+refuses, never guesses, and an hour without AM or PM is asked about. Daylight saving: a time that doesn't
 happen that day (the clocks go forward) lands an hour later and the receipt says so; a time that happens twice
 (the clocks go back) is the first one. With no end time the event is an hour on the calendar (DEFAULT_MINUTES);
 the row keeps no end.
@@ -51,8 +52,24 @@ FIND_DAYS = 400                         # move and cancel look this far ahead fo
 NAV = {"tab": "operate", "sub": "calendar"}
 NOT_ON = "your own calendar events aren't turned on here yet."
 TABLE = "own_events"
+TITLES_BACK, TITLES_AHEAD = 30, 400     # the titles that mark a turn private: as far back as the app's read goes
 NO_ZONE = ("the church's time zone isn't set, so nothing was put on a guessed clock. Ask which time zone the "
-           "church is in, set it (set_business_timezone, like America/Chicago), then add it again.")
+           "church is in. When they say it, set it (set_business_timezone, like America/Chicago) and send this "
+           "again in the same reply.")
+NO_ZONE_NOT_YOURS = ("the church's time zone isn't set, so nothing was put on a guessed clock. The owner or an admin "
+                     "needs to set it (Settings, or by asking Chief); then ask again.")
+
+
+def no_zone_words() -> str:
+    """What a church with no time zone tells this login: set it, where this login may (the owner, an admin);
+    else who can. chief_areas decides, as it does for set_business_timezone itself."""
+    try:
+        import chief_areas
+        if chief_areas.refusal("set_business_timezone", {}, chief_areas.TURN.get()) is None:
+            return NO_ZONE
+    except Exception:  # noqa: BLE001 — can't tell: name who can
+        pass
+    return NO_ZONE_NOT_YOURS
 COLUMNS = "id,business_id,user_id,title,starts_at,ends_at,location,notes,cancelled_at"
 
 
@@ -101,16 +118,23 @@ def zone_of(biz: Any):
         fixed = platform_suite.zone_for(row.get("id"))
         if fixed:
             return fixed
-        if "owner_id" not in row or ("settings" not in row and "availability" not in row):
-            got = sb_clients.sb_get_as_service(
-                f"/businesses?id=eq.{_q(row.get('id') or '')}&select=id,settings,owner_id&limit=1")
-            if not isinstance(got, list):
-                return None
-            if got:
-                row = {**row, **got[0]}
-        zone = bm._zone(BusinessAvailability.from_settings_dict(bm._availability(row)).timezone)
+
+        def hours(r: Dict[str, Any]):
+            return bm._zone(BusinessAvailability.from_settings_dict(bm._availability(r)).timezone)
+        zone = hours(row) if ("settings" in row or "availability" in row) else None
         if zone:
             return zone
+        # Not on the row the turn began with: read it again, so a zone set earlier in this same turn
+        # (set_business_timezone, then this) is seen, and a row that didn't carry its settings is complete.
+        got = sb_clients.sb_get_as_service(
+            f"/businesses?id=eq.{_q(row.get('id') or '')}&select=id,settings,owner_id&limit=1")
+        if not isinstance(got, list):
+            return None
+        if got:
+            row = {**row, **got[0]}
+            zone = hours(row)
+            if zone:
+                return zone
         owner = row.get("owner_id")
         if not owner:
             return None
@@ -219,20 +243,27 @@ def _iso(at: datetime) -> str:
 
 # ─── Names that are likely the same ───────────────────────────────────
 
-_TIME_WORDS = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?\b|\b(?:at|on|the|a|an|my|our|for|with)\b",
-                         re.I)
+# A number is dropped only when it is a time (AM, PM or a colon): "Week 3 class" and "Week 4 class" are two names.
+_TIME_WORDS = re.compile(r"\b\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?=\W|$)|\b\d{1,2}:\d{2}\b"
+                         r"|\b(?:at|on|the|a|an|my|our|for|with)\b", re.I)
 
 
 def _words(title: Any) -> List[str]:
-    """A title's words in any alphabet ("직원 회의" has two), without times and small words."""
+    """A title's words in any alphabet ("직원 회의" has two), without times and small words; numbers that aren't
+    times are kept."""
     text = _TIME_WORDS.sub(" ", str(title or "").casefold())
-    return [w for w in re.findall(r"\w+", text) if len(w) > 1 or not w.isascii()]
+    return [w for w in re.findall(r"\w+", text) if len(w) > 1 or not w.isascii() or w.isdigit()]
+
+
+def _written(title: Any) -> str:
+    """A title as written, for the first comparison: case and spacing aside, nothing dropped."""
+    return " ".join(str(title or "").casefold().replace("’", "'").split())
 
 
 def _key(title: Any) -> str:
-    """What makes two titles the same name: their words, or, when none are left ("1:1"), the plain title."""
+    """What makes two titles the same name: their words, or, when none are left, the title as written."""
     words = _words(title)
-    return " ".join(words) if words else " ".join(str(title or "").casefold().split())
+    return " ".join(words) if words else _written(title)
 
 
 def short_id(v: Any) -> str:
@@ -338,7 +369,8 @@ def _receipt(atype: str, verb: str, row: Dict[str, Any], tz, notes: List[str], s
                                                        if row.get("location") else "") + "."
     extra = (f" It was {was}." if was else "") + ((" " + skipped[:1].upper() + skipped[1:] + ".") if skipped else "")
     said = head + extra + ("" if not notes else " " + " ".join(notes))
-    return {"type": atype, "result": said + " Only you see it. Say the day and the time back, and anything noted.",
+    return {"type": atype, "result": said + " Only you see it on the calendar. Say the day and the time back, and "
+                                            "anything noted.",
             "label": head[:120], "nav": NAV, "event_id": row.get("id")}
 
 
@@ -358,7 +390,7 @@ def _signed(atype: str, biz: Any, action: Dict[str, Any]) -> Tuple[Optional[Dict
         return _fail(atype, NOT_ON), "", "", None
     tz = zone_of(biz)
     if tz is None:
-        return _fail(atype, NO_ZONE), "", "", None
+        return _fail(atype, no_zone_words()), "", "", None
     try:
         from chief_of_staff import untrusted_taint
         tainted = bool(untrusted_taint())
@@ -428,7 +460,8 @@ def _add(biz: Any, action: Dict[str, Any], now: datetime) -> Dict[str, Any]:
     notes, same = _notes(bid, uid, tz, start, end, title)
     if same:
         out = _receipt(atype, "Already on", same, tz, [])
-        out["result"] = out["result"].replace(" Only you see it.", " Nothing new was added. Only you see it.")
+        out["result"] = out["result"].replace(" Only you see it on the calendar.",
+                                              " Nothing new was added. Only you see it on the calendar.")
         return out
     row = {"business_id": bid, "user_id": uid, "title": title, "starts_at": _iso(start),
            "ends_at": _iso(end) if end else None, "location": _plain(action.get("location"), 300) or None,
@@ -443,6 +476,11 @@ def _contains(title: Any, ref: Any) -> bool:
     """Every word they said is in the title ("staff meeting" in "Weekly staff meeting"): a fit, not a near miss."""
     wt, wr = set(_words(title)), set(_words(ref))
     return bool(wr) and wr <= wt
+
+
+def _fits(title: Any, ref: Any) -> bool:
+    """The name they said is this title: as written, the same words, or every word they said is in it."""
+    return _written(title) == _written(ref) or _key(title) == _key(ref) or _contains(title, ref)
 
 
 def _which(rows: List[Dict[str, Any]], tz) -> str:
@@ -481,8 +519,16 @@ def _find(atype: str, bid: str, uid: str, tz, action: Dict[str, Any], now: datet
         rows = [r for r in rows if _ts(r["starts_at"]).astimezone(tz).date() == on]
     if at:
         rows = [r for r in rows if _ts(r["starts_at"]).astimezone(tz).time().replace(second=0, microsecond=0) == at]
+    if eid and ref and rows:
+        # An id and a name that disagree: ask, never trust either one alone.
+        wrong = [r for r in rows if not _fits(r.get("title"), ref)]
+        if wrong:
+            return _fail(atype, f"the id {short_id(eid)} is “{_plain(wrong[0].get('title'), 60)}”, not “{ref}”. "
+                                "Ask which one they mean. Nothing changed."), None
     if ref and not eid:
-        exact = [r for r in rows if _key(r.get("title")) == _key(ref)]
+        # As written first, then the same words, then a title holding every word they said.
+        exact = ([r for r in rows if _written(r.get("title")) == _written(ref)]
+                 or [r for r in rows if _key(r.get("title")) == _key(ref)])
         fits = exact or [r for r in rows if _contains(r.get("title"), ref)]
         if not fits:
             near = [r for r in rows if alike(r.get("title"), ref)]
@@ -572,19 +618,69 @@ PROGRESS = {"add_my_event": "putting it on your calendar", "move_my_event": "mov
 
 # ─── A private turn ───────────────────────────────────────────────────
 #
-# "Only you see it" has to hold for the turn too, not just the table (the account-1 review, 2026-12-07): a saved
-# turn is read by the owner's "what has my team been asking", the export, the overnight notes and the weekly
-# couldn't-answer list. A turn is private when one of the verbs ran or was tried, or when what was said or
-# answered names one of their own events from the turn's line ("What's on my calendar?" runs no verb).
+# What the app, the receipt and the guidebook promise is "Only you see it on the calendar". On top of that, a saved
+# turn about one's own events is kept from the owner's "what has my team been asking", the export, the overnight
+# notes and the weekly couldn't-answer list (the account-1 reviews, 2026-12-07) as far as words can tell: no word
+# list catches everything, so nothing promises that every conversation about it is hidden.
+#
+# A turn is private when:
+#   - one of the verbs ran or was tried (Chief always sends the verb with what was said; the server says what is
+#     missing, so "Morning or evening?" comes after a try, not instead of one);
+#   - where the switch is on, the person asked about their own calendar ("my calendar", "my schedule", "my
+#     appointment", "what do I have", "am I free");
+#   - what was said or answered names one of their own events, from 30 days back to 400 ahead, cancelled ones
+#     too: one distinctive word is enough ("doctor"); a title made only of everyday words needs two or more, all
+#     of them there ("staff" alone never hides a turn about the staff keys).
 # chief_of_staff marks its saved row (chief_turns_by_login.PRIVATE) and those readers skip it; the login's own
 # recall still reads it. The holder is set once per turn and mutated after, so a mark made in a worker thread
 # (asyncio.to_thread runs in a copy of the context) or a child task still reaches the save.
 
 _TURN: "contextvars.ContextVar[Optional[Dict[str, Any]]]" = contextvars.ContextVar("own_events_turn", default=None)
 
+_ASKS = re.compile(r"\bmy\s+(?:own\s+)?(?:calendar|schedule|appointments?|diary)\b|\bwhat\s+do\s+i\s+have\b"
+                   r"|\bam\s+i\s+(?:free|busy|booked|available)\b", re.I)
+
+# Words too ordinary to give a title away on their own: the words of everyday church and office work, and the
+# small words of any sentence. A title made only of these needs all of them (and two or more).
+EVERYDAY = frozenset("""
+a about after again all also am an and any are as at back be before big book booked break breakfast brunch budget
+but by call calls can catch celebration chapel chat check children choir church class classes clean cleanup close
+coffee come committee community conference council daily date day days deacon deacons devotion devotional dinner
+discuss do drop each elder elders email emails errand errands evening event events every family finance first
+follow food for free friday from get giving go going good great group groups hall hands has have he her here his
+home hour hours how i in interview into is it its just kids last later leader leaders leadership letter letters
+long lunch main make me media meet meeting meetings member members membership men mens message ministries ministry
+monday money month monthly more morning much my need new next night no noon not note notes now of off office
+offering on one open or other our out outreach over pantry paperwork party phone pick pickup plan planning plans
+practice pray prayer prep quick read reading rehearsal report reports rest result results retreat review room run
+saturday school see seminar sermon service services set setup she short small so some sound soon staff standup
+still store study sunday sync talk team teams tech test tests than that the their them then there these they this
+those three thursday time to today tomorrow tonight training travel trip tuesday two up update updates us very
+video visit visits volunteer volunteers walk we wednesday week weekly welcome what when where which who why will
+with women womens work workshop worship write writing yes yet you your youth zoom
+""".split())
+
+
+def _tokens(text: Any) -> set:
+    return set(re.findall(r"\w+", str(text or "").casefold().replace("’", "'")))
+
+
+def _named(title: Any, said: set) -> bool:
+    """Does what was said name this title? One distinctive word of it, as a whole word (a plural or a
+    possessive too), or, for a title of everyday words only, two or more of them, all there."""
+    words = [w for w in re.findall(r"\w+", str(title or "").casefold()) if len(w) > 1 or not w.isascii()]
+
+    def there(w: str) -> bool:
+        return w in said or w + "s" in said or (len(w) > 3 and w.endswith("s") and w[:-1] in said)
+    rare = [w for w in words if w not in EVERYDAY and not w.isdigit() and (len(w) >= 3 or not w.isascii())]
+    if rare:
+        return any(there(w) for w in rare)
+    plain = [w for w in words if not w.isdigit()]
+    return len(set(plain)) >= 2 and all(there(w) for w in plain)
+
 
 def turn_begins() -> None:
-    _TURN.set({"tried": False, "titles": []})
+    _TURN.set({"tried": False, "on": False, "titles": []})
 
 
 def _holder() -> Optional[Dict[str, Any]]:
@@ -599,29 +695,44 @@ def note_tried() -> None:
 
 
 def note_week(titles: List[str]) -> None:
+    """The titles that mark this turn private when they are named (30 days back to 400 ahead, cancelled too)."""
     h = _holder()
     if h is not None:
         h["titles"] = [str(x) for x in titles if str(x or "").strip()]
 
 
+def note_on() -> None:
+    """The switch is on for this turn: asking about one's own calendar marks it."""
+    h = _holder()
+    if h is not None:
+        h["on"] = True
+
+
 def private_this_turn(message: Any, reply: Any) -> bool:
-    """Whether this turn is theirs alone: a verb ran or was tried, or the words name one of their events."""
+    """Whether this turn is theirs alone (above): a verb ran or was tried, they asked about their own calendar
+    where it's on, or the words name one of their events."""
     h = _holder()
     if not h:
         return False
     if h.get("tried"):
         return True
-    said = f"{message or ''}\n{reply or ''}".casefold()
-    return any(len(x.strip()) >= 2 and x.strip().casefold() in said for x in h.get("titles") or [])
+    if h.get("on") and _ASKS.search(str(message or "").replace("’", "'")):
+        return True
+    said = _tokens(message) | _tokens(reply)
+    return any(_named(t, said) for t in h.get("titles") or [])
 
 
 # ─── The turn's line ──────────────────────────────────────────────────
 
 BLOCK = (
-    "YOUR OWN CALENDAR (only this login sees it). A meeting or appointment of their own with a time (\"put a staff "
-    "meeting on my calendar tomorrow at 7 PM\") goes here, at its time, NOT as a task and NOT as a session. Write "
-    "the day as a date and the time with AM or PM, on this business's clock; the server places them. An hour said "
-    "without morning or evening (\"at 7\"): ask which before adding.\n"
+    "YOUR OWN CALENDAR (only this login sees it on the calendar). A meeting or appointment of their own with a time "
+    "(\"put a staff meeting on my calendar tomorrow at 7 PM\") goes here, at its time, NOT as a task and NOT as a "
+    "session. This replaces the guide's quick mapping for \"Put my staff meeting on my calendar Tuesday at 10\" "
+    "(create_task) for this login. Write the day as a date and the time exactly as they said it, on this "
+    "business's clock: \"at 7\" is \"time\":\"7\", never 7 AM or 7 PM by your guess; AM or PM only when they said "
+    "it, or morning, evening or tonight. The server places them. Always send the verb with what they said, even "
+    "when something is missing (an hour without AM or PM, a church with no time zone): the server answers what is "
+    "missing, and you ask that. Never ask first.\n"
     '[ACTION:{"type":"add_my_event","title":"Staff meeting","day":"2026-12-08","time":"7:00 PM"}] — end_time '
     '("8:30 PM") or minutes, location and notes only as said.\n'
     '[ACTION:{"type":"move_my_event","event":"Staff meeting","from_day":"2026-12-08","from_time":"7:00 PM",'
@@ -636,13 +747,21 @@ BLOCK = (
 
 def ahead(biz: Dict[str, Any], uid: str, now: Optional[datetime] = None, tz=None) -> str:
     """Their next week, one line each: "Tue Dec 8, 7:00 PM: Staff meeting (id 1a2b3c)". '' when there are none,
-    and when the church has no time zone. The titles are noted for the turn (private_this_turn)."""
+    and when the church has no time zone. One read, from 30 days back to 400 ahead with cancelled ones too: its
+    titles are noted for the turn (private_this_turn), and the week is the part still on in the next 7 days."""
     tz = tz or zone_of(biz)
     if tz is None:
         return ""
     now = now or datetime.now(timezone.utc)
-    rows = mine_between(str(biz["id"]), uid, now, now + timedelta(days=AHEAD_DAYS))
-    note_week([_plain(r.get("title"), 80) for r in rows])
+    around = _rows(
+        f"/{TABLE}?business_id=eq.{_q(biz['id'])}&user_id=eq.{_q(uid)}"
+        f"&starts_at=gte.{_q(_iso(now - timedelta(days=TITLES_BACK)))}"
+        f"&starts_at=lt.{_q(_iso(now + timedelta(days=TITLES_AHEAD)))}"
+        f"&select=id,title,starts_at,ends_at,cancelled_at&order=starts_at.asc&limit=1000")
+    note_week([_plain(r.get("title"), 80) for r in around])
+    week_end = now + timedelta(days=AHEAD_DAYS)
+    rows = [r for r in around if not r.get("cancelled_at") and _ts(r["starts_at"]) < week_end
+            and _span(r)[1] > now]
     out = []
     for r in rows[:12]:
         s = _ts(r["starts_at"]).astimezone(tz)
@@ -657,9 +776,11 @@ def turn_line(biz: Dict[str, Any], user_id: Any) -> str:
     try:
         if not user_id or not isinstance(biz, dict) or not open_for(biz.get("id")):
             return ""
+        note_on()
         tz = zone_of(biz)
         if tz is None:
-            return BLOCK + "\nNot yet here: " + NO_ZONE + "\n"
+            return (BLOCK + "\nNot yet here: " + no_zone_words() + " Still send the verb with what they said; the "
+                    "server says this back, and nothing is put on a guessed clock.\n")
         try:
             week = ahead(biz, str(user_id), tz=tz)
         except Exception:  # noqa: BLE001 — the week unread: the verbs still are

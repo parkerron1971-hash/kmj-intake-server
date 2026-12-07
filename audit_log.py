@@ -355,7 +355,7 @@ def record_chief_turn(*, user_id: Optional[str], business_id: Optional[str],
             # carries contact PII and invoice bodies. The result stays
             # in `result`, which no surface selects.
             error=((PRIVATE_NOT_CHANGED if private else _error_text(t)) if failed else None),
-            summary=(PRIVATE_SAID if private else (t.get("label") or verb)),
+            summary=((PRIVATE_NOT_CHANGED if failed else PRIVATE_SAID) if private else (t.get("label") or verb)),
             payload=({} if private else {k: t.get(k) for k in ("label", "nav") if t.get(k)}),
             result=(None if private else t.get("result")),
             source=source if source in ("mobile", "desktop", "voice", "system") else "desktop",

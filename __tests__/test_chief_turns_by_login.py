@@ -195,7 +195,9 @@ def test_an_office_login_may_recall_and_is_told_its_conversations_are_its_own():
 def test_the_nightly_pass_learns_from_the_owners_conversations_only(monkeypatch, column):
     reads = {"/businesses": [{"owner_id": OWNER}]}
     monkeypatch.setattr(cbp.sb_clients, "sb_get_as_service", lambda path: reads.get(path.split("?")[0]))
-    assert cbp._owners_own(BIZ["id"]) == f"&or=(user_id.is.null,user_id.eq.{OWNER})"
+    # The owner's login only: a row with no login is the app's second copy of a chat the server saved, and it
+    # carries no private mark.
+    assert cbp._owners_own(BIZ["id"]) == f"&user_id=eq.{OWNER}"
     # A business with no owner on its row: only the rows with no login.
     reads["/businesses"] = [{}]
     assert cbp._owners_own(BIZ["id"]) == "&user_id=is.null"

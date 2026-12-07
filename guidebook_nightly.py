@@ -436,10 +436,15 @@ async def misses_tick(now: Optional[datetime] = None) -> Dict[str, Any]:
             gaps = await _rows(c, headers, "church_map_asks", {
                 "select": "said", "kind": "eq.gap", "asked_at": f"gte.{since}", "limit": "500"}) or []
             convos: List[Dict[str, Any]] = []
+            # While turns keep their login, a row with none is the app's second copy of a chat the server already
+            # saved, and it carries no private mark (own_events): read only the server's own, by login.
+            import chief_turns_by_login
+            by_login = ({"user_id": "not.is.null"}
+                        if await asyncio.to_thread(chief_turns_by_login.keeps_login) is not False else {})
             for start in range(0, MAX_CONVO_ROWS, 500):
                 page = await _rows(c, headers, "chief_conversations", {
                     "select": "messages,metadata", "message_count": "eq.2", "ended_at": f"gte.{since}",
-                    "order": "ended_at.desc", "limit": "500", "offset": str(start)})
+                    **by_login, "order": "ended_at.desc", "limit": "500", "offset": str(start)})
                 convos += page or []
                 if not page or len(page) < 500:
                     break

@@ -31,6 +31,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -181,7 +182,10 @@ def _owners_own(bid: str) -> str:
     rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{bid}&select=owner_id&limit=1")
     if not isinstance(rows, list):
         raise ReadFailed("businesses")
-    return chief_turns_by_login.owners_own((rows[0] if rows else {}).get("owner_id"))
+    owner = str((rows[0] if rows else {}).get("owner_id") or "")
+    # While turns keep their login, the owner's are the rows with the owner's login: a row with none is the app's
+    # own second copy of a chat the server already saved, and that copy carries no private mark (own_events).
+    return f"&user_id=eq.{quote(owner, safe='')}" if owner else chief_turns_by_login.owners_own(None)
 
 
 def gather(bid: str, since: datetime) -> Dict[str, Any]:

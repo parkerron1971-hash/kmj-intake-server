@@ -346,7 +346,7 @@
     },
     {
       "name": "OWN_EVENTS",
-      "words": "A meeting of your own on your calendar at its time: Chief adds, moves and cancels it, and only you see it",
+      "words": "A meeting of your own on your calendar at its time: Chief adds, moves and cancels it, and only you see it on the calendar",
       "modules": [
         "own_events.py"
       ],

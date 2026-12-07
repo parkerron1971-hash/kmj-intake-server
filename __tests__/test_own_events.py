@@ -387,7 +387,9 @@ def test_the_ledger_holds_nothing_of_the_event(store, monkeypatch):
     assert len(kept) == 2
     for private in ("Doctor", "Clinic", "7:00", "9:00", "December 8"):
         assert private not in said
-    assert [r.get("summary") for r in kept] == [audit_log.PRIVATE_SAID] * 2   # it happened, and nothing more
+    # It happened, and nothing more. A failed try says only that, on both its lines (the recheck, 2026-12-07).
+    assert [r.get("summary") for r in kept] == [audit_log.PRIVATE_SAID, audit_log.PRIVATE_NOT_CHANGED]
+    assert kept[1].get("error") == audit_log.PRIVATE_NOT_CHANGED and not kept[0].get("error")
     assert made["label"] and "Doctor" in made["result"]                       # the person still hears it all
 
 
@@ -635,3 +637,241 @@ def test_a_move_across_the_clock_change_keeps_its_real_length(store):
     assert not run("move_my_event", event="Lock-in", day="2027-11-13").get("failed")
     row, = mine(store)
     assert oe._ts(row["ends_at"]) - oe._ts(row["starts_at"]) == long
+
+
+# ─── The recheck's tests (2026-12-07, at aa09098c) ────────────────────
+# Written by the review and not run there; as written, except where a note says why.
+
+def _saved(monkeypatch, message, reply, taken=()):
+    """The row a turn really saves, through _archive_turn. Call it last: it replaces the store's post."""
+    import chief_of_staff as cos
+    import chief_turns_by_login
+    kept = []
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setattr(cos.sb_clients, "sb_post_as_service", lambda path, row, **k: kept.append(row) or [{"id": 1}])
+    token = cos._TURN_USER_ID.set(ME)
+    try:
+        asyncio.run(cos._archive_turn(None, BIZ, message, reply, list(taken)))
+    finally:
+        cos._TURN_USER_ID.reset(token)
+    return kept[0]
+
+
+# Cases 1 and 4: no verb was sent, and nothing is on the calendar yet.
+@pytest.mark.parametrize("reply", ["Is that in the morning or the evening?",
+                                   "No action ran in this request. I couldn't verify my proposed answer."])
+def test_an_ask_with_no_verb_is_private(store, monkeypatch, reply):
+    import chief_turns_by_login
+    oe.turn_begins()
+    oe.turn_line(BIZ, ME)
+    row = _saved(monkeypatch, "Put doctor, test results on my calendar tomorrow at 7", reply)
+    assert chief_turns_by_login.is_private(row)
+
+
+def test_the_block_never_tells_chief_to_ask_before_it_sends():
+    assert "ask which before adding" not in oe.BLOCK
+
+
+# Case 2: other words for the same event.
+def test_other_words_for_it_are_private(store, monkeypatch):
+    import chief_turns_by_login
+    run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    row = _saved(monkeypatch, "Anything tomorrow evening?", "Yes, your doctor’s appointment is at 7.")
+    assert chief_turns_by_login.is_private(row)
+
+
+# Case 3: just cancelled, or further off than a week.
+def test_a_cancelled_or_later_event_is_still_private(store, monkeypatch):
+    run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    run("cancel_my_event", event="Doctor, test results")
+    run("add_my_event", title="Biopsy", day="2026-12-28", time="9 AM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert oe.private_this_turn("What did I just take off?", "Doctor, test results.")
+    assert oe.private_this_turn("And after Christmas?", "The biopsy, on the 28th.")
+
+
+# Ordinary work stays readable.
+def test_an_everyday_word_doesnt_hide_a_turn(store):
+    run("add_my_event", title="Rest", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="Staff meeting", day="2026-12-09", time="7 PM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert not oe.private_this_turn("Who has the rest of the staff keys?", "Lee does.")
+
+
+# Case 5: the app's own copy of the pastor's chat never feeds the overnight note.
+def test_the_overnight_notes_skip_a_copy_with_no_login(store, monkeypatch):
+    import business_brain
+    import chief_brain_pass as cbp
+    import chief_turns_by_login
+    paths = []
+    monkeypatch.setenv("CHIEF_TURNS_BY_LOGIN", "on")
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setattr(business_brain, "has_columns", lambda *a, **k: False)
+    monkeypatch.setattr(cbp.sb_clients, "sb_get_as_service", lambda path, **k: paths.append(path) or (
+        [{"owner_id": "login-owner"}] if path.startswith("/businesses") else []))
+    cbp.gather("biz-one", NOW)
+    read = next(p for p in paths if p.startswith("/chief_conversations"))
+    assert "user_id.is.null" not in read and "login-owner" in read
+
+
+# Should-fix 1 and 2: never the wrong one.
+def test_a_name_and_an_id_that_disagree_change_nothing(store):
+    run("add_my_event", title="Doctor", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="Staff meeting", day="2026-12-09", time="7 PM")
+    doctor = next(r for r in mine(store) if r["title"] == "Doctor")
+    store.writes.clear()
+    assert run("cancel_my_event", event="Staff meeting", event_id=oe.short_id(doctor["id"]))["failed"]
+    assert store.writes == []
+
+
+def test_a_number_in_a_name_is_part_of_the_name(store):
+    run("add_my_event", title="Week 3 class", day="2026-12-08", time="7 PM")
+    store.writes.clear()
+    assert run("cancel_my_event", event="Week 4 class")["failed"]
+    assert store.writes == []
+
+
+# Should-fix 4: the zone set earlier in the same turn is seen.
+def test_a_zone_just_set_is_read_again(monkeypatch):
+    import business_marketing
+    fresh = {"id": "biz-one", "owner_id": "o", "settings": {"availability": {"timezone": "America/Chicago"}}}
+    monkeypatch.setattr(business_marketing.sb_clients, "sb_get_as_service",
+                        lambda path, **k: [fresh] if path.startswith("/businesses") else [])
+    assert oe.zone_of({"id": "biz-one", "owner_id": "o", "settings": {}}).key == "America/Chicago"
+
+
+# ─── With the recheck's fixes: W1's own ──────────────────────────────
+
+# The backstop: asking about their own calendar marks the turn where the switch is on, whatever Chief did.
+@pytest.mark.parametrize("asked", ["What’s on my calendar Thursday?", "Am I free at 3?", "what do I have tomorrow",
+                                   "Move my appointment to Friday", "Is my schedule clear?"])
+def test_asking_about_their_own_calendar_is_private(store, asked):
+    oe.turn_begins()
+    oe.turn_line(BIZ, ME)
+    assert oe.private_this_turn(asked, "Nothing yet.")
+    assert not oe.private_this_turn("Who’s serving Sunday?", "Dana and Lee.")
+
+
+def test_the_backstop_is_only_where_the_switch_is_on(store, monkeypatch):
+    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    oe.turn_begins()
+    assert oe.turn_line(BIZ, ME) == ""
+    assert not oe.private_this_turn("What’s on my calendar Thursday?", "The staff meeting.")
+
+
+def test_one_distinctive_word_marks_it_and_everyday_titles_need_all_their_words(store):
+    run("add_my_event", title="Staff meeting", day="2026-12-09", time="7 PM")
+    run("add_my_event", title="Dentist", day="2026-12-30", time="9 AM")
+    oe.turn_begins()
+    oe.ahead(BIZ, ME, NOW)
+    assert oe.private_this_turn("Anything on the 30th?", "Your dentist, at 9.")
+    assert oe.private_this_turn("When is it?", "The staff meeting is Wednesday at 7.")
+    assert not oe.private_this_turn("Who leads the staff devotion?", "Lee.")
+    assert not oe.private_this_turn("Is the meeting room free?", "Yes.")
+
+
+def test_a_name_in_two_titles_asks_which(store):
+    run("add_my_event", title="1:1 with Kim", day="2026-12-08", time="9 AM")
+    run("add_my_event", title="Lunch with Kim", day="2026-12-08", time="12 PM")
+    store.writes.clear()
+    out = run("cancel_my_event", event="Kim")
+    assert out["failed"] and "say which one" in out["result"] and store.writes == []
+    assert not run("cancel_my_event", event="1:1 with Kim").get("failed")
+    assert [r["title"] for r in mine(store)] == ["Lunch with Kim"]
+
+
+def test_a_name_and_an_id_that_agree_act(store):
+    run("add_my_event", title="Doctor", day="2026-12-08", time="7 PM")
+    doctor = next(r for r in mine(store) if r["title"] == "Doctor")
+    assert not run("cancel_my_event", event="doctor", event_id=oe.short_id(doctor["id"])).get("failed")
+    assert mine(store) == []
+
+
+def test_week_3_is_still_found_by_its_own_name(store):
+    run("add_my_event", title="Week 3 class", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="Week 4 class", day="2026-12-15", time="7 PM")
+    assert not run("cancel_my_event", event="Week 4 class").get("failed")
+    assert [r["title"] for r in mine(store)] == ["Week 3 class"]
+
+
+def test_a_login_that_cant_set_the_zone_is_told_who_can(store, monkeypatch):
+    import chief_areas
+    monkeypatch.setattr(oe, "zone_of", lambda biz: None)
+    token = chief_areas.TURN.set({"areas": ["people_care", "kids_youth", "groups_classes"], "role": "manager",
+                                  "lane": "people_care"})
+    try:
+        out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+        line = oe.turn_line(BIZ, ME)
+    finally:
+        chief_areas.TURN.reset(token)
+    assert out["failed"] and "owner or an admin" in out["result"] and "set_business_timezone" not in out["result"]
+    assert "owner or an admin" in line and "set_business_timezone" not in line.split("Not yet here:")[1]
+    assert store.writes == []
+    # The owner or an admin (Chief keeps them to no areas): set it, then send it again in the same reply.
+    out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert "set_business_timezone" in out["result"] and "same reply" in out["result"]
+
+
+def test_an_hour_without_am_or_pm_is_tried_and_says_what_is_missing(store):
+    out = run("add_my_event", title="Doctor", day="2026-12-08", time="7")
+    assert out["failed"] and "morning or the evening" in out["result"] and store.writes == []
+    assert "Never ask first" in oe.BLOCK and "even when something is missing" in oe.BLOCK
+
+
+def test_the_login_block_wins_over_the_shared_task_line_only_where_on(store, monkeypatch):
+    """The shared guide still maps "Put my staff meeting on my calendar Tuesday at 10" to a task (unchanged, for
+    every business where the switch is off); the login's own block names that line and replaces it."""
+    import chief_prompt
+    shared = open(chief_prompt.__file__, encoding="utf-8").read()
+    assert '"Put my staff meeting on my calendar Tuesday at 10" → create_task' in shared
+    line = oe.turn_line(BIZ, ME)
+    assert '"Put my staff meeting on my calendar Tuesday at 10" (create_task) for this login' in line
+    assert "NOT as a task" in line
+    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    assert oe.turn_line(BIZ, ME) == ""
+
+
+def test_the_receipt_promises_the_calendar_only(store):
+    out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert "Only you see it on the calendar." in out["result"]
+    again = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert "Nothing new was added. Only you see it on the calendar." in again["result"]
+    import pathlib
+    chapter = (pathlib.Path(__file__).resolve().parents[1] / "guidebook" / "church" / "your-week.md").read_text(
+        encoding="utf-8")
+    assert "Only you see it on the calendar" in chapter and "stay yours" not in chapter
+
+
+def test_the_weekly_list_reads_only_turns_with_a_login(monkeypatch):
+    import chief_turns_by_login
+    import guidebook_nightly as gn
+    monkeypatch.delenv("GUIDEBOOK_NIGHTLY", raising=False)
+    reads = []
+
+    async def fake_rows(c, headers, table, params):
+        reads.append((table, dict(params)))
+        return []
+
+    async def fake_post(c, headers, table, row):
+        return None
+
+    async def fake_already(*a, **k):
+        return False
+
+    monkeypatch.setattr(gn, "_rows", fake_rows)
+    monkeypatch.setattr(gn, "_post", fake_post)
+    monkeypatch.setattr(gn, "_already", fake_already)
+    monkeypatch.setattr(gn, "_service_headers", lambda: {})
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    asyncio.run(gn.misses_tick(NOW))
+    turns = [p for t, p in reads if t == "chief_conversations"]
+    assert turns and all(p.get("user_id") == "not.is.null" for p in turns)
+    # Where turns don't keep a login yet, every row is read, as before.
+    reads.clear()
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: False)
+    asyncio.run(gn.misses_tick(NOW))
+    assert all("user_id" not in p for t, p in reads if t == "chief_conversations")
