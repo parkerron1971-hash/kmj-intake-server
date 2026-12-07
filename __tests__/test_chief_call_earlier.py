@@ -118,6 +118,8 @@ def test_the_overnight_note_gives_way_to_what_was_read_live(monkeypatch):
     import business_brain
     import vertical_context
     monkeypatch.setattr(business_brain, "digest_for", lambda bid: "The service shows 10:30 against the usual 11:00.")
-    block = vertical_context.build_vertical_context_block({"id": BIZ, "type": "church", "settings": {}})
+    # The owner's alone (vertical_context.overnight_notes_block): its words are the same wherever it goes.
+    block = vertical_context.overnight_notes_block({"id": BIZ, "owner_id": "owner-1", "type": "church",
+                                                    "settings": {}}, "owner-1")
     assert "older than anything read today" in block and "Never take back an answer because of a note" in block
     assert "The service shows 10:30" in block

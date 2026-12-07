@@ -314,12 +314,16 @@ def test_switch_off_does_nothing(world, monkeypatch):
     assert not world.calls
 
 
-def test_digest_reaches_the_per_business_prompt(world):
+def test_digest_reaches_the_owners_turn_only(world):
+    # The digest sums up the owner's own conversations: the owner's turn gets it, and the part of the prompt every
+    # login of the business shares never does (test_overnight_notes_owner_only has the whole turn).
     business_brain.stamp({'id': BIZ, 'settings': {}}, digest='Thursday is the slow day this month.')
     import vertical_context
-    block = vertical_context.build_vertical_context_block(
-        {'id': BIZ, 'type': 'personal_services', 'settings': {}})
-    assert 'OVERNIGHT NOTES' in block and 'Thursday is the slow day' in block
+    biz = {'id': BIZ, 'owner_id': 'owner-1', 'type': 'personal_services', 'settings': {}}
+    mine = vertical_context.overnight_notes_block(biz, 'owner-1')
+    assert 'OVERNIGHT NOTES' in mine and 'Thursday is the slow day' in mine
+    assert vertical_context.overnight_notes_block(biz, 'seat-1') == ''
+    assert 'Thursday is the slow day' not in vertical_context.build_vertical_context_block(biz)
 
 
 def test_a_failed_evidence_read_fails_the_run_instead_of_skipping_the_window(world, monkeypatch):
