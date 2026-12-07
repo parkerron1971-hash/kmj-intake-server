@@ -4,7 +4,7 @@ date: 2026-12-06
 agent: Claude Code (Claude Opus 5.5)
 asked: "yes fix both" (a merge can leave check-ins behind; merged people still show in Groups' Add list)
 status: shipped
-prs: []
+prs: [kmj-intake-server#2294, solutionist-studio#1811]
 migrations: []
 left_undone:
   - "#2006 (open since 2026-11-20, a failing test) also edits merge(): it hides the old record before moving rows. Whoever picks it up keeps _move in the loop"
