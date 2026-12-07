@@ -128,3 +128,15 @@ def test_the_switch_list_has_its_row():
     row = next(r for r in rows if r["name"] == "REACH_SOCIAL")
     assert row["modules"] == ["reach_social.py"]
     assert row["owner_since"] is None and row["test"]
+
+
+def test_whats_new_can_wait_on_the_switch(monkeypatch):
+    """The app's What's New entry for Social media says needs 'reach_social':
+    a key the server doesn't know counts as off, so the news (and Chief's
+    word of it) would never show, even at launch (M-18 review)."""
+    import platform_updates
+    assert platform_updates.SWITCHES["reach_social"] == "reach_social"
+    for raw, want in (("on", "on"), ("owner", "owner"), ("off", "off"), ("maybe", "off")):
+        monkeypatch.setenv("REACH_SOCIAL", raw)
+        assert platform_updates.switch_mode("reach_social") == want
+
