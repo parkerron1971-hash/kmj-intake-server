@@ -440,6 +440,10 @@ app.include_router(church_board_router)
 # CHURCH_DOCUMENTS off | owner | on).
 from church_documents import router as church_documents_router
 app.include_router(church_documents_router)
+# Reach, redesigned (M-18 step 3): the one switch, REACH_SOCIAL, and the
+# app's question "is the new Reach on here?" (reach_social.py).
+from reach_social import router as reach_social_router
+app.include_router(reach_social_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).
