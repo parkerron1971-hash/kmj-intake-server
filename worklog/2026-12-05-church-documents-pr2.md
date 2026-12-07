@@ -7,7 +7,7 @@ status: merged
 prs: ["kmj-intake-server#2279 (merged dark 2026-12-06, 12dd889a)", "solutionist-studio#1805 (merged dark 2026-12-06, 56f67c59)"]
 migrations: ["supabase/APPLY-2026-12-05-church-documents-rentals.sql (Kevin ran it 2026-12-06, after PR 1's APPLY-2026-12-05-church-documents.sql; both checked: RLS on, no policies, private bucket, both constraints)"]
 left_undone:
-  - "CHURCH_DOCUMENTS stays off until Kevin says push: the push is kmj-intake-server (the push PR) (code default on, for every church at once), green and not merged"
+  - "CHURCH_DOCUMENTS stays off until Kevin says push: the push is kmj-intake-server#2291 (code default on, for every church at once), green and not merged"
   - "Not in PR 2 (as announced): the Board shelf fed from approved minutes, Chief drafting In short or reading scans, texting reminders, the covenant's words, parents in Kids, new board members and staff being asked automatically"
   - "A role course built before a document was placed in role courses doesn't get the new lesson (courses are built once per role and never written over); the office adds it in Course Studio, or a new role's course has it"
   - "The office's own booking sheet shows a room's documents in short (the app PR); it doesn't ask the office login to tick them, since the office books for other people"
@@ -40,7 +40,7 @@ decisions:
   - "Kevin K3: church documents' signature requests show only on the document and the booking, never in Other files' Out for signature (/esign/list leaves out church_doc: rows)"
   - "Kevin K4: a church document's signature doesn't fire contract_signed for the background agent (the audit row stays)"
   - "Kevin, 2026-12-06: N7 stays per server (no third SQL file for a claim across replicas)"
-  - "Kevin, 2026-12-06: someone under 18 comes off the office's Still to sign list and its counts on a document to sign, by the send's birthday rule, and off a team leader's list the same way: in kmj-intake-server (the push PR)"
+  - "Kevin, 2026-12-06: someone under 18 comes off the office's Still to sign list and its counts on a document to sign, by the send's birthday rule, and off a team leader's list the same way: in kmj-intake-server#2291"
   - "Merged 2026-12-06 at the commits that went green (#2279 at 7c51bf84, then #1805 at e8309af2), ahead of the Chief fixes on Kevin's word; Railway and Vercel deploys checked healthy"
 related: [2026-12-05-church-documents.md, 2026-10-27-church-board.md, 2026-12-02-m15-role-courses-classes.md]
 ---

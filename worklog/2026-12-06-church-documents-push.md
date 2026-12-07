@@ -4,7 +4,7 @@ date: 2026-12-06
 agent: Claude Code (Claude Opus 5.5)
 asked: "KAI, on Kevin's word: merge PR 2 dark (#2279, then #1805), then one follow-up PR with the under-18 list change (the send's birthday rule, in the office's Still to sign list and counts and a team leader's list, for documents to sign) and the launch itself: CHURCH_DOCUMENTS' code default to on, with its feature_switches row, What's New and worklog, the way W5 did SUNDAY_SPLIT's push. Get it green; don't merge until Kevin has run both SQL files and says push. Don't change Railway variables."
 status: in progress
-prs: ["kmj-intake-server (the push PR) (green, not merged: waits on Kevin's push)"]
+prs: ["kmj-intake-server#2291 (green, not merged: waits on Kevin's push)"]
 migrations: []
 left_undone:
   - "Not merged: Kevin says push. Both SQL files are applied (he ran them 2026-12-06) and checked"
