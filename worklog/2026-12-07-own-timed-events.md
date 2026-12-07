@@ -4,10 +4,10 @@ date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, on Kevin''s yes after his fourteenth test call: build his own timed events as proposed. An own_events table visible only to its owner; Chief''s add, move and cancel on the church''s clock; the Calendar at the real time and Church Home''s next meetings. Every login gets this for itself, at every church. Cover daylight saving changes, a meeting with no end time and two at once. Chief says the day and time back when it adds one and warns about a likely duplicate. Behind a switch, default off. A cross-review on account 1 before merging, since it is private data, and Kevin runs the SQL himself. Do not touch his existing staff-meeting tasks. Say whether a reminder before the meeting is a small addition on the alerts that exist; do not build it yet.'
 status: PR open for its cross-review on account 1; not to merge before it. Kevin applies the SQL by hand
-prs: [kmj-intake-server (this PR), solutionist-studio (the Calendar and Church Home half, next)]
+prs: [kmj-intake-server (this PR), solutionist-studio#1818 (the Calendar and Church Home half)]
 migrations: [supabase/APPLY-2026-12-07-own-events.sql (NOT APPLIED)]
 left_undone:
-  - "The app's half: the Calendar shows own events at their time (a church calendar kind through useChurchCalendar), Church Home's next meetings lists them, and What's New with needs own_events. Its own PR in solutionist-studio, also for cross-review."
+  - "The app's half is solutionist-studio#1818, also for cross-review: the Calendar at their time (a church calendar kind through useChurchCalendar), the pastor's next meetings on Home, and What's New with needs own_events. Only a church's Calendar draws them, and an office login's Home has no meetings list."
   - "A reminder before the meeting: not built, as asked. It is a small addition: two columns (remind_minutes, reminded_at), a sweep tick on the worker that claims due rows the way academy_reminders does, and push_notifications.send_to_user to the login that made it. chief_scheduler's schedule_action is not the path: it pushes to the business's owner, not the asking login, and is class C."
   - "Not tried on a live call. With OWN_EVENTS at owner, Kevin's test: \"put a staff meeting on my calendar tomorrow at 7 PM\", then move it to 2 PM, then cancel it."
   - "His existing staff-meeting tasks are untouched; nothing moves them into the new table. Chief only warns that a task with a name like it is due that day."
