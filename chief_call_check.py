@@ -247,7 +247,9 @@ _SPEECH_AFTER = {
                        r"(?:it|that)\s+sound|sense\b|it\s+(?:too\s+)?(?:long|short|complicated))", re.I),
     "took": re.compile(r"^\s*(?:a\s+look|that\s+to\s+mean|it\s+to\s+mean|you\s+to\s+mean|that\s+as|it\s+as)\b", re.I),
     "taken": re.compile(r"^\s*(?:a\s+look|that\s+to\s+mean|it\s+to\s+mean)\b", re.I),
-    "ran": re.compile(r"^\s*(?:through|the\s+numbers|out\s+of|into)\b", re.I),
+    "ran": re.compile(r"^\s*(?:through|the\s+numbers|out\s+of|into|(?:a|an|the|that|this|my|one|another)\s+"
+                      r"(?:(?:quick|new|second|fresh|first)\s+)?(?:look-?ups?|checks?|search(?:es)?|reads?|"
+                      r"quer(?:y|ies)|reports?)\b)", re.I),
     "set": re.compile(r"^\s*(?:that\s+)?(?:aside|out\s+to)\b", re.I),
     "left": re.compile(r".*", re.I),
     "started": re.compile(r"^\s*(?:with|by|from|to\s+(?:say|explain|answer))\b", re.I),
@@ -518,9 +520,22 @@ def request_family(message: str) -> Optional[str]:
     return None
 
 
+# A lookup said as such: "The lookup I ran shows next Sunday", "the check we did says". Kevin's thirteenth test call
+# (2026-12-06): "The lookup I ran shows next Sunday, December 13 at 11:00 AM, not today." was cut as work said done
+# with no receipt ("I ran"), and the rest of the answer, about next Sunday, was said as if it were today's.
+_LOOKUP_I_RAN = re.compile(
+    r"\b(?:look-?ups?|checks?|search(?:es)?|reads?|quer(?:y|ies)|reports?)\s+(?:that\s+|which\s+)?(?:i|we)"
+    r"(?:['’]ve|\s+have|\s+had)?\s+(?:just\s+|also\s+)?(?:ran|run|did|done|pulled)\b", re.I)
+
+
+def _lookups_named(text: str) -> str:
+    """The sentence with "the lookup I ran" said as "the lookup": reading, never work."""
+    return _LOOKUP_I_RAN.sub(lambda m: m.group(0).split()[0], text or "")
+
+
 def families(sentence: str, message: str = "") -> Set[str]:
     """The kinds of work one sentence says was done: empty when it claims none."""
-    s = (sentence or "").strip()
+    s = _lookups_named((sentence or "").strip())
     if not s:
         return set()
     if _QUESTION.match(s) or (s.endswith("?") and _OFFER.search(s)):
@@ -1084,6 +1099,7 @@ def read_supports(sentence: str, reads: str, message: str = "") -> bool:
     if not (reads or "").strip() or not (sentence or "").strip():
         return False
     bare, _quoted = _unquoted(sentence)
+    bare = _lookups_named(bare)
     if _FRESH.search(bare):
         return False                        # "just", "is now": a change, not how things stand
     mine = _NOT_ME.sub(" ", bare)           # "I haven't put you on the schedule" says no
@@ -1155,6 +1171,29 @@ class CallProver:
         return (not claims(s, self._message)), None
 
 
+# A sentence that leans on the one before it: "It's mostly empty", "That's next Sunday's", "They haven't answered".
+_LEANS_BACK = re.compile(
+    r"^\W*(?:it|it['’]s|its|that|that['’]s|this|these|those|they|they['’]re|their|them|he|she|his|her|so|also|"
+    r"and|but|which|both|either|neither|same|still|then|plus|otherwise|the\s+(?:rest|others?|same))\b", re.I)
+# A sentence that says which day the next ones are about: "That's next Sunday, December 13, not today."
+_DAY_NAMED = re.compile(
+    r"\b(?:today|tonight|tomorrow|yesterday|(?:this|next|last|coming)\s+(?:week|weekend|month|sunday|monday|"
+    r"tuesday|wednesday|thursday|friday|saturday|service)|(?:sun|mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?)"
+    r"(?:day)s?\b|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+\d{1,2}\b|"
+    r"\d{1,2}(?:st|nd|rd|th)\b|\d{4}-\d{2}-\d{2})", re.I)
+
+
+def stands_alone(sentence: str, cut: List[str]) -> bool:
+    """May this sentence be said after the sentences in `cut` were taken out? Only when it doesn't lean on what
+    came before it, and nothing cut said which day the answer was about. Kevin's thirteenth test call: once
+    "The lookup I ran shows next Sunday, December 13 at 11:00 AM, not today." was cut, "Only one Welcome volunteer
+    has said yes." and "The stream is ready" stood, true of next Sunday and heard as today's."""
+    if _LEANS_BACK.match(sentence or ""):
+        return False
+    return not any(_DAY_NAMED.search(c or "") for c in cut)
+
+
 def finish(reply: str, taken: Iterable[Any], message: str = "",
            judged: Optional[List[str]] = None, *, unrun: bool = False,
            reads: Optional[str] = None) -> Tuple[str, Dict[str, Any]]:
@@ -1212,9 +1251,18 @@ def finish(reply: str, taken: Iterable[Any], message: str = "",
     by_read = {**({"kept_by_receipt": kept} if kept else {}), **({"kept_by_read": read_kept} if read_kept else {})}
     if at is None:
         return reply, {"status": "call", "sources": [], "cuts": 0, **by_read}
-    # What the records say still stands after the cut: it is not built on the claim that was cut.
-    later = [p.strip() for p in pieces[at + 1:]
-             if p.strip() and read_supports(re.sub(r"^\s*(?:\d+[.)]|[-*•])\s+", "", p), reads, message)]
+    # What the records say still stands after the cut, when it is not built on what was cut: a sentence that
+    # leans on the one before it, or follows a cut that named the day, goes with it (stands_alone).
+    later: List[str] = []
+    gone: List[str] = [pieces[at].strip()]
+    for p in pieces[at + 1:]:
+        if not p.strip():
+            continue
+        body = re.sub(r"^\s*(?:\d+[.)]|[-*•])\s+", "", p)
+        if read_supports(body, reads, message) and stands_alone(body, gone):
+            later.append(p.strip())
+        else:
+            gone.append(p.strip())
     cut = [p.strip() for p in pieces[at:] if p.strip() and p.strip() not in later]
     text = "".join(pieces[:at])
     # The clauses of that sentence that come before the claim, when they stand on their own.
