@@ -4,7 +4,7 @@ date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin: yes, do both (the second: texting, email, event sign-ups and search can still show a merged person''s old record)'
 status: shipped
-prs: []
+prs: [kmj-intake-server#2295]
 migrations: []
 left_undone:
   - "When the two records had different phones or emails, the old one stays on the hidden record, and a text, gift or sign-in with it still lands there. Kevin decides whether it should reach the kept record (it would also let them sign in as that person)."
