@@ -64,8 +64,8 @@ FOUND = {"friend": "Friend or family", "online": "Online", "drove_by": "Drove by
 ADD_STATUS = {"first_time": "lead", "coming_back": "lead", "member": "active"}
 MOST_PEOPLE = 12              # one Add people sheet
 MOST_HISTORY = 50
-PARTICLES = {"de", "la", "del", "della", "der", "van", "von", "da", "di", "du", "le", "dos", "das", "y", "bin", "ibn", "al",
-             "of", "the", "and", "for", "in"}       # "Elevation of Grace": a ministry's small words stay small
+PARTICLES = {"de", "la", "del", "della", "der", "van", "von", "da", "di", "du", "le", "dos", "das", "y", "bin", "ibn", "al"}
+SMALL = {"of", "the", "and", "for"}       # a ministry's small words, inside its name: "House of Mercy"
 SUFFIX_UP = {"ii", "iii", "iv", "vi"}
 SUFFIX_CAP = {"jr": "Jr", "sr": "Sr", "jr.": "Jr.", "sr.": "Sr."}
 # The tables whose rows point at a person and move on a merge. Anything
@@ -201,9 +201,12 @@ def _forget(b: str) -> None:
     cr._cache.pop(str(b), None)
 
 
-def _child_row(b: str, cid: str) -> Optional[Dict[str, Any]]:
-    rows = sb_clients.sb_get_as_service(f"/children?business_id=eq.{_q(b)}&contact_id=eq.{_q(cid)}"
-                                        "&select=id,household_id,grade,birthdate,active&limit=1")
+def _child_row(b: str, cid: str, *, sure: bool = False) -> Optional[Dict[str, Any]]:
+    """Their row as a child, or None. `sure`: a read that failed is an error,
+    never "not a child" (who would then be filed as an adult)."""
+    read = cr._need if sure else sb_clients.sb_get_as_service
+    rows = read(f"/children?business_id=eq.{_q(b)}&contact_id=eq.{_q(cid)}"
+                "&select=id,household_id,grade,birthdate,active&limit=1")
     return rows[0] if isinstance(rows, list) and rows else None
 
 
@@ -225,9 +228,9 @@ def _household(b: str, hid: str) -> Dict[str, Any]:
 
 # ─── Names ────────────────────────────────────────────────────────────
 
-def _case_word(w: str, first: bool) -> str:
+def _case_word(w: str, first: bool, last: bool = False) -> str:
     low = w.lower()
-    if not first and low in PARTICLES:
+    if not first and (low in PARTICLES or (low in SMALL and not last)):
         return low
     if low in SUFFIX_UP:
         return low.upper()
@@ -259,7 +262,7 @@ def cased(name: str) -> str:
         if shout:
             w = w.lower()
         if w[:1].isalpha() and w[:1].islower() or shout:
-            out.append(_case_word(w, i == 0))
+            out.append(_case_word(w, i == 0, i == len(words) - 1))
         else:
             out.append(w)
     return " ".join(out)
@@ -371,27 +374,26 @@ def edit_block(ctx: Dict[str, Any], cid: str) -> Dict[str, Any]:
 
 # ─── Editing a person ─────────────────────────────────────────────────
 
-def _leave_family(b: str, cid: str, *, keep: str = "") -> None:
-    """Take an adult out of their family (every family but `keep`, the one
-    they just joined). A delete that fails is a 503, never "saved"."""
+def _out_of_family(b: str, cid: str, *, but: str = "") -> bool:
+    """Take an adult out of their family (out of every one but `but`, the
+    one they just joined). False when it didn't save."""
     path = f"/household_adults?business_id=eq.{_q(b)}&contact_id=eq.{_q(cid)}"
-    if keep:
-        path += f"&household_id=neq.{_q(keep)}"
-    if not sb_clients.sb_delete_as_service(path):
-        raise HTTPException(503, "They’re still in their old family. Try again in a moment."
-                            if keep else "They’re still in that family. Try again in a moment.")
+    if but:
+        path += f"&household_id=neq.{_q(but)}"
+    return bool(sb_clients.sb_delete_as_service(path))
 
 
 def _family(b: str, c: Dict[str, Any], ask: Dict[str, Any]) -> str:
     """Join, start or leave a family. A move writes the new family first and
     takes the old row out after, so a failure never leaves someone in no
-    family at all."""
+    family at all, and trying again finishes it."""
     cid = str(c["id"])
-    kid = _child_row(b, cid)
+    kid = _child_row(b, cid, sure=True)
     if ask.get("leave"):
         if kid:
             raise HTTPException(400, "A child stays in a family. Move them to another family instead.")
-        _leave_family(b, cid)
+        if not _out_of_family(b, cid):
+            raise HTTPException(503, "They’re still in that family. Try again in a moment.")
         return "family"
     if ask.get("join"):
         hid = str(_household(b, ask["join"])["id"])
@@ -401,9 +403,12 @@ def _family(b: str, c: Dict[str, Any], ask: Dict[str, Any]) -> str:
             if not isinstance(saved, list) or not saved:
                 raise HTTPException(503, "They didn’t move. Try again in a moment.")
             return "family"
-        if _household_of(b, cid) != hid and not church_families.join_family(b, hid, [c], []):
+        here = cr._need(f"/household_adults?business_id=eq.{_q(b)}&contact_id=eq.{_q(cid)}&household_id=eq.{_q(hid)}"
+                        "&select=household_id&limit=1")
+        if not here and not church_families.join_family(b, hid, [c], []):
             raise HTTPException(503, "They didn’t join that family. Nothing changed. Try again in a moment.")
-        _leave_family(b, cid, keep=hid)
+        if not _out_of_family(b, cid, but=hid):
+            raise HTTPException(503, "They’re in the new family, and still in their old one too. Try again to finish the move.")
         return "family"
     if ask.get("start") is not None:
         if kid:
@@ -412,7 +417,11 @@ def _family(b: str, c: Dict[str, Any], ask: Dict[str, Any]) -> str:
         hid = church_families.make_family(b, name, [c], [])
         if not hid:
             raise HTTPException(503, "That family didn’t save. Nothing changed. Try again in a moment.")
-        _leave_family(b, cid, keep=str(hid))
+        if not _out_of_family(b, cid, but=str(hid)):
+            # Taken back, or each try would leave another family behind.
+            gone = sb_clients.sb_delete_as_service(f"/households?id=eq.{_q(hid)}&business_id=eq.{_q(b)}")
+            raise HTTPException(503, "They’re still in their old family. Nothing changed. Try again in a moment." if gone else
+                                f"They’re in {name} now, and still in their old family too. Choose {name} as their family to finish the move.")
         return "family"
     raise HTTPException(400, "Say which family: join one, start one, or leave.")
 
@@ -498,7 +507,7 @@ def apply_edit(b: str, c: Dict[str, Any], body: Dict[str, Any], user: Any) -> Li
 
     # A child's own record: grade on the child row, allergies in the care notes.
     if "grade" in body or "allergies" in body:
-        kid = _child_row(b, cid)
+        kid = _child_row(b, cid, sure=True)
         if not kid:
             raise HTTPException(400, "Grade and allergies are kept for a child in a family.")
         if "grade" in body:
@@ -516,7 +525,7 @@ def apply_edit(b: str, c: Dict[str, Any], body: Dict[str, Any], user: Any) -> Li
             else:
                 ok = sb_clients.sb_post_as_service("/child_care_notes", {"child_id": str(kid["id"]), "business_id": b,
                                                                          "allergies": words})
-            if not isinstance(ok, list):
+            if not isinstance(ok, list) or not ok:
                 raise HTTPException(503, "The allergies didn’t save. Try again in a moment.")
             saved.append("allergies")
 
@@ -622,19 +631,19 @@ def add_people(b: str, body: Dict[str, Any], user: Any) -> Dict[str, Any]:
             name = (name if name.lower().startswith("the ") else f"The {name} family") if name else f"The {last or 'new'} family"
             hid = church_families.make_family(b, name, adults, kids)
             warning = "" if hid else "They’re on the roll, but the family didn’t save. Add them to a family from their page."
-    if hid:
-        missed = []
-        for x in made:
-            if x["kind"] == "child" and x["allergies"]:
-                kid = _child_row(b, str(x["row"]["id"]))
-                ok = kid and sb_clients.sb_post_as_service("/child_care_notes", {
-                    "child_id": str(kid["id"]), "business_id": b, "allergies": x["allergies"]})
-                if not (isinstance(ok, list) and ok):
-                    missed.append(x["first"] or "a child")
-        if missed:
-            # An allergy that didn't save is never silent.
-            warning = (f"{' and '.join(missed)}’s allergies didn’t save. Add them on "
-                       f"{'their pages' if len(missed) > 1 else 'their page'} before Sunday.")
+    # An allergy that didn't save is never silent, with or without the family.
+    missed = []
+    for x in made:
+        if x["kind"] == "child" and x["allergies"]:
+            kid = _child_row(b, str(x["row"]["id"])) if hid else None
+            ok = kid and sb_clients.sb_post_as_service("/child_care_notes", {
+                "child_id": str(kid["id"]), "business_id": b, "allergies": x["allergies"]})
+            if not (isinstance(ok, list) and ok):
+                missed.append(x["first"] or _parts(x["row"])[0] or "A child")
+    if missed:
+        who = missed[0] if len(missed) == 1 else f"{', '.join(missed[:-1])} and {missed[-1]}"
+        page = "their page" if len(missed) == 1 else "their pages"
+        warning = f"{warning} {who}’s allergies didn’t save. Add them on {page} before Sunday.".strip()
     return {"ids": [str(x["row"]["id"]) for x in made], "household_id": hid, **({"warning": warning} if warning else {})}
 
 
@@ -715,15 +724,21 @@ def merge(b: str, keep_id: str, drop_id: str, *, use_number: bool = False) -> Di
     fields["metadata"] = km
     _save(b, keep_id, fields)
 
-    # Hidden and marked first: a failure after this leaves rows still to
-    # move, never a visible half-merged record that a retry merges again.
-    dm.update({"merged_into": keep_id, "merged_at": _now().isoformat(), "inactive_reason": "merged"})
-    _save(b, drop_id, {"status": "inactive", "metadata": dm})
-
     moved, left = [], []
     for table, col in MOVE:
-        (moved if _move(b, table, col, drop_id, keep_id) else left).append(table)
-    (moved if _move_register(b, drop_id, keep_id) else left).append("church_register_entries")
+        # Tried twice: once the record is hidden, nobody can merge it again.
+        ok = _move(b, table, col, drop_id, keep_id) or _move(b, table, col, drop_id, keep_id)
+        (moved if ok else left).append(table)
+    ok = _move_register(b, drop_id, keep_id) or _move_register(b, drop_id, keep_id)
+    (moved if ok else left).append("church_register_entries")
+
+    # Hidden last: a merge that stops halfway leaves both on the roll, and
+    # merging them again moves what is left. Nothing above minds a second time.
+    dm.update({"merged_into": keep_id, "merged_at": _now().isoformat(), "inactive_reason": "merged"})
+    try:
+        _save(b, drop_id, {"status": "inactive", "metadata": dm})
+    except HTTPException:
+        raise HTTPException(503, "Their history moved, but both records are still on the roll. Merge them again to finish.")
     _event(b, keep_id, "contact_merged", {"from": drop_id, "from_name": _plain(drop.get("name")), "moved": moved, "left": left})
     return {"ok": True, "kept": keep_id, "left": left}
 
@@ -990,12 +1005,15 @@ def tidy_split(body: Dict[str, Any] = Body(...), business_id: str = Query(...),
     hid = _household_of(b, str(c["id"]))
     kid = _child_row(b, str(c["id"]))
     if hid:
-        church_families.join_family(b, hid, [] if kid else [new[0]], [new[0]] if kid else [])
+        together = church_families.join_family(b, hid, [] if kid else [new[0]], [new[0]] if kid else [])
     else:
-        church_families.make_family(b, f"The {al} family", [c, new[0]], [])
+        together = church_families.make_family(b, f"The {al} family", [c, new[0]], [])
     _event(b, str(c["id"]), "contact_edited", {"changes": ["name"], "edited_by": "church_roll", "why": "split", "into": nid})
     _forget(b)
-    return {"ids": [str(c["id"]), nid]}
+    out: Dict[str, Any] = {"ids": [str(c["id"]), nid]}
+    if not together:
+        out["warning"] = f"{a} and {b2} have their own records now, but they aren’t in one family. Add {b2} to a family from their page."
+    return out
 
 
 @router.post("/tidy/not-same")
