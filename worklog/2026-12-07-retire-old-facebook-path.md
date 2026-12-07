@@ -4,7 +4,7 @@ date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'Kevin approved the Reach design ("design is good"); via KAI: "build, following the six build steps in your review, in small PRs ... Start with the biggest risk: the old direct-to-Facebook path (/connect/meta*, POST /publish, Chief''s publish_post, and the two old screens that call it), so nothing can post around a church''s approvals. Make it its own PR."'
 status: in progress
-prs: [kmj-intake-server (this PR), solutionist-studio (the app half, next)]
+prs: [kmj-intake-server#2301, solutionist-studio#1819]
 migrations: [supabase/APPLY-2026-12-07-retire-old-facebook-pages.sql (not applied; Kevin's call)]
 left_undone:
   - "The app half: ContentStrategy's Publish Now, Image Studio's Facebook/Instagram choices and the Connect Facebook card in Integrations still call the retired addresses (they get 410 and say so). Merge the app half first or together."
