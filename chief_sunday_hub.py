@@ -6,8 +6,9 @@ had no verb for any of it. These are the hub's own pages, from a chat:
 
     this_sunday ............... {day?, time?}: This Sunday, step by step, for one service (today's on a day
                                 the church has one, else the coming one, unless said), with the next one
-                                named: the plan, the songs, the screens, who's serving, the stream and what
-                                comes after. Changes nothing.
+                                named: the day's own events first (Services & Events, then the groups that
+                                meet: church_day_events), the plan, the songs, the screens, who's serving, the
+                                stream and what comes after. Changes nothing.
     sunday_roles .............. who holds which Sunday role (Pastor, Planner, Team leader, Media & tech,
                                 Ministry operations), by the hub's own rule. Changes nothing.
     give_sunday_role .......... {person, part}: a Sunday team part (Planner, Worship leader, Booth or Media)
@@ -75,7 +76,8 @@ _TIME = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m?\.?\s*$", re.I)
 TOOLS = (
     {"name": "this_sunday",
      "description": ("Only where the turn's SUNDAY HUB line shows: This Sunday, step by step, for one service as the "
-                     "hub shows it: the plan (items, minutes, the sermon), the songs and whose words are ready, the "
+                     "hub shows it: what else is on the church calendar that day (Services & Events, the groups "
+                     "that meet), the plan (items, minutes, the sermon), the songs and whose words are ready, the "
                      "screens, who's serving (filled, asked, open by team), the stream, what comes after, and "
                      "whether the pastor opened it for live changes. Changes nothing. For \"how's Sunday looking?\", "
                      "\"is everything ready for Sunday?\", \"what's still open?\"."),
@@ -330,6 +332,7 @@ def _next_after(church: Dict[str, Any], svc: Dict[str, Any]) -> Optional[Dict[st
 
 
 def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
+    import church_day_events
     import sunday_summary
     svc = _todays(church, user, action)
     today = svc is not None
@@ -338,6 +341,15 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
     s = sunday_summary.sunday_summary(str(svc["id"]), str(church["id"]), user)
     title = _plain((s.get("service") or {}).get("title")) or "The service"
     lines = [f"{title}, today, {svc['_when']}:" if today else f"{title}, {svc['_when']}:"]
+    # The day's own occasions lead: Kevin's fourteenth test call (2026-12-07) heard what December 13's plan was
+    # still missing and never that the day is the Church Anniversary, made in Services & Events.
+    events = s.get("events") or []
+    special = [e for e in events if e.get("kind") != "group"]
+    groups = [e for e in events if e.get("kind") == "group"]
+    if special:
+        lines.append(f"On the church calendar that day: {church_day_events.line(special)}. Say this first, before "
+                     "what the plan still needs: it is what the day is. It takes the place of a detail, so the "
+                     "answer is no longer for it.")
     plan = s.get("plan")
     if plan:
         ser = plan.get("sermon")
@@ -361,8 +373,10 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
                      + ".")
     serving = s.get("serving")
     if serving:
+        # A team with no spots that day (nobody asked, nothing open) says nothing: on Kevin's fourteenth test call
+        # every answer spent a sentence on "Children's Church has nothing open".
         teams = [f"{t['name']} {t['filled']} yes, {t['asked']} asked, {t['open']} open"
-                 for t in serving.get("teams") or []]
+                 for t in serving.get("teams") or [] if t.get("filled") or t.get("asked") or t.get("open")]
         lines.append(f"4. Serving: {serving.get('filled', 0)} said yes, {serving.get('asked', 0)} asked, "
                      f"{serving.get('open', 0)} open" + (f" ({'; '.join(teams[:8])})" if teams else "") + ".")
         # The person asking, where they are one of those counted: said to them as "you" (Kevin's thirteenth
@@ -383,8 +397,12 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
     if "offering" in after:
         off = after.get("offering")
         bits.append(f"${off['total_cents'] / 100:,.2f} in {off['gifts']} gifts" if off else "no offering recorded")
-    if bits:
+    if bits and _come(church, svc):
+        # What comes after is only news once the service's day has come; before it, "no sermon draft, no offering"
+        # is true of every coming Sunday and took a sentence of the answer (Kevin's fourteenth test call).
         lines.append("6. After: " + "; ".join(bits) + ".")
+    if groups:
+        lines.append(f"Groups meeting that day: {church_day_events.line(groups)}.")
     live = (s.get("service") or {}).get("live_ok") or {}
     lines.append("Open for live changes until Sunday is over" + (f" (by {live['by']['name']})" if live.get("by") else "")
                  + "." if live.get("on") else "Not open for live changes (only the pastor or an admin opens it).")
@@ -397,6 +415,15 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
                          f"{_when(nxt, _zone(church))}. Not read here: say its day to read it.")
     return {"result": "\n".join(lines), "label": f"{title}, {svc['_when']}"[:80], "service_id": str(svc["id"]),
             "nav": NAV_SUNDAY}
+
+
+def _come(church: Dict[str, Any], svc: Dict[str, Any]) -> bool:
+    """Whether the service's day has come on the church's clock (today or past)."""
+    try:
+        at = datetime.fromisoformat(str(svc.get("starts_at")).replace("Z", "+00:00")).astimezone(_zone(church))
+    except (TypeError, ValueError):
+        return True
+    return at.date() <= _now().astimezone(_zone(church)).date()
 
 
 def _yours(church: Dict[str, Any], user: Any, svc: Dict[str, Any]) -> str:
