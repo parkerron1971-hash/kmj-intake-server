@@ -704,9 +704,11 @@ def test_the_switch(db, monkeypatch):
     assert client("admin").get("/church/documents", params={"business_id": BIZ}).status_code == 404
     monkeypatch.setenv("CHURCH_DOCUMENTS", "sideways")
     assert cd.mode() == "off"
-    monkeypatch.delenv("CHURCH_DOCUMENTS")
-    assert cd.mode() == "off"                                              # dark until Kevin says
+    monkeypatch.setenv("CHURCH_DOCUMENTS", "off")
     assert client("owner").get("/church/documents", params={"business_id": BIZ}).status_code == 404
+    monkeypatch.delenv("CHURCH_DOCUMENTS")
+    assert cd.mode() == "on"                                               # pushed for every church at once
+    assert ok(client("admin").get("/church/documents/status", params={"business_id": BIZ}))["enabled"] is True
 
 
 def test_before_the_migration_nothing_answers_500(db):
