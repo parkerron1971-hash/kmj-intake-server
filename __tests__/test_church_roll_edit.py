@@ -97,6 +97,9 @@ def _client(monkeypatch, role="manager", email=OWNER_EMAIL):
 def test_capitals_and_two_in_one_and_a_guess_from_the_texts():
     assert cre.cased("keisha o'neal mcallister") == "Keisha O'Neal McAllister"
     assert cre.cased("maria de la cruz") == "Maria de la Cruz"
+    assert cre.cased("House of Mercy") == "House of Mercy" and not cre.needs_case("House of Mercy")
+    assert cre.cased("house of mercy") == "House of Mercy"
+    assert cre.cased("ana the") == "Ana The"                   # the last word is a surname, however short
     assert cre.cased("Diane clayta- trigge") == "Diane Clayta- Trigge"
     assert cre.cased("JOHN SMITH JR") == "John Smith Jr"
     assert cre.cased("DeShawn LaToya Price") == "DeShawn LaToya Price"     # already capitalised: as typed
@@ -380,6 +383,186 @@ def test_a_number_never_counts_in_this_week(church, monkeypatch):
 
 
 def test_a_seat_below_staff_cannot_change_the_roll(church, monkeypatch):
+    # business_access refuses a seat below manager before the roll's gate runs.
     t = _client(monkeypatch, role="member")
-    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"first": "X"}).status_code in (403, 404)
-    assert t.post("/church/roll/people", params=Q, json={"people": [{"first": "X"}], "status": "first_time"}).status_code in (403, 404)
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"first": "X"}).status_code == 404
+    assert t.post("/church/roll/people", params=Q, json={"people": [{"first": "X"}], "status": "first_time"}).status_code == 404
+
+
+# ─── a write that fails says so (the fake answers as Supabase does) ───
+
+def test_a_family_move_that_fails_never_leaves_them_in_no_family(church, monkeypatch):
+    t = _client(monkeypatch)
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"start": "The Carter family"}}).status_code == 200
+    old = next(a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == CALVIN)
+    import church_families
+    monkeypatch.setattr(church_families, "make_family", lambda *a, **k: None)
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"start": "Another"}}).status_code == 503
+    assert [a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == CALVIN] == [old]
+    monkeypatch.setattr(church_families, "join_family", lambda *a, **k: False)
+    other = church.t["households"][0]["id"] if church.t["households"][0]["id"] != old else None
+    hid = other or str(uuid.uuid4())
+    if not other:
+        church.t["households"].append({"id": hid, "business_id": BIZ, "name": "The Others"})
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"join": hid}}).status_code == 503
+    assert [a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == CALVIN] == [old]
+    monkeypatch.setattr(sb_clients, "sb_delete_as_service", lambda path: False)
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"leave": True}}).status_code == 503
+
+
+def test_a_family_move_writes_the_new_family_before_leaving_the_old(church, monkeypatch):
+    t = _client(monkeypatch)
+    t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"start": "The Carter family"}})
+    t.patch(f"/church/roll/person/{DANA}", params=Q, json={"family": {"start": "The Dana family"}})
+    dana_home = next(a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == DANA)
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"join": dana_home}}).status_code == 200
+    assert [a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == CALVIN] == [dana_home]
+
+
+def test_a_grade_that_didnt_save_is_not_saved(church, monkeypatch):
+    t = _client(monkeypatch)
+    hid = str(uuid.uuid4())
+    church.t["households"].append({"id": hid, "business_id": BIZ, "name": "The Carter family"})
+    church.t["children"].append({"id": "kid-1", "business_id": BIZ, "household_id": hid, "contact_id": DANA,
+                                 "grade": "", "birthdate": None, "active": True})
+    real = sb_clients.sb_patch_as_service
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service",
+                        lambda path, body, **k: None if path.startswith("/children") else real(path, body, **k))
+    r = t.patch(f"/church/roll/person/{DANA}", params=Q, json={"grade": "4th"})
+    assert r.status_code == 503 and "grade" in r.json()["detail"]
+
+
+def test_a_childs_allergies_that_didnt_save_come_back_as_a_warning(church, monkeypatch):
+    t = _client(monkeypatch)
+    real = sb_clients.sb_post_as_service
+    monkeypatch.setattr(sb_clients, "sb_post_as_service",
+                        lambda path, body, prefer="return=representation", **k: None if path == "/child_care_notes"
+                        else real(path, body, prefer, **k))
+    r = t.post("/church/roll/people", params=Q, json={
+        "people": [{"first": "Jordan", "last": "Price"}, {"first": "Kai", "last": "Price", "kind": "child", "allergies": "Peanuts"}],
+        "family": {"name": "Price"}, "status": "first_time"})
+    assert r.status_code == 200 and r.json()["household_id"]
+    assert "Kai’s allergies didn’t save" in r.json()["warning"]
+
+
+def test_a_merge_that_stops_halfway_is_finished_by_merging_again(church, monkeypatch):
+    t = _client(monkeypatch)
+    _add(church, TWICE, "Ruth Abner", status="active")
+    real = sb_clients.sb_patch_as_service
+    stuck = {"on": True}
+
+    def patch(path, body, **k):
+        if stuck["on"] and isinstance(body.get("metadata"), dict) and body["metadata"].get("merged_into"):
+            return None                                  # the write that hides the other record
+        return real(path, body, **k)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", patch)
+    ask = {"keep": TWICE, "drop": NUMBER, "use_number": True}
+    r = t.post("/church/roll/merge", params=Q, json=ask)
+    assert r.status_code == 503 and "Merge them again" in r.json()["detail"]
+    assert "merged_into" not in _c(church, NUMBER)["metadata"]               # still on the roll, to merge again
+    stuck["on"] = False
+    r = t.post("/church/roll/merge", params=Q, json=ask)
+    assert r.status_code == 200 and r.json()["left"] == []
+    assert _c(church, NUMBER)["metadata"]["merged_into"] == TWICE
+    assert _c(church, TWICE)["phone"] == "+15550142290" and not _c(church, TWICE)["metadata"].get("other_phones")
+    assert {m["contact_id"] for m in church.t["sms_messages"]} == {TWICE}
+
+
+def test_a_merge_tries_a_move_that_failed_once_more(church, monkeypatch):
+    t = _client(monkeypatch)
+    _add(church, TWICE, "Ruth Abner", status="active")
+    real = sb_clients.sb_patch_as_service
+    fails = {"/sms_messages": 1, "/invoices": 99}
+
+    def patch(path, body, **k):
+        table = path.split("?")[0]
+        if fails.get(table, 0) > 0:
+            fails[table] -= 1
+            return None
+        return real(path, body, **k)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", patch)
+    r = t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": NUMBER})
+    assert r.status_code == 200 and r.json()["left"] == ["invoices"]         # one that keeps failing is said
+    assert {m["contact_id"] for m in church.t["sms_messages"]} == {TWICE}
+
+
+def _homes(church, cid):
+    return [a["household_id"] for a in church.t["household_adults"] if a["contact_id"] == cid]
+
+
+def _stuck_in_the_old_family(church, monkeypatch):
+    """Taking someone out of a family fails; every other delete works, and a
+    household takes its rows with it, as the database does."""
+    stuck = {"on": True}
+
+    def delete(path, **k):
+        if path.startswith("/household_adults") and stuck["on"]:
+            return False
+        church.delete(path)
+        if path.startswith("/households"):
+            have = {h["id"] for h in church.t["households"]}
+            church.t["household_adults"] = [a for a in church.t["household_adults"] if a["household_id"] in have]
+        return True
+    monkeypatch.setattr(sb_clients, "sb_delete_as_service", delete)
+    return stuck
+
+
+def test_starting_a_family_that_fails_leaves_no_spare_families(church, monkeypatch):
+    t = _client(monkeypatch)
+    url = f"/church/roll/person/{CALVIN}"
+    assert t.patch(url, params=Q, json={"family": {"start": "The Carter family"}}).status_code == 200
+    old = _homes(church, CALVIN)
+    stuck = _stuck_in_the_old_family(church, monkeypatch)
+    for _ in range(3):
+        r = t.patch(url, params=Q, json={"family": {"start": "Another"}})
+        assert r.status_code == 503 and "Nothing changed" in r.json()["detail"]
+    assert _homes(church, CALVIN) == old and [h["name"] for h in church.t["households"]] == ["The Carter family"]
+    stuck["on"] = False
+    assert t.patch(url, params=Q, json={"family": {"start": "Another"}}).status_code == 200
+    assert len(_homes(church, CALVIN)) == 1 and _homes(church, CALVIN) != old
+
+
+def test_a_join_that_stops_halfway_says_so_and_finishes_on_the_next_try(church, monkeypatch):
+    t = _client(monkeypatch)
+    t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"start": "The Carter family"}})
+    t.patch(f"/church/roll/person/{DANA}", params=Q, json={"family": {"start": "The Dana family"}})
+    new = _homes(church, DANA)[0]
+    stuck = _stuck_in_the_old_family(church, monkeypatch)
+    ask = {"family": {"join": new}}
+    for _ in range(2):
+        r = t.patch(f"/church/roll/person/{CALVIN}", params=Q, json=ask)
+        assert r.status_code == 503 and "still in their old one too" in r.json()["detail"]
+        assert len(_homes(church, CALVIN)) == 2
+    stuck["on"] = False
+    assert t.patch(f"/church/roll/person/{CALVIN}", params=Q, json=ask).status_code == 200
+    assert _homes(church, CALVIN) == [new]
+
+
+def test_a_child_is_never_filed_as_an_adult_because_a_read_failed(church, monkeypatch):
+    t = _client(monkeypatch)
+    t.patch(f"/church/roll/person/{CALVIN}", params=Q, json={"family": {"start": "The Carter family"}})
+    home = _homes(church, CALVIN)[0]
+    church.broken.add("children")
+    assert t.patch(f"/church/roll/person/{DANA}", params=Q, json={"family": {"join": home}}).status_code == 503
+    assert _homes(church, DANA) == []
+
+
+def test_allergies_are_still_said_when_the_family_didnt_save(church, monkeypatch):
+    t = _client(monkeypatch)
+    import church_families
+    monkeypatch.setattr(church_families, "make_family", lambda *a, **k: None)
+    r = t.post("/church/roll/people", params=Q, json={
+        "people": [{"first": "Jordan", "last": "Price"}, {"first": "Kai", "last": "Price", "kind": "child", "allergies": "Peanuts"},
+                   {"first": "Mia", "last": "Price", "kind": "child", "allergies": "Eggs"}],
+        "family": {"name": "Price"}, "status": "first_time"})
+    assert r.status_code == 200 and not r.json()["household_id"]
+    assert "the family didn’t save" in r.json()["warning"]
+    assert "Kai and Mia’s allergies didn’t save. Add them on their pages before Sunday." in r.json()["warning"]
+
+
+def test_two_in_one_says_when_they_arent_in_one_family(church, monkeypatch):
+    t = _client(monkeypatch)
+    import church_families
+    monkeypatch.setattr(church_families, "make_family", lambda *a, **k: None)
+    d = t.post("/church/roll/tidy/split", params=Q, json={"id": TWO}).json()
+    assert len(d["ids"]) == 2 and "Meyah Tornes to a family" in d["warning"]
