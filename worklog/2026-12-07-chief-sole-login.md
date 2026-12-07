@@ -4,7 +4,7 @@ date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: "D7: when the server shows a church has only ever had one login, its old copies can only be that person's, so give them back. If that can't be proved, don't." (KAI, follow-up to solutionist-studio#1821)
 status: in progress
-prs: [kmj-intake-server#PENDING, solutionist-studio#PENDING]
+prs: [kmj-intake-server#2309, solutionist-studio#1823]
 migrations: []
 left_undone: []
 decisions:
