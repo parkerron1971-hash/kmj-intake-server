@@ -90,7 +90,9 @@ owner for the platform owner's church): the members app
 team they're on, or a board they sit on. Chief answers from the documents a
 login may see (chief_church_documents.py).
 
-Switched by CHURCH_DOCUMENTS: off | owner | on (off until Kevin says).
+Switched by CHURCH_DOCUMENTS: off | owner | on, on when unset (Kevin's push for every church at once, after
+both SQL files; it was built dark at off). Railway is the rollback: owner = the platform owner's own churches,
+off = nobody, set on both services.
 Until supabase/APPLY-2026-12-05-church-documents.sql is applied the status
 says ready false and every other route answers 503, never 500.
 """
@@ -164,7 +166,7 @@ READ_FIELDS = "id,document_id,version_n,contact_id,user_id,name,how,at"
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_DOCUMENTS") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_DOCUMENTS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -586,6 +588,157 @@ def outline_of(body: str, *, marked: bool = False) -> List[str]:
     return out
 
 
+# ─── A PDF's words, shaped for reading ────────────────────────────────
+# A PDF hands back its words a printed line at a time: no blank line between paragraphs, no mark on a heading, a
+# sentence cut wherever the page ran out of width. Read as it came, the office's reader ran every line into one
+# wall of text and the members app made every printed line its own paragraph (Kevin, 2026-12-06: the bylaws
+# "looks mashed together"). reflow rebuilds the shape the way typed words carry it: a part's heading on a '# '
+# line, a sub-heading on a '## ' line, each paragraph and numbered item on one line, a blank line between, a
+# bullet as '- '. Only for reading (reading_of): what's kept is the file and the words as read from it.
+
+_ROMAN = re.compile(r"^([IVXLC]{1,6})\.\s+\S")
+_LETTER = re.compile(r"^([A-Z])\.\s+\S")
+_MARKS = "•▪◦‣⁃"      # the bullets a PDF prints, Symbol font's too
+_PDF_BULLET = re.compile(f"^(?:[-*]\\s+|[{_MARKS}]\\s*)(?=\\S)")
+_ITEM = re.compile(f"^(?:\\d{{1,2}}[.)](?:\\s+|(?=[A-Z]))|[a-z][.)]\\s+|\\([\\w]{{1,3}}\\)\\s*|[-*]\\s+|[{_MARKS}]\\s*)\\S")
+_ENDS = (".", "!", "?", ":", ";", ")", "\"", "”")
+_SENTENCE = (".", "!", "?", ":")
+_FFFD_POSSESSIVE = re.compile("(?<=[A-Za-z])�(?=s\\b)")       # 'Board�s': a curly quote the PDF lost
+
+
+def _ends_clause(s: str) -> bool:
+    return s.endswith((".", ",", ";"))
+
+
+def _caps(s: str) -> bool:
+    """An ALL CAPS heading ('BYLAWS', 'CHURCH OFFICERS'), never a bracketed '(NASB)' or a lone 'KJV'."""
+    letters = sum(c.isalpha() for c in s)
+    return s[:1].isalpha() and s.isupper() and (letters >= 5 or len(s.split()) >= 2 and letters >= 3)
+
+
+def _pdf_starts_part(s: str) -> bool:
+    return bool(_ROMAN.match(s) or _LETTER.match(s) or re.match(r"^(article|section)\s+[\divxlc]+\b", s.lower()))
+
+
+def _pdf_heading(s: str, nxt: str) -> bool:
+    """A printed line that heads a part: ALL CAPS, ARTICLE/Section n, 'IV. Officers', 'A. Core Values:', or a short
+    numbered title ('2. Deacons:') that a paragraph follows."""
+    if len(s) > 90 or _ends_clause(s) and not s.endswith(":"):
+        return False
+    if re.match(r"^(article|section|part|chapter)\s+[\divxlc]+\b", s.lower()) or _caps(s):
+        return True
+    if (_ROMAN.match(s) or _LETTER.match(s)) and len(s.split()) <= 10:
+        return True
+    return bool(re.match(r"^\d{1,2}\.\s*[A-Z]", s)) and len(s.split()) <= 6 and bool(nxt) \
+        and not _ITEM.match(nxt) and not _pdf_starts_part(nxt) and len(nxt) > len(s)
+
+
+def reflow(body: str) -> str:
+    """A PDF's words with their paragraphs, headings ('# ' a part, '## ' within one), numbered items and bullets
+    rebuilt. Page breaks (form feeds) are kept, moved to the end of a paragraph that runs over the page."""
+    text = _FFFD_POSSESSIVE.sub("’", body or "")
+    pages = [[ln.strip() for ln in pg.split("\n")] for pg in text.split("\f")]
+    widths = sorted(len(ln) for pg in pages for ln in pg if len(ln) >= 20)
+    full = 0.8 * widths[int(len(widths) * 0.9) - 1] if len(widths) >= 5 else 10 ** 6    # a printed line that's full
+    out: List[List[str]] = [[]]                 # blocks, page by page
+    para: List[str] = []
+    prev = ""                                   # the printed line before, "" after a blank line or a heading
+    page_due = 0                                # page breaks waiting for the paragraph they cut to end
+    letter = ""                                 # the last 'A.'-style letter seen: 'I.' after 'H.' is a letter
+
+    def close() -> None:
+        nonlocal para, page_due
+        if para:
+            joined = para[0]
+            for line in para[1:]:
+                joined += line if re.search(r"[a-z]-$", joined) and line[:1].islower() else f" {line}"
+            out[-1].append(_PDF_BULLET.sub("- ", joined, count=1))
+            para = []
+        while page_due:
+            out.append([])
+            page_due -= 1
+
+    def level(s: str) -> str:
+        """'# ' for a part (ALL CAPS, ARTICLE, 'IV.'), '## ' for what's inside one ('A.', '2.', 'Preamble'). A lone
+        I, V or X is a letter only right after the letter before it ('H.' then 'I.'); C and L are always letters."""
+        nonlocal letter
+        lt = _LETTER.match(s)
+        if lt and (lt.group(1) not in "IVX" or letter and ord(lt.group(1)) == ord(letter) + 1):
+            letter = lt.group(1)
+            return "## "
+        if _ROMAN.match(s) or re.match(r"^(article|part|chapter)\s", s.lower()) or _caps(s):
+            letter = ""                         # a new part starts its letters again
+            return "# "
+        return "## "
+
+    for pi, lines in enumerate(pages):
+        if pi:
+            if para and prev and len(prev) >= full and not _ends_clause(prev):
+                page_due += 1                   # the paragraph carries on over the page
+            else:
+                close()
+                out.append([])
+                prev = ""
+        for i, s in enumerate(lines):
+            if not s:
+                close()
+                prev = ""
+                continue
+            nxt = next((x for x in lines[i + 1:] if x), "") or next(
+                (x for pg in pages[pi + 1:] for x in pg if x), "")          # the next page's first line
+            if s.startswith("#"):
+                close()
+                hashes = len(s) - len(s.lstrip("#"))
+                out[-1].append("#" * min(hashes, 2) + " " + s.lstrip("#").strip())
+                prev = ""
+                continue
+            titled = (len(s.split()) <= 6 and len(s) <= 50 and s[:1].isupper() and not _ends_clause(s)
+                      and nxt[:1].isupper() and not _ITEM.match(s))       # 'Preamble', 'About God'
+            heading = _pdf_heading(s, nxt) or titled
+            # A new block: after a blank line or a heading, at a numbered item or a part, after a printed line that
+            # stopped short and finished its sentence (a short line mid-sentence is a wrap before a long word), or
+            # at a heading after a finished sentence.
+            ended = prev.endswith(_ENDS) or len(prev) < 0.5 * full
+            starts = (not para or not prev or bool(_ITEM.match(s)) or _pdf_starts_part(s) or _caps(s)
+                      or len(prev) < full and ended and not (s[:1].islower() and not prev.endswith(_SENTENCE[:3]))
+                      or heading and prev.endswith(_SENTENCE))
+            if starts and heading:
+                close()
+                out[-1].append(level(s) + s)
+                prev = ""
+                continue
+            if starts:
+                close()
+            if _LETTER.match(s) and not para:
+                level(s)                        # a lettered paragraph still counts in the letters' run
+            para.append(s)
+            prev = s
+    close()
+
+    def page_text(blocks: List[str]) -> str:
+        joined = ""
+        for k, b in enumerate(blocks):
+            if k:
+                joined += "\n" if b.startswith("- ") and blocks[k - 1].startswith("- ") else "\n\n"
+            joined += b
+        return joined
+    return "\f".join(page_text(pg) for pg in out)
+
+
+def reading_of(body: str, source: str, outline: Iterable[Any] = ()) -> Tuple[str, List[str], str]:
+    """(the words to show, their outline, how to read them) for one version. A PDF's words come reflowed and are
+    read as marked from then on: their headings are their '#' lines and nothing else, and their outline is the
+    parts ('# ') when there are headings inside them too (the library's Contents, the members app's jumps). Every
+    other version is shown as it is."""
+    if source != "pdf" or not (body or "").strip():
+        return body or "", [str(h) for h in outline or []], source
+    shaped = reflow(body)
+    heads = outline_of(shaped, marked=True)
+    parts = outline_of("\n".join(ln for ln in shaped.replace("\f", "\n").split("\n") if ln.startswith("# ")),
+                       marked=True)
+    return shaped, (parts if parts and len(parts) < len(heads) else heads) or [str(h) for h in outline or []], "typed"
+
+
 def pdf_words(raw: bytes) -> Tuple[str, int, bool]:
     """(the words, page by page with a form feed between pages; how many
     pages; whether it reads as a scan). A PDF that won't open is a 400."""
@@ -879,7 +1032,8 @@ def login_names(biz: Dict[str, Any]) -> Dict[str, str]:
 def expected_readers(biz: Dict[str, Any], docs: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
     """Who each document asks to read it, by document id: a team's people
     (group_members), a board's members, or the office's logins. Everyone at
-    church asks no list (it's counted, not chased)."""
+    church asks no list (it's counted, not chased). A document to sign leaves
+    out anyone under 18 by their birthday (under_18)."""
     biz_id = str(biz["id"])
     team_ids = {str(t) for d in docs if d.get("audience") == "teams" for t in (d.get("audience_teams") or [])}
     board_ids = {str(d["audience_board"]) for d in docs if d.get("audience") == "board" and d.get("audience_board")}
@@ -924,6 +1078,26 @@ def expected_readers(biz: Dict[str, Any], docs: List[Dict[str, Any]]) -> Dict[st
             people = [dict(p) for p in staff]
         people.sort(key=lambda p: p["name"].lower())
         out[did] = people
+    signing = [str(d["id"]) for d in docs if d.get("ask") == "sign"]
+    ids = {p["contact_id"] for did in signing for p in out.get(did, []) if p.get("contact_id")}
+    young = under_18(biz_id, ids) if ids else set()
+    for did in signing:                     # someone under 18 never signs, so a document to sign never lists them
+        out[did] = [p for p in out[did] if p.get("contact_id") not in young]
+    return out
+
+
+def under_18(biz_id: str, contact_ids: Iterable[Any]) -> Set[str]:
+    """The contacts under 18 by the birthday on their record. Kevin (M-17 K2): nothing they do counts as signing,
+    so a document to sign doesn't ask them: they're not on the office's Still to sign list or in its counts, and
+    the office's Send for signature never reaches them. No birthday on record isn't under 18 here: the office
+    has no youth space to go by."""
+    import member_spaces as msp
+    out: Set[str] = set()
+    for chunk in _chunks(contact_ids):
+        for c in _need(f"/contacts?business_id=eq.{_q(biz_id)}&id=in.({','.join(chunk)})&select=id,birthdate&limit=200"):
+            a = msp.age(c)
+            if a is not None and a < msp.ADULT_AGE:
+                out.add(str(c["id"]))
     return out
 
 
@@ -1216,6 +1390,10 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
         got = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=eq.{_q(did)}"
                     f"&n=eq.{int(shown['n'])}&select=body&limit=1")
         body = (got[0].get("body") if got else "") or ""
+    # A PDF's words come shaped for reading (reflow): its source stays "pdf", its outline is the reflowed headings.
+    body, shown_outline, _ = reading_of(body, (shown or {}).get("source") or "typed", (shown or {}).get("outline") or [])
+    if shown and shown.get("source") == "pdf" and body.strip():
+        _keep_outline(biz_id, shown, shown_outline)
     total: Optional[int] = None
     if current and doc.get("audience") == "everyone":
         total = read_count(biz_id, did, int(current["n"]))
@@ -1250,7 +1428,7 @@ def detail(me: Dict[str, Any], doc_id: Any, n: Any = None) -> Dict[str, Any]:
             p["sent"] = sent.get(cds.key_of(p))
     return {
         "document": c,
-        "reading": ({"n": int(shown["n"]), "body": body, "outline": list(shown.get("outline") or []),
+        "reading": ({"n": int(shown["n"]), "body": body, "outline": shown_outline,
                      "source": shown.get("source") or "typed", "scanned": bool(shown.get("scanned")),
                      "scanned_words": SCANNED if shown.get("scanned") else "", "pages": shown.get("pages"),
                      "sample_note": _sample_note() if shown.get("source") == "sample" else "",
@@ -1287,14 +1465,15 @@ def _words(q: str) -> List[str]:
 _BULLET = re.compile(r"^\s*(?:[-*•]\s+)")
 
 
-def _snippet(body: str, words: List[str]) -> Tuple[str, str]:
+def _snippet(body: str, words: List[str], *, marked: bool = False) -> Tuple[str, str]:
     """(the passage that holds the most of the words asked, in plain words,
     the heading it falls under). The passage is the body line itself (a
     list item without its dash), widened to the line after it when it is
     short and cut around the words when it is long; it never runs into the
     next part. A body line wins over a heading that merely names the words;
     a heading is the answer only when nothing under it says them, and then
-    the passage is the first line under it."""
+    the passage is the first line under it. In marked words (typed, or a PDF's
+    reflowed) only a '#' line is a heading."""
     lines = body.replace("\f", "\n").split("\n")
     best: Optional[Tuple[int, int, str]] = None      # (words found, line, its heading)
     heading_hit: Optional[Tuple[int, str]] = None
@@ -1305,7 +1484,7 @@ def _snippet(body: str, words: List[str]) -> Tuple[str, str]:
         if not s:
             continue
         low_line = s.lower()
-        if s.startswith("#") or _is_heading(s):
+        if s.startswith("#") or not marked and _is_heading(s):
             heads.add(idx)
             section = _plain(s.lstrip("#"))[:HEADING_MAX]
             if heading_hit is None and any(w in low_line for w in words):
@@ -1322,7 +1501,7 @@ def _snippet(body: str, words: List[str]) -> Tuple[str, str]:
             st = lines[n].strip()
             if not st:
                 continue
-            if n in heads or st.startswith("#") or _is_heading(st):
+            if n in heads or st.startswith("#") or not marked and _is_heading(st):
                 return None
             return n
         return None
@@ -1391,7 +1570,7 @@ def search(me: Dict[str, Any], q: str, *, chief: bool = False,
     for n, dids in sorted(by_n.items()):
         for ids in _chunks(dids):
             rows = _need(f"/church_document_versions?business_id=eq.{_q(biz_id)}&document_id=in.({','.join(ids)})"
-                         f"&n=eq.{int(n)}{filt}&select=document_id,n,body&order=document_id.asc&limit=200")
+                         f"&n=eq.{int(n)}{filt}&select=document_id,n,body,source&order=document_id.asc&limit=200")
             hits += _passages(rows, current, docs, since, words)
     low = [w for w in words]
     office = sees is None and bool(me.get("manage"))
@@ -1416,7 +1595,8 @@ def _passages(rows: List[Dict[str, Any]], current: Dict[str, int], docs: Dict[st
         did = str(r["document_id"])
         if current.get(did) != int(r.get("n") or 0):
             continue
-        text, section = _snippet(r.get("body") or "", words)
+        body, _, _ = reading_of(r.get("body") or "", r.get("source") or "typed")
+        text, section = _snippet(body, words, marked=r.get("source") == "pdf")
         d = docs[did]
         hits.append({"doc_id": did, "title": d.get("title") or "", "kind": d.get("kind"), "n": int(r["n"]),
                      "snippet": text, "section": section, "since": since.get(did, "")})
@@ -1631,7 +1811,9 @@ def add_version(me: Dict[str, Any], doc_id: Any, *, file_name: str = "", raw: Op
             raise HTTPException(503, storage_links.upload_refusal(status, text) if status else storage_links.UPLOAD_UNREACHABLE)
         row.update({"file_path": path, "file_name": _display_name(file_name, got["ext"]), "mime": got["mime"],
                     "size_bytes": len(raw), "pages": got["pages"], "body": got["body"], "source": got["source"],
-                    "scanned": got["scanned"], "outline": outline_of(got["body"])})
+                    "scanned": got["scanned"],
+                    "outline": reading_of(got["body"], got["source"])[1] if got["source"] == "pdf"
+                    else outline_of(got["body"])})
     else:
         words = _text(typed, TYPED_MAX)
         if not words:
@@ -1683,6 +1865,20 @@ def change_version(me: Dict[str, Any], doc_id: Any, n: int, body: Dict[str, Any]
         _saved(sb_clients.sb_patch_as_service(f"/church_document_versions?id=eq.{_q(rows[0]['id'])}"
                                               f"&business_id=eq.{_q(biz_id)}", fields))
     return detail(me, did, n)
+
+
+def _keep_outline(biz_id: str, version: Dict[str, Any], outline: List[str]) -> None:
+    """A PDF version kept before its words were reflowed holds the headings read line by line ('(NASB)', '3. Dies'),
+    and the library's Contents shows them. The first time it's opened, it keeps the reflowed ones: once, since
+    they match from then on. A refusal only leaves the old list showing on the shelf."""
+    if list(version.get("outline") or []) == outline or not version.get("id"):
+        return
+    try:
+        sb_clients.sb_patch_as_service(f"/church_document_versions?id=eq.{_q(version['id'])}"
+                                       f"&business_id=eq.{_q(biz_id)}", {"outline": outline})
+        version["outline"] = outline
+    except Exception:  # noqa: BLE001 — the reading itself is already right
+        logger.warning("church documents: couldn't keep a reflowed outline", exc_info=True)
 
 
 def asked_of(me: Dict[str, Any], doc: Dict[str, Any], expected: List[Dict[str, Any]]) -> bool:

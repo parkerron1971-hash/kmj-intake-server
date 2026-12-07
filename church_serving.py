@@ -96,6 +96,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException
 
 import business_access
+from merged_contacts import NOT_MERGED
 import sb_clients
 from auth_supabase import AuthedUser, require_user
 from church_duties import holds, refusal
@@ -1490,7 +1491,7 @@ def serving_people(business_id: str, q: str = "", user: AuthedUser = Depends(req
     term = re.sub(r"[^\w .'-]", "", " ".join(q.split())[:60])
     if len(term) < 2:
         return {"people": []}
-    rows = _need(f"/contacts?business_id=eq.{_q(me['biz']['id'])}&name=ilike.*{_q(term)}*&select=id,name"
+    rows = _need(f"/contacts?business_id=eq.{_q(me['biz']['id'])}&name=ilike.*{_q(term)}*{NOT_MERGED}&select=id,name"
                  f"&order=name.asc&limit=12")
     return {"people": [{"contact_id": str(r["id"]), "name": _plain(r.get("name")) or "Someone"} for r in rows]}
 

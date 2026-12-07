@@ -157,20 +157,6 @@ def emails_of(biz: Dict[str, Any], people: List[Dict[str, Any]]) -> Dict[str, st
     return out
 
 
-def young_of(biz_id: str, people: List[Dict[str, Any]]) -> set:
-    """The keys of the church's people under 18 by the birthday on their record: Kevin (M-17 K2), nothing they do
-    counts as signing, so they're never sent a request to sign. A login has no birthday here."""
-    import member_spaces as msp
-    out = set()
-    cids = [p["contact_id"] for p in people if p.get("contact_id")]
-    for chunk in cd._chunks(cids):
-        for c in cd._need(f"/contacts?business_id=eq.{cd._q(biz_id)}&id=in.({','.join(chunk)})&select=id,birthdate&limit=200"):
-            a = msp.age(c)
-            if a is not None and a < msp.ADULT_AGE:
-                out.add(f"c:{c['id']}")
-    return out
-
-
 # ─── What is signed ───────────────────────────────────────────────────
 
 def material(biz_id: str, doc_id: str, current: Dict[str, Any]) -> Tuple[str, Optional[str]]:
@@ -204,8 +190,9 @@ def _field(tag: str, name: str, size: str) -> str:
             f'style="{_SIZES[size]} display: inline-block;"></{tag}>')
 
 
-def page_html(church: str, title: str, n: int, since: str, body: str) -> str:
-    """The version's words as one page to sign: its headings, paragraphs and lists, then the signature."""
+def page_html(church: str, title: str, n: int, since: str, body: str, *, marked: bool = False) -> str:
+    """The version's words as one page to sign: its headings, paragraphs and lists, then the signature. In marked
+    words (a PDF's, reflowed) only a '#' line is a heading."""
     parts: List[str] = [f"<h1>{escape(title)}</h1>",
                         f"<p><i>{escape(church)} · version {int(n)}{(' · in effect ' + escape(since)) if since else ''}"
                         "</i></p>"]
@@ -221,7 +208,7 @@ def page_html(church: str, title: str, n: int, since: str, body: str) -> str:
         if not s:
             close()
             continue
-        if s.startswith("#") or cd._is_heading(s):
+        if s.startswith("#") or not marked and cd._is_heading(s):
             close()
             parts.append(f"<h2>{escape(cd._plain(s.lstrip('#')))}</h2>")
         elif cd._BULLET.match(s):
@@ -260,7 +247,9 @@ def payload(church: str, doc: Dict[str, Any], current: Dict[str, Any], body: str
                                          "areas": [area]}]}]
         return "pdf", out
     since = cd.day_words(cd._day(current.get("effective_on")))
-    out["documents"] = [{"name": name[:100], "html": page_html(church, title, n, since, body)}]
+    shaped, _, _ = cd.reading_of(body, current.get("source") or "typed")       # a PDF's words, shaped for reading
+    out["documents"] = [{"name": name[:100], "html": page_html(church, title, n, since, shaped,
+                                                               marked=current.get("source") == "pdf")}]
     return "html", out
 
 
@@ -345,9 +334,7 @@ async def send(me: Dict[str, Any], doc_id: Any, only: Optional[List[Any]] = None
             skipped.append({"name": p["name"], "why": "already sent, not signed yet"})
             continue
         todo.append(p)
-    young = await asyncio.to_thread(young_of, str(me["biz"]["id"]), todo) if todo else set()
-    skipped += [{"name": p["name"], "why": "under 18: they don't sign"} for p in todo if key_of(p) in young]
-    todo = [p for p in todo if key_of(p) not in young][:SEND_MAX]
+    todo = todo[:SEND_MAX]              # no one under 18: expected_readers leaves them out of a document to sign
     if not todo:
         return {"sent": [], "skipped": skipped}
     emails = await asyncio.to_thread(emails_of, me["biz"], todo)

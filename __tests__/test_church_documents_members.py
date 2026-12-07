@@ -31,7 +31,7 @@ import church_documents as cd  # noqa: E402
 import member_portal as mp  # noqa: E402
 import member_portal_documents as mpd  # noqa: E402
 from test_church_documents import (ANA, BEN, BIZ, CARA, DEACONS, GREETERS, ID, KIDS, _detail, _live, _new,  # noqa: E402,F401
-                                   _patch, _typed, client, db, ok)
+                                   _file, _patch, _pdf, _typed, client, db, ok)
 
 HOST = "love-city.mysolutionist.app"
 
@@ -174,6 +174,27 @@ def test_the_reader_shows_in_short_the_parts_and_the_tick(db, monkeypatch):
     assert "Version 1 · in effect" in page
     assert f'action="/my/documents/{docs["bylaws"]}/read"' in page and 'name="n" value="1"' in page
     assert "I&#x27;ve read the Bylaws, version 1, and I&#x27;ll follow it." in page
+
+
+def test_a_pdf_reads_in_parts_and_paragraphs_on_the_phone(db, monkeypatch):
+    """A PDF's printed lines were each their own paragraph here (Kevin, 2026-12-06: "mashed together"). The reader
+    takes the words shaped (cd.reflow): a wrapped sentence is one paragraph, a part an h2, a sub-head an h3, a
+    numbered item hangs its number, and the jumps are the parts."""
+    doc = ok(_new(title="Bylaws", kind="governing", audience="everyone", ask="read"))["id"]
+    lines = ["BYLAWS", "I. Membership",
+             "A member is a person who has professed faith, been baptized, and completed the membership",
+             "class the elders offer each season, and who keeps the covenant of this church.",
+             "A. Voting:", "1. Every member aged eighteen or over may vote at a meeting of the members.",
+             "II. Meetings", "The members meet every January, and at any other time the elders call them together."]
+    ok(_file(doc, "bylaws.pdf", _pdf(lines)))
+    ok(_patch(doc, status="in_effect"))
+    page = _app(db, monkeypatch, BEN).get(f"/my/documents/{doc}").text
+    assert "<p>A member is a person who has professed faith, been baptized, and completed the membership class " \
+           "the elders offer each season, and who keeps the covenant of this church.</p>" in page
+    assert '<h2 id="p-i-membership">I. Membership</h2>' in page and '<h3 id="p-a-voting">A. Voting:</h3>' in page
+    assert '<p class="cdm-item">1. Every member aged eighteen' in page
+    nav = page.split('class="cdm-jump"')[1].split("</nav>")[0]
+    assert 'href="#p-i-membership"' in nav and 'href="#p-ii-meetings"' in nav and "p-a-voting" not in nav
 
 
 def test_names_and_words_are_escaped(db, monkeypatch):
@@ -466,9 +487,28 @@ def test_the_office_never_sends_someone_under_18_a_request_to_sign(db, monkeypat
         next(c for c in db.t["contacts"] if c["id"] == cid)["email"] = em
     _born(db, BEN, "2011-06-01")
     out = _run(cds.send(office_me("office"), _agreement()))
-    assert out["sent"] == ["Ana Rivera"]
-    assert {"name": "Ben Okafor", "why": "under 18: they don't sign"} in out["skipped"]
-    assert len(FakeDocuSeal.sent) == 1
+    assert out["sent"] == ["Ana Rivera"] and "Ben Okafor" not in [s["name"] for s in out["skipped"]]
+    assert len(FakeDocuSeal.sent) == 1                     # he isn't on the list to send to at all
+
+
+def test_someone_under_18_is_off_every_still_to_sign_list_and_count_on_a_document_to_sign(db, monkeypatch):
+    docs = _shelf(db)
+    _born(db, BEN, "2011-06-01")                           # 15: Kevin, off the list by the send's birthday rule
+    _born(db, CARA, "1988-02-01")
+    agree = ok(_detail(docs["agree"], "owner"))["reads"]
+    assert agree["of"] == 2 and sorted(p["name"] for p in agree["waiting"]) == ["Ana Rivera", "Cara Diaz"]
+    need = next(n for n in ok(client("owner").get("/church/documents", params={"business_id": BIZ}))["needs"]
+                if n["kind"] == "read" and n["doc_id"] == docs["agree"])
+    assert need["count"] == 2 and "Ben" not in need["line"]
+    lead = mpd.reader(_biz(db), _me(db, ANA), docs["agree"])["team"]                 # Ana leads Children's Church
+    assert sorted(p["name"] for p in lead["people"]) == ["Ana Rivera", "Cara Diaz"]
+    # A document to read still asks him: reading isn't signing.
+    safety = ok(_detail(docs["safety"], "owner"))["reads"]
+    assert safety["of"] == 3 and "Ben Okafor" in [p["name"] for p in safety["waiting"]]
+    assert "Ben Okafor" in [p["name"] for p in mpd.reader(_biz(db), _me(db, ANA), docs["safety"])["team"]["people"]]
+    # No birthday on record isn't under 18 in the office: he's asked to sign again.
+    _born(db, BEN, None)
+    assert ok(_detail(docs["agree"], "owner"))["reads"]["of"] == 3
 
 
 def test_off_kids_or_a_failed_read_hides_it(db, monkeypatch):

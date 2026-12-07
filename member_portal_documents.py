@@ -92,7 +92,11 @@ CSS = """
 .cdm-words{padding:16px;border-radius:var(--r-md);background:var(--s1);font-size:15.5px;line-height:1.6;color:var(--fg);overflow-wrap:anywhere;}
 .cdm-words h2{margin:18px 0 6px;font-family:var(--mb-serif,inherit);font-size:18px;font-weight:650;line-height:1.3;scroll-margin-top:80px;}
 .cdm-words h2:first-child{margin-top:0;}
+.cdm-words h3{margin:14px 0 4px;font-size:16px;font-weight:650;line-height:1.35;scroll-margin-top:80px;}
+.cdm-words h2+h3{margin-top:6px;}
 .cdm-words p{margin:0 0 10px;}
+.cdm-words p.cdm-item{padding-left:1.6em;text-indent:-1.6em;}
+.cdm-words p.cdm-sub{padding-left:3.2em;}
 .cdm-words ul{margin:0 0 10px;padding-left:20px;}
 .cdm-file{display:flex;flex-direction:column;gap:10px;}
 .cdm-file .mp-go{width:auto;}
@@ -300,14 +304,15 @@ def reader(biz: Dict[str, Any], me: Dict[str, Any], doc_id: str) -> Optional[Dic
     team = None
     led = [t for t in (doc.get("audience_teams") or []) if str(t) in who["leads"]] if doc.get("audience") == "teams" else []
     if led and asked(doc):
-        team = team_reads(bid, doc_id, n, [str(t) for t in led])
+        team = team_reads(bid, doc_id, n, [str(t) for t in led], sign=doc.get("ask") == "sign")
     return {"doc": doc, "current": current, "body": (got[0].get("body") if got else "") or "",
             "file": cd.links(bid, doc_id, current), "mine": mine, "team": team}
 
 
-def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str]) -> Dict[str, Any]:
+def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str], *, sign: bool = False) -> Dict[str, Any]:
     """What a team's leader sees: each person on the teams they lead that a document is for, and whether (and
-    when) they've read version n. Only that: never anyone else's, never more about them."""
+    when) they've read version n. Only that: never anyone else's, never more about them. A document to sign
+    leaves out anyone under 18 by their birthday, as the office's list does (cd.under_18): they never sign it."""
     import church_documents as cd
     teams = {str(t["id"]): t.get("name") or "Your team" for t in cd.teams_of(biz_id)}
     people: List[str] = []
@@ -317,6 +322,9 @@ def team_reads(biz_id: str, doc_id: str, n: int, team_ids: List[str]) -> Dict[st
             c = str(r.get("contact_id") or "")
             if c and c not in people:
                 people.append(c)
+    if sign and people:
+        young = cd.under_18(biz_id, people)
+        people = [c for c in people if c not in young]
     names = cd._names(biz_id, people)
     reads = {str(r.get("contact_id")): r for r in cd.reads_of(biz_id, {doc_id: n}) if r.get("contact_id")}
     rows = sorted(({"name": names.get(c, "Someone on the team"), "at": (reads.get(c) or {}).get("at"),
@@ -356,12 +364,18 @@ def part_id(heading: str) -> str:
     return "p-" + (re.sub(r"[^a-z0-9]+", "-", heading.lower()).strip("-")[:60] or "part")
 
 
+_NUMBERED = re.compile(r"^(?:\d{1,2}[.)]|[a-zA-Z][.)]|\(\w{1,3}\))\s")
+_SUB_ITEM = re.compile(r"^(?:[a-z][.)]|\([a-z]{1,3}\))\s")          # 'a.', '(iv)': a step in, under its number
+
+
 def words_html(body: str, source: str) -> Tuple[str, List[Tuple[str, str]]]:
     """(the words as paragraphs, lists and part headings; [(anchor, heading)] for the jumps). Typed words mark a
-    heading with '# '; words read from a file also count a line that looks like one (ARTICLE IV, ALL CAPS)."""
+    heading with '# ' (a sub-heading '## '); words read from a file also count a line that looks like one (ARTICLE
+    IV, ALL CAPS). When there are both, the jumps are the parts ('# ') alone. A numbered item hangs its number."""
     import church_documents as cd
     out: List[str] = []
     parts: List[Tuple[str, str]] = []
+    tops: List[Tuple[str, str]] = []
     seen: set = set()
     items: List[str] = []
 
@@ -385,14 +399,19 @@ def words_html(body: str, source: str) -> Tuple[str, List[Tuple[str, str]]]:
                 pid = f"{pid}-{k}"
             seen.add(pid)
             parts.append((pid, cd._plain(heading)[:cd.HEADING_MAX]))
-            out.append(f'<h2 id="{_e(pid)}">{_e(heading)}</h2>')
+            if s.startswith("##"):
+                out.append(f'<h3 id="{_e(pid)}">{_e(heading)}</h3>')
+            else:
+                tops.append(parts[-1])
+                out.append(f'<h2 id="{_e(pid)}">{_e(heading)}</h2>')
         elif re.match(r"^[-*•]\s+", s):
             items.append(re.sub(r"^[-*•]\s+", "", s))
         else:
             flush()
-            out.append(f"<p>{_e(s)}</p>")
+            kind = ("cdm-item cdm-sub" if _SUB_ITEM.match(s) else "cdm-item") if _NUMBERED.match(s) else ""
+            out.append(f'<p class="{kind}">{_e(s)}</p>' if kind else f"<p>{_e(s)}</p>")
     flush()
-    return "".join(out), parts
+    return "".join(out), (tops if tops and len(tops) < len(parts) else parts)
 
 
 def short_html(short: str) -> str:
@@ -483,6 +502,7 @@ def render_library(biz: Dict[str, Any], site, request: Request, me: Dict[str, An
 
 def render_reader(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], got: Dict[str, Any], *,
                   preview: bool) -> str:
+    import church_documents as cd
     import member_app_ui as ui
     from member_portal import _shell
     doc, current = got["doc"], got.get("current")
@@ -498,7 +518,8 @@ def render_reader(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any
     meta = f'<p class="cdm-meta">Version {n}{f" · in effect {_e(since)}" if since else ""}</p>'
     words, parts = ("", [])
     if not current.get("scanned"):
-        words, parts = words_html(got.get("body") or "", current.get("source") or "typed")
+        shaped, _, how = cd.reading_of(got.get("body") or "", current.get("source") or "typed")
+        words, parts = words_html(shaped, how)
     short = short_html(doc.get("short") or "")
     jumps = ""
     if parts:

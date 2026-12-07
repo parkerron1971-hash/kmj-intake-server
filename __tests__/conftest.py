@@ -136,6 +136,11 @@ for _name in ("CHIEF_WHOS_WHO", "CHIEF_ROLE_PLAYBOOKS", "CHURCH_APP_PLAYBOOKS"):
 # off (it was built dark): the suite keeps off, as it was written, and test_sunday_split pins that unset is on.
 os.environ.setdefault("SUNDAY_SPLIT", "off")
 
+# Church documents (CHURCH_DOCUMENTS, M-17), pushed to every church at once straight from off (it was built
+# dark), after Kevin applied both SQL files: the suite keeps off, as it was written, and test_church_documents'
+# test_the_switch pins that unset is on.
+os.environ.setdefault("CHURCH_DOCUMENTS", "off")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop
