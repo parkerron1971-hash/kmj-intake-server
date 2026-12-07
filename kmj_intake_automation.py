@@ -446,6 +446,10 @@ app.include_router(church_documents_router)
 # app's question "is the new Reach on here?" (reach_social.py).
 from reach_social import router as reach_social_router
 app.include_router(reach_social_router)
+# Whether a church has only ever had one login, so its old device copies of
+# Chief's chats can only be the owner's (chief_sole_login.py, 2026-12-07).
+from chief_sole_login import router as chief_sole_login_router
+app.include_router(chief_sole_login_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).
