@@ -656,6 +656,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     # The guidebook (chief_guidebook, M-15): one chapter or section, walled by the screens' own `sees` before Chief
     # sees it. Chief's alone.
     "guidebook": {**_r("reads one chapter or section of the church's guidebook (the Help Center's book): what a part of the system is, who uses it, the how-tos, what Chief can and can't do there, off-limits; no people's details", sensitive=True), "chief_only": True},
+    # The church's documents (chief_church_documents, M-17): what the bylaws and policies say, the version in
+    # effect of each the login may see, walled by the library's own login_sees before Chief sees it. Chief's alone.
+    "church_documents": {**_r("searches the church's own documents (bylaws, policies, agreements, the board's papers) for what they say: passages from the version in effect of each document this login may see, with its title, version and part; never drafts, files or who has read what", sensitive=True), "chief_only": True},
     "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
     "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
                        "chief_only": True},

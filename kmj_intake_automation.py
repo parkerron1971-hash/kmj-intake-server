@@ -691,6 +691,9 @@ app.include_router(member_portal_lead_router)
 # A member-app leader's role and their team's guided questions (member_portal_playbook, M-15).
 from member_portal_playbook import router as member_portal_playbook_router
 app.include_router(member_portal_playbook_router)
+# The church's documents in the members app: the tick (member_portal_documents, M-17).
+from member_portal_documents import router as member_portal_documents_router
+app.include_router(member_portal_documents_router)
 # A Sunday team's leader schedules their team (Lead → Sundays; ChurchSavvy Planning).
 from member_portal_leading import router as member_portal_leading_router
 app.include_router(member_portal_leading_router)

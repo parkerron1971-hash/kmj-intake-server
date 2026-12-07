@@ -161,6 +161,8 @@ CHURCH_VERBS: FrozenSet[str] = frozenset({
     "whos_who",
     # The guidebook, a chapter a read (chief_guidebook, M-15; its handler says where it isn't on).
     "guidebook",
+    # What the church's documents say (chief_church_documents, M-17; its handler says where it isn't on).
+    "church_documents",
     "church_email",
 })
 EDITIONS = ("", "church")

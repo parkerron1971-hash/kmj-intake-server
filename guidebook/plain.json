@@ -322,6 +322,7 @@
     "approve_errand": "Run an errand you approved",
     "errand_status": "Say where an errand stands",
     "stop_errand": "Stop an errand",
-    "use_browser_hand": "Suggest a browser task for your yes"
+    "use_browser_hand": "Suggest a browser task for your yes",
+    "church_documents": "Say what your bylaws and policies say, quoting the line"
   }
 }

@@ -1273,16 +1273,19 @@ def _month_bars(gifts: List[Dict[str, Any]], year: int, this_year: int) -> str:
 def render_me(biz: Dict[str, Any], site, *, me: Dict[str, Any], people: List[Dict[str, Any]],
               year: int, gifts: Optional[List[Dict[str, Any]]], give_url: str,
               this_year: int, flash: str = "", pictures: bool = False, serving: bool = False,
-              asks: Optional[List[str]] = None, inbox: bool = False) -> str:
+              asks: Optional[List[str]] = None, inbox: bool = False,
+              documents: Optional[Dict[str, int]] = None) -> str:
     """Me: who's signed in, their giving (a year's total, month by month,
     each gift and the statement), then the ways to look after their own
     record, and sign out. `pictures` (the owner in a preview, or someone
     the owner named) adds the app's pictures; `asks` (member_asks.entry)
-    adds Ask the church."""
+    adds Ask the church; `documents` (member_portal_documents.entry) adds
+    Church documents."""
     import member_lumen
     if member_lumen.page():
         return _lumen_me(biz, site, me=me, people=people, year=year, gifts=gifts, give_url=give_url,
-                         this_year=this_year, flash=flash, pictures=pictures, serving=serving, asks=asks, inbox=inbox)
+                         this_year=this_year, flash=flash, pictures=pictures, serving=serving, asks=asks, inbox=inbox,
+                         documents=documents)
     import member_asks
     import member_portal_messaging as mpm
     import member_push
@@ -1360,6 +1363,7 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
   {link('/my/messages', 'chat', 'Messages', 'Your church, your groups and your chats' if inbox else 'Your chats and group chats') if msgs_on or inbox else ''}
   {link('/my/prayer', 'pray', 'Prayer', 'A private request to the pastors')}
   {link('/my/ask', 'send', 'Ask the church', _e(member_asks.me_sub(asks))) if asks else ''}
+  {link('/my/documents', 'doc', 'Church documents', _documents_sub(documents)) if documents else ''}
   {recurring}
   {link('/my/notifications', 'bell', 'Notifications', 'What this app tells you about') if notes_on else ''}
   {link('/my/details', 'user', 'My details', 'Phone and mailing address')}
@@ -1372,10 +1376,19 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
     return _shell(biz, site, "Me", band(you, life), tab="me", who=me, back=("/my", "Home"), script=script, wide=True)
 
 
+def _documents_sub(documents: Optional[Dict[str, int]]) -> str:
+    """Church documents' line on Me and Connect: what's waiting on them, else what it is."""
+    w = int((documents or {}).get("waiting") or 0)
+    if w:
+        return f"{w} waiting on you"
+    return "Bylaws, policies and what your teams follow"
+
+
 def _lumen_me(biz: Dict[str, Any], site, *, me: Dict[str, Any], people: List[Dict[str, Any]],
               year: int, gifts: Optional[List[Dict[str, Any]]], give_url: str,
               this_year: int, flash: str = "", pictures: bool = False, serving: bool = False,
-              asks: Optional[List[str]] = None, inbox: bool = False) -> str:
+              asks: Optional[List[str]] = None, inbox: bool = False,
+              documents: Optional[Dict[str, int]] = None) -> str:
     """Me in the new look (member_lumen_people): your circle (tap it for a
     photo: the same form and script), your name in the serif, your giving
     on the church's soft band (the year's total and Give; the months, the
@@ -1450,6 +1463,8 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
         doors.append(door("/my/news/saved", "Saved posts"))
     if asks:
         doors.append(door("/my/ask", "Ask the church"))
+    if documents:
+        doors.append(door("/my/documents", "Church documents"))
     if give_url:
         doors.append(door("/my/gifts", "Recurring gifts"))
     if notes_on:
@@ -1811,6 +1826,14 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         if isinstance(out, tuple):
             return _page(out[0], out[1])
         return out
+    # The church's documents (member_portal_documents, M-17): what the
+    # office wrote for everyone and for the teams they serve on.
+    if sub == "/my/documents" or sub.startswith("/my/documents/"):
+        import member_portal_documents as mpd
+        out = await mpd.serve(request, biz, site, me, sub, preview=preview)
+        if isinstance(out, tuple):
+            return _page(out[0], out[1])
+        return out
     if (sub == "/my/lead" or sub.startswith("/my/lead/")) and not preview:
         import church_follow_up as cfu
         import member_portal_lead as mpl
@@ -2048,10 +2071,12 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             gifts = None
         import sunday_serving as ssv
         serving = await asyncio.to_thread(ssv.serves, biz, str(me["id"]))
+        import member_portal_documents as mpd
         return _page(render_me(biz, site, me=me, people=sess["people"], year=year, gifts=gifts,
                                give_url=give_url, this_year=this_year, flash=mpc._flash(request),
                                pictures=can_picture, serving=serving, asks=await _ask_entry(biz, me),
-                               inbox=await _inbox_entry(biz)))
+                               inbox=await _inbox_entry(biz),
+                               documents=await asyncio.to_thread(mpd.entry, biz, me)))
     # The church's reading plan (reading_plans.py, member_portal_reading.py).
     import reading_plans as rp
     import member_portal_reading as mpr
