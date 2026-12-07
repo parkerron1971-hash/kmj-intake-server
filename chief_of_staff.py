@@ -2950,8 +2950,16 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         pass
 
     import chief_truth
+    # The church's own clock, by name, so a text's time is said as the church lives it (_format_sms_block).
+    # Kevin's thirteenth test call: texts sent at 12:02 PM in Michigan were listed as 17:02, and Chief said
+    # they went out "around 5 PM". Off the event loop; _business_clock keeps it ten minutes.
+    try:
+        _zone = await asyncio.to_thread(_business_clock, biz_id, biz)
+    except Exception:  # noqa: BLE001 — unread: the times are said as UTC, and labelled so
+        _zone = None
     _ctx = {
         "business": biz,
+        "clock_zone": (getattr(_zone, "key", None) or None) if _zone is not None else None,
         "contacts_total": contact_total,
         "contacts_loaded": len(contacts),
         "contacts_complete": contacts_available and contact_total == len(contacts),
@@ -3879,6 +3887,32 @@ def untrusted_taint() -> int:
     return _UNTRUSTED_TAINT.get()
 
 
+def _text_when(created_at: Any, zone_name: Optional[str]) -> str:
+    """When a text went out or came in, on the church's own clock: "Sun Dec 6, 12:02 PM". Without the
+    church's clock, the stored time labelled UTC, never a bare 17:02 that reads as the church's 5 PM."""
+    raw = str(created_at or "")
+    if not raw:
+        return ""
+    try:
+        at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return raw[:16]
+    zone = None
+    if zone_name:
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo(str(zone_name))
+        except Exception:  # noqa: BLE001 — an unknown name: said as UTC
+            zone = None
+    if zone is None:
+        return at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") + " UTC"
+    local = at.astimezone(zone)
+    hour = local.hour % 12 or 12
+    return f"{local:%a %b} {local.day}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+
+
 def _format_sms_block(ctx: Dict[str, Any]) -> str:
     """Render the recent SMS thread for the system prompt.
 
@@ -3899,6 +3933,8 @@ def _format_sms_block(ctx: Dict[str, Any]) -> str:
     lines: List[str] = [
         f"TEXT MESSAGES ({len(unread_in)} unread inbound, {len(msgs)} recent):",
         "  Format: arrow + name + body. -> outbound (you), <- inbound (them).",
+        ("  Times are the church's own clock (" + str(ctx.get("clock_zone")) + ")."
+         if ctx.get("clock_zone") else "  Times are UTC: say them in the church's own time."),
         "  When the practitioner asks 'did anyone text me?' / 'what did X say?' /",
         "  'text X back' — pull from this block. Quote text content verbatim;",
         "  drafted replies should be SHORT (under 160 chars), warm, first-name.",
@@ -3920,7 +3956,7 @@ def _format_sms_block(ctx: Dict[str, Any]) -> str:
         body = _neutralize_untrusted(m.get("message") or "").replace("\n", " ").strip()
         if len(body) > 140:
             body = body[:140] + "…"
-        when = (m.get("created_at") or "")[:16]
+        when = _text_when(m.get("created_at"), ctx.get("clock_zone"))
         # The ids a reply needs, on the line itself. Without them "reply
         # to that" became a hunt through three same-named contacts.
         digits = "".join(ch for ch in (m.get("phone_number") or "") if ch.isdigit())
@@ -16938,6 +16974,11 @@ async def chief_chat(
                 if _is_greeting(m.content):
                     continue
                 api_messages.append({"role": role, "content": m.content})
+            # On a call, an answer cut by a lone "Stop" is taken out of what the model reads, so nothing from it
+            # is corrected or picked up later (chief_call_stop). The app sends it back whole each turn.
+            if _flow_on and chief_models.lane_for_chat(req.mode or "", req.client_surface or "") == "voice":
+                import chief_call_stop
+                api_messages = chief_call_stop.withdrawn(api_messages)
 
             # Fix 1: re-hint prior assistant turns that described actions.
             # The raw output had [ACTION:{...}] tags; _extract_actions_and_clean
@@ -17812,9 +17853,18 @@ async def chief_chat_stream(
     # the reply that did not stream is said with them too.
     tone_turn = chief_tone.ToneTurn()
 
+    # A lone "Stop" on a call is answered at once, with no model turn (chief_call_stop). Kevin's thirteenth test
+    # call: he said "Stop" and waited five seconds for the full turn, which then corrected the answer he stopped.
+    import chief_call_stop
+    try:
+        _stop_now = await chief_call_stop.answers_at_once(req)
+    except Exception as e:  # noqa: BLE001 — unread: the full turn answers, as before
+        logger.warning(f"[chat/stream] stop not checked: {e}")
+        _stop_now = False
+
     import chief_fast_track
     try:
-        track = chief_fast_track.plan(req, user_session)
+        track = None if _stop_now else chief_fast_track.plan(req, user_session)
     except Exception as e:  # pragma: no cover — the router may only ever add
         logger.warning(f"[chat/stream] router plan failed, plain stream: {e}")
         track = None
@@ -17841,6 +17891,11 @@ async def chief_chat_stream(
                                      request_id=req.request_id, over_reply=req.voice_over_reply)
     except Exception as e:  # noqa: BLE001 — chief_chat counts it, if it runs
         logger.warning(f"[chat/stream] turn not counted: {e}")
+
+    if _stop_now:
+        # "Okay." and done. The turn it cut was already stopped above if it was still going and had changed
+        # nothing (chief_call_turns.begin); its answer is not read again (chief_call_stop.withdrawn).
+        return chief_call_stop.response(req, getattr(getattr(user_session, "user", None), "id", None), call_turn)
 
     def _start_turn() -> "asyncio.Task":
         """The full turn. Started at once unless the first track may answer

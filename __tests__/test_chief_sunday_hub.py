@@ -113,6 +113,26 @@ def test_a_login_with_no_sunday_role_hears_the_wall(hubc):
     assert out["failed"] and "Sunday plans open to the church's Sunday roles" in out["result"]
 
 
+def test_this_sunday_says_the_askers_own_spots_as_theirs(hubc, monkeypatch):
+    """Kevin's thirteenth test call: "Only one Welcome volunteer has said yes." was his own yes, read as a count."""
+    import chief_serving_spots
+    asked = []
+
+    def _yours(bid, user, service_id, day):
+        asked.append((bid, getattr(user, "id", None), service_id, day))
+        return "Yours that day: Greeter (Welcome), spot 1: you (Pastor Kevin), said yes."
+    monkeypatch.setattr(chief_serving_spots, "yours_at", _yours)
+    out = run("this_sunday")
+    lines = out["result"].splitlines()
+    assert "Yours that day: Greeter (Welcome), spot 1: you (Pastor Kevin), said yes." in lines
+    assert asked == [(BIZ, "u-owner", NEXT, "2030-01-06")], "this service, its day on the church's clock"
+    if any(ln.startswith("4. Serving") for ln in lines):
+        serving = next(i for i, ln in enumerate(lines) if ln.startswith("4. Serving"))
+        assert lines[serving + 1].startswith("Yours that day")
+    monkeypatch.setattr(chief_serving_spots, "yours_at", lambda *a: "")
+    assert "Yours that day" not in run("this_sunday")["result"]
+
+
 # ─── Who does what on Sunday ─────────────────────────────────────────
 
 def test_sunday_roles_by_the_hubs_own_rule(hubc):
@@ -305,3 +325,67 @@ def test_the_verbs_are_open_only_where_the_block_is_and_never_read(monkeypatch):
     monkeypatch.setenv("CHIEF_SUNDAY_HUB", "off")
     assert not csh.open_here("lc")
     assert all(csh.HANDLERS[v].open_here is csh.open_here for v in csh.VERBS)
+
+
+# ─── On the day of a service (Kevin's thirteenth test call, 2026-12-06) ─────────────────────────────────────
+# Asked at 5:17 PM on a Sunday, "Tell me everything that's going on this Sunday" read next Sunday's plan: the
+# coming service is counted from three hours ago, and the morning's had passed. On a service day the read with
+# nothing said is today's service, and names the next one. The test church's zone is Chicago: PAST is Sunday
+# 2026-10-25 at 11:05am, NEXT is in 2030.
+from datetime import datetime as _dt, timezone as _tz  # noqa: E402
+
+
+def _at(monkeypatch, iso):
+    monkeypatch.setattr(csh, "_now", lambda: _dt.fromisoformat(iso).astimezone(_tz.utc))
+
+
+def test_on_a_service_day_this_sunday_is_todays_service_with_the_next_one_named(hubc, monkeypatch):
+    _at(monkeypatch, "2026-10-25T22:00:00+00:00")          # 5 PM in Chicago, six hours after the service
+    out = run("this_sunday")
+    assert not out.get("failed"), out
+    assert out["service_id"] == PAST
+    text = out["result"]
+    assert text.startswith("Sunday service, today, Sunday Oct 25, 11:05am:")
+    assert text.splitlines()[-1] == ("The next service: Sunday service, Sunday Jan 6, 10:05am. Not read here: "
+                                     "say its day to read it.")
+
+
+def test_before_the_service_today_it_is_still_todays(hubc, monkeypatch):
+    _at(monkeypatch, "2026-10-25T13:00:00+00:00")          # 8 AM in Chicago
+    out = run("this_sunday")
+    assert out["service_id"] == PAST and "today, Sunday Oct 25" in out["result"]
+
+
+def test_on_another_day_it_is_the_coming_service_as_before(hubc, monkeypatch):
+    _at(monkeypatch, "2026-10-24T18:00:00+00:00")          # the Saturday before
+    out = run("this_sunday")
+    assert out["service_id"] == PAST and out["result"].startswith("Sunday service, Sunday Oct 25, 11:05am:")
+    assert "today" not in out["result"] and "The next service" not in out["result"]
+    _at(monkeypatch, "2026-10-26T15:00:00+00:00")          # the Monday after
+    out = run("this_sunday")
+    assert out["service_id"] == NEXT and "The next service" not in out["result"]
+
+
+def test_a_day_said_is_the_day_read_even_on_a_service_day(hubc, monkeypatch):
+    _at(monkeypatch, "2026-10-25T22:00:00+00:00")
+    out = run("this_sunday", day="2030-01-06")
+    assert out["service_id"] == NEXT and "today" not in out["result"] and "The next service" not in out["result"]
+
+
+def test_two_services_today_read_the_coming_one_as_before(hubc, monkeypatch):
+    early = "b0000000-0000-4000-8000-000000000002"
+    hubc.db.t["worship_services"].append({"id": early, "business_id": BIZ, "title": "Early service",
+                                          "starts_at": "2026-10-25T14:00:00Z", "items": copy.deepcopy(ITEMS),
+                                          "notes": "", "archived_at": None, "is_template": False,
+                                          "kind": "service", "updated_at": None})
+    _at(monkeypatch, "2026-10-25T17:30:00+00:00")          # 12:30: the 9:00 began over three hours ago
+    out = run("this_sunday")
+    assert out["service_id"] == PAST and "today" not in out["result"]
+
+
+def test_the_shared_service_picker_is_unchanged(hubc, monkeypatch):
+    """Only the read moves to today. Opening Sunday for live changes still takes the coming service."""
+    _at(monkeypatch, "2026-10-25T22:00:00+00:00")
+    from auth_supabase import AuthedUser
+    owner = AuthedUser(id="u-owner", email=PEOPLE["owner"].email, role="authenticated")
+    assert csh._service({"id": BIZ}, owner, {})["id"] == NEXT

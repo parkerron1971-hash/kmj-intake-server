@@ -619,3 +619,74 @@ def test_finish_turn_reads_what_the_turns_own_lookups_returned(monkeypatch):
     finally:
         truth.end(token)
     assert cc.turn_reads() == ""
+
+
+# --- Kevin's thirteenth test call (2026-12-06): a lookup said as such, and what leaned on a cut ---------------
+# A made-up church and made-up figures, shaped like the call: asked at 5 PM on a Sunday, the Sunday read with no
+# day had moved on to next Sunday, and Chief said so. The check cut that sentence ("I ran"), and kept the next
+# ones, so next Sunday's empty plan was heard as today's.
+_NEXT_SUNDAY_READ = (
+    "Sunday service, Sunday Dec 13, 11:00am:\n1. The plan: 0 items, 0 minutes; no sermon in it yet; 0 team notes "
+    "written.\n2. Songs: 0, words ready for 0.\n3. Screens: 1 announcements showing.\n4. Serving: 1 said yes, 0 "
+    "asked, 7 open (Media Team 0 yes, 0 asked, 4 open; Welcome 1 yes, 0 asked, 3 open).\n5. The stream: ready, to "
+    "youtube and facebook.")
+_THIS_SUNDAY = "Tell me everything that's going on this Sunday."
+
+
+@pytest.mark.parametrize("sentence", [
+    "The lookup I ran shows next Sunday, December 13 at 11:00 AM, not today.",
+    "The check we did says the plan is empty.",
+    "I ran a quick check on Sunday's plan, and it has no items yet.",
+    "The report I pulled shows seven open spots.",
+])
+def test_a_lookup_said_as_such_is_reading_not_work(sentence):
+    assert cc.claims(sentence, _THIS_SUNDAY) == set()
+
+
+def test_running_something_that_is_not_a_lookup_is_still_work():
+    assert cc.CHANGE in cc.claims("I ran the payroll for this week.", _THIS_SUNDAY)
+    assert cc.claims("The check I wrote to the plumber went out.", "Did the plumber get paid?")
+
+
+def test_the_calls_answer_goes_out_whole_with_the_day_it_is_about():
+    draft = ("Today's service has wrapped up. Giving came to $210.00 in four gifts, all online. "
+             "The lookup I ran shows next Sunday, December 13 at 11:00 AM, not today. It's mostly empty: the plan "
+             "has no items and no sermon, and there are no songs. The stream is ready for YouTube and Facebook.")
+    out, meta = cc.finish(draft, [], _THIS_SUNDAY, None, reads=_NEXT_SUNDAY_READ)
+    assert out == draft and meta["cuts"] == 0
+
+
+def test_after_a_cut_nothing_that_depended_on_it_is_said():
+    """The general case: a sentence that is rightly cut takes with it every later sentence that leaned on it,
+    and, when it named the day, everything after it, though the lookup holds every word of them."""
+    draft = ("Giving came in online today. I moved the plan to next Sunday, December 13. The stream is ready, to "
+             "YouTube and Facebook. Welcome has 1 yes and 3 open.")
+    out, meta = cc.finish(draft, [], _THIS_SUNDAY, None, reads=_NEXT_SUNDAY_READ)
+    assert out == "Giving came in online today." and meta["cuts"] == 3
+    # A cut that names no day: what stands on its own is still said, and what leans back goes.
+    draft = ("Giving came in online today. I set up the plan for you. The stream is ready, to YouTube and Facebook. "
+             "It's ready for YouTube and Facebook.")
+    out, meta = cc.finish(draft, [], _THIS_SUNDAY, None, reads=_NEXT_SUNDAY_READ)
+    assert out == "Giving came in online today. The stream is ready, to YouTube and Facebook."
+
+
+@pytest.mark.parametrize("sentence,cut,alone", [
+    ("The stream is ready.", ["I moved the plan."], True),
+    ("It's mostly empty: the plan has no items.", ["I moved the plan."], False),
+    ("They haven't answered yet.", ["I asked Lee and Jo."], False),
+    ("The stream is ready.", ["That's next Sunday, December 13, not today."], False),
+    ("The stream is ready.", ["I set Sunday's plan."], False),
+    ("Welcome has 3 open.", ["I put you on Usher for the 20th."], False),
+    ("The stream is ready.", ["I moved it to Dec. 13."], False),
+    ("The stream is ready.", ["I moved it to September 6."], False),
+    # From the PR's review: a word that starts like a month is not a day ("decided 3", "maybe 5", "marked 3").
+    ("The stream is ready.", ["I decided 3 things."], True),
+    ("The stream is ready.", ["I told the team maybe 5 times."], True),
+    ("The stream is ready.", ["I marked 3 of them done."], True),
+])
+def test_what_stands_alone_after_a_cut(sentence, cut, alone):
+    assert cc.stands_alone(sentence, cut) is alone
+
+
+def test_a_report_chief_made_is_still_work():
+    assert cc.CHANGE in cc.claims("The report I made for the board is ready.", "Did you make the board report?")

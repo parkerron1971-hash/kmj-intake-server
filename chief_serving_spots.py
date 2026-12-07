@@ -524,6 +524,24 @@ def _yours_that_day(board, svc: Dict[str, Any], me: str) -> List[str]:
     return out
 
 
+def yours_at(bid: str, user: Any, service_id: Any, day: str) -> str:
+    """The speaker's own spots at one service, as a line for another read (the Sunday hub's This Sunday): "Yours
+    that day: Greeter (Welcome), spot 1: you (Lee Ford), said yes." '' when they have none, and on any failure: a
+    read never fails over it. Kevin's thirteenth test call (2026-12-06): the hub read gave Welcome's one yes as a
+    count, and Chief said "Only one Welcome volunteer has said yes." It was him."""
+    try:
+        me = _my_id(bid, user)
+        if not me:
+            return ""
+        board = _sp()._Board(bid, day, 1)
+        svc = next((s for s in board.services if str(s.get("id")) == str(service_id)), None)
+        yours = _yours_that_day(board, svc, me) if svc else []
+        return ("Yours that day: " + "; ".join(yours) + ".") if yours else ""
+    except Exception as e:  # noqa: BLE001
+        print(f"[chief_serving_spots] whose spots weren't read: {type(e).__name__}", flush=True)
+        return ""
+
+
 def _read_spot(bid: str, user: Any, action: Dict[str, Any]) -> Dict[str, Any]:
     if action.get("me") in (True, "true", "yes", 1):
         return _my_serving(bid, user, action)

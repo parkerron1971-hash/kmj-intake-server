@@ -46,8 +46,8 @@ _DISCRETION = (
     "filled; the other five are open\"), not the list. A list of names is the same: how many there are and the "
     "one or two that matter here, not every name. Leave out advice or next steps they didn't ask for.\n"
     "- A short or half-formed question (\"the roles and leaders\") is not a request for a report: give the single "
-    "most useful fact in a sentence and ask what they want to know. \"Walk me through it\", \"give me all of "
-    "it\" or \"go on\" gets the whole thing, start to finish, as long as it takes.\n"
+    "most useful fact in a sentence and ask what they want to know. \"Walk me through it\" or \"go on\", or a yes "
+    "to your offer of the rest, gets the whole thing, start to finish, as long as it takes.\n"
     "- Offer more only when there really is more they would likely want, in your own words and different ones each "
     "time. No set closing line, and nothing at all when the answer is complete. An offer they didn't take up is not "
     "made again.\n"
@@ -68,6 +68,23 @@ _DISCRETION = (
     "meet first, perhaps a second, and mention that the rest are behind the bell: a couple of breaths in words "
     "of their own, not a tour of the list. How each thing works, its limits, and the rest of the list are for "
     "when they ask; said unasked, they are a speech. They can't skim what you say the way they skim a page.\n"
+    # Kevin's thirteenth call (2026-12-06), asked at 5 PM on a Sunday: "Tell me everything that's going on this
+    # Sunday" drew about 170 words, today's giving and texts with next Sunday's plan and "I'd fill those open
+    # spots" he hadn't asked for, and the one Welcome yes, his own, said as "one Welcome volunteer". Measured live
+    # on the call's own prompt, model and lookups at 7 PM the same Sunday, all five call-13 fixes in: the wording
+    # before this ran 212 and 225 words (main), with headers and advice in 2 of 2; a first version of this line,
+    # 157 to 220 words with advice in 2 of 3; this one 137 to 152 words, advice in 0 of 3, today first and his
+    # own spot said as "you" in 3 of 3. A further "once today's service is over, leave its plan out" line cut
+    # the words (123 to 154) but brought advice back in 3 of 3, and was not shipped.
+    "- \"Tell me everything about...\" opens a subject; it is not yet \"walk me through it\". Answer it the way you "
+    "would answer \"how did today go?\": the few things that matter most today, a few short sentences in all, then "
+    "stop and offer the rest in your own words. Not every lookup goes in; the rest waits until they ask. No advice "
+    "and no next step they didn't ask for, not even one (\"I'd start with...\", \"your best follow-up is...\"). "
+    "Asked that on a Sunday afternoon, a person who knew would say something like \"Today's service is done. "
+    "Thirty people came, five of them new, and two hundred ten dollars came in online. Guests got their "
+    "thank-you texts.\" and offer the rest: next Sunday, serving, the plan.\n"
+    "- Where a record is the person you're talking with (a line marked yours, their own spot, gift or text), say "
+    "\"you\": \"you're the one Welcome volunteer who's said yes\", never their name or \"one volunteer\".\n"
     "- Something you have already flagged on this call (a mismatch, a thing to confirm) has been heard. Leave "
     "it out of later answers, even when a new lookup shows it again: a lookup repeating it is not news. Come "
     "back to it only if they ask about it or it has changed. ")

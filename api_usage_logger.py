@@ -154,6 +154,7 @@ MODEL_PRICING_CENTS: Dict[str, tuple[float, float]] = {
     "gpt-5.4":           (250.0, 1500.0),
     "whisper-1":         (0.0, 0.0),         # $0.006/min — via cost_cents_override
     "gpt-4o-mini-transcribe": (0.0, 0.0),    # per-minute — via cost_cents_override
+    "gpt-4o-transcribe": (0.0, 0.0),         # per-minute (a call, voice_stream) — via cost_cents_override
     "gpt-4o-mini":       (15.0, 60.0),       # $0.15/$0.60 (fallback brain)
     "gpt-4o":            (250.0, 1000.0),    # $2.50/$10 (fallback brain)
     # ── Not a model: one outbound text (sms_usage.py). Priced per segment
