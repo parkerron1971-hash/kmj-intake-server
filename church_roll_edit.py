@@ -735,8 +735,18 @@ def merge(b: str, keep_id: str, drop_id: str, *, use_number: bool = False) -> Di
     # Hidden last: a merge that stops halfway leaves both on the roll, and
     # merging them again moves what is left. Nothing above minds a second time.
     dm.update({"merged_into": keep_id, "merged_at": _now().isoformat(), "inactive_reason": "merged"})
+    hide: Dict[str, Any] = {"status": "inactive", "metadata": dm}
+    # A text, a gift and a sign-up find a person by phone or email and take the
+    # first record that has it. What the kept record has too comes off this one
+    # (noted on it), so they all find the kept one. A number or an email only
+    # this one had stays: someone may sign in with it.
+    de = _plain(drop.get("email"))
+    if dp and _last10(dp) == _last10(fields.get("phone") or kp):
+        hide["phone"], dm["merged_phone"] = None, dp
+    if de and de.lower() == _plain(fields.get("email") or keep.get("email")).lower():
+        hide["email"], dm["merged_email"] = None, de
     try:
-        _save(b, drop_id, {"status": "inactive", "metadata": dm})
+        _save(b, drop_id, hide)
     except HTTPException:
         raise HTTPException(503, "Their history moved, but both records are still on the roll. Merge them again to finish.")
     _event(b, keep_id, "contact_merged", {"from": drop_id, "from_name": _plain(drop.get("name")), "moved": moved, "left": left})

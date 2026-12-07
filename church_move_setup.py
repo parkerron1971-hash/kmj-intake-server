@@ -59,6 +59,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 logger = logging.getLogger(__name__)
@@ -326,7 +327,7 @@ def _one_adult(biz_id: str, name: str) -> Optional[str]:
     safe = re.sub(r"[*%_,()\"\\]", " ", name).strip()
     if not safe:
         return None
-    rows = _rows(f"/contacts?business_id=eq.{_q(biz_id)}&name=ilike.{_q(safe)}&select=id,name,birthdate&limit=5")
+    rows = _rows(f"/contacts?business_id=eq.{_q(biz_id)}&name=ilike.{_q(safe)}{NOT_MERGED}&select=id,name,birthdate&limit=5")
     adults = [r for r in rows if _plain(r.get("name")).casefold() == _plain(name).casefold() and not ms.is_child(r)]
     return str(adults[0]["id"]) if len(adults) == 1 else None
 

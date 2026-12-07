@@ -93,6 +93,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException
 
 import business_access
+from merged_contacts import NOT_MERGED
 import sb_clients
 from auth_supabase import AuthedUser, require_user
 from church_duties import holds, refusal
@@ -644,7 +645,7 @@ def people(me: Dict[str, Any], q: str) -> Dict[str, Any]:
     if len(words) >= 2:
         pat = re.sub(r"[^\w\s'.-]", "", words).replace(" ", "*")
         if pat:
-            found = _need(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.*{_q(pat)}*&select=id,name,email"
+            found = _need(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.*{_q(pat)}*{NOT_MERGED}&select=id,name,email"
                           "&order=name.asc&limit=12")
     return {"logins": logins, "contacts": [{"id": str(c["id"]), "name": _plain(c.get("name")),
                                             "email": bool(c.get("email"))} for c in found if _plain(c.get("name"))]}

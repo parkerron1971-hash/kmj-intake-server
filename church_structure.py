@@ -75,6 +75,7 @@ import church_duties as cd
 import church_job_defs as cj
 import church_over as co
 import church_sheet as cs
+from merged_contacts import NOT_MERGED
 import sb_clients
 from auth_supabase import UserSession
 from business_access import assert_access
@@ -844,11 +845,11 @@ def _match(ch: co.Church, p: Dict[str, Any], seat_names: Dict[str, Set[str]]) ->
                 _note(notes, "More than one person here uses that email, so Chief didn't pick one.")
             rows = same if len(same) == 1 else []
     if not rows and " " in fold:
-        rows = _need_quiet(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.{_q(co._escape_ilike(_plain(p['name'])))}"
+        rows = _need_quiet(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.{_q(co._escape_ilike(_plain(p['name'])))}{NOT_MERGED}"
                            "&select=id,name,email&limit=10")
         bare = _HONORIFIC.sub("", _plain(p["name"])).strip()
         if not rows and bare and bare != _plain(p["name"]):
-            rows = _need_quiet(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.{_q(co._escape_ilike(bare))}"
+            rows = _need_quiet(f"/contacts?business_id=eq.{_q(biz)}&name=ilike.{_q(co._escape_ilike(bare))}{NOT_MERGED}"
                                "&select=id,name,email&limit=10")
         rows = [c for c in rows if _fold(c.get("name")) == fold]        # the same guard, for a name
         if len(rows) > 1:

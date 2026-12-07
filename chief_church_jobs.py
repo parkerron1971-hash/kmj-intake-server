@@ -71,6 +71,7 @@ from fastapi import HTTPException
 
 import church_job_descriptions as cjd
 import church_over as co
+from merged_contacts import NOT_MERGED
 import sb_clients
 
 NAV = {"tab": "operate", "sub": "leaders"}
@@ -310,9 +311,9 @@ def _any_contact(J: cjd.Jobs, raw: Any) -> List[Dict[str, Any]]:
         return []
     b = cjd._q(J.ch.b)
     pat = co._escape_ilike(said)
-    rows = cjd._need(f"/contacts?business_id=eq.{b}&name=ilike.{cjd._q(pat)}&select=id,name&limit=5")
+    rows = cjd._need(f"/contacts?business_id=eq.{b}&name=ilike.{cjd._q(pat)}{NOT_MERGED}&select=id,name&limit=5")
     if not rows and " " not in said:
-        rows = [r for r in cjd._need(f"/contacts?business_id=eq.{b}&name=ilike.{cjd._q(pat + ' *')}"
+        rows = [r for r in cjd._need(f"/contacts?business_id=eq.{b}&name=ilike.{cjd._q(pat + ' *')}{NOT_MERGED}"
                                      "&select=id,name&limit=20")
                 if _norm(r.get("name")).split(" ")[0] == _norm(said)]
     out = []

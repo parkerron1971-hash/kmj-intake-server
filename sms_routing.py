@@ -51,6 +51,7 @@ Endpoints (mounted in kmj_intake_automation.py):
 
 from __future__ import annotations
 
+from merged_contacts import NOT_MERGED
 import asyncio
 import logging
 import os
@@ -946,7 +947,7 @@ async def _bulletin_list(client: httpx.AsyncClient, business_id: str, group_id: 
         # Everyone, not the first 500 (it read `limit=500` with no order, so
         # a church past about 500 numbers texted an arbitrary 500 of them).
         contacts = await _read_every(
-            client, f"/contacts?business_id=eq.{business_id}&phone=not.is.null&select=id,name,phone")
+            client, f"/contacts?business_id=eq.{business_id}&phone=not.is.null{NOT_MERGED}&select=id,name,phone")
         if contacts is None:
             return [], None
     yes = await sms_alerts.said_yes_to_texts(
