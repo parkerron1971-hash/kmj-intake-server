@@ -14,6 +14,11 @@ gets left behind." Design canvas LG4Q97HqtEM4ByyXmmSrCP; "build it".
                                        time), routed like a connect card
       → Chief picks the leader ....... choose() — the church's roles, what
                                        each job takes, and the answers
+      → a first-time guest ........... with the Welcome Path on (guest_path),
+                                       the church's own "Who calls our
+                                       guests" decides instead (guest_calls:
+                                       People & Care until it has a Welcome
+                                       Team, by default), one caller a guest
       → a follow-up with a path ...... church_follow_ups (steps + a clock)
     the leader works it .............. leader_* (member page, Lead tab)
     the office sees it all ........... board / reassign / office_note
@@ -35,6 +40,7 @@ from __future__ import annotations
 
 import html
 import logging
+import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -332,7 +338,7 @@ _STREAM_WORDS = {"baptism": "Baptism cards", "visit": "Plan your visit cards", "
 
 def choose(kind: str, answers: List[Dict[str, str]], roles: List[Dict[str, Any]],
            load: Optional[Dict[str, int]] = None, all_defs: Optional[List[Dict[str, Any]]] = None,
-           *, what: str = "", m: Any = None) -> Dict[str, Any]:
+           *, what: str = "", m: Any = None, teams: Optional[Dict[str, List[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """{leader: holder row or None, role: its key, reason}. The church's own
     roles decide: the ones whose job takes what the card asks for (its
     stream), the holder with the fewest open follow-ups first. A team's
@@ -342,7 +348,10 @@ def choose(kind: str, answers: List[Dict[str, str]], roles: List[Dict[str, Any]]
     reason is said to the leader and shown to the office, so it names what
     decided it. `what` names the cards in that reason when they aren't the
     stream's own ("First check-ins go to …" rides the connect stream). `m`
-    is the church's map where it is open (church_map.opened)."""
+    is the church's map where it is open (church_map.opened). `teams`
+    (team_leads, M-8): each serving team's leaders by its Serve card choice;
+    a sign-up for one goes to that team's own leader first, the record the
+    Sunday hub calls its Team leader."""
     import church_roles as cr
     load = load or {}
     defs = _effective_defs(all_defs, roles)
@@ -388,6 +397,11 @@ def choose(kind: str, answers: List[Dict[str, str]], roles: List[Dict[str, Any]]
         team = _team_answer(answers)
         if not team:
             return fallback("They didn’t pick a team.")
+        own = (teams or {}).get(_norm(team)) or []
+        if own:
+            lead = own[0]
+            return {"leader": lead, "role": lead["role"],
+                    "reason": f"They picked {team}, and {first_name(lead.get('name') or '')} leads {lead.get('team') or 'that team'}."}
         leads = [t for t in takers("serve", team) if t[0].get("covers") == "team"]
         if leads:
             rows = [r for _d, rs in leads for r in rs]
@@ -446,11 +460,12 @@ def _contacts(biz: str, ids: Iterable[str]) -> Optional[Dict[str, Dict[str, Any]
     if not ids:
         return {}
     rows = _rows(f"/contacts?business_id=eq.{_q(biz)}&id=in.({','.join(_q(i) for i in ids)})"
-                 "&select=id,name,email,phone")
+                 "&select=id,name,email,phone,status")
     if rows is None:
         return None
     return {str(r["id"]): {"id": str(r["id"]), "name": _plain(r.get("name")) or "Someone",
-                           "email": r.get("email") or "", "phone": r.get("phone") or ""} for r in rows}
+                           "email": r.get("email") or "", "phone": r.get("phone") or "",
+                           "status": str(r.get("status") or "")} for r in rows}
 
 
 def roles(business_id: str) -> Optional[List[Dict[str, Any]]]:
@@ -485,6 +500,64 @@ def _load(biz: str) -> Optional[Dict[str, int]]:
     return load
 
 
+def team_leads(business_id: str, all_defs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, List[Dict[str, Any]]]:
+    """Each serving team's leaders (M-8), by the Serve card choice it answers
+    for (groups.serve_option), else by its own name: {choice: [the lead, then
+    co-leaders]}, each row shaped as a holder row (contact_id, name, email,
+    phone, role = the church's team role, scope = the choice, team = the
+    team's name). {} when a read fails: a card then goes as it did before."""
+    biz = str(business_id)
+    q = _q(biz)
+    has_choice = sb_clients.sb_get_as_service(f"/groups?business_id=eq.{q}&select=serve_option&limit=1")
+    has_co = sb_clients.sb_get_as_service(f"/group_members?business_id=eq.{q}&select=co_leader&limit=1")
+    cols = isinstance(has_choice, list) and isinstance(has_co, list)
+    groups = _rows(f"/groups?business_id=eq.{q}&kind=eq.team&active=eq.true"
+                   f"&select=id,name{',serve_option' if cols else ''}&order=name.asc&limit=500")
+    if not groups:
+        return {}
+    leads = _rows(f"/group_members?business_id=eq.{q}&role=eq.leader&group_id=in.({','.join(_q(g['id']) for g in groups)})"
+                  f"&select=group_id,contact_id{',co_leader' if cols else ''}"
+                  f"&order=group_id.asc,{'co_leader.asc,' if cols else ''}created_at.asc,contact_id.asc&limit=2000")
+    if not leads:
+        return {}
+    people = _contacts(biz, (r["contact_id"] for r in leads))
+    if people is None:
+        return {}
+    role = next((d["key"] for d in (all_defs or []) if d.get("covers") == "team" and d.get("job") == "team"
+                 and d.get("status", "active") == "active"), "team_leader")
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for g in groups:
+        mine = sorted((r for r in leads if str(r["group_id"]) == str(g["id"]) and str(r["contact_id"]) in people),
+                      key=lambda r: bool(cols and r.get("co_leader")))
+        if not mine:
+            continue
+        choice = _plain((g.get("serve_option") if cols else None) or g.get("name") or "")
+        if not choice or _norm(choice) in out:
+            continue
+        out[_norm(choice)] = [{"contact_id": str(r["contact_id"]), "role": role, "status": "active", "scope": choice,
+                               "team": _plain(g.get("name")) or choice, **people[str(r["contact_id"])]} for r in mine]
+    return out
+
+
+def group_leads_open(business_id: str) -> bool:
+    """Whether every group has a leader (GROUP_LEADS) is on for this church:
+    church_group_leads' own switch where it is deployed, else the same rule
+    (off | owner = the platform owner's church | on; default on). A Serve
+    sign-up goes to a team's own leader only where it is (M-8 review M3), so
+    merging changes no church's routing before its switch-on."""
+    try:
+        import church_group_leads
+        return church_group_leads.church_open(business_id)
+    except ImportError:
+        m = (os.environ.get("GROUP_LEADS") or "on").strip().lower()
+        if m == "on":
+            return True
+        if m == "owner":
+            import member_asks
+            return member_asks.platform_church(business_id)
+        return False
+
+
 def teams(business_id: str) -> Optional[List[str]]:
     """The team names a Serve card offers, in its own order: the choices a
     team leader's role can name."""
@@ -516,18 +589,43 @@ def _note(biz: str, fid: str, author_kind: str, kind: str, body: str = "", *, pa
         "author_contact_id": author_contact_id, "author_user_id": author_user_id,
         "author_name": (author_name or "")[:120],
     })
-    return rows[0] if isinstance(rows, list) and rows else None
+    note = rows[0] if isinstance(rows, list) and rows else None
+    if note and kind in REACHED and author_kind != "chief":
+        # A guest's reply waiting on a person (the Welcome Path,
+        # guest_replies) is answered once their caller reached them: the
+        # automatic texts go on. In a thread of its own; never in the way.
+        try:
+            import guest_replies
+            guest_replies.later(guest_replies.on_outcome, biz, fid, author_name or "")
+        except Exception:  # noqa: BLE001
+            logger.info("church follow-up: guest answer hand-off skipped", exc_info=True)
+    return note
+
+
+def _guest_path_on(biz: str, card_key: str, kind: str) -> bool:
+    """A first-time guest's welcome follow-up at a church with the Welcome
+    Path on (guest_path). A switch that can't be read is off: the card is
+    handed as it always was."""
+    try:
+        import guest_path
+        return guest_path.is_guest_follow_up({"card_key": card_key, "path_kind": kind}) and guest_path.switched_on(biz)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def start(business_id: str, contact_id: str, *, card_key: str, card_name: str, kind: str,
           answers: List[Dict[str, str]], source_event: str = "", what: str = "",
-          route_answers: Optional[List[Dict[str, str]]] = None) -> Optional[Dict[str, Any]]:
+          route_answers: Optional[List[Dict[str, str]]] = None,
+          pick: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """Open a follow-up for this person and hand it to a leader. Returns the
     row, or None when it already exists (a retried card) or could not be
     saved. Never raises: a card is saved whether or not this works.
     `route_answers` is what choose() reads when it isn't what the leader
     reads (a first check-in's line names the occasion, and a "Community
-    Meal" must not read as a care need)."""
+    Meal" must not read as a care need). `pick` is a hand-off already
+    decided ({leader: {contact_id, name}, role, reason}: a guest's group
+    step from their welcome call, to the group's leader; guest_brief), in
+    place of choose()'s."""
     biz, cid = str(business_id), str(contact_id)
     try:
         # Every read here decides something, so a read that failed stops the
@@ -553,6 +651,11 @@ def start(business_id: str, contact_id: str, *, card_key: str, card_name: str, k
             _note(biz, str(open_one[0]["id"]), "chief", "note",
                   "Filled in the card again." + (f" {said}" if said else ""))
             return None
+        # A first-time guest, with the Welcome Path on: "Who calls our guests"
+        # picks the caller below. One guest, one caller is the doors' own
+        # check, before they get here (new_here.second_door: a second card
+        # door is a note on the open one; a first check-in's family rule).
+        guest = _guest_path_on(biz, card_key[:80], kind)
         # The church's roles as they stand. A card never fills the library
         # (the office's first visit to Leaders & roles does); before then
         # the first version's roles its holders carry decide, as they did.
@@ -562,17 +665,35 @@ def start(business_id: str, contact_id: str, *, card_key: str, card_name: str, k
         if all_roles is None or load is None or all_defs is None or mp is None:
             logger.warning("church follow-up skipped: roles could not be read (business %s)", biz[:8])
             return None
-        pick = choose(kind, answers if route_answers is None else route_answers, all_roles, load, all_defs,
-                      what=what, m=mp)
+        route_by = answers if route_answers is None else route_answers
+        decided = pick
+        pick = decided if decided else choose(kind, route_by, all_roles, load, all_defs, what=what, m=mp,
+                                              teams=team_leads(biz, all_defs) if kind == "serve" and group_leads_open(biz) else None)
         steps = PATHS.get(kind) or PATHS["general"]
         now = _now()
+        assigned_by, due = "chief", now + timedelta(days=int(steps[0]["days"]))
+        if guest:
+            # Who calls our guests: the church's own way (People & Care until
+            # it has a Welcome Team, by default), due in its due_days at 6 PM.
+            # A read that failed hands it as before rather than drop the card.
+            try:
+                import guest_calls
+                today_pick = pick
+                g = guest_calls.route(biz, cid, card_key=card_key[:80], kind=kind, answers=route_by,
+                                      today=lambda: today_pick, now=now)
+                lead = g["leader"] if (g.get("leader") or {}).get("contact_id") else None
+                pick = {"leader": lead, "role": g["role"] if lead else "", "reason": g["reason"]}
+                assigned_by, due = g["assigned_by"], g["due_at"]
+            except Exception as e:  # noqa: BLE001
+                print(f"[church_follow_up] guest calls couldn't decide ({type(e).__name__}, business {biz[:8]}); "
+                      "handed as before", flush=True)
         leader = pick["leader"]
         rows = sb_clients.sb_post_as_service("/church_follow_ups", {
             "business_id": biz, "contact_id": cid, "card_key": card_key[:80], "card_name": (card_name or "")[:120],
             "path_kind": kind, "answers": answers, "steps": steps, "step": 0,
             "leader_contact_id": leader["contact_id"] if leader else None,
-            "leader_role": pick["role"], "reason": pick["reason"][:400], "assigned_by": "chief",
-            "assigned_at": _iso(now), "due_at": _iso(now + timedelta(days=int(steps[0]["days"]))),
+            "leader_role": pick["role"], "reason": pick["reason"][:400], "assigned_by": assigned_by[:60],
+            "assigned_at": _iso(now), "due_at": _iso(due),
             "status": "open", "source_event": (source_event or "")[:80],
         })
         if not isinstance(rows, list) or not rows:
@@ -600,25 +721,65 @@ def is_church(business: Dict[str, Any]) -> bool:
 
 
 def on_intake_form(business: Dict[str, Any], form: Dict[str, Any], submission: Dict[str, Any],
-                   contact_id: str, source_event: str = "") -> Optional[Dict[str, Any]]:
-    """intake_endpoint's hook, after the card's form_submit event."""
+                   contact_id: str, source_event: str = "", *, texts_ok: bool = False,
+                   phone: str = "") -> Optional[Dict[str, Any]]:
+    """intake_endpoint's hook, after the card's form_submit event. With the
+    Welcome Path on (guest_path), a guest card (a connect or Plan your visit
+    card, or the bulletin's guest card: new_here.form_door) puts the guest on
+    the path, door "form", with texts when they ticked "Text me" (`texts_ok`,
+    for `phone`); and a guest already handed on by another door gets a note
+    there instead of a second follow-up.
+
+    The bulletin's guest card is the church's own pick (settings.new_here.
+    guest_form), whatever its name: one whose name gives no path of its own
+    (general, or none) opens as a connect card, so it is a guest's welcome
+    follow-up (guest_path.is_guest_follow_up) and Who calls our guests hands
+    it, like every other door."""
     if not is_church(business) or not contact_id:
         return None
+    import new_here
+    door = new_here.form_door(business, form)
     kind = kind_for_form(form)
+    if door and kind in (None, "general"):
+        kind = "connect"
     if not kind:
         return None
-    return start(str(business["id"]), str(contact_id), card_key=f"form:{form.get('id')}",
-                 card_name=_plain(form.get("name")) or "Card", kind=kind,
-                 answers=answers_from_form(form, submission or {}), source_event=source_event)
+    biz, card_key = str(business["id"]), f"form:{form.get('id')}"
+    card_name = _plain(form.get("name")) or "Card"
+    answers = answers_from_form(form, submission or {})
+    if door and new_here.second_door(biz, contact_id, card_key, answers, f"Also sent the {card_name}."):
+        row = None
+    else:
+        row = start(biz, str(contact_id), card_key=card_key, card_name=card_name, kind=kind,
+                    answers=answers, source_event=source_event)
+    if door and not new_here.says_regular(answers):
+        new_here.enroll_by_id(biz, contact_id, door="form", texts_ok=bool(texts_ok), phone=phone or None)
+    return row
 
 
-def on_connect_card(business_id: str, contact_id: str, data: Dict[str, Any], receipt: str = "") -> Optional[Dict[str, Any]]:
-    """public_site's hook, after a website connect card is stored."""
+def on_connect_card(business_id: str, contact_id: str, data: Dict[str, Any], receipt: str = "", *,
+                    texts_ok: bool = False) -> Optional[Dict[str, Any]]:
+    """public_site's hook, after a website connect card is stored. With the
+    Welcome Path on, the guest joins the path, door "web" (texts when they
+    ticked "Text me" for the card's phone), unless the card says they're a
+    regular; a guest already handed on by another door gets a note there
+    instead of a second follow-up."""
     if not contact_id:
         return None
-    return start(str(business_id), str(contact_id), card_key="web:connect_card", card_name="Connect card",
-                 kind="connect", answers=answers_from_connect((data or {}).get("fields") or {}),
-                 source_event=str(receipt or ""))
+    import new_here
+    biz = str(business_id)
+    answers = answers_from_connect((data or {}).get("fields") or {})
+    path = new_here.path_on(biz)
+    if path and new_here.second_door(biz, contact_id, "web:connect_card", answers,
+                                     "Also sent the website connect card."):
+        row = None
+    else:
+        row = start(biz, str(contact_id), card_key="web:connect_card", card_name="Connect card",
+                    kind="connect", answers=answers, source_event=str(receipt or ""))
+    if path and not new_here.says_regular(answers):
+        new_here.enroll_by_id(biz, contact_id, door="web", texts_ok=bool(texts_ok),
+                              phone=new_here.mobile((data or {}).get("phone")) or None)
+    return row
 
 
 FIRST_CHECK_IN_KEY = "checkin:first"
@@ -749,18 +910,72 @@ def _notes_for(biz: str, ids: List[str]) -> Optional[Dict[str, List[Dict[str, An
     return out
 
 
-def board(business_id: str, *, done_days: int = 30) -> Optional[Dict[str, Any]]:
+def _leader_load(all_roles: List[Dict[str, Any]], all_defs: List[Dict[str, Any]],
+                 open_leaders: Iterable[str]) -> List[Dict[str, Any]]:
+    """Everyone holding an active role (whom the office may hand a card to:
+    reassign's own rule), their roles, and how many open follow-ups each has
+    among `open_leaders` (one leader id per open follow-up)."""
+    import church_roles as cr
+    load: Dict[str, Dict[str, Any]] = {}
+    for r in all_roles:
+        if r["status"] != "active":
+            continue
+        e = load.setdefault(r["contact_id"], {"contact_id": r["contact_id"], "name": r["name"],
+                                              "initials": initials(r["name"]), "roles": [], "open": 0})
+        e["roles"].append({"role": r["role"], "label": cr.title_of(r["role"], all_defs), "scope": r["scope"]})
+    for lid in open_leaders:
+        if lid in load:
+            load[lid]["open"] += 1
+    return sorted(load.values(), key=lambda e: (-e["open"], _norm(e["name"])))
+
+
+def _guest(row: Optional[Dict[str, Any]]) -> bool:
+    import guest_path
+    return guest_path.is_guest_follow_up(row)
+
+
+def board(business_id: str, *, done_days: int = 30, skip_guests: bool = False,
+          leaders_only: bool = False) -> Optional[Dict[str, Any]]:
     """The office's Follow-up board: everyone in follow-up, who has them,
     where they are on their path, and every note (pastors-only ones too:
-    the office is the pastors' side). None when a read failed."""
+    the office is the pastors' side). None when a read failed.
+
+    `skip_guests` (Kevin, 2026-11-21, "One Visitor flow room"): first-time
+    guests' welcome follow-ups (guest_path.is_guest_follow_up) are worked in
+    Visitor flow, so they are neither listed nor counted here, nor in a
+    leader's load; `guests_in_room` says how many are open there. The route
+    asks for it only for a login that has the room.
+
+    `leaders_only`: just whom the office may hand a card to (the Hand to
+    list), for a guest's sheet in Visitor flow; no follow-up or note is read
+    beyond each leader's open count (guests left out with skip_guests)."""
     biz = str(business_id)
     now = _now()
+    if leaders_only:
+        open_rows = _rows(f"/church_follow_ups?business_id=eq.{_q(biz)}&status=eq.open&leader_contact_id=not.is.null"
+                          "&select=leader_contact_id,card_key,path_kind&limit=2000")
+        held = roles(biz) if open_rows is not None else None
+        if open_rows is None or held is None:
+            return None
+        import church_roles as cr
+        mine = [r for r in open_rows if not (skip_guests and _guest(r))]
+        return {"leaders": _leader_load(held, cr.defs(biz) or [], (str(r["leader_contact_id"]) for r in mine)),
+                "leaders_only": True}
     since = _iso(now - timedelta(days=done_days))
     rows = _rows(f"/church_follow_ups?business_id=eq.{_q(biz)}"
                  f"&or=(status.in.(open,handed_back),done_at.gte.{_q(since)})"
                  "&select=*&order=created_at.desc&limit=500")
     if rows is None:
         return None
+    in_room = 0
+    if skip_guests:
+        kept: List[Dict[str, Any]] = []
+        for r in rows:
+            if not _guest(r):
+                kept.append(r)
+            elif r.get("status") in ("open", "handed_back"):
+                in_room += 1
+        rows = kept
     all_roles = roles(biz)
     if all_roles is None:
         return None
@@ -777,25 +992,57 @@ def board(business_id: str, *, done_days: int = 30) -> Optional[Dict[str, Any]]:
         if i["leader"]:
             i["leader"]["role_title"] = cr.title_of(i["leader"]["role"], all_defs)
     live = [i for i in items if i["status"] in ("open", "handed_back")]
-    load: Dict[str, Dict[str, Any]] = {}
-    for r in all_roles:
-        if r["status"] != "active":
-            continue
-        e = load.setdefault(r["contact_id"], {"contact_id": r["contact_id"], "name": r["name"],
-                                              "initials": initials(r["name"]), "roles": [], "open": 0})
-        e["roles"].append({"role": r["role"], "label": cr.title_of(r["role"], all_defs), "scope": r["scope"]})
-    for i in live:
-        if i["leader"] and i["leader"]["id"] in load and i["status"] == "open":
-            load[i["leader"]["id"]]["open"] += 1
-    return {
+    out = {
         "follow_ups": items,
         "counts": {"open": sum(1 for i in live if i["status"] == "open"),
                    "with_no_one": sum(1 for i in live if not i["leader"] or i["status"] == "handed_back"),
                    "late": sum(1 for i in live if i["late"]),
                    "done": sum(1 for i in items if i["status"] == "done")},
-        "leaders": sorted(load.values(), key=lambda e: (-e["open"], _norm(e["name"]))),
+        "leaders": _leader_load(all_roles, all_defs,
+                                (i["leader"]["id"] for i in live if i["leader"] and i["status"] == "open")),
         "done_days": done_days,
     }
+    if skip_guests:
+        out["guests_in_room"] = {"open": in_room}
+    return out
+
+
+# Where a first-time guest's welcome follow-up is worked while the Welcome
+# Path is on (Kevin, 2026-11-21, "One Visitor flow room"): Visitor flow, the
+# People menu's row that opens the guests' room (church_guests). The app's
+# nav for it, its button's words and the office alert's. Every other card
+# stays on the Follow-up board.
+ROOM_NAV = "operate:guests"
+ROOM_LABEL = "Open Visitor flow"
+BOARD_LABEL = "Open the Follow-up board"
+
+
+def in_room(business_id: Any, row: Optional[Dict[str, Any]]) -> bool:
+    """A guest's welcome follow-up at a church whose Welcome Path is on: it
+    is worked in Visitor flow, so whatever is said about it points there. A
+    switch that can't be read is off: the board, as before."""
+    if not _guest(row):
+        return False
+    try:
+        import guest_path
+        return guest_path.switched_on(business_id)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _alert_on(row: Optional[Dict[str, Any]], biz_id: str, title: str, body: str, key: str,
+                    person_id: Optional[str]) -> bool:
+    """The office's alert about one follow-up: its button opens Visitor flow
+    for a guest's welcome call while the Welcome Path is on (in_room), the
+    Follow-up board otherwise."""
+    if in_room(biz_id, row):
+        return await _office_alert(biz_id, title, body, key, person_id, action=ROOM_LABEL)
+    return await _office_alert(biz_id, title, body, key, person_id)
+
+
+def where_worked(business_id: Any, row: Optional[Dict[str, Any]]) -> str:
+    """Where a sentence sends someone to hand this one on (in_room)."""
+    return "in Visitor flow" if in_room(business_id, row) else "on the Follow-up board"
 
 
 def _active_holder(biz: str, contact_id: str) -> Optional[Dict[str, Any]]:
@@ -837,17 +1084,145 @@ def reassign(business_id: str, follow_up_id: str, leader_contact_id: Optional[st
 
 
 def office_note(business_id: str, follow_up_id: str, text: str, *, pastors_only: bool,
-                by_user: str, by_name: str = "") -> Dict[str, Any]:
+                by_user: str, by_name: str = "", outcome: Optional[str] = None) -> Dict[str, Any]:
+    """The office's note. With `outcome` (a call, logged from the office:
+    Talked, Left a message, No answer, Not right now) it is that
+    conversation, the note optional, and one that reached the person
+    finishes "Reach out" on its own, as a leader's does (leader_note)."""
     biz, fid = _uid(business_id, "business"), _uid(follow_up_id, "follow-up")
     body = (text or "").strip()
-    if not body:
+    kind = outcome if outcome in OUTCOMES and outcome != "note" else "note"
+    if outcome and kind == "note" and outcome != "note":
+        raise HTTPException(400, "Pick how the call went")
+    if not body and kind == "note":
         raise HTTPException(400, "Write the note first")
-    _one(biz, fid)
-    note = _note(biz, fid, "office", "note", body[:MAX_NOTE], pastors_only=pastors_only,
+    row = _one(biz, fid)
+    note = _note(biz, fid, "office", kind, body[:MAX_NOTE], pastors_only=pastors_only,
                  author_user_id=by_user, author_name=by_name)
     if not note:
         raise HTTPException(503, "That note didn’t save. Try again.")
+    if kind in REACHED and row.get("status") == "open" and int(row.get("step") or 0) == 0:
+        advance(biz, fid, author_kind="office", author_user_id=by_user, author_name=by_name)
     return note
+
+
+# The sweep's close for someone marked inactive says so in its note, so the
+# same sweep can open it again when they're put back (the review of #2097,
+# should-fix 1). Chief's "done" note with these words is the marker.
+INACTIVE_MARK = "is marked inactive"
+REOPEN_DAYS = 30                    # put back later than this: a new card starts a new follow-up
+
+
+def inactive_words(name: Any) -> str:
+    return (f"Closed: {first_name(name)} {INACTIVE_MARK}, so nobody needs to call. "
+            "Put them back to Guest and this opens again.")
+
+
+def close_for_contact(business_id: str, contact_id: str, *, by_user: str = "", by_name: str = "",
+                      why: str = "", only_guest: bool = False) -> Optional[List[str]]:
+    """Close every open follow-up for one person and take them off the
+    Welcome Path: for "Not a guest" and "Scam" (Needs a look), or anything
+    else that settles that nobody should call them. `by_user` set: the
+    office's note ("Closed by the office." or `why`); none: Chief's.
+    `only_guest`: only a first-time guest's welcome follow-ups (the sweep's
+    inactive close; care, prayer and every other kind stay with the office).
+    The ids closed; None when their follow-ups couldn't be read. Sync."""
+    import guest_path
+    import new_here
+    biz, cid = _uid(business_id, "business"), _uid(contact_id, "person")
+    rows = _rows(f"/church_follow_ups?business_id=eq.{_q(biz)}&contact_id=eq.{_q(cid)}"
+                 "&status=in.(open,handed_back)&select=id,card_key,path_kind&limit=50")
+    if rows is None:
+        return None
+    if only_guest:
+        rows = [r for r in rows if guest_path.is_guest_follow_up(r)]
+    words = _plain(why)[:MAX_NOTE] or ("Closed by the office." if by_user else "Closed: nobody needs to call.")
+    closed: List[str] = []
+    for r in rows:
+        fid = str(r["id"])
+        try:
+            _patch(biz, fid, {"status": "closed", "done_at": _iso(_now())})
+        except HTTPException:
+            continue                    # didn't save: still open, the next sweep closes it
+        closed.append(fid)
+        _note(biz, fid, "office" if by_user else "chief", "done", words,
+              author_user_id=by_user or None, author_name=by_name)
+    new_here.leave_path(biz, cid)
+    return closed
+
+
+def reopen_for_contact(business_id: str, contact_id: str, *, now: Optional[datetime] = None
+                       ) -> Optional[Dict[str, Any]]:
+    """Someone marked inactive was put back (to Guest, or as a member): the
+    follow-ups the sweep's inactive close shut in the last REOPEN_DAYS open
+    again, with their current step's clock started fresh and Chief's note,
+    and their Welcome Path texts still ahead are queued again
+    (new_here.rejoin_path). Only what an inactive close did is undone: a
+    follow-up the office closed, or one finished, stays as it is. Safe to
+    run again: closed→open and cancelled→queued only happen once.
+    {"follow_ups": [ids], "texts": n}, or None when it couldn't be read."""
+    import new_here
+    biz, cid = _uid(business_id, "business"), _uid(contact_id, "person")
+    now = now or _now()
+    since = _iso(now - timedelta(days=REOPEN_DAYS))
+    rows = _rows(f"/church_follow_ups?business_id=eq.{_q(biz)}&contact_id=eq.{_q(cid)}&status=eq.closed"
+                 f"&done_at=gte.{_q(since)}&select=id,steps,step&limit=50")
+    if rows is None:
+        return None
+    ids = [str(r["id"]) for r in rows]
+    notes = _rows(f"/church_follow_up_notes?business_id=eq.{_q(biz)}&follow_up_id=in.({','.join(_q(i) for i in ids)})"
+                  "&kind=eq.done&author_kind=eq.chief&select=follow_up_id,body&limit=200") if ids else []
+    if notes is None:
+        return None
+    marked = {str(n["follow_up_id"]) for n in notes if INACTIVE_MARK in str(n.get("body") or "")}
+    opened: List[str] = []
+    for r in rows:
+        fid = str(r["id"])
+        if fid not in marked:
+            continue
+        steps, step = r.get("steps") or [], int(r.get("step") or 0)
+        days = int((steps[step] if step < len(steps) else {}).get("days") or 2)
+        saved = sb_clients.sb_patch_as_service(
+            f"/church_follow_ups?id=eq.{_q(fid)}&business_id=eq.{_q(biz)}&status=eq.closed",
+            {"status": "open", "done_at": None, "late_level": 0, "updated_at": _iso(now),
+             "due_at": _iso(now + timedelta(days=days))})
+        if isinstance(saved, list) and saved:
+            opened.append(fid)
+            _note(biz, fid, "chief", "note", "Opened again: they're no longer marked inactive.")
+    texts = new_here.rejoin_path(biz, cid, now=now)
+    return {"follow_ups": opened, "texts": texts or 0}
+
+
+async def _sweep_reopen(now: datetime) -> int:
+    """The sweep's other half: anyone whose follow-up the inactive close shut
+    in the last REOPEN_DAYS who isn't marked inactive any more is opened
+    again (reopen_for_contact). A read that fails opens nothing."""
+    import asyncio
+    import new_here
+    since = _iso(now - timedelta(days=REOPEN_DAYS))
+    notes = await asyncio.to_thread(
+        _rows, f"/church_follow_up_notes?kind=eq.done&author_kind=eq.chief&created_at=gte.{_q(since)}"
+               "&select=business_id,follow_up_id,body&limit=1000")
+    fids = sorted({str(n["follow_up_id"]) for n in notes or [] if INACTIVE_MARK in str(n.get("body") or "")})
+    if not fids:
+        return 0
+    rows = await asyncio.to_thread(
+        _rows, f"/church_follow_ups?id=in.({','.join(_q(i) for i in fids)})&status=eq.closed"
+               "&select=business_id,contact_id&limit=1000")
+    by_biz: Dict[str, set] = {}
+    for r in rows or []:
+        by_biz.setdefault(str(r["business_id"]), set()).add(str(r["contact_id"]))
+    n = 0
+    for biz, cids in by_biz.items():
+        people = await asyncio.to_thread(_contacts, biz, cids)
+        if people is None:
+            continue
+        for pid, person in people.items():
+            if new_here.off_path(person):
+                continue
+            got = await asyncio.to_thread(reopen_for_contact, biz, pid, now=now)
+            n += len((got or {}).get("follow_ups") or [])
+    return n
 
 
 def close(business_id: str, follow_up_id: str, *, by_user: str, by_name: str = "") -> Dict[str, Any]:
@@ -1251,17 +1626,20 @@ async def _email(biz: Dict[str, Any], to_email: str, to_name: str, subject: str,
         return False
 
 
-async def _office_alert(biz_id: str, title: str, body: str, key: str, person_id: Optional[str]) -> bool:
+async def _office_alert(biz_id: str, title: str, body: str, key: str, person_id: Optional[str],
+                        action: str = BOARD_LABEL) -> bool:
     """True when the office's alert was raised (or already stands: it is
     deduplicated on `key`); False when it could not be, so the caller
-    tries again on the next sweep instead of recording it as said."""
+    tries again on the next sweep instead of recording it as said. Its
+    button names where the follow-up is worked (_alert_on: Visitor flow
+    for a guest's welcome call while the Welcome Path is on)."""
     try:
         import httpx
         import notification_engine
         async with httpx.AsyncClient(timeout=20) as client:
             await notification_engine.create_urgent_alert(
                 client, biz_id, title, body, dedup_key=key, dedup_hours=24 * 7,
-                suggested_action="Open the Follow-up board", related_contact_id=person_id)
+                suggested_action=action, related_contact_id=person_id)
         return True
     except Exception:
         logger.warning("church follow-up office alert failed for business %s", biz_id[:8], exc_info=True)
@@ -1323,6 +1701,10 @@ async def sweep(now: Optional[datetime] = None) -> Dict[str, int]:
     except Exception:
         logger.warning("church hand-back sweep failed", exc_info=True)
     try:
+        stats["reopened"] = await _sweep_reopen(now)
+    except Exception:
+        logger.warning("church reopen sweep failed", exc_info=True)
+    try:
         import church_prayer
         stats["prayer"] = await church_prayer.sweep(now)
     except Exception:
@@ -1338,19 +1720,33 @@ async def _sweep_handed() -> int:
     Every hand-off stamps the holder's role key (choose, pass_on, the office's
     hand-on), so a key they no longer hold is a role they lost. A row with no
     key stays while its leader holds any role. A church whose roles couldn't
-    be read is passed over: a failed read never means "nobody holds anything"."""
+    be read is passed over: a failed read never means "nobody holds anything".
+
+    A guest "Who calls our guests" handed (assigned_by guest_calls:…) may be
+    with an office login, who holds no role: guest_calls.recheck() decides
+    those instead, re-handing the guest by the church's own rules when the
+    caller can no longer take it (the login left, the duty moved, the person
+    or their role is gone), with a note."""
     import asyncio
+    import guest_calls
     fups = await asyncio.to_thread(
         _rows, "/church_follow_ups?status=in.(open,handed_back)&leader_contact_id=not.is.null"
-               "&select=id,business_id,leader_contact_id,leader_role&limit=2000")
+               "&select=id,business_id,leader_contact_id,leader_role,assigned_by,card_key,path_kind,status&limit=2000")
     prayers = await asyncio.to_thread(
         _rows, "/ministry_care_requests?leader_contact_id=not.is.null&leader_prayed_at=is.null"
                "&select=id,business_id,leader_contact_id,leader_role&limit=2000")
     import sample_church
     by_biz: Dict[str, List[Dict[str, Any]]] = {}
+    guests: Dict[str, List[str]] = {}
     for r in sample_church.drop_samples((fups or []) + (prayers or [])):
+        if "assigned_by" in r and guest_calls.routed(r):
+            if r.get("status") == "open":
+                guests.setdefault(str(r["business_id"]), []).append(str(r["id"]))
+            continue
         by_biz.setdefault(str(r["business_id"]), []).append(r)
     n = 0
+    for biz, ids in guests.items():
+        n += await asyncio.to_thread(guest_calls.recheck, biz, ids)
     for biz, items in by_biz.items():
         held = await asyncio.to_thread(
             _rows, f"/church_leader_roles?business_id=eq.{_q(biz)}&status=eq.active&select=contact_id,role&limit=5000")
@@ -1400,12 +1796,189 @@ async def _sweep_terms(now: datetime) -> int:
     return n
 
 
+# A guest's call climbs its own ladder (guest_calls.late_step): reminded on
+# the due day, the backup a day late, the senior pastor three days late. The
+# rungs without a backup are today's (overseer_told, next_up).
+GUEST_RUNGS = ("guest_nudged", "backup_took", "pastor_told")
+
+
+async def _guest_reach(g: Any, biz: Dict[str, Any], cid: str, p: Optional[Dict[str, Any]], words: Dict[str, str],
+                       ref: str, lines: List[str], link: str) -> bool:
+    """Tell one person about a guest: an office login by a push and an email
+    (guest_calls.tell_login), a member by email, to their Lead tab. False
+    when nothing went (or there was no way to)."""
+    import asyncio
+    import guest_calls
+    uid = g.login_of(cid)
+    if uid:
+        return bool(await asyncio.to_thread(guest_calls.tell_login, g, uid, words, ref))
+    if p and p.get("email"):
+        return await _email(biz, p["email"], p.get("name") or "", words["subject"],
+                            _mail_html(lines, link, "Open your Lead tab" if link else ""), ref)
+    return False
+
+
+async def _guest_told(g: Any, r: Dict[str, Any], pname: str, leader: Optional[Dict[str, Any]], uid: str,
+                      now: datetime) -> bool:
+    """A login caller hears about a new guest: "Chief: a new guest for
+    you", where they came in, and when the call is due."""
+    import asyncio
+    import guest_calls
+    contact = await asyncio.to_thread(
+        _rows, f"/contacts?business_id=eq.{_q(r['business_id'])}&id=eq.{_q(r['contact_id'])}&select=id,metadata&limit=1")
+    door = guest_calls.door_for(str(r.get("card_key") or ""), (contact or [None])[0])
+    words = guest_calls.new_guest_words(pname, guest_calls.came_words(r, door, g.tz, now),
+                                        guest_calls.due_words(r.get("due_at"), g.tz, now), r.get("reason") or "",
+                                        first_name(leader["name"]) if leader else "")
+    return bool(await asyncio.to_thread(guest_calls.tell_login, g, uid, words, f"gc-told-{r['id']}"))
+
+
+async def _guest_climb(g: Any, biz: Dict[str, Any], r: Dict[str, Any], level: int, kind: str,
+                       person: Dict[str, Any], leader: Optional[Dict[str, Any]], now: datetime, lead_link: str,
+                       stats: Dict[str, int]) -> bool:
+    """One rung of a guest's call. Climbed only when its message went out
+    (or the office's alert stands); a failed send is tried next sweep."""
+    import asyncio
+    import guest_calls
+    biz_id, fid, pid = str(biz["id"]), str(r["id"]), str(r["contact_id"])
+    pname, lid = person["name"], str(r.get("leader_contact_id") or "")
+    lname = leader["name"] if leader else ""
+    due = guest_calls.due_words(r.get("due_at"), g.tz, now)
+    if kind == "guest_nudged":
+        if leader and (g.login_of(lid) or leader.get("email")):
+            ok = await _guest_reach(g, biz, lid, leader, guest_calls.remind_words(pname, due, first_name(lname)),
+                                    f"gc-nudge-{fid}-{r.get('due_at')}",
+                                    [f"Hi {html.escape(first_name(lname))},",
+                                     f"Your welcome call with {html.escape(pname)} is due {html.escape(due)}. "
+                                     "When you’ve talked, jot a quick note on your Lead tab."], lead_link)
+        else:
+            ok = await _alert_on(r, biz_id, f"{pname} is due today",
+                                 f"A welcome call is due {due}. "
+                                 + (f"{lname} has them, with no email on file." if leader else "No one has them."),
+                                 f"church-fu-due-{fid}-{r.get('due_at')}", pid)
+        if not ok:
+            return False
+        await asyncio.to_thread(_patch, biz_id, fid, {"late_level": level})
+        await asyncio.to_thread(_note, biz_id, fid, "chief", "nudged",
+                                f"Reminded {lname or 'the office'}: the welcome call is due {due}.")
+        await asyncio.to_thread(church_history.note, biz_id, "church:follow_up_late",
+                                "Reminded the caller: a guest’s welcome call is due today",
+                                target_type="church_follow_up", target_id=fid)
+        stats["nudged"] = stats.get("nudged", 0) + 1
+        return True
+    if kind == "backup_took":
+        b = await asyncio.to_thread(g.backup, r)
+        if not b or not b.get("contact_id"):
+            return False
+        bname = b.get("name") or "The backup"
+        ok = await _guest_reach(g, biz, b["contact_id"], b,
+                                guest_calls.backup_words(pname, lname or "no one", first_name(bname)),
+                                f"gc-backup-{fid}-{r.get('due_at')}",
+                                [f"Hi {html.escape(first_name(bname))},",
+                                 f"{html.escape(pname)} hasn’t had a welcome call, a day past due"
+                                 + (f" with {html.escape(lname)}" if lname else "")
+                                 + ". You’re the church’s backup caller, so Chief handed them to you."], lead_link)
+        if not ok:
+            ok = await _alert_on(r, biz_id, f"Tell {bname} about {pname}",
+                                 f"{pname} was a day past due for a welcome call, so Chief handed them to {bname}, "
+                                 "the backup caller, who has no email on file.", f"church-fu-backup-{fid}", pid)
+        if not ok:
+            return False
+        await asyncio.to_thread(_patch, biz_id, fid, {
+            "leader_contact_id": b["contact_id"], "leader_role": guest_calls.MARK,
+            "assigned_by": f"{guest_calls.BY}:backup", "assigned_at": _iso(now), "leader_told_at": _iso(now),
+            "late_level": level,
+            "reason": (f"{lname} was a day past due, so the backup has them." if lname
+                       else "A day past due, so the backup has them.")[:400]})
+        if leader:
+            await _guest_reach(g, biz, lid, leader, guest_calls.handed_on_words(pname, bname, first_name(lname)),
+                               f"gc-handed-{fid}-{r.get('due_at')}",
+                               [f"Hi {html.escape(first_name(lname))},",
+                                f"{html.escape(pname)} was a day past due for a welcome call, so Chief handed them to "
+                                f"{html.escape(bname)}, the backup caller."], "")
+        await asyncio.to_thread(_note, biz_id, fid, "chief", "reassigned",
+                                f"A day late. Handed to {bname}, the backup" + (f", and told {lname}." if lname else "."))
+        await asyncio.to_thread(church_history.note, biz_id, "church:follow_up_late",
+                                "A guest’s welcome call is a day late. Handed it to the backup caller",
+                                target_type="church_follow_up", target_id=fid)
+        stats["backup_took"] = stats.get("backup_took", 0) + 1
+        return True
+    # pastor_told: three days late, after the backup took it.
+    seniors = [p for p in await asyncio.to_thread(g.seniors) if str(p.get("contact_id") or "") != lid]
+    words = guest_calls.pastor_words(pname, lname or "the backup")
+    told_names: List[str] = []
+    sent_any = not seniors
+    for p in seniors:
+        cid = str(p.get("contact_id") or "")
+        uid = g.login_of(cid) or (p.get("uid") if p.get("login") else None)
+        if uid:
+            ok = bool(await asyncio.to_thread(guest_calls.tell_login, g, uid, words,
+                                              f"gc-pastor-{fid}-{r.get('due_at')}-{uid}"))
+        else:
+            ok = await _guest_reach(g, biz, cid, p, words, f"gc-pastor-{fid}-{r.get('due_at')}-{cid}",
+                                    [f"{html.escape(pname)} is three days past due for a welcome call. "
+                                     f"{html.escape(lname or 'The backup')} has them, after the first caller. "
+                                     f"Hand them to someone else {where_worked(biz_id, r)}?"], "")
+        sent_any = sent_any or ok
+        if ok:
+            told_names.append(p.get("name") or "the pastor")
+    alerted = await _alert_on(r, biz_id, f"Hand {pname} to someone else?",
+                              f"Three days past the welcome call, with {lname or 'the backup'}. Told: "
+                              f"{', '.join(told_names) or 'no one'}.",
+                              f"church-fu-reassign-{fid}-{r.get('due_at')}", pid)
+    if not (alerted and sent_any):
+        return False
+    await asyncio.to_thread(_patch, biz_id, fid, {"late_level": level})
+    await asyncio.to_thread(_note, biz_id, fid, "chief", "pastors_told",
+                            f"Three days late. Told {', '.join(told_names) or 'the office'}, "
+                            "and asked the office to hand them on.")
+    await asyncio.to_thread(church_history.note, biz_id, "church:follow_up_late",
+                            "A guest’s welcome call is three days late. Told the senior pastor, and asked the "
+                            "office to hand it on", target_type="church_follow_up", target_id=fid)
+    stats["pastor_told"] = stats.get("pastor_told", 0) + 1
+    return True
+
+
+def _came_line(r: Dict[str, Any], pname: str, church: str) -> str:
+    """The told email's first line (HTML): the card they filled in, or for
+    a hand-off from a guest's welcome call (guest_brief, card_key "call:"),
+    what they asked for on it."""
+    reason = html.escape(r.get("reason") or "")
+    if str(r.get("card_key") or "").startswith("call:"):
+        asked = next((_plain(a.get("a")) for a in r.get("answers") or [] if isinstance(a, dict)), "")
+        return (f"{html.escape(pname)} asked for this on their welcome call at {html.escape(church)}"
+                + (f": <b>{html.escape(asked)}</b>" if asked else "") + f". Chief handed them to you. {reason}")
+    return (f"{html.escape(pname)} filled in the <b>{html.escape(r.get('card_name') or 'card')}</b> "
+            f"at {html.escape(church)}, and Chief handed them to you. {reason}")
+
+
 async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime, stats: Dict[str, int]) -> None:
     import asyncio
-    bizs = await asyncio.to_thread(_rows, f"/businesses?id=eq.{_q(biz_id)}&select=id,name,type&limit=1")
+    bizs = await asyncio.to_thread(_rows, f"/businesses?id=eq.{_q(biz_id)}&select=id,name,type,owner_id,settings&limit=1")
     if not bizs:
         return
     biz = bizs[0]
+    # Guests handed by "Who calls our guests" (guest_calls), while the Welcome
+    # Path is on: a login caller hears in the app and by email, and the call
+    # climbs its own ladder (the backup a day late). Who's who couldn't be
+    # read, or it's the church's quiet hours: those guests wait for the next
+    # sweep, and nobody is told wrong.
+    import guest_calls
+    gctx, gwait = None, False
+    if any(guest_calls.routed(r) for r in items):
+        try:
+            gctx = await asyncio.to_thread(guest_calls.context, biz)
+        except Exception as e:  # noqa: BLE001
+            gwait = True
+            print(f"[church_follow_up] guest calls unread this sweep ({type(e).__name__}, business {biz_id[:8]})",
+                  flush=True)
+        if gctx is not None:
+            import member_push
+            gwait = await asyncio.to_thread(member_push.quiet_hour, biz, now)
+            try:
+                await guest_calls.welcome_question(gctx, now)
+            except Exception as e:  # noqa: BLE001
+                print(f"[church_follow_up] welcome question skipped ({type(e).__name__})", flush=True)
     ids = {str(r["contact_id"]) for r in items} | {str(r["leader_contact_id"]) for r in items if r.get("leader_contact_id")}
     import church_map
     import church_roles as cr
@@ -1420,6 +1993,23 @@ async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime,
     people = await asyncio.to_thread(_contacts, biz_id, ids)
     if people is None:
         return
+    # Marked inactive (M-5, 2026-11-27): someone the office marked inactive,
+    # or "Not a guest", is nobody's to call. Their open follow-up closes here,
+    # before anyone is told or nudged, and their queued texts are cancelled.
+    # The status is read here because some screens change it straight in the
+    # database: a sales pitch marked inactive at Love City kept climbing.
+    # Only a first-time guest's welcome follow-up (the review of #2097,
+    # should-fix 2): a care or prayer follow-up for a member marked inactive
+    # ("moved away") is the office's to settle, and goes on as before.
+    import guest_path
+    import new_here
+    off = [r for r in items if r.get("status") == "open" and guest_path.is_guest_follow_up(r)
+           and new_here.off_path(people.get(str(r["contact_id"])))]
+    for pid in sorted({str(r["contact_id"]) for r in off}):
+        words = inactive_words(people[pid].get("name"))
+        closed = await asyncio.to_thread(close_for_contact, biz_id, pid, why=words, only_guest=True)
+        stats["closed_inactive"] = stats.get("closed_inactive", 0) + len(closed or [])
+    items = [r for r in items if r not in off]     # a close that didn't save waits, never nudged
     origin = await asyncio.to_thread(site_origin, biz_id)
     lead_link = f"{origin}/my/lead" if origin else ""
     church = _plain(biz.get("name")) or "Your church"
@@ -1460,18 +2050,25 @@ async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime,
         step = int(r.get("step") or 0)
         step_title = steps[step]["title"] if step < len(steps) else ""
         pid = str(r["contact_id"])
+        guest = guest_calls.routed(r) and (gctx is not None or gwait)
+        if guest and gwait:
+            continue
         # Said only once it was said: a leader is "told" when their email
         # went out, or — with no leader, or none we can email — when the
         # office's alert was raised. A failed send is tried again next sweep.
         if not r.get("leader_told_at"):
             card = church_history.card_words(r.get("card_name"))
-            if leader and leader.get("email"):
+            luid = gctx.login_of(lid) if guest else None
+            if luid:
+                told_line = f"Told {leader['name'] if leader else 'their caller'}: {card} is theirs to call"
+                told = await _guest_told(gctx, r, pname, leader, luid, now)
+                stats["told"] += int(told)
+            elif leader and leader.get("email"):
                 told_line = f"Emailed {leader['name']}: {card} is theirs to follow up"
                 told = await _email(biz, leader["email"], leader["name"],
                                     f"{pname} is yours to follow up",
                                     _mail_html([f"Hi {html.escape(first_name(leader['name']))},",
-                                                f"{html.escape(pname)} filled in the <b>{html.escape(r.get('card_name') or 'card')}</b> "
-                                                f"at {html.escape(church)}, and Chief handed them to you. {html.escape(r.get('reason') or '')}",
+                                                _came_line(r, pname, church),
                                                 f"First step: <b>{html.escape(step_title)}</b>, "
                                                 f"{html.escape((steps[step] if step < len(steps) else {}).get('rule') or '')}."],
                                                lead_link, "Open your Lead tab"),
@@ -1479,25 +2076,28 @@ async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime,
                 stats["told"] += int(told)
             elif leader:
                 told_line = f"Told the office: {leader['name']} has {card} and no email on file"
-                told = await _office_alert(biz_id, f"Tell {leader['name']} about {pname}",
-                                           f"Chief handed {pname} ({r.get('card_name') or 'a card'}) to {leader['name']}, "
-                                           "who has no email on file, so they haven’t been told.",
-                                           f"church-fu-noemail-{fid}", pid)
+                told = await _alert_on(r, biz_id, f"Tell {leader['name']} about {pname}",
+                                       f"Chief handed {pname} ({r.get('card_name') or 'a card'}) to {leader['name']}, "
+                                       "who has no email on file, so they haven’t been told.",
+                                       f"church-fu-noemail-{fid}", pid)
                 stats["office"] += int(told)
             else:
                 told_line = f"Told the office: {card} has no one yet"
-                told = await _office_alert(biz_id, f"{pname} has no one yet",
-                                           f"{r.get('card_name') or 'A card'}: {r.get('reason') or ''}",
-                                           f"church-fu-none-{fid}", pid)
+                told = await _alert_on(r, biz_id, f"{pname} has no one yet",
+                                       f"{r.get('card_name') or 'A card'}: {r.get('reason') or ''}",
+                                       f"church-fu-none-{fid}", pid)
                 stats["office"] += int(told)
             if told:
                 await asyncio.to_thread(_patch, biz_id, fid, {"leader_told_at": _iso(now)})
                 await asyncio.to_thread(church_history.note, biz_id, "church:leader_told", told_line,
                                         target_type="church_follow_up", target_id=fid)
-        rung = late_step(r, now)
+        rung = guest_calls.late_step(r, now, gctx) if guest else late_step(r, now)
         if not rung:
             continue
         level, kind = rung
+        if kind in GUEST_RUNGS:
+            await _guest_climb(gctx, biz, r, level, kind, person, leader, now, lead_link, stats)
+            continue
         delivered = True
         if kind == "nudged":
             if leader and leader.get("email"):
@@ -1508,9 +2108,9 @@ async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime,
                                                     lead_link, "Open your Lead tab"),
                                          f"cfu-nudge-{fid}-{r.get('due_at')}")
             else:
-                delivered = await _office_alert(biz_id, f"{pname} is due today",
-                                                f"“{step_title}” is due. {leader['name'] + ' has them, with no email on file' if leader else 'No one has them'}.",
-                                                f"church-fu-due-{fid}-{r.get('due_at')}", pid)
+                delivered = await _alert_on(r, biz_id, f"{pname} is due today",
+                                            f"“{step_title}” is due. {leader['name'] + ' has them, with no email on file' if leader else 'No one has them'}.",
+                                            f"church-fu-due-{fid}-{r.get('due_at')}", pid)
         told_names = ""
         if kind in ("overseer_told", "next_up"):
             # Up the leader's own chain: a day late, the role they answer to;
@@ -1545,22 +2145,23 @@ async def _sweep_church(biz_id: str, items: List[Dict[str, Any]], now: datetime,
                              _mail_html([f"{html.escape(pname)} ({html.escape(r.get('card_name') or 'a card')}) is {late} past "
                                          f"<b>{html.escape(step_title)}</b>. {html.escape(who)} has them"
                                          + (f", and answers to you." if kind == "overseer_told" else ".")
-                                         + (" Hand them to someone else on the Follow-up board?" if kind == "next_up" and top else "")],
+                                         + (f" Hand them to someone else {where_worked(biz_id, r)}?"
+                                            if kind == "next_up" and top else "")],
                                         "", ""),
                              f"cfu-{kind}-{fid}-{r.get('due_at')}-{p['contact_id']}")
                 sent_any = sent_any or ok
             told_names = ", ".join(p["name"] for p in rung_people)
             label = f" ({rung_role['title']})" if rung_role else ""
             if kind == "overseer_told":
-                alerted = await _office_alert(biz_id, f"{pname} hasn’t been reached",
-                                              f"A day past “{step_title}”. {who} has them. Told: "
-                                              f"{told_names or 'no one above them'}{label}.",
-                                              f"church-fu-late-{fid}-{r.get('due_at')}", pid)
+                alerted = await _alert_on(r, biz_id, f"{pname} hasn’t been reached",
+                                          f"A day past “{step_title}”. {who} has them. Told: "
+                                          f"{told_names or 'no one above them'}{label}.",
+                                          f"church-fu-late-{fid}-{r.get('due_at')}", pid)
             else:
-                alerted = await _office_alert(biz_id, f"Hand {pname} to someone else?",
-                                              f"Three days past “{step_title}” with {who}. Told: "
-                                              f"{told_names or 'no one above them'}{label}.",
-                                              f"church-fu-reassign-{fid}-{r.get('due_at')}", pid)
+                alerted = await _alert_on(r, biz_id, f"Hand {pname} to someone else?",
+                                          f"Three days past “{step_title}” with {who}. Told: "
+                                          f"{told_names or 'no one above them'}{label}.",
+                                          f"church-fu-reassign-{fid}-{r.get('due_at')}", pid)
             delivered = bool(alerted and sent_any)
         if not delivered:
             continue  # the rung is climbed when its message goes out; next sweep tries again

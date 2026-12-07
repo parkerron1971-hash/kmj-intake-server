@@ -1296,6 +1296,20 @@ AGENT_REGISTRY: List[Dict[str, Any]] = [
         "writes_to": "platform_agent_runs (every run), platform_changelog (flags only)",
     },
     {
+        "id": "guidebook_nightly",
+        "name": "Guidebook test church",
+        "kind": "watcher",
+        "beat": "Every night: asks Chief a seventh of the guidebook's questions (every Help Center how-to and "
+                "common question, so each once a week) at the platform owner's church, from the book only, and "
+                "grades each answer: the wrong page, offering something Chief can't do there, contradicting the "
+                "chapter, or \"couldn't confirm\" on something it answers. A wrong answer goes to the chapter's "
+                "owner desk. About $0.50 a night, said in each run. Mondays: what Chief couldn't answer that "
+                "week (the test's misses, note_gap, the answer check's walls), by chapter, most asked first.",
+        "schedule": "daily 06:30 UTC; the misses list Mondays 13:00 UTC",
+        "writes_to": "platform_agent_runs (every run), platform_changelog (a chapter that went wrong; the week's "
+                     "list)",
+    },
+    {
         "id": "customer_health",
         "name": "Customer health",
         "kind": "agent",
@@ -1358,6 +1372,18 @@ AGENT_REGISTRY: List[Dict[str, Any]] = [
                 "platform ops).",
         "schedule": "interval",
         "writes_to": "agent_queue, events (per business)",
+    },
+    {
+        "id": "backup_watch",
+        "name": "Backup watch",
+        "kind": "watcher",
+        "beat": "Every hour: did last night's backup run, and did the weekly restore "
+                "drill pass? Both run on GitHub; this asks from the backend, so a job "
+                "that never started is still noticed. Tells you by push (email if the push "
+                "cannot be delivered) the hour a backup fails, or when there has been no "
+                "good one for 38 hours.",
+        "schedule": "hourly",
+        "writes_to": "the owner alert inbox (source: database), platform_agent_runs",
     },
     {
         "id": "push_morning_brief",
@@ -1442,6 +1468,20 @@ async def run_chief_quality_now(_owner=Depends(require_owner)):
     """Manual pass from the console — same as the nightly schedule."""
     from chief_quality import quality_tick
     return await quality_tick()
+
+
+@router.post("/agents/guidebook-nightly/run")
+async def run_guidebook_nightly_now(_owner=Depends(require_owner)):
+    """Manual pass from the console — same as the nightly schedule (about 50 questions, about $0.50)."""
+    from guidebook_nightly import night_tick
+    return await night_tick()
+
+
+@router.post("/agents/guidebook-misses/run")
+async def run_guidebook_misses_now(_owner=Depends(require_owner)):
+    """Manual pass from the console — same as the Monday list. Reads only."""
+    from guidebook_nightly import misses_tick
+    return await misses_tick()
 
 
 @router.post("/agents/customer-health/run")

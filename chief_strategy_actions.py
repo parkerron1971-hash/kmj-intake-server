@@ -262,6 +262,57 @@ _UNSCHEDULABLE = {"navigate", "set_timer", "schedule_action",
                   "cancel_scheduled", "list_scheduled", "set_chat_window"}
 
 
+# What a scheduled action is, said to the person who asked for it.
+_SCHEDULED_AS = {
+    "notify_practitioner": "a reminder to your phone and the app",
+    "send_sms": "a text",
+}
+
+
+def run_at_moment(biz: Any, raw: str) -> datetime:
+    """A run_at as a moment in time.
+
+    WRITTEN PLAINLY, IT IS ON THE BUSINESS'S OWN CLOCK: "2026-12-01T09:00:00" is nine in the morning where the
+    business is. Until 2026-12-01 a plain time was read as UTC, and Chief was told to do the sum itself. It was
+    told today's date in UTC too, so in the evening "tomorrow at 9" was scheduled a day late 2 of 3 times on
+    the real prompt, and with the date corrected it said the sum out loud ("9 AM on your clock is 14:00 UTC")
+    3 of 3. Chief now writes the time as the person said it and the server places it.
+
+    Written with a Z or an offset, it is exactly that moment, as before.
+
+    ValueError: not a time. LookupError: a plain time, and the business's clock can't be read (never guessed)."""
+    text = str(raw or "").strip()
+    at = datetime.fromisoformat(text.replace("Z", "+00:00").replace("z", "+00:00"))
+    if at.tzinfo is not None:
+        return at
+    zone = None
+    try:
+        import group_gatherings
+        zone = group_gatherings.zone(biz if isinstance(biz, dict) else {})
+    except Exception:  # noqa: BLE001
+        zone = None
+    if zone is None:
+        raise LookupError("clock unread")
+    return at.replace(tzinfo=zone).astimezone(timezone.utc)
+
+
+def when_words(biz: Any, at: datetime) -> str:
+    """A moment on the business's own clock, as a person says it: "Tuesday, December 1 at 8:00 AM". The
+    business's zone is the one the rest of the system uses (business_marketing.business_tz, by way of
+    group_gatherings.zone). When it can't be read the time is still said in words, and says it is UTC:
+    never a guessed clock, never a bare timestamp."""
+    zone = None
+    try:
+        import group_gatherings
+        zone = group_gatherings.zone(biz if isinstance(biz, dict) else {})
+    except Exception:  # noqa: BLE001 — the clock unread: say UTC
+        zone = None
+    local = at.astimezone(zone) if zone is not None else at.astimezone(timezone.utc)
+    hour = local.hour % 12 or 12
+    said = f"{local.strftime('%A')}, {local.strftime('%B')} {local.day} at {hour}:{local.minute:02d} {'AM' if local.hour < 12 else 'PM'}"
+    return said if zone is not None else said + " UTC"
+
+
 async def handle_schedule_action(client, biz, action) -> Dict:
     """Adaptive-Chief meta-verb (2026-07-10, Kevin's directive: "Chief
     should do anything within the system, even things never built"):
@@ -299,16 +350,27 @@ async def handle_schedule_action(client, biz, action) -> Dict:
                      "scheduled: make or change it now, and give it a start or end day instead")
     if itype not in _handlers():
         return _fail("schedule_action", f"unknown action '{itype}'")
+    if itype == "send_sms":
+        # A scheduled "text me" (chief_text_me) is settled NOW into the asker's own record: the run that
+        # sends it later has nobody signed in, so "me" would be nobody.
+        import chief_text_me
+        if chief_text_me.asked(inner):
+            from chief_of_staff import _TURN_USER_ID
+            own_id, why_not = await asyncio.to_thread(chief_text_me.own_record, biz, _TURN_USER_ID.get() or "")
+            if not own_id:
+                return _fail("schedule_action", f"{why_not} Nothing was scheduled.")
+            inner = chief_text_me.to_record(inner, own_id)
 
     run_at_raw = str(action.get("run_at") or "").strip()
     run_at: Optional[datetime] = None
     if run_at_raw:
         try:
-            run_at = datetime.fromisoformat(run_at_raw.replace("Z", "+00:00"))
-            if run_at.tzinfo is None:
-                run_at = run_at.replace(tzinfo=timezone.utc)
+            run_at = await asyncio.to_thread(run_at_moment, biz, run_at_raw)
         except ValueError:
             return _fail("schedule_action", f"run_at not ISO-8601: {run_at_raw}")
+        except LookupError:
+            return _fail("schedule_action", "I couldn't read this business's clock just now, so I can't place "
+                                            "that time. Nothing was scheduled; try again in a minute.")
     elif action.get("in_minutes") is not None:
         try:
             mins = max(1, int(action["in_minutes"]))
@@ -334,12 +396,19 @@ async def handle_schedule_action(client, biz, action) -> Dict:
         })
     if not row:
         return _fail("schedule_action", "could not save the schedule")
-    when = run_at.strftime("%Y-%m-%d %H:%M UTC")
+    # THE RECEIPT IS READ BY A PERSON, and on a call it is read aloud (Kevin's seventh test call, 2026-11-30,
+    # heard "two thousand twenty-six, twelve, oh one, thirteen hundred U T C"). So the time is said on the
+    # business's own clock, in words, and `say` is the one plain sentence of what was scheduled.
+    when = await asyncio.to_thread(when_words, biz, run_at)
     rec = f", repeating {recurrence}" if recurrence else ""
+    what = _SCHEDULED_AS.get(itype) or f"\"{label[:70]}\""
+    about = str(inner.get("title") or inner.get("message") or "").strip() if itype in _SCHEDULED_AS else ""
+    say = f"I scheduled {what} for {when}{rec}" + (f": {about[:120].rstrip('.')}" if about else "") + "."
     return {"type": "schedule_action",
             "result": f"scheduled '{label}' for {when}{rec} — I'll notify "
                       f"you with the outcome when it runs",
             "label": f"⏰ Scheduled: {label[:70]} ({when}{rec})",
+            "say": say, "run_at": run_at.isoformat(), "scheduled_type": itype,
             "nav": None}
 
 

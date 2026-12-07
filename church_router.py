@@ -53,6 +53,13 @@ from business_access import business_access
 
 router = APIRouter(prefix="/church", tags=["church"])
 
+# The old Team leader rows onto the team itself (church_team_moves, M-8), under
+# /church. Mounted here, not at the end, so it never collides with another
+# router added there (#2122's Everyone who leads).
+from church_team_moves import router as _team_moves_router  # noqa: E402
+
+router.include_router(_team_moves_router)
+
 # Who may read the care numbers: the church's owner and its staff, the same
 # people Chief gives them to (chief_church_actions._CARE_ROLES: owner, admin,
 # manager). business_access takes a MINIMUM rank on the seat ladder in
@@ -112,8 +119,14 @@ class _Reassign(BaseModel):
 
 
 class _Note(BaseModel):
-    text: str = Field(..., max_length=2000)
+    text: str = Field("", max_length=2000)
     pastors_only: bool = False
+    # A call logged from the office (the Welcome Path's "How did it go?"):
+    # talked | message | noanswer | notnow, the note then optional. `picks`
+    # is what the caller chose on the call for a guest's asks (a group's id,
+    # a team's name, or "skip"), keyed by the ask (guest_brief.ASK_ORDER).
+    outcome: Optional[str] = Field(None, max_length=12)
+    picks: Optional[Dict[str, str]] = Field(None, max_length=8)
 
 
 class _Role(BaseModel):
@@ -164,17 +177,38 @@ def _who(session: UserSession) -> Tuple[str, str]:
 
 @router.get("/follow-ups")
 def follow_ups(business_id: str = Query(...),
+               guests: Optional[str] = Query(None, max_length=10),
+               leaders_only: bool = Query(False),
                biz: Dict[str, Any] = Depends(business_access(CARE_MIN_ROLE)),
                session: UserSession = Depends(sb_clients.authed_request)):
     """The Follow-up board: everyone a card handed to someone, where they
     are on their path, and every note (church_follow_up.board).
 
+    `guests=room` (Kevin, 2026-11-21, "One Visitor flow room"): where this
+    login has Visitor flow (church_guests.room_open: the Welcome Path on and
+    the room's own gate), first-time guests' welcome follow-ups are worked
+    there, so they are left off the board and out of its counts, and the
+    answer carries `guests_in_room`. Without it (an older app), or where the
+    room isn't this login's, the board is as it always was.
+
+    `leaders_only=true`: just `leaders`, whom the office may hand a card to
+    (a guest's sheet in Visitor flow hands them on through the same
+    reassign route). An older server ignores it and answers the whole board,
+    which carries the same list.
+
     Pastors-only notes are People & care's guarded part (church_keys): where
     the church named a keeper, everyone else's board says how many there
     are on a card, never what they say. Writing one stays open."""
-    out = church_follow_up.board(_uuid(business_id))
+    only = leaders_only is True        # (called directly, a Query default is not a yes)
+    skip = False
+    if guests == "room" and not only:
+        import church_guests
+        skip = church_guests.room_open(biz, session.user)
+    out = church_follow_up.board(_uuid(business_id), skip_guests=skip, leaders_only=only)
     if out is None:
         raise HTTPException(503, "Follow-up couldn't be loaded. Try again in a moment.")
+    if only:
+        return out
     import church_keys
     if not church_keys.is_open(_uuid(business_id), session.user, "people_care"):
         for card in out["follow_ups"]:
@@ -200,8 +234,16 @@ def follow_up_note(follow_up_id: str, body: _Note, business_id: str = Query(...)
                    session: UserSession = Depends(sb_clients.authed_request)):
     uid, name = _who(session)
     note = church_follow_up.office_note(_uuid(business_id), follow_up_id, body.text,
-                                        pastors_only=body.pastors_only, by_user=uid, by_name=name)
-    return {"ok": True, "note_id": str(note.get("id") or "")}
+                                        pastors_only=body.pastors_only, by_user=uid, by_name=name,
+                                        outcome=body.outcome)
+    out: Dict[str, Any] = {"ok": True, "note_id": str(note.get("id") or "")}
+    if body.outcome:
+        # A guest's welcome call (the Welcome Path): Talked hands on what they
+        # asked for (guest_brief.after_call); "did" says what Chief did.
+        import guest_brief
+        out["did"] = guest_brief.after_call(_uuid(business_id), follow_up_id, body.outcome, body.picks or {},
+                                            by_name=name)
+    return out
 
 
 @router.post("/follow-ups/{follow_up_id}/step")
@@ -521,3 +563,9 @@ def shepherding_family(household_id: str, business_id: str = Query(...),
     """A family's shepherd and touches with their notes, for the office.
     The family never reads these."""
     return church_shepherding.office_family(biz, household_id)
+
+
+# Everyone who leads, in one place (church_leaders_all, M-8), under /church.
+from church_leaders_all import router as _leaders_all_router  # noqa: E402
+
+router.include_router(_leaders_all_router)

@@ -56,7 +56,9 @@ def test_the_switch_is_off_owner_or_on_and_owner_is_the_platform_owners_church(m
     db = build(monkeypatch, filled=False)
     me, other = SimpleNamespace(email=PLATFORM.upper()), SimpleNamespace(email="pastor@gracebaptist.org")
     monkeypatch.delenv("CHURCH_MAP")
-    assert cm.mode() == "owner"
+    assert cm.mode() == "on"                    # every church since M-8 (Kevin 2026-11-28)
+    assert (cm.open_to(me), cm.open_to(other), cm.church_open(GRACE)) == (True, True, True)
+    monkeypatch.setenv("CHURCH_MAP", "owner")
     assert (cm.open_to(me), cm.open_to(other)) == (True, False)
     assert (cm.church_open(LC), cm.church_open(church(db, LC)), cm.church_open(GRACE)) == (True, True, False)
     monkeypatch.setenv("CHURCH_MAP", "on")
@@ -223,7 +225,7 @@ def test_the_fixtures_map_lands_in_the_tables_and_loads_back_church_by_church(mo
         ("Youth", w[LC]["yolanda"], w[LC]["andre"], "youth")
     assert m.department_of("role", _role(db, LC, "intercessors")["id"])["name"] == "Prayer"
     assert (m.led_by(w[LC]["yolanda"]), m.overseen_by(w[LC]["andre"])) == ([youth], [youth])
-    assert (m.answers_to(w[LC]["marcus"], "elders"), m.answers_to(w[LC]["tanya"])) == (w[LC]["jessica"], None)
+    assert (m.answers_to(w[LC]["marcus"], "elders"), m.answers_to(w[LC]["tanya"])) == (w[LC]["jenessa"], None)
     assert m.settings["office_overseer_roles"] == [_role(db, LC, "executive_pastor")["id"]]
     assert cm.can(m, _role(db, LC, "evangelists"))["oversee"] is True, "flipped"
     g, nh = cm.load(GRACE), cm.load(NEW_HOPE)

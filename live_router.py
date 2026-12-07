@@ -235,6 +235,9 @@ class PatchIn(BaseModel):
     chat_open: Optional[bool] = None
     stream_url: Optional[str] = None
     title: Optional[str] = Field(default=None, max_length=TITLE_MAX)
+    # Which service or event "I'm here" counts for (stream_attendance, M-14):
+    # an id sets it, "" clears it, left out it is untouched.
+    entry_id: Optional[str] = None
 
 
 class BizIn(BaseModel):
@@ -319,16 +322,7 @@ def live_start(body: StartIn, user: AuthedUser = Depends(require_user)):
     url = body.stream_url.strip()
     if not valid_stream_url(url):
         raise HTTPException(400, "Paste the stream's https:// link (YouTube, Facebook or Vimeo).")
-    entry = _uuid(body.entry_id, "entry_id") if body.entry_id else None
-    if entry:
-        # "I'm here" checks members in to this occasion, so it must be
-        # one of this church's own.
-        found = sb_clients.sb_get_as_service(
-            f"/module_entries?id=eq.{_q(entry)}&business_id=eq.{_q(biz)}&status=eq.active&select=id&limit=1")
-        if not isinstance(found, list):
-            raise _unavailable()
-        if not found:
-            raise HTTPException(400, "That service isn't on this church's calendar. Pick another, or don't count attendance.")
+    entry = own_occasion(biz, body.entry_id)
     cur = current(biz)
     if cur is None:
         raise _unavailable()
@@ -345,6 +339,21 @@ def live_start(body: StartIn, user: AuthedUser = Depends(require_user)):
         raise HTTPException(503, "Going live didn't save. Please try again.")
     _tell_members_live(biz, rows[0])
     return {"ok": True, "live": {**rows[0], "embed": stream_embed(url), "here": 0}}
+
+
+def own_occasion(biz: str, entry_id: Optional[str]) -> Optional[str]:
+    """The occasion a live service counts attendance for, checked: "I'm
+    here" checks members in to it, so it must be one of this church's own.
+    None for none."""
+    entry = _uuid(entry_id, "entry_id") if entry_id else None
+    if entry:
+        found = sb_clients.sb_get_as_service(
+            f"/module_entries?id=eq.{_q(entry)}&business_id=eq.{_q(biz)}&status=eq.active&select=id&limit=1")
+        if not isinstance(found, list):
+            raise _unavailable()
+        if not found:
+            raise HTTPException(400, "That service isn't on this church's calendar. Pick another, or don't count attendance.")
+    return entry
 
 
 def _tell_members_live(biz: str, row: Dict[str, Any]) -> None:
@@ -380,9 +389,18 @@ def live_patch(sid: str, body: PatchIn, user: AuthedUser = Depends(require_user)
         patch["stream_url"] = body.stream_url.strip()
     if body.title is not None and body.title.strip():
         patch["title"] = " ".join(body.title.split())[:TITLE_MAX]
+    tied = None
+    if body.entry_id is not None:
+        tied = own_occasion(biz, body.entry_id.strip())
+        patch["entry_id"] = tied
     row = _saved_one(sb_clients.sb_patch_as_service(
         f"/live_sessions?id=eq.{_q(s['id'])}&business_id=eq.{_q(biz)}&status=eq.live", patch))
-    return {"ok": True, "live": {**row, "embed": stream_embed(row.get("stream_url") or "")}}
+    out: Dict[str, Any] = {"ok": True, "live": {**row, "embed": stream_embed(row.get("stream_url") or "")}}
+    if tied and tied != (s.get("entry_id") or None):
+        # Everyone who already tapped "I'm here" is counted for it too.
+        import stream_attendance
+        out["counted"] = stream_attendance.count_earlier(biz, str(s["id"]), tied)
+    return out
 
 
 @router.post("/live/{sid}/end")

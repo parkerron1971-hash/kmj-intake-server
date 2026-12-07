@@ -227,13 +227,34 @@ _ROSTER_PROPS: Dict[str, Any] = {
     "roles": {"type": "array", "description": "Events only: the volunteer roles the event needs.",
               "items": {"type": "object", "properties": {"label": {"type": "string"},
                                                          "needed": {"type": "integer", "minimum": 1,
-                                                                    "maximum": 50}},
+                                                                    "maximum": 50},
+                                                         "kids": {"type": "boolean",
+                                                                  "description": "Only where the turn's EVENT "
+                                                                                 "VOLUNTEERS line shows: works "
+                                                                                 "with kids."},
+                                                         "open": {"type": "boolean",
+                                                                  "description": "Only where that line shows: "
+                                                                                 "anyone can sign up on the "
+                                                                                 "public page."}},
                         "required": ["label"]}},
     "volunteers": {"type": "array", "description": "Events only: people already serving, each on a role.",
                    "items": {"type": "object", "properties": {"name": {"type": "string"},
                                                               "role": {"type": "string"},
                                                               "contact_id": {"type": "string"}},
                              "required": ["name"]}},
+    # The serving teams' ask and the flyer (chief_event_volunteers, docs/EVENT_VOLUNTEERS.md S5): read only on
+    # Chief's own turn for a signed-in office login where asking is open; anywhere else (an outside agent
+    # included) the event saves as before and the result says they weren't asked.
+    "teams": {"type": "array", "description": ("Events, only where the turn's EVENT VOLUNTEERS line shows: the "
+                                               "serving teams' places to ask, named as said, each with how many."),
+              "items": {"type": "object", "properties": {"place": {"type": "string"},
+                                                         "n": {"type": "integer", "minimum": 1, "maximum": 50}},
+                        "required": ["place"]}},
+    "teams_note": {"type": "string", "description": "Events: a note with the ask to the serving teams."},
+    "flyer": {"type": "string", "description": ("Events, only where that line shows: a gallery picture's id to "
+                                                "put on as the flyer, or \"make\".")},
+    "confirmed": {"type": "boolean", "description": ("Events: true only after the person said yes to what the "
+                                                     "first send showed.")},
 }
 
 
@@ -732,16 +753,20 @@ WRITE_TOOL_SCHEMAS: Dict[str, Tuple[str, Dict[str, Any]]] = {
 
     # ── calendar ─────────────────────────────────────────────────────
     "create_session": (
-        "Put a session or appointment on the practitioner's calendar. "
-        "Sends NO confirmation to the client — this is the practitioner's "
-        "own record. Returns session_id.",
+        "Put a session or appointment WITH ONE PERSON on the practitioner's "
+        "calendar: a session can't be saved without the person it is with "
+        "(contact_id or contact_name). Sends NO confirmation to the client — "
+        "this is the practitioner's own record. Returns session_id. Their own "
+        "meeting or a block with nobody named is not a session: use "
+        "create_task with due_date that day and the time in its title "
+        "(\"Staff meeting, 10:00 AM\").",
         _obj({"title": {"type": "string"},
               "scheduled_for": _WHEN,
               "duration_minutes": {"type": "integer", "minimum": 5,
                                    "description": "Default 60."},
-              "contact_id": {**_CONTACT_ID, "description": "Optional. Who it is with."},
+              "contact_id": {**_CONTACT_ID, "description": "Who it is with. This or contact_name is needed."},
               "contact_name": {"type": "string",
-                               "description": "Lookup by name when no id."},
+                               "description": "Who it is with, by name, when no id."},
               "session_type": {"type": "string",
                                "description": "e.g. consultation, coaching_session, "
                                               "discovery_call, follow_up, meeting."},

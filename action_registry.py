@@ -161,6 +161,12 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "list_scheduled":      _r("reads queued chief_scheduled_actions"),
     "offering_readiness":  _r("offering_profiles.business_readiness — pure report"),
     "recall_conversation": _r("searches prior conversation"),
+    "review_memories": {**_r("reads the business's own notes checked for tidying: which a reply carries, which "
+                             "look alike or may disagree, which are unused; changes nothing", sensitive=True),
+                        "chief_only": True},
+    "team_conversations": {**_r("the owner reads what the team's other logins asked Chief and what Chief said and "
+                                "did, each conversation named; the owner's own login only", sensitive=True),
+                           "chief_only": True},
     # GUIDES, never narrates: returns a filter + a count and sends the
     # reader to the rows. Chief is deliberately given no row contents,
     # so it cannot summarise the ledger any more than the navigator can.
@@ -307,8 +313,16 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "update_session":                _w("A", "edits a session row"),
     "create_project":                _w("A", "creates a project"),
     "update_project":                _w("A", "edits a project"),
-    "create_module_entry":           _w("A", "creates a module row"),
-    "update_module_entry":           _w("A", "edits a module row"),
+    # On an event at a church that asks its serving teams (chief_event_volunteers, docs/EVENT_VOLUNTEERS.md S5),
+    # either may also file the event's ask to the serving teams (event_volunteers.ask, as the signed-in login:
+    # taken back while it waits, and an ask that goes straight on comes off Who serves when) and put a gallery
+    # picture on as its flyer (taken off on the event's page). Still A: both are undone in the app, and neither
+    # runs unseen: the first send saves nothing and shows what saving does, the second needs the person's yes,
+    # and neither runs unattended, from an outside agent or on a tainted turn.
+    "create_module_entry":           _w("A", "creates a module row; on an event, may also file its ask to the "
+                                             "serving teams and put a gallery picture on as its flyer, shown first"),
+    "update_module_entry":           _w("A", "edits a module row; on an event, may also file its ask to the "
+                                             "serving teams and put a gallery picture on as its flyer, shown first"),
     "ensure_module":                 _w("A", "creates a module if absent"),
     # Class A: a form is INERT until the practitioner embeds it, and the
     # off switch (is_active) is part of update. Nothing is sent, nothing
@@ -588,6 +602,71 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "check_dates": {**_r("reads, for a few candidate days, who on a church's leaders schedule can't come (names and "
                          "why: away, waiting, something that repeats); sets nothing", sensitive=True),
                     "chief_only": True},
+    # An event's volunteers (chief_event_volunteers, docs/EVENT_VOLUNTEERS.md S5): how full one event is, through
+    # the office's own picture (event_volunteers.picture, its name rules), as the signed-in login, so Chief's alone.
+    "event_volunteers": {**_r("reads how full one event is: the serving teams' spots (open, asked, yes) and its own "
+                              "roles, the ask's state and its note; names only where the picture lets this login "
+                              "read them", sensitive=True), "chief_only": True},
+    # The one Sunday hub (chief_sunday_hub, M-7): its summary, Sunday setup's team list and parts, and the
+    # pastor's live-changes mark, as the signed-in login (the hub decides who may), so Chief's alone. A part and
+    # the mark are A: no note goes to anyone, and each undo is the same route back.
+    "this_sunday": {**_r("reads This Sunday, step by step, for one service through the hub's own summary: the plan, songs, screens, who's serving, the stream, what comes after; the offering only where the giving gate lets this login see it", sensitive=True), "chief_only": True},
+    "sunday_roles": {**_r("reads who holds which Sunday role by the hub's own rule (each office login's standing, each Sunday team member's parts, each Sunday team's leaders), for whoever sets Sunday up", sensitive=True),
+                     "chief_only": True},
+    "give_sunday_role": {**_w("A", "gives a Sunday team part (planner, worship leader, booth or media) to someone already on the Sunday team through Sunday setup's own change; no note; take_back_sunday_role is the exact undo"),
+                         "chief_only": True},
+    "take_back_sunday_role": {**_w("A", "takes one Sunday team part off someone through Sunday setup's own change, never their last part; no note; give_sunday_role is the exact undo"), "chief_only": True},
+    "open_sunday_live_changes": {**_w("A", "opens (or closes) one Sunday for live changes through the hub's own route, the owner and Admin seats only: media & tech may change its items and notes until that Sunday is over; no note; the same verb the other way is the undo"), "chief_only": True},
+    # Serving spots (chief_serving_spots): the serving page's own board, ask, offer, take back and fill, as the
+    # signed-in login (its own gates decide who schedules which team), so Chief's alone. C: an ask reaches a
+    # volunteer on the next send (every 15 minutes) and can't be recalled once it has.
+    "serving_spot": {**_r("reads one service's serving spots for a place (open, asked, said yes) and who on the "
+                          "team could take one, best first, for whoever may schedule that team; volunteers by name",
+                          sensitive=True), "chief_only": True},
+    "ask_to_serve": {**_w("C", "asks one person on a serving team to take a spot at one service through the serving "
+                               "page's own ask (on the team, not away, not on another spot then, a yes never "
+                               "overwritten); they get it on the next send and it stays asked until they answer. For the "
+                               "person asking: put on with their own yes when they schedule that team (no ask "
+                               "goes out), else that team's leader or scheduler is asked to add them"),
+                     "chief_only": True},
+    "offer_serving_spot": {**_w("C", "offers one spot at one service to everyone on its team who is trained and "
+                                     "free, through the serving page's own offer; the first yes takes it"),
+                           "chief_only": True},
+    "take_back_serving_ask": {**_w("C", "takes back an ask or an offer for a serving spot that nobody said yes to "
+                                        "(or a fill's asks not yet sent) through the serving page's own take back; "
+                                        "one already sent may have been seen"), "chief_only": True},
+    "fill_serving_spots": {**_w("C", "asks people for every open serving spot over the coming weeks, fairly (trained, "
+                                     "free, not away, under their Sundays a month), through the serving page's own "
+                                     "fill; taken back with take_back_serving_ask until they go out", bulk=True),
+                           "chief_only": True},
+    "add_to_serving_team": {**_w("C", "puts one of the church's people on a serving place's team (trained or "
+                                      "learning) through the serving page's own save, keeping everyone already "
+                                      "there; they hear that team's news from then on, nobody is asked to serve, "
+                                      "and taking them off is the page's (Chief has no verb for it)"),
+                            "chief_only": True},
+    # A group's leaders (chief_group_leads, M-8): the leaders page's own GET and save and Leaders & roles'
+    # Everyone who leads, as the signed-in login (the page decides who may), so Chief's alone. Naming a lead or a
+    # co-leader is C: the page sends them "You now lead Parking Team" at once, and a note can't be recalled.
+    # Who a group answers to is A: no note, and undo puts back who it was.
+    "everyone_who_leads": {**_r("reads Leaders & roles' Everyone who leads: every role holder and group leader, who each answers to, and the groups with no leader; for a manager seat and up; leaders by name", sensitive=True),
+                           "chief_only": True},
+    # Who does what at a church (chief_whos_who, M-15): the assembled who's who, filtered for the login before
+    # Chief sees it (a Member login gets who leads what, never another person's office duties). Chief's alone.
+    "whos_who": {**_r("reads the church's who's who: who leads or does something, what someone does, what the asker is responsible for and who they answer to, who to go to, and with playbook a role's plain-word playbook; names, titles and duty labels only, never contact details, care, giving or kids' details", sensitive=True), "chief_only": True},
+    # The guidebook (chief_guidebook, M-15): one chapter or section, walled by the screens' own `sees` before Chief
+    # sees it. Chief's alone.
+    "guidebook": {**_r("reads one chapter or section of the church's guidebook (the Help Center's book): what a part of the system is, who uses it, the how-tos, what Chief can and can't do there, off-limits; no people's details", sensitive=True), "chief_only": True},
+    # The church's documents (chief_church_documents, M-17): what the bylaws and policies say, the version in
+    # effect of each the login may see, walled by the library's own login_sees before Chief sees it. Chief's alone.
+    "church_documents": {**_r("searches the church's own documents (bylaws, policies, agreements, the board's papers) for what they say: passages from the version in effect of each document this login may see, with its title, version and part; never drafts, files or who has read what", sensitive=True), "chief_only": True},
+    "group_leaders": {**_r("reads one group's lead, co-leaders and who it answers to, and what this login may change there, through the leaders page's own read", sensitive=True), "chief_only": True},
+    "set_group_lead": {**_w("C", "names or replaces a group's lead on its one leader row through the leaders page's own save (whoever led before stays on as a co-leader); the page tells them at once by phone or email"),
+                       "chief_only": True},
+    "add_group_co_leader": {**_w("C", "adds a co-leader to a group (at most four) through the leaders page's own save; the page tells them at once by phone or email"), "chief_only": True},
+    "set_group_answers_to": {**_w("A", "sets (or clears) the one person a group answers to, someone holding a role here, through the leaders page's own save; no note goes to anyone, and undo puts back who it was"),
+                             "chief_only": True},
+    "guide_answer": {**_w("A", "saves (or takes back) the church's answer to one guided question of a guidebook chapter, through the Help Center's own save and walls; a fact the system keeps is the record's own verb, asked separately, and undo puts back the answer before"),
+                     "chief_only": True},
     "serving_week": {**_r("reads one week of a church's volunteers by department (church_week: who is on, open "
                           "places, away; hours and checks only where church_serving lets this login); volunteers by "
                           "name", sensitive=True), "chief_only": True},
@@ -684,6 +763,17 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                             "undo_duty puts it back"), "chief_only": True},
     "undo_duty": {**_w("A", "puts the last change to one church duty back from its log (the same people, the same "
                             "rule); the put-back is logged too"), "chief_only": True},
+    # Needs a look (chief_inbound, inbound_hold): the office's verdict on a card that was held before anything ran.
+    # A: undo_inbound_decision puts either back (the person waits for a look again). Scam is never Chief's (it
+    # reaches other churches through the shared list).
+    "mark_real_person": {**_w("A", "says a held card is a real person: what it held runs now (their follow-up and "
+                                   "Welcome Path, as if it never waited) and this church remembers the sender; "
+                                   "undo_inbound_decision puts them back to waiting"), "chief_only": True},
+    "mark_not_a_guest": {**_w("A", "says someone is not a guest: closes their open follow-ups, cancels their queued "
+                                   "welcome texts and marks them inactive; undo_inbound_decision reopens and "
+                                   "requeues what it closed"), "chief_only": True},
+    "undo_inbound_decision": {**_w("A", "puts back a Real person or Not a guest decision from its record (the "
+                                        "person waits for a look again)"), "chief_only": True},
     # The office team's week and the monthly report's draft (chief_office): staff by name, read for the signed-in
     # person behind the pages' own gates, so Chief's alone.
     "team_week": {**_r("reads a church's office team this week as its Office team page does: each Manager login's "
@@ -757,6 +847,10 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "giving_counts": {**_r("reads the church's service counts: each service day's giving recorded together, "
                            "online gifts placed in the week's service, what's coming up", sensitive=True),
                       "chief_only": True},
+    "giving_summary": {**_r("reads what a church or nonprofit was given over a day or a span of days: the total, "
+                            "the gifts and givers counted, by fund, by way and by day; names no giver",
+                            sensitive=True),
+                       "chief_only": True},
     "record_service_gifts": {**_w("A", "records the gifts a person names into one service's open count, dated its "
                                        "day; every name must be one of the church's people or loose/anonymous; "
                                        "undo_service_gifts takes the batch back", bulk=True),
@@ -790,6 +884,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "set_member_app":             _w("A", "switches the member app on or off; owner only; refused while sign-in codes can't be sent"),
     "publish_course":             _w("A", "publishes or unpublishes one course; refused until Course Studio's checklist passes"),
     "publish_sermon":             _w("A", "publishes or unpublishes one sermon; refused while it has nothing to watch, hear or read"),
+    "set_series_cover":           _w("A", "puts a library photo on a sermon series as its cover, or takes the cover off; the photo stays in the library"),
+    "set_sermon_picture":         _w("A", "gives one sermon its own picture (its video's, or a library photo), or takes it off so it wears its series cover"),
+    "set_current_series":         _w("A", "marks one sermon series as the current one, or unmarks it; re-settable"),
     "set_availability_override":  _w("A", "sets a date-specific override; re-settable"),
     "set_lead_time":              _w("A", "sets required booking lead time"),
     "set_slot_granularity":       _w("A", "sets the slot grid spacing"),

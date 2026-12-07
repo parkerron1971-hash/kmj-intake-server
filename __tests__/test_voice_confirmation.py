@@ -56,6 +56,28 @@ def test_a_deliberate_phrase_confirms():
         assert cos._is_voice_confirmation(said), said
 
 
+def test_a_go_ahead_said_twice_or_in_two_forms_is_one_yes():
+    """Elevation of Grace, 2026-12-01: on a call the pastor said "Go ahead.
+    Go ahead." and the text was held again, three turns running, until he
+    typed it. Only one phrase was taken out before the rest was judged."""
+    for said in ("Go ahead. Go ahead.", "go ahead go ahead", "Send it, send it.",
+                 "Yes, go ahead, send it.", "Go ahead and send it out.",
+                 "Okay. Do it. Do it.", "That's approved.", "Confirmed. Confirmed."):
+        assert cos._is_voice_confirmation(said), said
+
+
+def test_a_repeat_does_not_loosen_the_grammar():
+    """Taking every phrase out must leave the same test behind it: nothing
+    but fillers. A bare yes said twice is still not a go-ahead, and a
+    phrase inside another word is not one."""
+    for said in ("yes yes", "yeah okay", "go ahead and cancel it",
+                 "don't send it", "don't do it, don't do it",
+                 "go ahead, send it to Marcus", "send it out tomorrow",
+                 "redo it", "go ahead. Go ahead?",
+                 "That sounds great. Go ahead and send it out. Go ahead."):
+        assert not cos._is_voice_confirmation(said), said
+
+
 def test_bare_assent_never_confirms():
     """The whole point. These are what a person says to someone ELSE in
     the room while the mic is open."""
@@ -86,11 +108,12 @@ def test_a_spoken_class_c_action_holds_instead_of_firing():
     verdict, res = _gate(_a_class_c_verb(), voice=True)
     assert verdict == "handled"
     assert res["failed"] is True
-    assert "spoken" in res["label"].lower()
+    # The read-back ends on a yes-or-no question (Kevin, 2026-12-01).
+    assert "nothing has run yet" in res["label"].lower() and res["label"].endswith("?")
     # The model must be told NOT to narrate success — the single worst
     # outcome here is Chief saying "sent" over an action that was held.
     assert "not tell them it is done" in res["result"].lower()
-    assert "send it" in res["result"]
+    assert "Should I go ahead?" in res["result"], "the model is told the question it ends on"
 
 
 def test_the_held_message_reads_back_who_and_how_much():

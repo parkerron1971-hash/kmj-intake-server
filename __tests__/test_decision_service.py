@@ -115,10 +115,15 @@ def test_config_never_calls_provider_when_not_ready(env, value, status, monkeypa
     assert result.plan() is None
 
 
-def test_defaults_are_off_and_gateway(monkeypatch):
+def test_defaults_are_on_and_gateway(monkeypatch):
+    # On by default since 2026-12-01 (Railway had it on); the business list still decides.
     monkeypatch.delenv("CHIEF_DECISIONS")
     monkeypatch.delenv("CHIEF_DECISIONS_PROVIDER")
+    monkeypatch.delenv("CHIEF_DECISIONS_BUSINESSES", raising=False)
+    assert ds.configuration("biz-1")["status"] == "not_enabled_for_business"
+    monkeypatch.setenv("CHIEF_DECISIONS", "off")
     assert ds.configuration("biz-1")["status"] == "disabled"
+    monkeypatch.delenv("CHIEF_DECISIONS")
     assert ds.configuration("biz-1")["provider"] == "vercel"
 
 

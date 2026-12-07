@@ -1,5 +1,9 @@
 name: Backup
 
+# A run told not to upload stores nothing, and says so in its name:
+# backup_watch.py reads the name and never counts a rehearsal as a backup.
+run-name: ${{ inputs.skip_upload && 'Backup (rehearsal, nothing stored)' || 'Backup' }}
+
 # A copy of the data that does not live in the account holding the data.
 #
 # Supabase already takes a daily physical backup and keeps 7. Those are
@@ -22,24 +26,31 @@ name: Backup
 # The whole dataset is ~90 MB (49 MB database, 40 MB storage), which is
 # why this can be a complete nightly copy rather than something clever.
 #
-# DESTINATIONS, in order of preference. The job picks the best one
-# configured, so it starts working the moment this merges and gets
-# better when a bucket is added:
+# (Those sizes are from August. On 2026-11-30 it was 153 MB of database,
+# 1.13 GB of Storage and 0.66 GB of service recordings in R2.)
 #
-#   1. S3-compatible (Backblaze B2, S3, R2) if BACKUP_S3_* are set.
-#      Real retention, real durability, off GitHub.
-#   2. GitHub artifact otherwise. Free and immediate, but capped at 90
-#      days by GitHub, so it is a floor and not a destination.
+# DESTINATIONS. The job uses the best one configured:
 #
-# ENCRYPTION: the dump contains PII and Plaid-derived bank data. TINs are
-# already encrypted at rest by tin_crypto, the rest is not. When
-# BACKUP_AGE_PUBLIC_KEY is set the artefact is encrypted with age before
-# it leaves the runner. Without it the job still runs, and says loudly in
-# the summary that it produced a plaintext backup.
+#   1. A private bucket somewhere else (Backblaze B2, or R2 in a second
+#      Cloudflare account) when BACKUP_S3_* are set. scripts/
+#      backup_offsite.py keeps the newest 30 nightly and 12 monthly
+#      copies there, uploads each file once, and adds the service
+#      recordings from R2 (STREAM_R2_*), which no other copy holds.
+#   2. A GitHub artifact while no bucket is set. Free, capped at 90 days,
+#      and no recordings. THIS REPO IS PUBLIC: any signed-in GitHub user
+#      can download an artifact. Encryption is all that stands between
+#      that file and a reader, which is why the artifact stops the night
+#      the bucket starts.
+#
+# ENCRYPTION: the dump holds every church's people, giving and children's
+# records. Nothing leaves the runner unless it was encrypted with age to
+# BACKUP_AGE_PUBLIC_KEY first. No key, no upload: the job fails and the
+# alarm goes. (Until 2026-11-30 a missing key meant a plaintext upload
+# with a warning, to a place the public can read.)
 
 on:
   schedule:
-    - cron: "40 7 * * *"       # 07:40 UTC, just after Supabase's own ~07:10
+    - cron: "40 7 * * *"       # 07:40 UTC, after Supabase's own (about 06:49)
   workflow_dispatch:
     inputs:
       skip_upload:
@@ -58,7 +69,7 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -82,8 +93,20 @@ jobs:
         run: |
           sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list'
           curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/pgdg.gpg
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-17 age
+          # Three tries. Both nights this job has failed since August
+          # (2026-10-04, 2026-11-11) were this step, on a DNS blip
+          # reaching the package mirror, and each cost that night's copy.
+          for try in 1 2 3; do
+            if sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 age; then
+              break
+            fi
+            if [ "$try" = "3" ]; then
+              echo "::error::could not install the Postgres client and age after 3 tries"
+              exit 1
+            fi
+            echo "install failed (try $try), waiting 20 s"
+            sleep 20
+          done
 
           # Ahead of the runner's bundled client, for this step and every
           # step after it.
@@ -105,11 +128,15 @@ jobs:
           DB_URL: ${{ secrets.SUPABASE_DB_URL }}
           SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MGMT: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          AGE_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
         run: |
           missing=""
           [ -z "$DB_URL" ] && missing="$missing SUPABASE_DB_URL"
           [ -z "$SRK" ]    && missing="$missing SUPABASE_SERVICE_ROLE_KEY"
           [ -z "$MGMT" ]   && missing="$missing SUPABASE_ACCESS_TOKEN"
+          # Before the dump, not after it: with no key there is nowhere
+          # this job is allowed to put what it would read.
+          [ -z "$AGE_KEY" ] && missing="$missing BACKUP_AGE_PUBLIC_KEY"
           if [ -n "$missing" ]; then
             echo "::error::Backup cannot run. Missing secrets:$missing"
             echo "See docs/backup_and_restore.md for where each one comes from." >> $GITHUB_STEP_SUMMARY
@@ -166,6 +193,12 @@ jobs:
           # was copied out of a wrapped display. The previous version of
           # this line trimmed only the ends and sailed straight past it.
           CLEAN="$(printf '%s' "$DB_URL" | tr -d '[:space:]')"
+          # The log is public. GitHub hides the secret as it was saved; the
+          # repaired address below is a different string, and a password
+          # can turn up on its own in an error. Hide both.
+          echo "::add-mask::$CLEAN"
+          PW="$(printf '%s' "$CLEAN" | sed -nE 's#^[a-z]+://[^:/@]+:([^@]+)@.*#\1#p')"
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; fi
           if [ "$CLEAN" != "$DB_URL" ]; then
             echo "::warning::SUPABASE_DB_URL contained whitespace; stripped. Re-save the secret cleanly to silence this."
             DB_URL="$CLEAN"
@@ -221,6 +254,14 @@ jobs:
       # It is also the safer shape generally. A secret pasted directly
       # into a command line is subject to shell quoting and word
       # splitting; an env var is passed through untouched.
+      #
+      # WITH privileges (no --no-privileges, since 2026-11-30). Until then
+      # the dump left every GRANT and REVOKE behind. Restored, the rows and
+      # their policies came back but not what each login may touch: the
+      # column rights that keep an app login to the owner columns of
+      # `businesses`, and the server-only tables' revokes, were gone.
+      # restore-drill.yml takes its dump with these same flags
+      # (__tests__/test_backup_workflows.py holds the two together).
       - name: Dump the database (public + auth + storage)
         env:
           PGCONNECT_TIMEOUT: "30"
@@ -228,10 +269,11 @@ jobs:
           mkdir -p backup
           pg_dump "$DB_URL" \
             --schema=public --schema=auth --schema=storage \
-            --no-owner --no-privileges \
+            --no-owner \
             --quote-all-identifiers \
             --file=backup/db.sql
-          ls -lh backup/db.sql
+          # No size in the log: it is public.
+          test -s backup/db.sql && echo "dump written"
 
       - name: Back up every storage object
         env:
@@ -245,58 +287,67 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: python scripts/verify_backup.py --dump backup/db.sql --storage backup/storage
 
+      # The second place. Before the tarball: it stores the database and
+      # each file on their own, so a night costs what changed.
+      - name: Store in the second place (30 nightly, 12 monthly, recordings)
+        id: s3
+        if: ${{ !inputs.skip_upload && steps.pre.outputs.s3 == 'yes' }}
+        env:
+          BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_S3_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          BACKUP_S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_S3_REGION: ${{ secrets.BACKUP_S3_REGION }}
+          BACKUP_AGE_PUBLIC_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
+          STREAM_R2_ENDPOINT: ${{ secrets.STREAM_R2_ENDPOINT }}
+          STREAM_R2_BUCKET: ${{ secrets.STREAM_R2_BUCKET }}
+          STREAM_R2_ACCESS_KEY_ID: ${{ secrets.STREAM_R2_ACCESS_KEY_ID }}
+          STREAM_R2_SECRET_ACCESS_KEY: ${{ secrets.STREAM_R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -o pipefail
+          pip install -q boto3
+          python scripts/backup_offsite.py --dump backup/db.sql --storage backup/storage 2>&1 | tee offsite.txt
+          echo "uploaded=yes" >> $GITHUB_OUTPUT
+
+      # The tarball is what the artifact holds. With a second place there is
+      # no artifact, so it is not built (it was 1.1 GB packed and encrypted
+      # for nothing).
       - name: Package
         id: pack
+        if: ${{ steps.pre.outputs.s3 != 'yes' }}
         run: |
           STAMP=$(date -u +%Y-%m-%d)
           tar -czf "solutionist-$STAMP.tar.gz" -C backup .
           echo "stamp=$STAMP" >> $GITHUB_OUTPUT
           echo "file=solutionist-$STAMP.tar.gz" >> $GITHUB_OUTPUT
-          ls -lh "solutionist-$STAMP.tar.gz"
+          test -s "solutionist-$STAMP.tar.gz" && echo "packaged"
 
       - name: Encrypt
         id: encrypt
+        if: ${{ steps.pre.outputs.s3 != 'yes' }}
         env:
           AGE_KEY: ${{ secrets.BACKUP_AGE_PUBLIC_KEY }}
         run: |
           FILE="${{ steps.pack.outputs.file }}"
-          if [ -n "$AGE_KEY" ]; then
-            age -r "$AGE_KEY" -o "$FILE.age" "$FILE"
-            rm "$FILE"
-            echo "file=$FILE.age" >> $GITHUB_OUTPUT
-            echo "encrypted=yes" >> $GITHUB_OUTPUT
-          else
-            echo "::warning::BACKUP_AGE_PUBLIC_KEY is not set — this backup contains PII and bank data IN PLAINTEXT."
-            echo "file=$FILE" >> $GITHUB_OUTPUT
-            echo "encrypted=no" >> $GITHUB_OUTPUT
+          # Preflight already refused a run with no key. This is the same
+          # rule again where it matters, so no later edit to preflight can
+          # turn it back into a plaintext upload.
+          if [ -z "$AGE_KEY" ]; then
+            echo "::error::BACKUP_AGE_PUBLIC_KEY is not set. Nothing is uploaded unencrypted."
+            rm -f "$FILE"
+            exit 1
           fi
+          age -r "$AGE_KEY" -o "$FILE.age" "$FILE"
+          rm "$FILE"
+          echo "file=$FILE.age" >> $GITHUB_OUTPUT
+          echo "encrypted=yes" >> $GITHUB_OUTPUT
 
-      # Preferred destination. Retention ladder lives on the bucket
-      # (lifecycle rules), because a ladder implemented in a workflow
-      # stops running the moment the workflow does.
-      - name: Upload to object storage
-        id: s3
-        if: ${{ !inputs.skip_upload && steps.pre.outputs.s3 == 'yes' }}
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_S3_REGION || 'us-east-1' }}
-          ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
-          BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
-        run: |
-          FILE="${{ steps.encrypt.outputs.file }}"
-          EXTRA=""
-          [ -n "$ENDPOINT" ] && EXTRA="--endpoint-url $ENDPOINT"
-          aws s3 cp $EXTRA "$FILE" "s3://$BUCKET/daily/$FILE"
-          # Weekly on Sundays, monthly on the 1st — the ladder that makes
-          # a day-8 discovery recoverable.
-          [ "$(date -u +%u)" = "7" ] && aws s3 cp $EXTRA "$FILE" "s3://$BUCKET/weekly/$FILE" || true
-          [ "$(date -u +%d)" = "01" ] && aws s3 cp $EXTRA "$FILE" "s3://$BUCKET/monthly/$FILE" || true
-          echo "uploaded=yes" >> $GITHUB_OUTPUT
-
-      # Floor, not destination. 90 days is GitHub's cap.
+      # The floor while there is no second place: 90 days is GitHub's cap,
+      # and on a public repo the file can be downloaded by any signed-in
+      # GitHub user. So it stops the night the bucket starts; the 90
+      # nights already here age out on their own.
       - name: Keep as a GitHub artifact
-        if: ${{ !inputs.skip_upload }}
+        if: ${{ !inputs.skip_upload && steps.pre.outputs.s3 != 'yes' }}
         uses: actions/upload-artifact@v4
         with:
           name: backup-${{ steps.pack.outputs.stamp }}
@@ -308,18 +359,31 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Backup ${{ steps.pack.outputs.stamp }}"
+            echo "### Backup $(date -u +%Y-%m-%d)"
             echo ""
-            echo "- encrypted: **${{ steps.encrypt.outputs.encrypted || 'n/a' }}**"
-            echo "- object storage: **${{ steps.s3.outputs.uploaded || 'not configured' }}**"
-            echo "- github artifact: 90-day retention"
-            if [ "${{ steps.encrypt.outputs.encrypted }}" != "yes" ]; then
+            if [ "${{ inputs.skip_upload }}" = "true" ]; then
+              echo "- **a rehearsal: nothing was stored**"
+            elif [ "${{ steps.pre.outputs.s3 }}" = "yes" ]; then
+              if [ "${{ steps.s3.outputs.uploaded }}" = "yes" ]; then
+                echo "- second place: **stored** (every object encrypted before it left)"
+                echo ""
+                echo '```'
+                cat offsite.txt 2>/dev/null
+                echo '```'
+              else
+                echo "- second place: **NOT STORED tonight**. There is no copy of tonight outside Supabase."
+                echo ""
+                echo '```'
+                cat offsite.txt 2>/dev/null || echo "(the step did not get as far as writing anything)"
+                echo '```'
+              fi
+            else
+              echo "- encrypted: **${{ steps.encrypt.outputs.encrypted || 'no: nothing was uploaded' }}**"
+              echo "- second place: **not set up**"
+              echo "- github artifact: 90 days"
               echo ""
-              echo "> **This backup is unencrypted and contains PII.** Set \`BACKUP_AGE_PUBLIC_KEY\`."
-            fi
-            if [ -z "${{ steps.s3.outputs.uploaded }}" ]; then
-              echo ""
-              echo "> Only a GitHub artifact exists, capped at 90 days. Set \`BACKUP_S3_*\` for real retention."
+              echo "> The only copy outside Supabase is a GitHub artifact: 90 days, no service recordings."
+              echo "> Set BACKUP_S3_* (docs/backup_and_restore.md) for 30 nightly and 12 monthly copies."
             fi
           } >> $GITHUB_STEP_SUMMARY
 
@@ -353,5 +417,28 @@ jobs:
               await github.rest.issues.create({
                 owner: context.repo.owner, repo: context.repo.repo,
                 title, body, labels: ['backup-failure'],
+              });
+            }
+
+      # A good night closes the alarm. Without this the issue from one bad
+      # night stayed open through two months of good ones (#1261), which
+      # is how an alarm stops meaning anything.
+      - name: Close the alarm
+        if: ${{ success() && !inputs.skip_upload }}
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const open = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo,
+              state: 'open', labels: 'backup-failure',
+            });
+            for (const issue of open.data) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+                body: `Last night's backup is good again: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              });
+              await github.rest.issues.update({
+                owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number,
+                state: 'closed',
               });
             }

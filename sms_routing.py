@@ -71,6 +71,17 @@ from sms_service import (
 )
 
 logger = logging.getLogger("sms_routing")
+
+
+def _support_email() -> str:
+    """The address a HELP reply prints: SUPPORT_EMAIL when set, else the
+    platform's public address (platform_addresses, info@mysolutionist.app),
+    never the owner's own mailbox (Kevin, 2026-11-28)."""
+    override = (os.environ.get("SUPPORT_EMAIL") or "").strip()
+    if override:
+        return override
+    import platform_addresses
+    return platform_addresses.public_contact_email()
 if not logger.handlers:
     h = logging.StreamHandler()
     h.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] route: %(message)s"))
@@ -149,16 +160,56 @@ GIVE_WORDS = {"GIVE", "GIVING", "TITHE", "DONATE", "OFFERING"}
 
 
 def is_give_word(body: str) -> bool:
-    """'give', 'GIVE!', ' Tithe. ' — one word, punctuation ignored."""
+    """'give', 'GIVE!', ' Tithe. ', 'give 50' — one word, punctuation and
+    numbers ignored."""
     words = re.sub(r"[^A-Za-z ]", " ", body or "").split()
     return len(words) == 1 and words[0].upper() in GIVE_WORDS
 
 
-def give_link(business_id: str, phone: str) -> Optional[Dict[str, str]]:
+# The give page fills itself in from ?amount= within these dollars
+# (giving_router's link prefill); anything outside is left for the giver.
+GIVE_AMOUNT_MIN, GIVE_AMOUNT_MAX = 1, 25000
+# A give word that names a fund opens the page on that fund, when the
+# church has one by that name ("TITHE" → its "Tithes").
+GIVE_FUND_WORDS = {"TITHE": "tithe", "OFFERING": "offering"}
+
+
+def give_amount(body: str) -> Optional[str]:
+    """The dollars in a give text, as the give link carries them: 'GIVE 50'
+    → '50', 'tithe $25.50' → '25.50', 'Give 1,000' → '1000'. None when
+    there is no amount, more than one, a percent, or it's out of range:
+    the link then opens with nothing filled in, as plain GIVE does."""
+    text = body or ""
+    if "%" in text:
+        return None
+    found = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+    if len(found) != 1:
+        return None
+    raw = found[0].replace(",", "")
+    try:
+        dollars = float(raw)
+    except ValueError:
+        return None
+    if not (GIVE_AMOUNT_MIN <= dollars <= GIVE_AMOUNT_MAX):
+        return None
+    cents = round(dollars * 100)
+    return str(cents // 100) if cents % 100 == 0 else f"{cents / 100:.2f}"
+
+
+def give_word(body: str) -> str:
+    """The give word itself, upper-cased ('' when there isn't one)."""
+    words = re.sub(r"[^A-Za-z ]", " ", body or "").split()
+    return words[0].upper() if len(words) == 1 else ""
+
+
+def give_link(business_id: str, phone: str, word: str = "",
+              amount: Optional[str] = None) -> Optional[Dict[str, str]]:
     """{name, url} for the reply to GIVE on a business's own number, or None when it
     shouldn't answer: giving isn't on (no give page to send), the texter
-    has opted out of this business, or a read failed. Sync; call it in a
-    thread."""
+    has opted out of this business, or a read failed. `amount` (from
+    give_amount) and a fund the word names ride in the link, so 'TITHE 100'
+    opens the page with $100 to its Tithes; the giver still presses Give.
+    Sync; call it in a thread."""
     import sb_clients
     import giving_router
     import business_marketing_links as links
@@ -177,7 +228,20 @@ def give_link(business_id: str, phone: str) -> Optional[Dict[str, str]]:
     if not site:
         return None
     name = (rows[0].get("name") or "").strip() or "the church"
-    return {"name": name, "url": f"{links.origin(site)}/give"}
+    query: Dict[str, str] = {}
+    if amount:
+        query["amount"] = amount
+    hint = GIVE_FUND_WORDS.get((word or "").upper())
+    if hint:
+        funds = giving_router.configured_funds(giving_router.giving_settings(rows[0].get("settings")))
+        fund = next((f for f in funds if f.lower().startswith(hint)), None)
+        if fund:
+            query["fund"] = fund
+    url = f"{links.origin(site)}/give"
+    if query:
+        from urllib.parse import urlencode
+        url += "?" + urlencode(query)
+    return {"name": name, "url": url}
 RESERVED_WORDS = STOP_WORDS | START_WORDS | HELP_WORDS
 
 KEYWORD_RE = re.compile(r"^[A-Z0-9]{3,20}$")
@@ -337,6 +401,26 @@ async def _ensure_contact(client: httpx.AsyncClient, business_id: str, phone: st
 
 # ─── The inbound router (called by the Twilio webhook) ────────────────
 
+YES_THANKS = "Thanks, you're in. Your first text comes when our texting hours open. Reply STOP to end, HELP for help."
+
+
+async def _yes_thanks(client: httpx.AsyncClient, business_id: str, confirmed: Dict[str, Any]) -> Optional[str]:
+    """The reply to a YES to the Welcome Path's question: None when the
+    welcome goes within a few minutes (it says it all), else one line that
+    they're in, under the church's name as New here's welcome is."""
+    when = None
+    try:
+        raw = str((confirmed or {}).get("welcome_at") or "")
+        when = datetime.fromisoformat(raw.replace("Z", "+00:00")) if raw else None
+    except ValueError:
+        when = None
+    if when is None or when <= datetime.now(timezone.utc) + timedelta(minutes=10):
+        return None
+    name = await _biz_name(client, business_id)
+    own_name = await own_registration(client, business_id)
+    return (f"{name}: " if own_name else f"{sender_brand()} for {name}: ") + YES_THANKS
+
+
 async def route_inbound(
     *,
     from_number: str,
@@ -370,7 +454,13 @@ async def route_inbound(
                     "phone": phone, "business_id": business_id,
                 })
                 return {"action": "opt_out", "business_id": business_id, "reply": None}
+            # The Welcome Path's one question (new_here CONFIRM, M-5): a box
+            # ticked on a web page starts no texts until the phone itself
+            # says YES. "Yes!", "y" count too, but only as that answer.
+            yes_word = re.sub(r"[^A-Z]", "", first_word)
             if first_word in START_WORDS:
+                # Cleared FIRST: a YES after a STOP is a yes to the question
+                # too (otherwise the question would read "Said STOP").
                 logger.info(f"[ROUTE] START from {phone} on biz {business_id[:8]}'s own number — scoped opt-out cleared")
                 try:
                     await client.delete(
@@ -380,17 +470,34 @@ async def route_inbound(
                     )
                 except Exception as e:
                     logger.warning(f"[ROUTE] scoped opt-out clear failed: {e}")
+            confirmed = None
+            if len(body.split()) <= 3 and (yes_word in START_WORDS or yes_word == "Y"):
+                import new_here
+                confirmed = await asyncio.to_thread(new_here.on_yes, business_id, phone)
+            if confirmed:
+                # Their welcome is queued (inside the church's hours); the YES
+                # itself shows in the church's Text room. When the welcome
+                # waits for the morning, one line says they're in.
+                logger.info(f"[ROUTE] New here YES from {phone} on biz {business_id[:8]}'s own number")
+                await _bind(client, phone, business_id)
+                await record_inbound_sms(
+                    client, from_number=phone, text=body,
+                    provider_id=provider_id, media=media, business_id=business_id,
+                )
+                return {"action": "new_here_yes", "business_id": business_id,
+                        "reply": await _yes_thanks(client, business_id, confirmed)}
+            if first_word in START_WORDS:
                 return {"action": "opt_in", "business_id": business_id, "reply": None}
             if first_word in HELP_WORDS:
                 name = await _biz_name(client, business_id)
                 logger.info(f"[ROUTE] HELP from {phone} on biz {business_id[:8]}'s own number")
                 return {"action": "help", "business_id": business_id, "reply": (
                     f"{sender_brand()}: You've reached {name}. Email "
-                    f"{os.environ.get('SUPPORT_EMAIL', 'kmjcreativesolution@gmail.com')} for help. "
+                    f"{_support_email()} for help. "
                     f"Msg & data rates may apply. Reply STOP to opt out."
                 )}
             if is_give_word(body):
-                link = await asyncio.to_thread(give_link, business_id, phone)
+                link = await asyncio.to_thread(give_link, business_id, phone, give_word(body), give_amount(body))
                 if link:
                     # Same sender rule as HELP: under the platform's brand
                     # until the church texts under its own registered name.
@@ -451,6 +558,15 @@ async def route_inbound(
                 client, from_number=phone, text=body,
                 provider_id=provider_id, media=media, business_id=business_id,
             )
+            # The Welcome Path (guest_replies.py): a guest on the path who
+            # texts back holds the automatic texts until a person answers,
+            # and whoever has them hears. In a thread of its own, after the
+            # text is kept: it never slows or breaks routing.
+            try:
+                import guest_replies
+                guest_replies.later(guest_replies.on_reply, business_id, phone, body)
+            except Exception:  # noqa: BLE001
+                logger.info("[ROUTE] guest reply hand-off skipped", exc_info=True)
             return {"action": "routed_direct", "business_id": business_id, "reply": None}
 
         if to_number:
@@ -494,7 +610,7 @@ async def route_inbound(
             logger.info(f"[ROUTE] HELP from {phone}")
             return {"action": "help", "reply": (
                 f"{sender_brand()}: We're here - email "
-                f"{os.environ.get('SUPPORT_EMAIL', 'kmjcreativesolution@gmail.com')}. "
+                f"{_support_email()}. "
                 f"Msg & data rates may apply. Reply STOP to opt out."
             )}
 

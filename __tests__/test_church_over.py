@@ -69,28 +69,28 @@ def firsts(db, rows):
 # ─── The office ───────────────────────────────────────────────────────
 
 def test_love_city_the_executive_pastor_is_over_the_lane_logins_never_an_admin_or_the_owner(db):
-    rows = under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
+    rows = under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
     logins = [r for r in rows if r["kind"] == co.LOGIN]
-    assert firsts(db, logins) == ["Laquesha", "Naiya", "Shapretta", "Tiara"]
+    assert firsts(db, logins) == ["Laurette", "Nayla", "Shoshanna", "Tilda"]
     assert c3.church(db, LOVE_CITY)["owner_id"] not in {r["id"] for r in rows}
-    assert db.who[LOVE_CITY]["minnie@"] not in {r["id"] for r in rows}, "never an Admin"
-    naiya = next(r for r in logins if db.label[r["id"]] == "Naiya")
-    assert naiya["why"] == "Office · Office & Leadership" and naiya["name"] == "Naiya Clark"
+    assert db.who[LOVE_CITY]["mirela@"] not in {r["id"] for r in rows}, "never an Admin"
+    nayla = next(r for r in logins if db.label[r["id"]] == "Nayla")
+    assert nayla["why"] == "Office · Office & Leadership" and nayla["name"] == "Nayla Clark"
 
 
 def test_the_owner_and_an_admin_are_over_every_office_login_but_their_own(db):
     owner = under(db, LOVE_CITY, login(db, LOVE_CITY, "owner"))
     assert firsts(db, [r for r in owner if r["kind"] == co.LOGIN]) == [
-        "Jessica", "Laquesha", "Minnie", "Naiya", "Shapretta", "Tiara"]
-    minnie = under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))
-    # Jessica's person is the Executive Pastor, who shepherds: an Admin's
+        "Jenessa", "Laurette", "Mirela", "Nayla", "Shoshanna", "Tilda"]
+    mirela = under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))
+    # Jenessa's person is the Executive Pastor, who shepherds: an Admin's
     # office standing never reaches her login (Kevin, 2026-11-12).
-    assert firsts(db, [r for r in minnie if r["kind"] == co.LOGIN]) == [
-        "Laquesha", "Naiya", "Shapretta", "Tiara"]
+    assert firsts(db, [r for r in mirela if r["kind"] == co.LOGIN]) == [
+        "Laurette", "Nayla", "Shoshanna", "Tilda"]
 
 
 def test_a_lane_manager_is_over_no_one(db):
-    for h in ("naiya", "tiara", "laquesha", "shapretta"):
+    for h in ("nayla", "tilda", "laurette", "shoshanna"):
         assert under(db, LOVE_CITY, login(db, LOVE_CITY, h)) == [], h
 
 
@@ -149,8 +149,8 @@ def test_someone_is_over_others_only_while_their_role_has_the_switch(db):
 
 
 def test_a_login_is_over_people_through_its_person(db):
-    jess = under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
-    marcus = next(r for r in jess if r["kind"] == co.PERSON)
+    jena = under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
+    marcus = next(r for r in jena if r["kind"] == co.PERSON)
     assert db.label[marcus["id"]] == "Marcus" and marcus["why"] == "Answers to you"
 
 
@@ -169,22 +169,22 @@ def test_a_person_with_an_office_login_is_their_login(db):
     owner = under(db, LOVE_CITY, login(db, LOVE_CITY, "owner"))
     assert (co.PERSON, yolanda) not in {(r["kind"], r["id"]) for r in owner}
     assert (co.LOGIN, uid) in {(r["kind"], r["id"]) for r in owner}
-    jess = under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
-    assert (co.LOGIN, uid) in {(r["kind"], r["id"]) for r in jess}, "over the lanes: every Manager login"
+    jena = under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
+    assert (co.LOGIN, uid) in {(r["kind"], r["id"]) for r in jena}, "over the lanes: every Manager login"
 
 
 def test_the_map_never_hands_a_manager_an_admins_login(db):
-    """Minnie (the Admin treasurer) holds a role that answers to Jessica's
-    person: on the map Jessica is over her, but an Admin's login is only the
+    """Mirela (the Admin treasurer) holds a role that answers to Jenessa's
+    person: on the map Jenessa is over her, but an Admin's login is only the
     owner's and the other Admins' (#1801 review, the reviewer's repro)."""
     db.t["church_leader_roles"].append({
-        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["minnie"],
+        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["mirela"],
         "role": "ministers", "scope": "", "status": "active", "invited_at": "2026-10-01T00:00:00+00:00",
-        "answered_at": None, "answers_to_contact_id": db.who[LOVE_CITY]["jessica"]})
-    jess, minnie = login(db, LOVE_CITY, "jessica"), login(db, LOVE_CITY, "minnie")
-    ids = {r["id"] for r in under(db, LOVE_CITY, jess)}
-    assert minnie["id"] not in ids and db.who[LOVE_CITY]["minnie"] not in ids
-    assert not co.is_over(ch(db, LOVE_CITY), jess, minnie)
+        "answered_at": None, "answers_to_contact_id": db.who[LOVE_CITY]["jenessa"]})
+    jena, mirela = login(db, LOVE_CITY, "jenessa"), login(db, LOVE_CITY, "mirela")
+    ids = {r["id"] for r in under(db, LOVE_CITY, jena)}
+    assert mirela["id"] not in ids and db.who[LOVE_CITY]["mirela"] not in ids
+    assert not co.is_over(ch(db, LOVE_CITY), jena, mirela)
 
 
 def test_a_member_seat_department_leader_is_never_over_the_treasurer(db):
@@ -211,7 +211,7 @@ def test_the_senior_pastor_is_never_under_an_admin_even_under_another_email(db):
     owner can't tell that person is himself)."""
     kevin = db.who[LOVE_CITY]["kevin"]
     next(c for c in db.t["contacts"] if c["id"] == kevin)["email"] = "pastor@lovecity.org"
-    for h in ("minnie", "jessica"):
+    for h in ("mirela", "jenessa"):
         assert kevin not in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, h))}, h
     assert kevin in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, "owner"))}
     c = ch(db, LOVE_CITY)
@@ -226,7 +226,7 @@ def test_the_owners_own_person_is_never_under_anyone_not_even_the_owner(db):
     kevin = db.who[LOVE_CITY]["kevin"]                      # his record carries his sign-in email
     c = ch(db, LOVE_CITY)
     assert kevin in c.top and kevin not in c.seniors
-    for h in ("owner", "minnie", "jessica"):
+    for h in ("owner", "mirela", "jenessa"):
         assert kevin not in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, h))}, h
     assert co.above(ch(db, LOVE_CITY), person(db, LOVE_CITY, "kevin")) == []
 
@@ -277,7 +277,7 @@ def test_the_senior_pastor_is_never_under_the_lanes_overseer_with_the_map_closed
     db = c3.build(monkeypatch, map_on=False)
     kevin = next(c for c in db.t["contacts"] if c["id"] == db.who[LOVE_CITY]["kevin"])
     kevin["email"] = "pastor@lovecity.org"
-    for h in ("minnie", "jessica"):
+    for h in ("mirela", "jenessa"):
         assert db.who[LOVE_CITY]["kevin"] not in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, h))}, h
 
 
@@ -292,14 +292,14 @@ def test_everyone_with_the_owners_email_is_at_the_top(db):
         "scope": "", "status": "active", "invited_at": "2026-10-01T00:00:00+00:00", "answered_at": None,
         "answers_to_contact_id": None})
     assert {junior, db.who[LOVE_CITY]["kevin"]} <= ch(db, LOVE_CITY).top
-    assert junior not in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))}
+    assert junior not in {r["id"] for r in under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))}
 
 
 def test_a_failed_read_of_the_owners_email_is_a_503_never_nobody(db, monkeypatch):
     import messaging_router
     monkeypatch.setattr(messaging_router, "owner_email_read", lambda u: None)
     with pytest.raises(HTTPException) as e:
-        under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))
+        under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))
     assert e.value.status_code == 503
     assert c3.church(db, LOVE_CITY)["owner_id"] not in co._OWNER_EMAIL, "a failed read is never kept"
 
@@ -320,15 +320,15 @@ def test_closed_the_owner_admins_and_the_lanes_overseer_are_over_every_leader(mo
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "on")
     db = c3.build(monkeypatch, map_on=False)
     assert under(db, LOVE_CITY, person(db, LOVE_CITY, "andre")) == [], "the map decides nothing while it's closed"
-    jess = under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
-    people = {db.label[r["id"]] for r in jess if r["kind"] == co.PERSON}
+    jena = under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
+    people = {db.label[r["id"]] for r in jena if r["kind"] == co.PERSON}
     assert {"Yolanda", "Tyrone", "Ruth", "Paul", "Eve"} <= people
     assert not {"Andre", "Marcus", "Tanya"} & people, "the pastors and elders: the owner's alone, closed"
     owner = under(db, LOVE_CITY, login(db, LOVE_CITY, "owner"))
     assert {"Andre", "Marcus", "Tanya"} <= {db.label[r["id"]] for r in owner}
     assert "Kevin" not in people, "never the owner's own person"
-    assert not {"Naiya", "Jessica", "Minnie"} & people, "an office login is its login"
-    assert under(db, LOVE_CITY, login(db, LOVE_CITY, "naiya")) == []
+    assert not {"Nayla", "Jenessa", "Mirela"} & people, "an office login is its login"
+    assert under(db, LOVE_CITY, login(db, LOVE_CITY, "nayla")) == []
 
 
 
@@ -344,40 +344,40 @@ def _labels(db, rows, kind=co.PERSON):
 def test_love_city_an_admin_is_over_no_pastor_or_elder_and_every_other_leader_as_before(db):
     c = ch(db, LOVE_CITY)
     w = db.who[LOVE_CITY]
-    assert c.shepherds == {w[h] for h in ("jessica", "andre", "marcus", "tanya")}, \
+    assert c.shepherds == {w[h] for h in ("jenessa", "andre", "marcus", "tanya")}, \
         "the Prophets' switch is off and the Ministers setting is off"
-    minnie = under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))
-    assert not {"Andre", "Marcus", "Tanya", "Jessica", "Kevin"} & _labels(db, minnie)
-    assert {"Yolanda", "Tyrone", "Ruth", "Iris", "Ivy", "Paul", "Eve", "Tasha", "Cora", "Angela"} <= _labels(db, minnie)
-    assert not co.is_over(c, login(db, LOVE_CITY, "minnie"), person(db, LOVE_CITY, "marcus"))
+    mirela = under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))
+    assert not {"Andre", "Marcus", "Tanya", "Jenessa", "Kevin"} & _labels(db, mirela)
+    assert {"Yolanda", "Tyrone", "Ruth", "Iris", "Ivy", "Paul", "Eve", "Tasha", "Cora", "Angela"} <= _labels(db, mirela)
+    assert not co.is_over(c, login(db, LOVE_CITY, "mirela"), person(db, LOVE_CITY, "marcus"))
     owner = under(db, LOVE_CITY, login(db, LOVE_CITY, "owner"))
-    assert {"Andre", "Marcus", "Tanya"} <= _labels(db, owner) and "Jessica" in _labels(db, owner, co.LOGIN)
+    assert {"Andre", "Marcus", "Tanya"} <= _labels(db, owner) and "Jenessa" in _labels(db, owner, co.LOGIN)
 
 
 def test_love_city_the_map_still_counts_through_a_seats_own_person(db):
-    """Marcus (an elder) answers to Jessica on the map: her login is over him
+    """Marcus (an elder) answers to Jenessa on the map: her login is over him
     through her person, not through her seat."""
-    jess = under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
-    assert [(db.label[r["id"]], r["why"]) for r in jess if r["kind"] == co.PERSON] == [("Marcus", "Answers to you")]
+    jena = under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
+    assert [(db.label[r["id"]], r["why"]) for r in jena if r["kind"] == co.PERSON] == [("Marcus", "Answers to you")]
     # An Admin whose own person an elder answers to is over that elder, the
     # same way, and still over no other.
     w = db.who[LOVE_CITY]
     db.t["church_leader_roles"].append({
-        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": w["minnie"], "role": "ministers",
+        "id": db.nid("church_leader_roles"), "business_id": LOVE_CITY, "contact_id": w["mirela"], "role": "ministers",
         "scope": "", "status": "active", "invited_at": "2026-10-01T00:00:00+00:00", "answered_at": None,
         "answers_to_contact_id": None})
     for h in db.t["church_leader_roles"]:
         if h["business_id"] == LOVE_CITY and h["contact_id"] == w["tanya"]:
-            h["answers_to_contact_id"] = w["minnie"]
-    minnie = under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))
-    assert ("Tanya", "Answers to you") in [(db.label[r["id"]], r["why"]) for r in minnie]
-    assert not {"Andre", "Marcus"} & _labels(db, minnie)
+            h["answers_to_contact_id"] = w["mirela"]
+    mirela = under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))
+    assert ("Tanya", "Answers to you") in [(db.label[r["id"]], r["why"]) for r in mirela]
+    assert not {"Andre", "Marcus"} & _labels(db, mirela)
 
 
 def test_love_city_a_role_that_follows_the_ministers_setting_shepherds_by_it(db):
-    assert "Angela" in _labels(db, under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie")))
+    assert "Angela" in _labels(db, under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela")))
     db.t.setdefault("church_shepherd_settings", []).append({"business_id": LOVE_CITY, "ministers": True})
-    assert "Angela" not in _labels(db, under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie")))
+    assert "Angela" not in _labels(db, under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela")))
 
 
 def test_grace_its_deacons_shepherd_by_their_switch_so_the_admin_is_over_its_youth_minister_only(db):
@@ -435,7 +435,7 @@ def test_a_failed_read_of_the_ministers_setting_is_a_503_never_a_yes(db, monkeyp
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_shepherd_settings") else real(path, **kw))
     with pytest.raises(HTTPException) as e:
-        under(db, LOVE_CITY, login(db, LOVE_CITY, "minnie"))
+        under(db, LOVE_CITY, login(db, LOVE_CITY, "mirela"))
     assert e.value.status_code == 503
     # The owner's standing needs no guard, so it never reads it.
     assert "Andre" in _labels(db, under(db, LOVE_CITY, login(db, LOVE_CITY, "owner")))
@@ -445,11 +445,11 @@ def test_a_failed_read_of_the_ministers_setting_is_a_503_never_a_yes(db, monkeyp
 
 def test_is_over_never_yourself_never_up(db):
     c = ch(db, LOVE_CITY)
-    jess, naiya = login(db, LOVE_CITY, "jessica"), login(db, LOVE_CITY, "naiya")
-    assert co.is_over(c, jess, naiya) and not co.is_over(c, naiya, jess)
-    assert not co.is_over(c, jess, jess)
-    assert not co.is_over(c, jess, login(db, LOVE_CITY, "owner"))
-    assert not co.is_over(c, jess, co.who(co.LOGIN, "a9000000-0000-4000-8000-000000000009")), "not on this church"
+    jena, nayla = login(db, LOVE_CITY, "jenessa"), login(db, LOVE_CITY, "nayla")
+    assert co.is_over(c, jena, nayla) and not co.is_over(c, nayla, jena)
+    assert not co.is_over(c, jena, jena)
+    assert not co.is_over(c, jena, login(db, LOVE_CITY, "owner"))
+    assert not co.is_over(c, jena, co.who(co.LOGIN, "a9000000-0000-4000-8000-000000000009")), "not on this church"
     # Another church's person, by a real id, is nobody here.
     assert not co.is_over(c, login(db, LOVE_CITY, "owner"), person(db, GRACE, "yvette"))
 
@@ -457,13 +457,13 @@ def test_is_over_never_yourself_never_up(db):
 def test_above_climbs_the_same_steps_and_ends_at_the_owner(db):
     def up(biz, w):
         return [(r["kind"], db.label.get(r["id"], r["id"])) for r in co.above(ch(db, biz), w)]
-    assert up(LOVE_CITY, login(db, LOVE_CITY, "naiya")) == [(co.LOGIN, "Jessica")]
-    assert up(LOVE_CITY, login(db, LOVE_CITY, "jessica")) == [(co.LOGIN, "owner")]
-    assert up(LOVE_CITY, login(db, LOVE_CITY, "minnie")) == [(co.LOGIN, "owner")]
+    assert up(LOVE_CITY, login(db, LOVE_CITY, "nayla")) == [(co.LOGIN, "Jenessa")]
+    assert up(LOVE_CITY, login(db, LOVE_CITY, "jenessa")) == [(co.LOGIN, "owner")]
+    assert up(LOVE_CITY, login(db, LOVE_CITY, "mirela")) == [(co.LOGIN, "owner")]
     assert up(LOVE_CITY, login(db, LOVE_CITY, "owner")) == []
     assert up(LOVE_CITY, person(db, LOVE_CITY, "ruth")) == [(co.PERSON, "Paul")]
     assert up(LOVE_CITY, person(db, LOVE_CITY, "yolanda")) == [(co.PERSON, "Andre")]
-    assert up(LOVE_CITY, person(db, LOVE_CITY, "marcus")) == [(co.LOGIN, "Jessica")], "her person is her login"
+    assert up(LOVE_CITY, person(db, LOVE_CITY, "marcus")) == [(co.LOGIN, "Jenessa")], "her person is her login"
     assert up(LOVE_CITY, person(db, LOVE_CITY, "andre")) == [(co.LOGIN, "owner")], "the senior role is the owner"
     assert up(GRACE, login(db, GRACE, "sharon")) == [(co.LOGIN, "owner")]
     assert up(NEW_HOPE, login(db, NEW_HOPE, "kira")) == [(co.LOGIN, "Owen")]
@@ -485,7 +485,7 @@ def test_a_failed_read_is_a_503_never_nobody(db, monkeypatch, table):
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith(table + "?") else real(path, **kw))
     with pytest.raises(HTTPException) as e:
-        under(db, LOVE_CITY, login(db, LOVE_CITY, "jessica"))
+        under(db, LOVE_CITY, login(db, LOVE_CITY, "jenessa"))
     assert e.value.status_code == 503
 
 

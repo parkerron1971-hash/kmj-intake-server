@@ -13,7 +13,9 @@
 # the owner's comp (Mission Control), so a church that started before
 # checkout existed can be kept on.
 #
-# The switch, CHURCHSAVVY_BILLING = off | owner | on (default off):
+# The switch, CHURCHSAVVY_BILLING = off | owner | on (default on since
+# 2026-12-01, Kevin's 2026-11-13 decision; 0 churches were on ChurchSavvy
+# alone that day):
 #   off    nobody is held to a plan; checkout for these plans is closed
 #   owner  only the platform owner is held (in any church on ChurchSavvy
 #          alone they open), and only the owner may buy one: rehearsing it
@@ -50,7 +52,7 @@ PART_WORDS = {"screens": "ChurchSavvy’s screens", "planning": "ChurchSavvy Pla
 
 
 def mode() -> str:
-    m = (os.environ.get("CHURCHSAVVY_BILLING") or "off").strip().lower()
+    m = (os.environ.get("CHURCHSAVVY_BILLING") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -174,7 +176,7 @@ def status(business_id: str, user: AuthedUser = Depends(require_user)):
     import feature_gates
     from worship_team import _uuid, roles_of
     biz_id = _uuid(business_id)
-    roles_of(biz_id, user, part=None)
+    roles_of(biz_id, user, part=None, wall=False)
     biz = _church(biz_id, extra="stripe_subscription_id")
     if not biz:
         raise HTTPException(404, "business not found")

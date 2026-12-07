@@ -64,7 +64,7 @@ def test_a_warning_row_is_kept_without_sharing_the_subject(monkeypatch):
 
 
 def test_a_list_the_sentence_names_stays_whole(monkeypatch):
-    rows = [{'number': f'INV-{i}', 'client': f'Client {i}', 'total': 10 + i, 'note': 'x' * 900}
+    rows = [{'number': f'INV-{i}', 'client': f'Client {i}', 'total': 10 + i, 'note': 'x' * 1400}
             for i in range(30)]
     sources = {'context:open_invoices': {'kind': 'context', 'complete': True, 'text': json.dumps(rows)}}
     assert len(sources['context:open_invoices']['text']) > BIG

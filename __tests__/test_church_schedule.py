@@ -173,15 +173,15 @@ def test_cant_make_it_is_a_yes_at_once_with_nobody_deciding(app, db):
 
 def test_an_office_logins_person_goes_by_the_office_rule(app, db):
     owner = c3.church(db, LOVE_CITY)["owner_id"]
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     got = saved(ask(app))
-    assert got["group"] == "office" and got["to"] == {"kind": "login", "id": db.who[LOVE_CITY]["jessica@"],
-                                                      "name": "Jessica McCloud"}
+    assert got["group"] == "office" and got["to"] == {"kind": "login", "id": db.who[LOVE_CITY]["jenessa@"],
+                                                      "name": "Jenessa McCloud"}
     assert row(db, got["id"])["to_contact_id"] is None and got["department"] is None
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     got = saved(ask(app))
     assert got["group"] == "office" and got["to"] == {"kind": "login", "id": owner, "name": "Pastor Kevin"}
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     got = saved(ask(app))
     assert got["group"] == "leaders", "she leads, so she is counted with the leaders"
     assert got["to"]["id"] == owner, "and routed as her login: whoever oversees the office goes to the owner"
@@ -229,9 +229,9 @@ def test_someone_not_on_the_schedule_is_told_so(app, db):
 
 def test_a_login_matched_to_no_person_gets_plain_words(app, db):
     """Decision 3."""
-    seat = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["shapretta@"])
+    seat = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["shoshanna@"])
     seat.update(invited_email="media@lovecity.org", contact_id=None)
-    as_(app, LOVE_CITY, "shapretta")
+    as_(app, LOVE_CITY, "shoshanna")
     r = ask(app)
     assert r.status_code == 409 and r.json()["detail"].startswith("This login isn't matched to a person here yet")
     assert box(app, "mine") == [] and db.t["church_away_asks"] == []
@@ -239,15 +239,15 @@ def test_a_login_matched_to_no_person_gets_plain_words(app, db):
 
 def test_only_the_owner_and_the_office_overseer_ask_for_someone_else(app, db):
     w = db.who[LOVE_CITY]
-    for handle in ("minnie", "naiya", "laquesha", "andre"):
+    for handle in ("mirela", "nayla", "laurette", "andre"):
         as_(app, LOVE_CITY, handle)
         r = ask(app, **{"for": f"person:{w['yolanda']}"})
         assert r.status_code == 403 and r.json()["detail"] == cs.NOT_FOR, handle
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     got = saved(ask(app, **{"for": f"person:{w['yolanda']}"}))
     assert got["name"] == "Yolanda Reed" and got["to"]["name"] == "Andre Wallace"
-    assert row(db, got["id"])["made_by"] == db.who[LOVE_CITY]["jessica@"]
-    assert ask(app, **{"for": f"login:{db.who[LOVE_CITY]['naiya@']}"}).status_code == 400
+    assert row(db, got["id"])["made_by"] == db.who[LOVE_CITY]["jenessa@"]
+    assert ask(app, **{"for": f"login:{db.who[LOVE_CITY]['nayla@']}"}).status_code == 400
     assert ask(app, **{"for": f"person:{db.who[GRACE]['yvette']}"}).status_code == 400, "another church's person"
     assert len(db.t["church_away_asks"]) == 1
 
@@ -286,10 +286,10 @@ def test_not_this_one_writes_no_away_date(app, db):
 
 def test_the_owner_and_the_office_overseer_may_answer_any(app, db):
     got = planned(app)
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert box(app, "to_me") == [], "it didn't go to her"
     assert [a["id"] for a in box(app, "all")] == [got["id"]]
-    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Jessica McCloud"
+    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Jenessa McCloud"
     other = planned(app, "tyrone")
     as_(app, LOVE_CITY, "owner")
     assert saved(answer(app, other["id"], False))["decided"]["by"] == "Pastor Kevin"
@@ -302,21 +302,21 @@ def test_with_two_who_oversee_the_office_it_goes_to_the_first_and_either_may_ans
     that duty today, never a title: moved to two others, it is theirs."""
     w = db.who[LOVE_CITY]
     db.t["church_duty_holders"] += [{"business_id": LOVE_CITY, "duty": "oversee_lanes", "user_id": w[h + "@"]}
-                                    for h in ("naiya", "tiara")]
+                                    for h in ("nayla", "tilda")]
     cd._CACHE.clear()
-    as_(app, LOVE_CITY, "laquesha")
+    as_(app, LOVE_CITY, "laurette")
     got = saved(ask(app, reason=SECRET))
-    assert got["to"] == {"kind": "login", "id": w["naiya@"], "name": "Naiya Clark"}
-    as_(app, LOVE_CITY, "tiara")
+    assert got["to"] == {"kind": "login", "id": w["nayla@"], "name": "Nayla Clark"}
+    as_(app, LOVE_CITY, "tilda")
     assert box(app, "to_me") == [] and [a["reason"] for a in box(app, "all")] == [SECRET]
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert answer(app, got["id"], True).status_code == 403, "she no longer oversees the office"
     assert SECRET not in everything_read(app)
-    as_(app, LOVE_CITY, "tiara")
-    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Tiara Adams"
+    as_(app, LOVE_CITY, "tilda")
+    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Tilda Adams"
 
 
-@pytest.mark.parametrize("handle", ["minnie", "naiya", "laquesha", "ruth", "tyrone", "yolanda"])
+@pytest.mark.parametrize("handle", ["mirela", "nayla", "laurette", "ruth", "tyrone", "yolanda"])
 def test_nobody_else_answers(app, db, handle):
     got = planned(app)
     as_(app, LOVE_CITY, handle)
@@ -355,23 +355,23 @@ def test_who_may_take_one_back(app, db):
     """The asker; in the office app also the owner and whoever oversees the
     office. Having entered it is not enough on its own."""
     w = db.who[LOVE_CITY]
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     got = saved(ask(app, **{"for": f"person:{w['yolanda']}"}))
     assert got["can_withdraw"] is True, "she oversees the office"
-    for handle in ("andre", "minnie", "naiya", "ruth"):
+    for handle in ("andre", "mirela", "nayla", "ruth"):
         as_(app, LOVE_CITY, handle)
         r = withdraw(app, got["id"])
         assert r.status_code == 403 and r.json()["detail"] == cs.NOT_ASKER, handle
     # The office is now overseen by two others: she entered it, and that alone no longer takes it back.
     db.t["church_duty_holders"] += [{"business_id": LOVE_CITY, "duty": "oversee_lanes", "user_id": w[h + "@"]}
-                                    for h in ("naiya", "tiara")]
+                                    for h in ("nayla", "tilda")]
     cd._CACHE.clear()
-    as_(app, LOVE_CITY, "jessica")
-    assert row(db, got["id"])["made_by"] == w["jessica@"]
+    as_(app, LOVE_CITY, "jenessa")
+    assert row(db, got["id"])["made_by"] == w["jenessa@"]
     r = withdraw(app, got["id"])
     assert r.status_code == 403 and r.json()["detail"] == cs.NOT_ASKER
     assert row(db, got["id"])["state"] == "asked"
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert saved(withdraw(app, got["id"]))["state"] == "withdrawn", "whoever oversees the office today"
     got = planned(app)
     as_(app, LOVE_CITY, "andre")
@@ -494,12 +494,12 @@ def everything_read(app, biz=LOVE_CITY):
     return "\n".join(app.get("/church/schedule/" + p.format(b=biz, lo=day(0), hi=day(60))).text for p in READS)
 
 
-def laquesha_keeps_who_serves_when(db):
-    return cd.holds(LOVE_CITY, SimpleNamespace(id=db.who[LOVE_CITY]["laquesha@"]), "serve_schedule")
+def laurette_keeps_who_serves_when(db):
+    return cd.holds(LOVE_CITY, SimpleNamespace(id=db.who[LOVE_CITY]["laurette@"]), "serve_schedule")
 
 
-MAY_READ = ("yolanda", "andre", "owner", "jessica")              # asked, it went to him, the owner, the overseer
-MAY_NOT = ("minnie", "naiya", "tiara", "laquesha", "shapretta", "ruth", "tyrone")
+MAY_READ = ("yolanda", "andre", "owner", "jenessa")              # asked, it went to him, the owner, the overseer
+MAY_NOT = ("mirela", "nayla", "tilda", "laurette", "shoshanna", "ruth", "tyrone")
 
 
 @pytest.mark.parametrize("state", ["asked", "yes", "no", "withdrawn"])
@@ -510,7 +510,7 @@ def test_the_reason_and_the_note_reach_four_people_and_nobody_else(app, db, stat
         saved(answer(app, got["id"], state == "yes", note=NOTE))
     elif state == "withdrawn":
         saved(withdraw(app, got["id"]))
-    assert laquesha_keeps_who_serves_when(db)
+    assert laurette_keeps_who_serves_when(db)
     for handle in MAY_READ:
         as_(app, LOVE_CITY, handle)
         seen = everything_read(app)
@@ -561,14 +561,14 @@ def test_a_waiting_ask_is_shown_to_nobody_it_isnt_for(app, db):
 def test_the_one_who_keeps_who_serves_when_gets_a_403_unless_on_the_schedule(app, db):
     """She is on it as one of the office; taken off, the duty alone opens nothing."""
     planned(app)
-    assert laquesha_keeps_who_serves_when(db)
-    as_(app, LOVE_CITY, "laquesha")
+    assert laurette_keeps_who_serves_when(db)
+    as_(app, LOVE_CITY, "laurette")
     assert cal(app).status_code == 200
     as_(app, LOVE_CITY, "owner")
-    app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["laquesha"],
+    app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["laurette"],
                                              "listed": "remove"})
-    as_(app, LOVE_CITY, "laquesha")
-    assert laquesha_keeps_who_serves_when(db)
+    as_(app, LOVE_CITY, "laurette")
+    assert laurette_keeps_who_serves_when(db)
     r = cal(app)
     assert r.status_code == 403 and r.json()["detail"] == cs.NOT_ON
     assert app.get(f"/church/schedule/settings?business_id={LOVE_CITY}").status_code == 403
@@ -579,9 +579,9 @@ def test_the_one_who_keeps_who_serves_when_gets_a_403_unless_on_the_schedule(app
 def test_an_admin_off_the_schedule_reads_the_roster_and_nothing_else(app, db):
     planned(app)
     as_(app, LOVE_CITY, "owner")
-    app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["minnie"],
+    app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["mirela"],
                                              "listed": "remove"})
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert app.get(f"/church/schedule/people?business_id={LOVE_CITY}").status_code == 200
     assert cal(app).status_code == 403 and SECRET not in everything_read(app)
 
@@ -589,13 +589,13 @@ def test_an_admin_off_the_schedule_reads_the_roster_and_nothing_else(app, db):
 def test_an_admin_reads_and_answers_only_one_that_went_to_them(app, db):
     """Decision 7: no standing over every ask, but an ask can still be theirs."""
     got = planned(app)
-    row(db, got["id"]).update(to_contact_id=None, to_user_id=db.who[LOVE_CITY]["minnie@"])
+    row(db, got["id"]).update(to_contact_id=None, to_user_id=db.who[LOVE_CITY]["mirela@"])
     other = planned(app, "tyrone")
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     [mine] = box(app, "to_me")
     assert mine["id"] == got["id"] and mine["reason"] == SECRET and mine["can_answer"] is True
     assert answer(app, other["id"], True).status_code == 403
-    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Minnie Tatum"
+    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Mirela Tabor"
 
 
 def test_a_member_app_session_never_carries_the_owners_standing(app, db):
@@ -603,24 +603,24 @@ def test_a_member_app_session_never_carries_the_owners_standing(app, db):
     (or to the login tied to exactly them), whoever that person is."""
     w = db.who[LOVE_CITY]
     to_andre = row(db, planned(app)["id"])
-    to_jess = row(db, planned(app, "naiya")["id"])
+    to_jena = row(db, planned(app, "nayla")["id"])
     ch = co.Church(c3.church(db, LOVE_CITY))
-    kevin, jess, andre, yolanda = (co.who(co.PERSON, w[h]) for h in ("kevin", "jessica", "andre", "yolanda"))
-    for me in (kevin, jess):
+    kevin, jena, andre, yolanda = (co.who(co.PERSON, w[h]) for h in ("kevin", "jenessa", "andre", "yolanda"))
+    for me in (kevin, jena):
         assert not cs.over_all(ch, me)
         assert not cs.may_decide(ch, me, to_andre) and not cs.sees_reason(ch, me, to_andre)
         assert cs.shape(ch, me, to_andre, cs._names(ch, [to_andre]))["reason"] is None
     assert cs.may_decide(ch, andre, to_andre) and cs.sees_reason(ch, andre, to_andre)
     assert cs.sees_reason(ch, yolanda, to_andre) and not cs.may_decide(ch, yolanda, to_andre), "never your own"
-    assert cs.may_decide(ch, jess, to_jess) and cs.sees_reason(ch, jess, to_jess), "the login it went to is her"
-    assert not cs.may_decide(ch, kevin, to_jess) and not cs.sees_reason(ch, kevin, to_jess)
+    assert cs.may_decide(ch, jena, to_jena) and cs.sees_reason(ch, jena, to_jena), "the login it went to is her"
+    assert not cs.may_decide(ch, kevin, to_jena) and not cs.sees_reason(ch, kevin, to_jena)
     owner = co.who(co.LOGIN, ch.owner)
-    assert cs.may_decide(ch, owner, to_andre) and cs.sees_reason(ch, owner, to_jess), "the office app does"
+    assert cs.may_decide(ch, owner, to_andre) and cs.sees_reason(ch, owner, to_jena), "the office app does"
 
 
 def test_one_whose_login_has_left_the_office_is_the_owners_to_answer(app, db):
-    got = planned(app, "naiya")
-    gone = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["jessica@"])
+    got = planned(app, "nayla")
+    gone = next(s for s in db.t["business_users"] if s["user_id"] == db.who[LOVE_CITY]["jenessa@"])
     gone["status"] = "revoked"
     as_(app, LOVE_CITY, "owner")
     [mine] = box(app, "to_me")
@@ -742,7 +742,7 @@ def test_the_calendar_reads_the_facts_never_an_asks_state(app, db):
     got = planned(app)
     as_(app, LOVE_CITY, "andre")
     saved(answer(app, got["id"], True))
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     held = saved(ask(app, starts_on=day(20), ends_on=day(21)))
     db.t["serve_away"] += [
         {"id": "f-plain", "business_id": LOVE_CITY, "contact_id": w["marcus"], "starts_on": day(10), "ends_on": day(12),
@@ -775,13 +775,13 @@ def test_the_calendar_reads_the_facts_never_an_asks_state(app, db):
 
 def test_my_own_plain_away_date_is_shown_as_mine_with_nothing_to_take_back_here(app, db):
     """It was added on Serving, Away, and comes off there."""
-    db.t["serve_away"].append({"id": "f-mine", "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["naiya"],
+    db.t["serve_away"].append({"id": "f-mine", "business_id": LOVE_CITY, "contact_id": db.who[LOVE_CITY]["nayla"],
                                "starts_on": day(10), "ends_on": day(12), "note": "", "ask_id": None, "kind": None,
                                "created_at": "2026-11-01T00:00:00+00:00"})
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     [away] = groups(app)["office"]["away"]
     assert (away["name"], away["id"], away["mine"], away["can_withdraw"], away["can_answer"]) == (
-        "Naiya Clark", None, True, False, False)
+        "Nayla Clark", None, True, False, False)
 
 
 def test_the_calendars_window(app, db):
@@ -846,19 +846,19 @@ def test_a_login_that_left_the_office_for_another_seat_no_longer_holds_what_went
     """It went to a Manager login. Her seat changes: she has left the office,
     and neither the reason nor the yes is hers any more. The owner holds it."""
     w = db.who[LOVE_CITY]
-    got = planned(app, "naiya")
-    assert got["to"]["id"] == w["jessica@"]
+    got = planned(app, "nayla")
+    assert got["to"]["id"] == w["jenessa@"]
     ch = co.Church(c3.church(db, LOVE_CITY))
-    her = co.who(co.PERSON, w["jessica"])
+    her = co.who(co.PERSON, w["jenessa"])
     assert cs.sees_reason(ch, her, row(db, got["id"])), "the office login tied to exactly her"
-    demote(db, "jessica", role)
+    demote(db, "jenessa", role)
     ch = co.Church(c3.church(db, LOVE_CITY))
     asked = row(db, got["id"])
-    for me in (co.who(co.LOGIN, w["jessica@"]), her):
+    for me in (co.who(co.LOGIN, w["jenessa@"]), her):
         assert not cs.sees_reason(ch, me, asked) and not cs.may_decide(ch, me, asked), me
-    assert cs.shape(ch, co.who(co.LOGIN, w["jessica@"]), asked, cs._names(ch, [asked]))["reason"] is None
+    assert cs.shape(ch, co.who(co.LOGIN, w["jenessa@"]), asked, cs._names(ch, [asked]))["reason"] is None
     if role == "member":                                         # a Viewer seat opens none of these routes
-        as_(app, LOVE_CITY, "jessica")
+        as_(app, LOVE_CITY, "jenessa")
         assert box(app, "to_me") == [] and SECRET not in everything_read(app)
         r = answer(app, got["id"], True)
         assert r.status_code == 403 and r.json()["detail"] == cs.NOT_TO_YOU
@@ -872,7 +872,7 @@ def test_nobody_answers_an_ask_they_entered_the_owner_aside(app, db):
     """Whoever oversees the office and enters an ask for someone leaves the
     yes to the one it went to, or the owner."""
     w = db.who[LOVE_CITY]
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     got = saved(ask(app, **{"for": f"person:{w['yolanda']}"}))
     assert got["can_answer"] is False
     r = answer(app, got["id"], True)
@@ -888,22 +888,22 @@ def test_a_login_matched_to_no_person_cant_say_yes_to_its_own_record(app, db):
     """The reviewer's case: she oversees the office, her login names no
     record, she adds her own record, asks for it, and answers it herself."""
     w = db.who[LOVE_CITY]
-    seat = next(s for s in db.t["business_users"] if s["user_id"] == w["laquesha@"])
+    seat = next(s for s in db.t["business_users"] if s["user_id"] == w["laurette@"])
     seat.update(contact_id=None, invited_email="someone.else@lovecity.org")
     db.t["church_duty_holders"] += [{"business_id": LOVE_CITY, "duty": "oversee_lanes", "user_id": w[h + "@"]}
-                                    for h in ("laquesha", "jessica")]
+                                    for h in ("laurette", "jenessa")]
     cd._CACHE.clear()
-    as_(app, LOVE_CITY, "laquesha")
+    as_(app, LOVE_CITY, "laurette")
     me = app.get(f"/church/schedule/status?business_id={LOVE_CITY}").json()["me"]
     assert me["person"] is None and me["can_set"] is True
-    assert app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": w["laquesha"],
+    assert app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": w["laurette"],
                                                     "listed": "add"}).status_code == 200
-    got = saved(ask(app, reason=SECRET, **{"for": f"person:{w['laquesha']}"}))
+    got = saved(ask(app, reason=SECRET, **{"for": f"person:{w['laurette']}"}))
     assert got["state"] == "asked" and got["can_answer"] is False
     assert answer(app, got["id"], True).status_code == 403
     assert row(db, got["id"])["state"] == "asked" and facts(db) == []
-    as_(app, LOVE_CITY, "jessica")
-    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Jessica McCloud", "someone else who oversees it"
+    as_(app, LOVE_CITY, "jenessa")
+    assert saved(answer(app, got["id"], True))["decided"]["by"] == "Jenessa McCloud", "someone else who oversees it"
 
 
 def test_two_presses_of_cant_make_it_at_once_end_as_one_ask_and_one_away_date(app, db, monkeypatch):
@@ -970,7 +970,7 @@ def test_only_the_one_person_the_owner_is_needs_no_yes(app, db):
     assert ch.top == {w["kevin"], w["dana"]} and ch.owner_person == w["kevin"]
     assert cs.goes_to(ch, w["kevin"]) is None
     assert cs.goes_to(ch, w["dana"]) == {"kind": "login", "id": owner, "name": "Pastor Kevin"}
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     app.put("/church/schedule/people", json={"business_id": LOVE_CITY, "contact_id": w["dana"], "listed": "add"})
     got = saved(ask(app, starts_on=day(3), ends_on=day(4), reason=SECRET, **{"for": f"person:{w['dana']}"}))
     assert got["state"] == "asked" and got["flags"] == ["short_notice"] and facts(db) == []
@@ -996,7 +996,7 @@ def left_waiting(app, db, who="yolanda", **kw):
 def test_a_cant_make_it_left_waiting_is_never_answered(app, db):
     left = left_waiting(app, db, starts_on=day(0), ends_on=day(0), kind="cant", reason=SECRET)
     assert left["to_contact_id"] == db.who[LOVE_CITY]["andre"]
-    for handle in ("andre", "owner", "jessica"):
+    for handle in ("andre", "owner", "jenessa"):
         as_(app, LOVE_CITY, handle)
         assert box(app, "to_me") == [], handle
         for yes in (True, False):
@@ -1013,7 +1013,7 @@ def test_a_cant_make_it_left_waiting_is_never_answered(app, db):
 
 def test_the_owners_own_left_waiting_is_never_answered_either(app, db):
     left = left_waiting(app, db, "owner")
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     r = answer(app, left["id"], False)
     assert r.status_code == 409 and r.json()["detail"] == cs.NO_YES
     assert [a["can_answer"] for a in box(app, "all")] == [False]

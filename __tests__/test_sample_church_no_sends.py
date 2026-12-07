@@ -64,7 +64,17 @@ TICKS = {
     "gmail_sync": "gmail_sync:sync_tick",
     "hermes_tick": "hermes_agent:hermes_tick",
     "support_drafts": "support_drafts:drafts_tick",
+    # A new ticket's "We got this" and the team's email: a sample church is
+    # passed by (sample_church.is_sample_async) before anything is claimed.
+    # Its service settings are read at import, so this sweep can't reach it;
+    # test_support_heard.test_a_sample_church_is_never_greeted proves the skip.
+    "support_heard": "support_heard:heard_tick",
     "chief_quality": "chief_quality:quality_tick",
+    # The guidebook's nightly test asks at the platform owner's church only, never a sample (is_sample rows
+    # are passed by, and a church that isn't the platform owner's is never the test church); the Monday
+    # misses list only reads.
+    "guidebook_nightly": "guidebook_nightly:night_tick",
+    "guidebook_misses": "guidebook_nightly:misses_tick",
     "customer_health": "customer_health:health_tick",
     "unfinished_work": "unfinished_work:watch_tick",
     "scope_keeper": "ops_desk:keeper_tick",
@@ -72,6 +82,8 @@ TICKS = {
     "church_texts": "church_texts:bill_tick",
     "msg_retention": "member_portal_messaging:retention_tick",
     "rail_practice_retention": "chief_rail:prune_tick",
+    # Role courses: what it reads goes through drop_samples before any course is made or anyone enrolled.
+    "role_courses": "church_role_courses:sweep_tick",
     "member_push_sweep": "member_push:sweep_tick",
     "stream_relay_sweep": "stream_relay_router:sweep_stale",
     # A church plan's storage: the church rows and held recordings go through drop_samples.
@@ -89,7 +101,12 @@ TICKS = {
     "notif_evening_summary": "notification_engine:generate_evening_summary_for_all",
     "notif_unanswered_leads": "notification_engine:unanswered_lead_sweep",
     "church_follow_up_sweep": "church_follow_up:sweep",
+    # The Welcome Path after week one: its guests' churches go through exclude() and drop_samples,
+    # and each church is read again and asks skip() before anything is sent.
+    "guest_path_weeks_sweep": "guest_path_weeks:sweep_tick",
     "care_handoff_sweep": "care_handoff:sweep_tick",
+    # A Welcome Path guest's waiting reply: its churches go through drop_samples.
+    "guest_replies_sweep": "guest_replies:sweep",
     "church_checkin_sweep": "church_checkin:sweep",
     "church_shepherd_sweep": "church_shepherd_signals:sweep",
     "church_leader_tasks_sweep": "church_leader_tasks:sweep_tick",
@@ -97,6 +114,8 @@ TICKS = {
     "church_team_rollup": "church_team_week:rollup_tick",
     "church_assignments_sweep": "church_assignments:sweep_tick",
     "church_handovers_sweep": "church_handovers:sweep_tick",
+    # The office's missing tells: open_for() asks sample_church.skip() for every church.
+    "church_tells_sweep": "church_tells:sweep_tick",
     # The leaders schedule's notices: its churches go through drop_samples, and each notice asks skip() first.
     "church_schedule_sweep": "church_schedule_tell:sweep_tick",
     "church_mail_alert_sweep": "church_mail_alerts:sweep",
@@ -113,6 +132,8 @@ TICKS = {
     "news_reach": "news_reach:sweep_tick",
     "ministry_reminders": "worship_ministries:sweep_tick",
     "serving_alerts": "sunday_serving_alerts:sweep_tick",
+    # An event's volunteers: its notices ask sample_church.skip for each church before anything is told.
+    "event_volunteers_sweep": "event_volunteers:sweep_tick",
     "academy_class_reminders": "academy_reminders:sweep_tick",
     "academy_class_nights": "academy_class_nights:sweep_tick",
     "lead_response_reconcile": "lead_response:reconcile_tick",
@@ -154,19 +175,34 @@ TICKS = {
     "journeys_tick": "outreach_journeys:journeys_tick",
     "referral_tick": "refer_a_friend:rewards_tick",
     "texting_registration_sweep": "texting_registration:sweep_tick",
+    "texting_registration_reminder": "texting_registration:remind_tick",
     "platform_watchdog": "platform_watchdog:watchdog_tick",
+    # Not business-scoped: Twilio's balance and the platform's own AI spend;
+    # only the platform owner is told (prepaid_watch.py).
+    "prepaid_watch": "prepaid_watch:tick",
     "trusted_proposals": "rules_router:trusted_sweep_tick",
     "balance_sweep": "balance_sweep:sweep_tick",
     "ledger_anchor_sweep": "anchor_scheduler:sweep_tick",
     "ledger_anchor_upgrade": "anchor_scheduler:upgrade_tick",
     "lifecycle_emails": "lifecycle_emails:sweep_tick",
     "welcome_retry": "lifecycle_emails:welcome_retry_tick",
+    # The win-back note (church_win_back.py) reads is_sample=not.is.true rows only.
+    "church_win_back": "church_win_back:tick",
     "signup_reminders": "lifecycle_emails:signup_reminders_tick",
     "week_beats": "lifecycle_emails:week_beats_tick",
     # BE-5: the day-3 note reads HOMES only (is_sample=is.false), never a sample.
     "sample_follow_up": "lifecycle_emails:sample_follow_up_tick",
+    # A failed card's first email and one reminder (card_failed.py): a sample
+    # church (is_sample) is skipped before Stripe is asked about it.
+    "card_failed_reminders": "card_failed:reminder_tick",
+    # The renewal reminder (renewal_reminder.py) reads is_sample=not.is.true
+    # rows only, and skips a sample before Stripe is asked about it.
+    "renewal_reminders": "renewal_reminder:tick",
     "devotional_daily_texts": "devotional_daily:sweep_tick",
     "devotional_daily_morning": "devotional_daily:morning_tick",
+    # A member's own plan reminder (member_plan_prefs): a sample church is skipped
+    # (sample_church.skip) before any of its members is claimed or told.
+    "plan_reminders": "member_plan_prefs:remind_tick",
     "sample_church_cleanup": "sample_church:cleanup_tick",
     # Not business-scoped: the platform's own database readings and weekly
     # verdict; its church count already leaves samples out (is_sample).
@@ -177,10 +213,20 @@ TICKS = {
     # Payroll reminders (Payroll, the free version): its businesses go through
     # drop_samples before any is read, so a sample church is never claimed or told.
     "payroll_reminders": "payroll_reminders:tick",
+    # Not business-scoped: reads the app's whatsNew.ts from GitHub and adds
+    # platform-wide update rows (platform_updates); no business is read or told.
+    "whats_new_ledger": "whats_new_ledger:sync_tick",
+    # Not business-scoped: reads the switch list (feature_switches.json) and
+    # this process's env, and adds one platform_changelog finding for Kevin.
+    "switches_reminder": "platform_switches:switches_tick",
 }
-# Not run here, with the reason. Neither touches a business.
+# Not run here, with the reason. None of them touches a business.
 NOT_RUN = {
     "followup_check": "kmj_intake_automation's in-memory project list (no tenant data)",
+    # backup_watch.py: reads GitHub's runs of the backup and restore-drill
+    # workflows and alerts the platform owner. No business is read or told,
+    # and it would call GitHub from here.
+    "backup_watch": "reads GitHub workflow runs; alerts the platform owner only (no tenant data)",
 }
 
 
@@ -537,6 +583,9 @@ def _outbound_inserts(world: World):
 # The platform owner's own jobs read the repo (ops_desk, unfinished_work):
 # nothing about any business goes there.
 PLATFORM_HOSTS = {"api.github.com"}
+# The platform's own Twilio balance (prepaid_watch): a GET reads, it can't
+# send a text, and it names no business. A POST to Twilio still fails this.
+PLATFORM_READS = {"GET api.twilio.com"}
 
 # A sweep may close its OWN due row for a sample, so it isn't picked up
 # again; it may never write anything new.
@@ -548,7 +597,8 @@ _ALLOWED_PATCHES = {"chief_scheduled_actions", "chief_assignments", "chief_keep_
 def test_nothing_is_ever_sent_spent_or_written_for_a_sample(monkeypatch):
     world, wire, ran, broke, missing = run_every_job(monkeypatch, sample=True)
     assert len(ran) >= len(TICKS) - 3, f"jobs that would not import: {missing}"
-    calls = [c for c in wire.calls if not (c[0] == "network" and c[1].split()[-1] in PLATFORM_HOSTS)]
+    calls = [c for c in wire.calls if not (c[0] == "network" and (
+        c[1].split()[-1] in PLATFORM_HOSTS or c[1] in PLATFORM_READS))]
     assert calls == [], f"a sample church reached a provider: {calls[:10]}"
     inserted = _outbound_inserts(world)
     assert inserted == [], f"rows written for a sample: {[(t, sorted(r)[:6]) for t, r in inserted][:10]}"

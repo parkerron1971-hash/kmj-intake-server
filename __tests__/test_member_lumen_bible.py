@@ -155,7 +155,10 @@ def test_a_failed_devotionals_read_leaves_the_rest(bible, fake, monkeypatch):  #
     devo = c.get("/my/bible?tab=devotional").text
     assert "devotionals couldn't load just now" in devo and 'class="lm-vod"' in devo   # the verse still shows
     plans = c.get("/my/bible?tab=plans").text
-    assert "Today: Psalms 54–58; Proverbs 12" in plans and 'href="/my/reading"' in plans
+    # no devotional to continue: her own plan is, and the church's still opens from its cover
+    assert "Continue · Day 5 of 30" in plans and "Today: Matthew 13–15" in plans
+    assert 'href="/my/reading"' in plans and "With your church · day 12" in plans
+    assert "From Grace Fellowship" not in plans                                        # left out, not "nothing here"
 
 
 # ─── the reader ──────────────────────────────────────────────────────
@@ -175,7 +178,7 @@ def test_the_reader_is_the_read_tab(bible, fake, monkeypatch):  # noqa: F811
     assert 'id="bb-aa"' in bar and 'aria-label="Text size and font"' in bar
     assert re.search(r'id="lm-say" aria-pressed="false" aria-label="Listen to this chapter" hidden>', bar)
     assert 'id="lm-moon"' in bar
-    assert '<b aria-hidden="true">1</b><span aria-hidden="true">John</span>' in on
+    assert '<b aria-hidden="true">1</b><span aria-hidden="true">The Gospel of John</span>' in on   # bible_text.TITLES
     # Today's reader: tap a verse, the bar, its marks.
     assert mpb.READER_JS in on and mlb.READ_JS in on and mlb.SEG_JS in on
     for act in ("note", "copy", "bookmark", "clear", "close", "save-note", "card"):
@@ -196,6 +199,34 @@ def test_the_reader_is_the_read_tab(bible, fake, monkeypatch):  # noqa: F811
     nav = nav[:nav.index("</nav>")]
     assert 'href="/my/bible/luke/24"' in nav and 'href="/my/bible/john/2"' in nav
     assert "lm-chnav" not in on and "lm-mid" not in on
+
+
+def test_the_reader_sets_a_verse_to_a_line(bible, fake, monkeypatch):  # noqa: F811
+    """Look 5.1: each verse starts its own line (its number, its words, the
+    next verse on a new line), in every translation, KJV too; the book's
+    name is the label (the Bible data carries no longer titles). Today's
+    reader keeps KJV's ¶ paragraphs."""
+    import bible_text as bt
+    import member_lumen_bible as mlb
+    c = _client(fake, monkeypatch)
+    on = c.get("/my/bible/john/1").text
+    text = on[on.index('<div class="bb-text'):]
+    text = text[:text.index("</div>")]
+    n = len(bt.chapter("JOH", 1, "kjv"))
+    assert text.startswith('<div class="bb-text bb-lines">') and text.count("<p>") == n == 51
+    paras = re.findall(r"<p>(.*?)</p>", text)
+    assert all(len(re.findall(r'<span class="bb-v[^"]*" data-v="', p)) == 1 for p in paras)
+    assert [re.search(r'data-v="(\d+)"', p).group(1) for p in paras] == [str(v) for v in range(1, n + 1)]
+    assert '<span aria-hidden="true">The Gospel of John</span>' in on   # the book in full (test_member_lumen_bible_titles)
+    assert "body.lm .lm-read .bb-text p{margin:0;}" in mlb.CSS
+    # the owner's preview (no marks to tap) and a passage with verses marked: still a verse to a line
+    import member_portal_bible as mpb
+    plain = mpb.chapter_html("PSA", 23, "kjv", (1, 3), lines=True)
+    assert plain.count("<p>") == 6 and plain.count('<mark class="bb-hl">') == 3 and "bb-lines" in plain
+    # off: today's reader, KJV in its paragraphs
+    monkeypatch.setenv("MEMBER_LUMEN", "off")
+    off = c.get("/my/bible/john/1").text
+    assert '<div class="bb-text">' in off and off.count("<p>") < n
 
 
 def test_the_preview_reader_keeps_the_translation_without_aa(bible, fake, monkeypatch):  # noqa: F811
@@ -294,13 +325,18 @@ def test_the_ink_sweeps_and_rests_when_motion_is_reduced():
 
 
 def test_plans_and_devotionals(bible, fake, monkeypatch):  # noqa: F811
-    html = _client(fake, monkeypatch).get("/my/bible/plans").text
+    # the old page's front door is the Plans tab now (member_lumen_plans); the church's whole list stays
+    c = _client(fake, monkeypatch)
+    for path in ("/my/bible/plans", "/my/bible/plans?show=all", "/my/bible/plans?show=reading"):
+        r = c.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/my/bible?tab=plans", path
+    html = c.get("/my/bible/plans?show=church").text
     assert "Plans &amp; <em>devotionals</em>" in html
-    assert re.search(r'<nav class="lm-chips" aria-label="Show"><a href="/my/bible/plans\?show=all" aria-current=page>', html)
+    assert re.search(r'<a href="/my/bible/plans\?show=church" aria-current=page>', html)
     assert "This week at Grace Fellowship" in html and "Read day 3" in html
     assert "Psalms at Night" in html
-    assert html.count('action="/my/bible/plans/start"') == 3                         # the plans she hasn't started
-    assert "Yours" in html and "Catch up" in html
+    yours = c.get("/my/bible/plans?show=yours")
+    assert yours.status_code == 200 and "Yours" in yours.text                          # a member's own list stays too
 
 
 def test_a_reading_plan_is_under_the_bible(bible, fake, monkeypatch):  # noqa: F811
@@ -311,8 +347,9 @@ def test_a_reading_plan_is_under_the_bible(bible, fake, monkeypatch):  # noqa: F
     assert "in a <em>month</em>" in html and "of 31 days read" in html
     assert html.count('class="lm-circle"') >= 7 and 'action="/my/reading"' in html
     assert "to catch up" in html
+    # a plan of her own is a plan's page (member_lumen_plans), back to the Bible tab's Plans
     own = _client(fake, monkeypatch).get("/my/bible/plans/gospels-30").text
-    assert 'href="/my/bible/plans"' in own and "Stop this plan" in own and 'name="plan" value="gospels-30"' in own
+    assert 'href="/my/bible?tab=plans"' in own and "Stop this plan" in own and 'name="plan" value="gospels-30"' in own
 
 
 def test_search_books_and_notes(bible, fake, monkeypatch):  # noqa: F811

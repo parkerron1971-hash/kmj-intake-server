@@ -88,7 +88,7 @@ KINDS = {
     "department_archived": [{"kind": "department", "department": "Prayer", "status": "archived"}],
     "role_changed": [{"kind": "role", "role": "team_leader", "can_oversee": True, "definition": "Leads a team."}],
     "role_drafted": [{"kind": "role", "title": "Media Lead", "job": "team"}],
-    "answers_to": [{"kind": "answers_to", "person": "Tanya Brooks", "role": "Elders", "to": "Jessica McCloud"}],
+    "answers_to": [{"kind": "answers_to", "person": "Tanya Brooks", "role": "Elders", "to": "Jenessa McCloud"}],
     "settings": [{"kind": "settings", "pastor_from_cents": 30_000, "board_over_cents": 300_000}],
     "shepherding": [{"kind": "shepherding", "cap": 8, "ministers": True}],
 }
@@ -124,12 +124,12 @@ def test_the_parts_record_before_and_after_and_read_in_plain_words(db):
     assert p[0]["after"]["leader_contact_id"] == w["tasha"] and set(p[0]["after"]) == \
         {"leader_contact_id", "support_duty", "units"}, "only what it changes"
     assert (p[1]["label"], p[1]["before"], p[1]["after"]) == (
-        "Tanya Brooks (Elders)", {"answers_to_contact_id": None}, {"answers_to_contact_id": w["jessica"]})
+        "Tanya Brooks (Elders)", {"answers_to_contact_id": None}, {"answers_to_contact_id": w["jenessa"]})
     lines = batch.recent(church(db, LC), "owner")["recent"][0]["lines"]
     assert lines == ["Youth: leader Yolanda Reed → Tasha Williams",
-                     "Youth: office helper Youth and Teen Bible Study → First-time guests and welcome calls",
+                     "Youth: office helper The youth ministry → First-time guests and welcome calls",
                      "Youth: teams, groups and spaces: took off Youth and the youth space",
-                     "Tanya Brooks (Elders): who they answer to nobody → Jessica McCloud"]
+                     "Tanya Brooks (Elders): who they answer to nobody → Jenessa McCloud"]
     apply(db, KINDS["settings"] + KINDS["shepherding"])
     assert batch.recent(church(db, LC), "owner")["recent"][0]["lines"] == [
         "Your church: the pastor’s yes from the usual → $300", "Your church: the board’s yes over the usual → $3,000",
@@ -245,7 +245,7 @@ def test_a_lone_part_that_fails_logs_nothing_and_answers_as_its_write_does(db, m
 # ─── Money, waiting changes, seats ────────────────────────────────────
 
 def test_money_is_the_owners_to_change_undo_apply_or_discard(db):
-    admin = db.who[LC]["minnie@"]
+    admin = db.who[LC]["mirela@"]
     assert "Only the owner changes" in refused(apply, db, KINDS["settings"], role="admin", by=admin, code=403)
     assert "Only the owner" in refused(apply, db, [{"kind": "role", "role": "elders", "can_board_yes": True}],
                                        role="admin", by=admin, code=403), "a board yes is money (decision 3)"
@@ -301,10 +301,10 @@ def test_the_changes_routes_seats_switch_and_503s(monkeypatch):
     got = o.c.get(f"/church/map/changes?business_id={LC}").json()
     assert got["recent"][0]["lines"] == ["Made Kitchen: leader nobody; overseer nobody; office helper none; area none; "
                                          "holds nothing yet"] and got["recent"][0]["can_undo"], "all it got (11-04)"
-    assert o.as_(LC, "naiya").c.get(f"/church/map/changes?business_id={LC}").status_code == 200, "a manager reads"
+    assert o.as_(LC, "nayla").c.get(f"/church/map/changes?business_id={LC}").status_code == 200, "a manager reads"
     url = f"/church/map/changes/{saved['change']['id']}/undo?business_id={LC}"
     assert o.c.post(url).status_code == 404, "and puts nothing back"
-    assert o.as_(LC, "minnie").c.post(url).json()["undone"] == saved["change"]["id"], "an admin does"
+    assert o.as_(LC, "mirela").c.post(url).json()["undone"] == saved["change"]["id"], "an admin does"
     assert db.t["church_departments"][-1]["status"] == "archived"
     for act in ("apply", "discard"):
         assert o.c.post(f"/church/map/changes/{saved['change']['id']}/{act}?business_id={LC}").status_code == 409
@@ -332,7 +332,7 @@ def test_the_step1_routes_log_one_change_a_save_once_step2_is_there(monkeypatch,
     made = o.put(LC, "departments", {"name": "Youth", "leader_contact_id": w["yolanda"]}).json()["department"]
     o.put(LC, "departments", {"id": made["id"], "overseer_contact_id": w["andre"]})
     holder = next(h["id"] for h in db.t["church_leader_roles"] if h["contact_id"] == w["tanya"])
-    o.put(LC, "answers-to", {"holder_id": holder, "answers_to_contact_id": w["jessica"]})
+    o.put(LC, "answers-to", {"holder_id": holder, "answers_to_contact_id": w["jenessa"]})
     money = {"pastor_from_cents": 40_000}
     assert o.put(LC, "settings", money).json()["settings"]["pastor_from_cents"] == 40_000
     assert o.put(LC, "settings", money).json()["changed"] is False
@@ -363,15 +363,15 @@ def test_every_logged_save_says_whether_it_made_anything_and_whether_undo_can_pu
     assert (same["ok"], same["made"], same["change"], same["can_undo"], same["note"]) == (True, False, None, False,
                                                                                          r.NOTHING)
     holder = next(h["id"] for h in db.t["church_leader_roles"] if h["contact_id"] == w["tanya"])
-    to = {"holder_id": holder, "answers_to_contact_id": w["jessica"]}
+    to = {"holder_id": holder, "answers_to_contact_id": w["jenessa"]}
     first = o.put(LC, "answers-to", to).json()
-    assert first["made"] and first["can_undo"] and first["holder"]["answers_to_contact_id"] == w["jessica"]
+    assert first["made"] and first["can_undo"] and first["holder"]["answers_to_contact_id"] == w["jenessa"]
     assert (o.put(LC, "answers-to", to).json()["note"]) == r.NOTHING
     money = o.put(LC, "settings", {"pastor_from_cents": 40_000}).json()
     assert money["made"] and money["change"]["money"] and money["can_undo"], "the owner's own money change"
     again = o.put(LC, "settings", {"pastor_from_cents": 40_000}).json()
     assert (again["made"], again["changed"], again["note"]) == (False, False, r.NOTHING), "the old field stays"
-    admin = o.as_(LC, "minnie").put(LC, "settings", {"office_overseer_roles": []}).json()
+    admin = o.as_(LC, "mirela").put(LC, "settings", {"office_overseer_roles": []}).json()
     assert (admin["made"], admin["can_undo"], admin["change"]["money"]) == (True, True, False), "an admin's, no money"
     o.as_(LC)
     real = db.post

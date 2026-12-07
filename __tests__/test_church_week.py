@@ -15,9 +15,12 @@ purpose to see its test go red:
     both doors; anyone else with a seat is a 403, a stranger a 404. Every read
     is this church's, every value quoted
   2 PAGED: no read stops at 1,000 rows (a team of 1,150 people)
-  3 CHECKS: "Can't serve with kids yet" only for whoever may read who's
-    cleared (church_serving's rule); for anyone else the page is byte for
-    byte what it would be if the person had a check. Hours the same way
+  3 CHECKS: "Can't serve with kids yet" (no check on record) and "Check
+    overdue" (one that ran out; Kevin, 2026-11-21) only for whoever may read
+    who's cleared (church_serving's rule), both the one state
+    cant_serve_kids with check_status saying which; under 18 never; for
+    anyone else the page is byte for byte what it would be if the person had
+    a check. Hours the same way
   4 PRIVATE: no away note, no ask, no reason, no answer's note, no phone, no
     email; names only of the church's own people on its teams and leaders
   5 PLAIN WORDS: no ids, keys or title words in anything the page shows
@@ -280,7 +283,7 @@ def test_the_week_as_whoever_keeps_the_volunteers_reads_it(app):
     the hours, and who can't serve with kids yet (church_serving gives that
     lane the background checks duty)."""
     body = week(app, "sunny")
-    assert body["week"] == {"from": "2026-11-22", "to": "2026-11-28", "words": "Nov 22 to 28", "this_week": False,
+    assert body["week"] == {"from": "2026-11-22", "to": "2026-11-28", "words": "Nov 22 to 28", "this_week": True,
                             "prev": "2026-11-15", "next": "2026-11-29"}
     assert body["counts"] == {"on": 6, "open": 7, "away": 2, "hours": 9.5}
     assert body["can"] == {"hours": True, "checks": True, "change": ["volunteers"]}
@@ -297,6 +300,9 @@ def test_the_week_as_whoever_keeps_the_volunteers_reads_it(app):
     lila = row(body, "Kids", SUN, "Nursery", 1)
     assert (lila["who"], lila["state"], lila["state_words"], lila["minutes"], lila["hours_words"]) == \
         ("Lila Penn", "cant_serve_kids", "Can't serve with kids yet", 180, "3 hours")
+    assert lila["check_status"] == "blocked"
+    others = [r for c in body["departments"] for s in c["services"] for r in s["rows"] if r is not lila]
+    assert others and all(r["check_status"] is None for r in others), "only a flagged place says why"
     dara = row(body, "Kids", SUN, "Nursery", 2)
     assert (dara["who"], dara["state"], dara["state_words"]) == ("Dara Quinn", "away", "Away")
     assert dara["find"] == {"group_id": KIDS, "service_id": SUN, "day": "2026-11-22"} and dara["note"] is None
@@ -353,9 +359,9 @@ def test_a_full_week_says_so_and_a_past_week_says_it_passed(app, db):
     assert body["counts"] == {"on": 8, "open": 0, "away": 0, "hours": body["counts"]["hours"]}
     assert [x["title"] for x in body["look"]] == ["Everything is filled for Sunday."]
     assert {c["label"] for c in body["departments"]} == {"Filled"}
-    # The week we're in (Nov 15 to 21) had only Sunday the 15th: it has passed.
-    now = week(app, "sunny", None)
-    assert now["week"]["from"] == "2026-11-15" and now["week"]["this_week"] is True
+    # The week before (Nov 15 to 21) had only Sunday the 15th: it has passed.
+    now = week(app, "sunny", "2026-11-15")
+    assert now["week"]["from"] == "2026-11-15" and now["week"]["this_week"] is False
     assert [x["title"] for x in now["look"]] == ["This week's services have passed."]
     assert all(s["past"] for c in now["departments"] for s in c["services"])
     assert all(r["find"] is None for c in now["departments"] for s in c["services"] for r in s["rows"])
@@ -460,7 +466,7 @@ def test_every_read_is_this_churchs_and_every_value_is_quoted(app, db):
     # What a caller types never reaches an address.
     db.reads.clear()
     r = get(app, "sunny", f"{WEEK}&business_id=eq.{c3.GRACE}")
-    assert r.status_code == 200 and r.json()["week"]["from"] == "2026-11-15"
+    assert r.status_code == 200 and r.json()["week"]["from"] == "2026-11-22", "not a date: this week"
     assert all(c3.GRACE not in p for p in db.reads)
 
 
@@ -496,6 +502,10 @@ def test_cant_serve_with_kids_yet_is_never_given_away(app, db):
     contact(db, "n041")["metadata"] = {"serving": {"check_on": "2026-03-01"}}
     assert get(app, "mila").text == before
     assert "cant_serve_kids" not in get(app, "sunny").text, "and with her check on record, nobody sees it"
+    # A check that ran out is just as private.
+    contact(db, "n041")["metadata"] = {"serving": {"check_on": "2020-03-01"}}
+    assert get(app, "mila").text == before
+    assert "Check overdue" in get(app, "sunny").text and "overdue" not in before.lower()
 
 
 def test_a_full_sunday_with_someone_unchecked_reads_full_to_whoever_cant_see_checks(app, db):
@@ -576,22 +586,44 @@ def _leader_date(db, handle, on):
     (lambda db: contact(db, "n041").update(metadata={"serving": {"check_on": "2024-12-01"}}), "due"),
     (lambda db: contact(db, "n041").update(metadata={"serving": {"check_on": "2026-03-01"}}), "ok"),
     (lambda db: _leader_date(db, "n041", "2026-05-01"), "ok"),             # the Kids leaders page's date
-    (lambda db: contact(db, "n041").update(birthdate="2012-01-01"), "teen"),
+    (lambda db: contact(db, "n041").update(birthdate="2012-01-01"), "teen"),          # 14: a teen
+    (lambda db: contact(db, "n041").update(birthdate="2016-01-01"), "teen"),          # 10: a child
     (lambda db: None, "blocked"),
-], ids=["ran_out", "runs_out_soon", "recorded", "leader_approval", "under_18", "none_on_record"])
-def test_only_no_check_on_record_reads_cant_serve_with_kids_yet(app, db, set_up, status):
-    """For whoever may read who's cleared: a check that ran out, or runs out
-    within the month, or one on record either way, is On; so is someone
-    under 18. Only none on record is "Can't serve with kids yet"."""
+], ids=["ran_out", "runs_out_soon", "recorded", "leader_approval", "under_18", "under_13", "none_on_record"])
+def test_no_check_on_record_or_one_that_ran_out_is_flagged(app, db, set_up, status):
+    """For whoever may read who's cleared: none on record is "Can't serve
+    with kids yet", and (Kevin, 2026-11-21, "yes and yes") a check that ran
+    out is "Check overdue"; both are cant_serve_kids, check_status says
+    which. A check that runs out within the month, or one on record either
+    way, is On; so is anyone under 18 (checks are for adults)."""
     set_up(db)
     biz = c3.church(db, HOPE)
     lila = db.who[HOPE]["n041"]
     got = church_serving.checks_of(biz, [lila], NOW.astimezone(NY).date(), {lila: {"day": "2026-11-22"}})
     assert got[lila]["status"] == status
     body = week(app, "sunny")
-    state = row(body, "Kids", SUN, "Nursery", 1)["state"]
-    assert state == ("cant_serve_kids" if status == "blocked" else "on"), status
-    assert ("Kids: Lila Penn can't serve with kids yet." in [x["title"] for x in body["look"]]) == (status == "blocked")
+    r = row(body, "Kids", SUN, "Nursery", 1)
+    assert (r["state"], r["state_words"], r["check_status"]) == {
+        "blocked": ("cant_serve_kids", "Can't serve with kids yet", "blocked"),
+        "overdue": ("cant_serve_kids", "Check overdue", "overdue"),
+    }.get(status, ("on", "On", None)), status
+    assert [(x["title"], x["details"]) for x in body["look"] if x["kind"] == "cant_serve_kids"] == {
+        "blocked": [("Kids: Lila Penn can't serve with kids yet.",
+                     ["Lila's background check isn't on record. Lila is on for Sunday."])],
+        "overdue": [("Kids: Lila Penn's background check is overdue.",
+                     ["Lila's background check ran out on Mar 1, 2022. Lila is on for Sunday."])],
+    }.get(status, []), status
+    # Either way she still counts as on the schedule, for every reader.
+    assert body["counts"]["on"] == 6
+
+
+def test_a_check_that_ran_out_this_year_says_the_day_alone(app, db):
+    """Read on Nov 18, 2026, a two-year check from Nov 1, 2024 ran out on
+    Nov 1: no year, it's this one."""
+    contact(db, "n041")["metadata"] = {"serving": {"check_on": "2024-11-01"}}
+    look = [x for x in week(app, "sunny")["look"] if x["kind"] == "cant_serve_kids"]
+    assert look[0]["details"] == ["Lila's background check ran out on Nov 1. Lila is on for Sunday."]
+    assert cw._ran_out_on(None, date(2026, 11, 18)) == "" and cw._ran_out_on("x", date(2026, 11, 18)) == ""
 
 
 def test_the_latest_check_date_is_the_one_that_counts(app, db):
@@ -608,15 +640,15 @@ def test_the_latest_check_date_is_the_one_that_counts(app, db):
 
 
 def test_a_past_service_never_says_cant_serve_with_kids_yet(app, db):
-    """This week (Nov 15 to 21): Lila, unchecked, served the Nursery on
-    Sunday the 15th (past) and is on it again at Saturday's event (to come).
-    Only Saturday says it."""
+    """The week of Nov 15 to 21, read on Wednesday the 18th: Lila,
+    unchecked, served the Nursery on Sunday the 15th (past) and is on it
+    again at Saturday's event (to come). Only Saturday says it."""
     sat = "7f000000-0000-4000-8000-000000000021"
     db.t["worship_services"].append(_service(sat, date(2026, 11, 21), 10, 0, kind="event", title="Fall festival"))
     w = db.who[HOPE]
     assign(db, P3, NURSERY, 1, w["n041"], "yes")
     assign(db, sat, NURSERY, 1, w["n041"], "yes")
-    body = week(app, "sunny", None)
+    body = week(app, "sunny", "2026-11-18")
     assert row(body, "Kids", P3, "Nursery", 1)["state"] == "on", "a past day is what happened"
     assert row(body, "Kids", sat, "Nursery", 1)["state"] == "cant_serve_kids"
     assert [x["title"] for x in body["look"] if x["kind"] == "cant_serve_kids"] == [
@@ -790,12 +822,32 @@ def test_status_says_what_the_page_will(app, db):
 
 # ─── 7. Bounded ───────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("at,first", [
+    (datetime(2026, 11, 18, 10, tzinfo=NY), "2026-11-22"),        # a Wednesday: the Sunday to come
+    (datetime(2026, 11, 21, 23, 30, tzinfo=NY), "2026-11-22"),    # late Saturday
+    (datetime(2026, 11, 22, 7, tzinfo=NY), "2026-11-22"),         # Sunday morning: today
+    (datetime(2026, 11, 22, 22, tzinfo=NY), "2026-11-22"),        # Sunday night, on the church's clock
+    (datetime(2026, 11, 23, 9, tzinfo=NY), "2026-11-29"),         # Monday: the next one
+])
+def test_no_start_is_the_week_of_the_coming_sunday(app, monkeypatch, at, first):
+    """The pastor's approved mock, made on a Wednesday, opened on the
+    Sunday to come (Nov 22 to 28): no start is that Sunday's week, today's
+    when it is Sunday, on the church's own clock."""
+    monkeypatch.setattr(cw, "_now", lambda: at.astimezone(timezone.utc))
+    w = week(app, "sunny", None)["week"]
+    assert (w["from"], w["this_week"]) == (first, True)
+    assert week(app, "sunny", at.date().isoformat())["week"]["from"] == cw._sunday_of(at.date()).isoformat(), \
+        "a start is the week it falls in"
+
+
 def test_one_week_a_call_and_a_bad_start_is_this_week(app):
     assert week(app, "sunny", "2026-11-25")["week"]["from"] == "2026-11-22", "any day: its week"
     assert week(app, "sunny", "2026-11-28")["week"]["to"] == "2026-11-28"
+    assert week(app, "sunny", "2026-11-18")["week"]["from"] == "2026-11-15", "today, asked for: the week it is in"
     for bad in ("", "soon", "2026-02-30", "2026-11-22T00:00"):
-        assert week(app, "sunny", bad)["week"]["from"] == "2026-11-15", bad
-    this = date(2026, 11, 15)
+        assert week(app, "sunny", bad)["week"]["from"] == "2026-11-22", bad
+    assert week(app, "sunny", None)["week"]["this_week"] is True
+    this = date(2026, 11, 22)                     # this week: the coming Sunday's, read on Wednesday Nov 18
     far = week(app, "sunny", (this + timedelta(weeks=cw.WEEKS_AHEAD)).isoformat())["week"]
     assert far["next"] is None and far["prev"]
     back = week(app, "sunny", (this - timedelta(weeks=cw.WEEKS_BACK)).isoformat())["week"]

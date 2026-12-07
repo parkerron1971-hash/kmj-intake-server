@@ -222,12 +222,32 @@ def read_tool_definitions() -> List[Dict[str, Any]]:
     out += [chief_bills.TOOL]  # the Bills tab (what's owed): the same
     import chief_giving_counts
     out += [chief_giving_counts.TOOL]  # the service counts (giving by service): the same
+    import chief_giving_summary
+    out += [chief_giving_summary.TOOL]  # what came in over a day or a span, no giver named: the same
+    import chief_team_conversations
+    out += [chief_team_conversations.TOOL]  # what the team asked Chief: the owner's own login only, so Chief's alone
+    import chief_memory_review
+    out += [chief_memory_review.TOOL]  # the business's notes checked for tidying: Chief's alone
     import chief_duties
     out += [chief_duties.TOOL]  # a church's duties: needs the signed-in person, so Chief's alone
     import chief_church_assignments
     out += list(chief_church_assignments.TOOLS)  # who is under me, someone's assignments, a one-on-one: the same
     import chief_church_schedule
     out += list(chief_church_schedule.TOOLS)  # who is away, the asks, candidate days, the volunteers' week: the same
+    import chief_event_volunteers
+    out.append(chief_event_volunteers.TOOL)  # how full one event is: the signed-in login's picture, the same
+    import chief_sunday_hub
+    out += list(chief_sunday_hub.TOOLS)  # This Sunday, who does what on Sunday: the hub's gates, the same
+    import chief_serving_spots
+    out.append(chief_serving_spots.TOOL)  # one service's spots and who could take one: the page's gates, the same
+    import chief_group_leads
+    out += list(chief_group_leads.TOOLS)  # who leads what, one group's leaders: the page's gates, the same
+    import chief_whos_who
+    out.append(chief_whos_who.TOOL)  # who does what, one read, walled per login (M-15): its handler says where it's off
+    import chief_guidebook
+    out.append(chief_guidebook.TOOL)  # the guidebook, a chapter a read, walled per login (M-15): the same
+    import chief_church_documents
+    out.append(chief_church_documents.TOOL)  # what the church's documents say, walled per login (M-17): the same
     import chief_church_jobs
     out += list(chief_church_jobs.TOOLS)  # whose job it is, someone's job, a draft: the same
     import chief_church_sheet
@@ -343,8 +363,12 @@ def remaining_tag_actions(actions):
     # attempt. A prose tag must not retry it or incur a second charge.
     link_operations = {r.get('link_operation') for r in _writes_this_turn.get()
                        if r.get('type') == 'link_wallet_pilot'}
+    # An event saved natively with its teams or flyer (chief_event_volunteers):
+    # the same send as a tag in the reply would save it, and ask, again.
+    import chief_event_volunteers
     return [a for a in actions if not (image_attempted() and a.get("type") == "generate_image")
-            and not (a.get('type') == 'link_wallet_pilot' and a.get('operation', 'status') in link_operations)]
+            and not (a.get('type') == 'link_wallet_pilot' and a.get('operation', 'status') in link_operations)
+            and not chief_event_volunteers.ran_this_turn(a)]
 
 
 def _link_pilot_offered() -> bool:
@@ -438,7 +462,8 @@ def _shrink(result: Any) -> str:
                                                            'monthly_report_draft', 'sheet_of',
                                                            'list_church_jobs', 'list_money_asks',
                                                            'draft_church_job',
-                                                           'draft_church_structure', 'church_structure_status'):
+                                                           'draft_church_structure', 'church_structure_status',
+                                                           'team_conversations', 'review_memories'):
         # Every duty and who does it (every department and role); cut short,
         # the model would guess at whose job the missing ones are. The job
         # reads fit themselves inside it (chief_church_jobs.RESULT_BUDGET) and
@@ -492,7 +517,7 @@ async def execute_tool_use(client, biz: Dict[str, Any],
                                               "find_housing_payments", "fund_status",
                                               "find_fund_payments", "bank_history", "bank_to_file",
                                               "giving_deposits", "expense_categories", "bills",
-                                              "giving_counts", "list_duties", "list_map",
+                                              "giving_counts", "giving_summary", "team_conversations", "review_memories", "list_duties", "list_map",
                                               "search_templates", "my_work", "list_asks",
                                               "move_in_status", "people_under", "assignments_of", "church_email",
                                               "one_on_one", "whose_job", "job_of",
@@ -501,7 +526,22 @@ async def execute_tool_use(client, biz: Dict[str, Any],
                                               "list_money_asks",
                                               "draft_church_job", "draft_church_structure",
                                               "church_structure_status", "who_is_away", "time_off_asks",
-                                              "check_dates", "serving_week")):
+                                              "check_dates", "serving_week", "event_volunteers",
+                                              "serving_spot",
+                                              # Offered since #2140 and #2141 (2026-11-29) and refused here until
+                                              # 2026-11-30: Chief was shown these four lookups and told "not a
+                                              # mid-turn lookup" when it called one. Kevin's sixth test call: it
+                                              # could not read This Sunday or say who leads the greeters.
+                                              # __tests__/test_chief_offered_lookups_run.py holds the two lists
+                                              # together now.
+                                              "this_sunday", "sunday_roles", "everyone_who_leads",
+                                              "group_leaders",
+                                              # Who does what, one read (chief_whos_who, M-15).
+                                              "whos_who",
+                                              # The guidebook, a chapter a read (chief_guidebook, M-15).
+                                              "guidebook",
+                                              # What the church's documents say (chief_church_documents, M-17).
+                                              "church_documents")):
         return True, (f"'{name}' is not a mid-turn lookup. Reads only here; "
                       f"operations go through [ACTION:] tags in your reply.")
     if effect != action_registry.READ:
@@ -534,6 +574,10 @@ async def execute_tool_use(client, biz: Dict[str, Any],
     step = chief_of_staff._turn_step_start(name)
     try:
         result = chief_areas.trim_result(name, await handler(client, biz, action), chief_areas.current())
+        # What a lookup hands the model at a church says members, not clients (church_words): its label
+        # and its own sentence, never someone else's writing (mail, texts, notes).
+        import church_words
+        church_words.say_results(biz, [result], verb=name)
     except Exception as e:
         logger.warning(f"[tool-loop] {name} raised: {e}")
         chief_of_staff._turn_step_end(step, None)

@@ -114,6 +114,20 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+STALE_PLAN = "The plan changed somewhere else since this copy was read. Read it again and save once more."
+
+
+def _same_time(a: Any, b: Any) -> bool:
+    """Two stamps for the same moment, however each was written (Z or +00:00, more or fewer digits)."""
+    def at(v: Any) -> Optional[datetime]:
+        try:
+            return datetime.fromisoformat(str(v).replace("Z", "+00:00")) if v else None
+        except ValueError:
+            return None
+    x, y = at(a), at(b)
+    return x is not None and x == y
+
+
 def _q(v: Any) -> str:
     return quote(str(v), safe="")
 
@@ -140,6 +154,37 @@ def _staff(biz: str, user: AuthedUser, what: str) -> set:
     """Refused unless one of the caller's parts may do `what` (plan, run, setup)."""
     _gate(user)
     return require(biz, user, what)
+
+
+def _plan_gate(biz: str, user: AuthedUser) -> set:
+    """Before a plan write: with the one Sunday hub off, the Plan part (as
+    before, refused now); with it on, the caller's parts, and the write is
+    checked once its row and fields are known (sunday_live.check_plan_write)."""
+    import sunday_hub
+    if not sunday_hub.open_to(user):
+        return _staff(biz, user, "plan")
+    return _seat(biz, user)
+
+
+def _plan_scope(biz: str, user: AuthedUser, roles: set, op: str, sid: Optional[str] = None,
+                current: Optional[Dict[str, Any]] = None, fields: Optional[Dict[str, Any]] = None) -> None:
+    """With the hub on: who may make this plan write (sunday_live)."""
+    import sunday_hub
+    if sunday_hub.open_to(user):
+        import sunday_live
+        sunday_live.check_plan_write(biz, user, roles, op, sid, current, fields)
+
+
+def _with_live_ok(biz: str, user: AuthedUser, services: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """With the hub on, each service says whether the pastor opened it for
+    live changes (sunday_live; one read for the list)."""
+    import sunday_hub
+    if not sunday_hub.open_to(user) or not services:
+        return services
+    import sunday_live
+    marks = sunday_live.live_marks(biz)
+    return [{**s, "live_ok": {"on": s["id"] in marks, "until": (marks.get(s["id"]) or {}).get("until"),
+                              "by": (marks.get(s["id"]) or {}).get("by")}} for s in services]
 
 
 def _read(path: str, what: str) -> List[Dict[str, Any]]:
@@ -363,14 +408,25 @@ def list_services(business_id: str, user: AuthedUser = Depends(require_user)):
     rows = _read(f"/worship_services?business_id=eq.{_q(biz)}&archived_at=is.null{sd.plans_only()}&select={_SERVICE_LIST}"
                  f"&order=starts_at.desc.nullslast&limit=200", "Your services")
     # can_write: the plan; `can`: each part of ChurchSavvy the caller's team parts allow.
-    return {"services": [_service_out(r) for r in rows], "can_write": can(roles, "plan"), "can": can_all(roles)}
+    out = {"services": _with_live_ok(biz, user, [_service_out(r) for r in rows]), "can_write": can(roles, "plan"),
+           "can": can_all(roles)}
+    # can_slides (M-16 decision 8): media and tech build the slides in the week, the order locked.
+    # Said only where it's true, so a page that doesn't know the word sees today's answer.
+    import sunday_live
+    if not out["can_write"] and sunday_live.slides_only(biz, user, roles):
+        out["can_slides"] = True
+    return out
 
 
 @router.get("/services/{service_id}")
 def get_service(service_id: str, business_id: str, user: AuthedUser = Depends(require_user)):
     biz = _uuid(business_id)
     _seat(biz, user)
-    return {"service": _service_out(_service(biz, _uuid(service_id, "service")), full=True)}
+    out = _service_out(_service(biz, _uuid(service_id, "service")), full=True)
+    import sunday_hub
+    if sunday_hub.open_to(user):
+        out["live_ok"] = sunday_hub.live_ok(biz, out["id"])
+    return {"service": out}
 
 
 @router.get("/services/{service_id}/show")
@@ -384,7 +440,8 @@ def get_show(service_id: str, business_id: str, user: AuthedUser = Depends(requi
 def create_service(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     body = body or {}
     biz = _uuid(body.get("business_id"))
-    _staff(biz, user, "plan")
+    roles = _plan_gate(biz, user)
+    _plan_scope(biz, user, roles, "create")
     try:
         fields = _clean_service(body, partial=False)
     except ValueError as e:
@@ -407,33 +464,54 @@ def create_service(body: Dict[str, Any], user: AuthedUser = Depends(require_user
 def save_service(service_id: str, body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     body = body or {}
     biz = _uuid(body.get("business_id"))
-    _staff(biz, user, "plan")
+    roles = _plan_gate(biz, user)
     sid = _uuid(service_id, "service")
     current = _service(biz, sid)
     try:
         fields = _clean_service(body, partial=True)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    # One copy of the plan (M-16 must-fix 1): a page that says which copy it changed
+    # (`if_updated_at`, the updated_at it read or last saved) is refused with a 409
+    # when the plan was saved elsewhere since, so it never writes an old copy over
+    # someone else's change. The page reads the plan again, puts its own changes
+    # back on top and saves once more. A page that doesn't say saves as before.
+    base = body.get("if_updated_at")
+    if base is not None and not _same_time(base, current.get("updated_at")):
+        raise HTTPException(409, STALE_PLAN)
     if not fields:
         return {"ok": True, "service": _service_out(current, full=True)}
+    _plan_scope(biz, user, roles, "save", sid, current, fields)
     fields["updated_at"] = _now()
-    rows = sb_clients.sb_patch_as_service(
-        f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select={_SERVICE_LIST}", fields)
+    path = f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select={_SERVICE_LIST}"
+    if base is not None and current.get("updated_at"):
+        # Two saves at the same moment: only the one whose copy is still current writes.
+        path += f"&updated_at=eq.{_q(current['updated_at'])}"
+    rows = sb_clients.sb_patch_as_service(path, fields)
     if not isinstance(rows, list) or not rows:
+        if base is not None and isinstance(rows, list):
+            now = _service(biz, sid)
+            if not _same_time(now.get("updated_at"), current.get("updated_at")):
+                raise HTTPException(409, STALE_PLAN)
         raise HTTPException(503, "That didn't save. Nothing changed; try again.")
+    import sunday_split
+    sunday_split.note_saved(biz, sid, rows[0])
     return {"ok": True, "service": _service_out(rows[0], full=True)}
 
 
 @router.delete("/services/{service_id}")
 def remove_service(service_id: str, business_id: str, user: AuthedUser = Depends(require_user)):
     biz = _uuid(business_id)
-    _staff(biz, user, "plan")
+    roles = _plan_gate(biz, user)
+    _plan_scope(biz, user, roles, "remove")
     sid = _uuid(service_id, "service")
     _service(biz, sid)
     rows = sb_clients.sb_patch_as_service(f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&select=id",
                                           {"archived_at": _now(), "updated_at": _now()})
     if not isinstance(rows, list) or not rows:
         raise HTTPException(503, "That didn't take the service out. Try again.")
+    import sunday_split
+    sunday_split.forget(biz, sid)
     return {"ok": True}
 
 
@@ -653,11 +731,18 @@ def save_look(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
 
 
 @router.get("/live")
-def get_live(business_id: str, user: AuthedUser = Depends(require_user)):
+def get_live(business_id: str, service_id: Optional[str] = None, user: AuthedUser = Depends(require_user)):
     biz = _uuid(business_id)
     _seat(biz, user)
     cur = _fresh(biz)
-    return {"rev": cur[0] if cur else 0, "state": cur[1] if cur else None}
+    out: Dict[str, Any] = {"rev": cur[0] if cur else 0, "state": cur[1] if cur else None}
+    # Sunday plans, Church Savvy runs (sunday_split.py, M-16): the booth names the
+    # service it has open and hears that plan's last change on this same poll.
+    if service_id:
+        import sunday_split
+        if sunday_split.open_to(user):
+            out["plan_rev"] = sunday_split.plan_rev(biz, _uuid(service_id, "service"))
+    return out
 
 
 ROW_CHECK_SECONDS = 5.0

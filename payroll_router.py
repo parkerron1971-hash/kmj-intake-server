@@ -123,6 +123,14 @@ def _access(biz: str, user: AuthedUser, min_role: str = "viewer", tick_work: boo
     passed = church_money_gate.require_pay_records(biz, user, row)
     if str(row.get("owner_id")) == str(user.id):
         return row
+    # The church's accountant reads payroll (M-6, 2026-11-27): the wall above
+    # already lets them in for pay records (Kevin's 2026-11-19 ruling), but an
+    # accountant collaborator holds no seat, so the ladder below refused every
+    # read. Reads only: every write asks manager, admin or owner and still
+    # meets the ladder. They see what a viewer sees, Social Security numbers'
+    # last four included; the W-4 itself (tax-profile) stays the owner's.
+    if min_role == "viewer" and passed.by == church_money_gate.ACCOUNTANT:
+        return row
     if min_role == "owner":
         raise HTTPException(403, "owner only")
     if tick_work and passed.by in church_money_gate.TICKS:
@@ -443,6 +451,10 @@ def update_employee(employee_id: str, body: EmployeePatch,
     if body.status is not None:
         if body.status not in _STATUSES:
             raise HTTPException(400, f"status must be one of {_STATUSES}")
+        if body.status != e.get("status"):
+            # Taking someone off staff, or back on, is the owner's or an
+            # Admin's, as archive and restore are (Kevin, 2026-11-28).
+            _access(str(e["business_id"]), user, "admin")
         patch["status"] = body.status
         if body.status == "terminated" and not (body.termination_date or e.get("termination_date")):
             patch["termination_date"] = date.today().isoformat()
@@ -473,6 +485,108 @@ def update_employee(employee_id: str, body: EmployeePatch,
     if sb_clients.sb_patch_as_service(f"/employees?id=eq.{employee_id}", patch) is None:
         raise HTTPException(503, "The change didn't save. Try again.")
     return {"ok": True, "employee": {**e, **patch}}
+
+
+# ─── No longer on staff: archive, restore, delete (Kevin, 2026-11-28) ─
+# Archive is the normal way someone leaves: they're marked no longer on staff
+# (status 'terminated', their last day in termination_date), so they leave the
+# active list, new pay runs and the year-end "not paid yet" check, and every
+# past run, statement and W-2 stays: employment tax records are kept at least
+# four years (IRS). Delete is only for someone added by mistake: never paid,
+# on no pay run, no housing allowance. A pay line goes with its person in the
+# database (pay_run_items ON DELETE CASCADE), so delete asks first, every time.
+# The owner's or an Admin's, through the money wall (_access at "admin").
+
+PAID_KEEP = "They’ve been paid, so archive them instead: pay records must be kept."
+ON_A_RUN = "They’re on a pay run, so archive them instead: pay records must be kept."
+HOUSING_KEEP = ("Bookkeeping, Housing has a housing allowance for them, so archive them instead: "
+                "the designation must be kept.")
+CHECK_503 = "Their pay records couldn't be checked just now, so nothing was deleted. Try again."
+
+
+class ArchiveBody(BaseModel):
+    last_day: str
+
+
+def _rows_or_503(path: str, missing_is_empty: bool = False) -> List[Dict[str, Any]]:
+    """A read the delete depends on. A failure is a 503, never "none": a
+    guessed "never paid" would delete pay records with their person."""
+    rows = sb_clients.sb_get_as_service(path)
+    if isinstance(rows, list):
+        return rows
+    err = sb_clients.last_error() or {}
+    if missing_is_empty and err.get("code") == "PGRST205":      # that feature isn't applied: nothing kept there
+        return []
+    raise HTTPException(503, CHECK_503)
+
+
+def delete_refusal(biz: str, employee_id: str) -> Optional[str]:
+    """Why this person can't be deleted, or None when nothing of theirs is kept."""
+    items = _rows_or_503(f"/pay_run_items?business_id=eq.{biz}&employee_id=eq.{employee_id}"
+                         f"&select=pay_run_id&limit=1000")
+    if items:
+        ids = sorted({str(i["pay_run_id"]) for i in items if i.get("pay_run_id")})
+        runs = _rows_or_503(f"/pay_runs?id=in.({','.join(ids)})&select=id,status&limit=1000") if ids else []
+        if any(r.get("status") in ("approved", "paid") for r in runs):
+            return PAID_KEEP
+        return ON_A_RUN
+    housing = _rows_or_503(f"/minister_housing_allowances?business_id=eq.{biz}&employee_id=eq.{employee_id}"
+                           f"&select=id&limit=1", missing_is_empty=True)
+    if housing:
+        return HOUSING_KEEP
+    return None
+
+
+@router.post("/employees/{employee_id}/archive")
+def archive_employee(employee_id: str, body: ArchiveBody,
+                     user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    eid = _uuid(employee_id, "person")
+    e = _employee(eid, user, "admin")
+    biz = str(e["business_id"])
+    last = _date(body.last_day, "last_day", required=True)
+    if e.get("hire_date") and last < str(e["hire_date"]):
+        raise HTTPException(400, "Their last day can't be before their first day of work.")
+    if date.fromisoformat(last) > date.fromordinal(date.today().toordinal() + 1):
+        raise HTTPException(400, "Their last day can't be in the future. Archive them after it.")
+    patch = {"status": "terminated", "termination_date": last, "updated_at": _now_iso()}
+    if sb_clients.sb_patch_as_service(f"/employees?id=eq.{eid}&business_id=eq.{biz}", patch) is None:
+        raise HTTPException(503, "That didn't save. Nothing changed. Try again.")
+    _audit(biz, user, "employee_archived",
+           f"{e.get('first_name', '')} {e.get('last_name', '')} is no longer on staff (last day {last})".strip(),
+           target_type="employee", target_id=eid)
+    logger.info(f"[payroll] employee archived biz={biz[:8]}")
+    return {"ok": True, "employee": {**e, **patch}}
+
+
+@router.post("/employees/{employee_id}/restore")
+def restore_employee(employee_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    eid = _uuid(employee_id, "person")
+    e = _employee(eid, user, "admin")
+    biz = str(e["business_id"])
+    patch = {"status": "active", "termination_date": None, "updated_at": _now_iso()}
+    if sb_clients.sb_patch_as_service(f"/employees?id=eq.{eid}&business_id=eq.{biz}", patch) is None:
+        raise HTTPException(503, "That didn't save. Nothing changed. Try again.")
+    _audit(biz, user, "employee_restored",
+           f"{e.get('first_name', '')} {e.get('last_name', '')} is back on staff".strip(),
+           target_type="employee", target_id=eid)
+    return {"ok": True, "employee": {**e, **patch}}
+
+
+@router.delete("/employees/{employee_id}")
+def delete_employee(employee_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    eid = _uuid(employee_id, "person")
+    e = _employee(eid, user, "admin")
+    biz = str(e["business_id"])
+    why = delete_refusal(biz, eid)
+    if why:
+        raise HTTPException(409, why)
+    if not sb_clients.sb_delete_as_service(f"/employees?id=eq.{eid}&business_id=eq.{biz}"):
+        raise HTTPException(503, "They weren't deleted: the change didn't go through. Try again.")
+    _audit(biz, user, "employee_deleted",
+           f"Deleted {e.get('first_name', '')} {e.get('last_name', '')}, added by mistake and never paid".strip(),
+           target_type="employee", target_id=eid)
+    logger.info(f"[payroll] employee deleted biz={biz[:8]}")
+    return {"ok": True, "deleted": eid}
 
 
 # ─── Tax profile (W-4) ──────────────────────────────────────────────

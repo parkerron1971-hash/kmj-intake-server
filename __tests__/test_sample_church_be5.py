@@ -512,7 +512,7 @@ def test_test_mode_writes_only_to_testers(world, mail, monkeypatch):
 
 @pytest.mark.parametrize("env,reason", [
     ({"CHURCH_SAMPLE": "off"}, "switch_off"),
-    ({"CHURCH_SAMPLE": "test"}, "switch_off"),                 # the shipped default: nobody listed
+    ({"CHURCH_SAMPLE": "test"}, "switch_off"),                 # test mode, nobody listed
     ({"LIFECYCLE_EMAILS": "off"}, "disabled"),
     ({"BILLING_ENFORCE": "off"}, "enforcement_off"),
 ])
@@ -604,11 +604,14 @@ def site(monkeypatch):
     return church_site
 
 
-def test_the_trial_line_says_look_around_first_only_when_sample_is_on(site, monkeypatch):
+def test_the_sample_is_a_quiet_door_only_when_sample_is_on(site, monkeypatch):
+    # 2026-11-28, Kevin: three doors, "no one is forced through a demo".
+    # Choose a plan and Book a demo are the main pair in every mode; the sample
+    # church is a quieter link, only while it is open to every new church.
     monkeypatch.setenv("CHURCH_SAMPLE", "off")
     before = site._trial_tokens(church=True)
     coach_before = site._trial_tokens(church=False)
-    assert site.SAMPLE_LINE not in str(before)
+    assert before["SAMPLE_LINK"] == ""
     # test mode, testers listed: the testers alone get a sample, so the public words stay
     monkeypatch.setenv("CHURCH_SAMPLE", "test")
     monkeypatch.setenv("CHURCH_SAMPLE_TESTERS", TESTER)
@@ -616,12 +619,11 @@ def test_the_trial_line_says_look_around_first_only_when_sample_is_on(site, monk
     # on for everyone
     monkeypatch.setenv("CHURCH_SAMPLE", "on")
     on = site._trial_tokens(church=True)
-    assert on == {
-        "CTA_START": "Start free, no card",
-        "TRIAL_LINE": f"Look around a sample church first, no card needed. {site.PROMISE}",
-        "TRIAL_FINE": ("Look around a sample church first, no card needed · "
-                       "your first month starts the day you choose your plan"),
-    }
+    assert on["CTA_START"] == "Choose a plan" and on["CTA_DEMO"] == "Book a demo"
+    assert on["TRIAL_LINE"] == site.PROMISE
+    assert "See the sample church first</a>, no card needed." in on["SAMPLE_LINK"].replace("Or see", "See")
+    assert f'href="{site.ORIGIN}{site.SAMPLE_PATH}"' in on["SAMPLE_LINK"]
+    assert {k: v for k, v in on.items() if k != "SAMPLE_LINK"} == {k: v for k, v in before.items() if k != "SAMPLE_LINK"}
     assert site._trial_tokens(church=False) == coach_before       # the coach pages keep theirs
 
 
@@ -629,14 +631,14 @@ def test_every_church_page_says_it_when_on_and_none_when_off(site, monkeypatch):
     monkeypatch.setenv("CHURCH_SAMPLE", "on")
     for slug in site.PAGES:
         html = site.render(slug)
-        assert site.SAMPLE_LINE in html, slug
+        assert site.SAMPLE_PATH.replace("&", "&") in html, slug
         assert site.PROMISE in html, slug
         low = html.lower()
         assert "days free" not in low and "free trial" not in low, slug
         assert brand_voice.offenses(html) == [], slug
     monkeypatch.setenv("CHURCH_SAMPLE", "off")
     for slug in site.PAGES:
-        assert site.SAMPLE_LINE not in site.render(slug), slug
+        assert site.SAMPLE_PATH not in site.render(slug), slug
 
 
 def test_with_the_free_week_back_it_says_when_the_free_days_start(site, monkeypatch):
@@ -646,5 +648,6 @@ def test_with_the_free_week_back_it_says_when_the_free_days_start(site, monkeypa
     import marketing_pages as mp
     free = mp._trial_free_phrase()
     on = site._trial_tokens(church=True)
-    assert on["TRIAL_LINE"] == f"Look around a sample church first, no card needed. {free} once you choose your plan."
+    assert on["TRIAL_LINE"] == f"{free} once you choose your plan."
+    assert on["TRIAL_FINE"].endswith(f"· {free} once you choose your plan")
     assert on["TRIAL_FINE"].endswith(f"· {free} once you choose your plan")

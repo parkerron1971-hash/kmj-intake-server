@@ -235,6 +235,9 @@ async def ai_proxy(req: ProxyRequest, request: Request, user: AuthedUser = Depen
     if _cap_biz:
         import sample_church
         await sample_church.refuse_async(str(_cap_biz), "ai")
+        # Nor does a paused church, until it resumes (plan_pause.py).
+        import plan_pause
+        await plan_pause.refuse_async(str(_cap_biz), "ai")
 
     # Whose bill this call lands on. The business id arrives in
     # req.metadata — caller-supplied, and unlike the Chief handler there

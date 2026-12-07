@@ -66,6 +66,8 @@ def test_the_toolbox_is_the_mcp_read_surface_minus_display():
                                          "find_fund_payments", "bank_history", "bank_to_file",
                                          "giving_deposits", "expense_categories", "bills",
                                          "giving_counts", "list_duties", "list_map", "search_templates",
+                                         # What came in over a day or a span, no giver named: the same.
+                                         "giving_summary", "team_conversations", "review_memories",
                                          "my_work", "list_asks", "move_in_status",
                                          # Church assignments (chief_church_assignments): staff and leaders by name.
                                          "people_under", "assignments_of", "one_on_one",
@@ -81,7 +83,26 @@ def test_the_toolbox_is_the_mcp_read_surface_minus_display():
                                          "team_week", "monthly_report_draft",
                                          # The leaders schedule (chief_church_schedule): names, days, reasons
                                          # only as the page shows them.
-                                         "who_is_away", "time_off_asks", "check_dates", "serving_week"}
+                                         "who_is_away", "time_off_asks", "check_dates", "serving_week",
+                                         # An event's volunteers (chief_event_volunteers): names only as the
+                                         # office's own picture lets the signed-in login read them.
+                                         "event_volunteers",
+                                         # The Sunday hub (chief_sunday_hub): who serves and who holds which
+                                         # role, behind the hub's own gates for the signed-in login.
+                                         "this_sunday", "sunday_roles",
+                                         # Serving spots (chief_serving_spots): volunteers by name, behind the
+                                         # serving page's own gates for the signed-in login.
+                                         "serving_spot",
+                                         # Group leaders (chief_group_leads): who leads what, behind the
+                                         # leaders page's own gates for the signed-in login.
+                                         "everyone_who_leads", "group_leaders",
+                                         # Who does what (chief_whos_who, M-15): the assembled who's who,
+                                         # filtered for the signed-in login before Chief sees it.
+                                         "whos_who",
+                                         # The guidebook (chief_guidebook, M-15): walled per login.
+                                         "guidebook",
+                                         # The church's documents (chief_church_documents, M-17): the same.
+                                         "church_documents"}
     assert all(not action_registry.may_expose_to_agent(n) for n in chief_only)
     assert names == (exposed - {"show_view"}) | chief_only, (
         "The only extra reads are Chief's private ones: coordination tools (bots cannot see one "

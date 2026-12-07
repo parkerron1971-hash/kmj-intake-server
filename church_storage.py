@@ -65,8 +65,8 @@ it; the warnings say "Make room or add storage" once the price is set
 
 THE SWITCH
 ----------
-CHURCH_STORAGE: off (the default) | owner (the platform owner's churches
-only, member_asks.platform_church) | on. Off for a business: the storage
+CHURCH_STORAGE: off | owner (the platform owner's churches
+only, member_asks.platform_church) | on (the default since 2026-12-01). Off for a business: the storage
 page answers {"enabled": false}, a delete is a 404, no warnings, no
 removals, and the plan cards don't mention storage (those wait for "on").
 Warnings and removals also wait for the key that may delete
@@ -162,7 +162,7 @@ def _int(v: Any) -> int:
 # ─── The switch ──────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_STORAGE") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_STORAGE") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -635,6 +635,12 @@ def remove_recording(business_id: str, s: Dict[str, Any], *, now: Optional[datet
         return None
     _forget(sid)
     _clear_drafts(business_id, sid, stamp)
+    try:
+        # Its Video Clips row, if it was added there, says it's gone (its clips stay).
+        import service_clips
+        service_clips.forget_service(business_id, sid, stamp)
+    except Exception as e:  # noqa: BLE001  (a run started on it fails in words anyway)
+        print(f"[church_storage] Video Clips not told of {sid[:8]}: {type(e).__name__}", flush=True)
     print(f"[church_storage] removed recording {sid[:8]} of {str(business_id)[:8]}: "
           f"{len(keys)} files, {stored_bytes(s)} bytes", flush=True)
     return {"marked": bool(got), "freed_bytes": stored_bytes(s) if got else 0}

@@ -35,10 +35,11 @@ Security defaults (per Phase C.1 security design, ruled by user):
     is needed; `settings` is already loaded on every turn).
 
     Tokens carry `v: 2`. A token with no `v` was signed by the root
-    directly, before this change, and verifies against the root until
-    LEGACY_SUNSET — 90 days after deploy, when the last such token has
-    expired on its own (TTL is 90 days). After that date the legacy
-    branch is dead code and a test says so out loud; delete it then.
+    directly, before this change. Those verified against the root until
+    the sunset, 2026-12-04: every one was minted with the 90-day TTL
+    before the 2026-09-04 deploy, so the last had expired by 2026-12-03.
+    The root fallback was removed on 2026-12-04; a token with no `v` is
+    refused now, whoever signed it.
 
     THE OTHER SURFACES (2026-09-04, same day): mcp_tokens (agent keys)
     and auditor_links now derive per business through derive_key() with
@@ -77,13 +78,11 @@ logger = logging.getLogger("customer_token")
 _SECRET_ENV_KEY = "CUSTOMER_TOKEN_SECRET"
 TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60  # 90 days
 
-# Tokens minted since the per-business keys shipped carry this. Absent
-# means "signed by the root directly" — the pre-2026-09-04 format.
+# Tokens minted since the per-business keys shipped carry this, and it
+# is the only version that verifies. Absent means "signed by the root
+# directly", the pre-2026-09-04 format, refused since its sunset
+# (2026-12-04).
 TOKEN_VERSION = 2
-# The day after the last root-signed token can still be unexpired
-# (deploy day + the 90-day TTL). test_launch_hardening trips on this
-# date so the legacy branch gets deleted rather than forgotten.
-LEGACY_SUNSET = "2026-12-04"
 
 
 def _secret() -> bytes:
@@ -166,11 +165,10 @@ def verify_customer_token(token: str) -> Optional[Dict[str, Any]]:
     on any failure (bad format, bad signature, expired). Does NOT verify
     the customer row still exists — that's step 3 of require_customer_token.
 
-    The key is chosen by the claims: `v: 2` → the business's derived
-    key; no `v` → the root, until LEGACY_SUNSET. Never both — trying
-    every key on every request doubles the work and makes the sunset
-    unknowable. A token that names version 2 and does not verify under
-    the derived key is refused; it is not retried against the root.
+    Only `v: 2` verifies, and only under the business's derived key.
+    Any other version, or none (the root-signed format retired on
+    2026-12-04), is refused before a signature is computed. The root
+    never verifies a customer token.
     """
     if not isinstance(token, str) or "." not in token:
         return None
@@ -181,15 +179,9 @@ def verify_customer_token(token: str) -> Optional[Dict[str, Any]]:
     payload = _peek_payload(payload_b64)
     if not payload or not payload.get("biz") or not payload.get("cus"):
         return None
-    version = payload.get("v")
-    if version == TOKEN_VERSION:
-        key = _signing_key(str(payload["biz"]))
-    elif version is None:
-        # LEGACY: signed by the root directly. Dead code after
-        # LEGACY_SUNSET; delete this branch then.
-        key = _secret()
-    else:
+    if payload.get("v") != TOKEN_VERSION:
         return None
+    key = _signing_key(str(payload["biz"]))
     expected_sig = hmac.new(key, payload_b64.encode("utf-8"), hashlib.sha256).digest()
     try:
         actual_sig = _b64url_decode(sig_b64)

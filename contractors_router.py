@@ -9,15 +9,19 @@ production (LLC-consolidation ruling: the platform account is the money
 home). The multi-practitioner funding model (destination charges / account
 debits) is a surfaced fork for a future ruling.
 
-LOCKED to the platform owner's own businesses (Kevin, 2026-10-31). Because
-the money comes out of the platform's balance, a church paying its sound
-tech $300 here would pay with Solutionist's money, and Solutionist would be
-the payer on the 1099. Until the business doing the paying is the one
-charged, only the platform owner's businesses may open a payout account or
-send a payment (`_platform_money`); everyone else keeps the contractor
-records and the 1099 summary, and pays from their own bank. The check runs
-twice: in each route, before anything is recorded, and again in
-`_stripe_post` just before Stripe is called. A read that fails is a no.
+LOCKED to an explicit list of businesses (M-6, Kevin 2026-11-27; first
+locked 2026-10-31 to "the platform owner's businesses", which turned out to
+mean every business that owner runs, his church included). Because the money
+comes out of the platform's balance, a church paying its sound tech $300
+here would pay with Solutionist's money, and Solutionist would be the payer
+on the 1099. Only a business named in CONTRACTOR_PAYOUT_BUSINESS_IDS, and
+never a church or nonprofit, may open a payout account or send a payment
+(`_platform_money`); everyone else keeps the contractor records and the 1099
+summary, and pays from their own bank. GET /contractors says which rails
+this business may use (`payouts`), so the app offers no button that would
+only be refused. The check runs twice: in each route, before anything is
+recorded, and again in `_stripe_post` just before Stripe is called. A read
+that fails is a no.
 
 Every paid transfer auto-creates a PAID AP bill (is_1099_eligible=true,
 contractor linked, paid_via='stripe_transfer'), so the GL books
@@ -29,7 +33,8 @@ from __future__ import annotations
 
 import logging
 import os
-from datetime import datetime, timezone
+import re
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -79,8 +84,13 @@ def _access(biz: str, user: AuthedUser, min_role: str = "viewer") -> Dict[str, A
     # must hold Work to READ them as well as to change them (Kevin,
     # 2026-11-19; church_money_gate.require_pay_records).
     import church_money_gate
-    church_money_gate.require_pay_records(biz, user, row)
+    passed = church_money_gate.require_pay_records(biz, user, row)
     if str(row.get("owner_id")) == str(user.id):
+        return row
+    # The church's accountant reads contractors (M-6, 2026-11-27), as payroll:
+    # the wall lets them in, the seat ladder refused them for want of a seat.
+    # Reads only; every write asks manager or admin and still meets the ladder.
+    if min_role == "viewer" and passed.by == church_money_gate.ACCOUNTANT:
         return row
     from business_users_router import require_role
     require_role(biz, str(user.id), min_role)
@@ -103,14 +113,72 @@ def _owner_for_contractor(contractor_id: str, user: AuthedUser,
 
 PLATFORM_MONEY_ONLY = ("Paying contractors through Solutionist isn't available for your business yet. "
                        "Pay them from your own bank and record it as a bill; the 1099 summary still counts it.")
+PLATFORM_MONEY_UNREAD = ("Solutionist couldn't confirm this business just now, so no payout was started. "
+                         "Nothing was sent. Try again shortly.")
+
+# The businesses whose contractors may be paid from the PLATFORM's Stripe
+# balance: an explicit list of businesses.id values, comma or space
+# separated. Unset or empty: nobody.
+PAYOUT_IDS_ENV = "CONTRACTOR_PAYOUT_BUSINESS_IDS"
+
+
+def _canon(business_id: Any) -> str:
+    s = str(business_id or "").strip().lower()
+    try:
+        from uuid import UUID
+        return str(UUID(s))
+    except ValueError:
+        return s
+
+
+def payout_business_ids() -> set:
+    raw = os.environ.get(PAYOUT_IDS_ENV) or ""
+    return {_canon(p) for p in raw.replace(",", " ").split() if p.strip()}
+
+
+def _payout_verdict(biz: Any) -> Optional[str]:
+    """None when this business may spend the platform balance on a payout,
+    else the refusal's words. Both must hold:
+      1. it is named in CONTRACTOR_PAYOUT_BUSINESS_IDS;
+      2. it is not a church or nonprofit, ever, even if named (a church's
+         money is its own; paying its contractor from Solutionist's balance
+         makes Solutionist the payer).
+    A read of the business that fails is a no (PLATFORM_MONEY_UNREAD)."""
+    bid = _canon(biz)
+    if not bid or bid not in payout_business_ids():
+        return PLATFORM_MONEY_ONLY
+    try:
+        rows = sb_clients.sb_get_as_service(
+            f"/businesses?id=eq.{bid}&select=id,type&limit=1")
+    except Exception:
+        logger.warning("[f1] payout check: business %s unreadable", bid[:8], exc_info=True)
+        return PLATFORM_MONEY_UNREAD
+    if not isinstance(rows, list) or not rows:
+        return PLATFORM_MONEY_UNREAD
+    import vertical_family
+    import vertical_registry
+    kind = rows[0].get("type")
+    # "Never a church" means what it means everywhere else: vertical_family's
+    # nonprofit list, and anything the registry resolves to a ministry or a
+    # nonprofit (the alias `pastor` is a church but isn't on that list).
+    if vertical_family.is_nonprofit_like(kind) or vertical_registry.resolve(kind or "") in ("ministry", "nonprofit"):
+        return PLATFORM_MONEY_ONLY
+    return None
+
+
+def payouts_open(biz: Any) -> bool:
+    """Whether this business's Contractors page may offer Stripe payouts."""
+    return _payout_verdict(biz) is None
 
 
 def _platform_money(biz: Any) -> None:
-    """Payouts spend the platform's own Stripe balance, so only the platform
-    owner's businesses may open a payout account or send one."""
-    import member_asks
-    if not member_asks.platform_church(biz):
-        raise HTTPException(403, PLATFORM_MONEY_ONLY)
+    """Payouts spend the platform's own Stripe balance: refuse unless
+    _payout_verdict says yes (403), or 503 when the business couldn't be read."""
+    why = _payout_verdict(biz)
+    if why == PLATFORM_MONEY_UNREAD:
+        raise HTTPException(503, why)
+    if why:
+        raise HTTPException(403, why)
 
 
 async def _stripe_post(path: str, data: Dict[str, Any]) -> Dict[str, Any]:
@@ -146,7 +214,11 @@ def list_contractors(biz: str, user: AuthedUser = Depends(require_user)) -> Dict
     _owner(biz, user)
     rows = sb_clients.sb_get_as_service(
         f"/contractors?business_id=eq.{biz}&order=created_at.desc&select=*&limit=500") or []
-    return {"ok": True, "contractors": rows}
+    # How this business may send money to a contractor THROUGH Solutionist.
+    # The app shows a rail's buttons only when it is true here; otherwise the
+    # page is records, paid from the business's own bank. Another rail (a
+    # Moov payout from the business's own account, M-6 step 3) adds its key.
+    return {"ok": True, "contractors": rows, "payouts": {"stripe": payouts_open(biz)}}
 
 
 class ContractorBody(BaseModel):
@@ -372,6 +444,157 @@ async def pay(contractor_id: str, body: PayBody, request: Request,
     return {"ok": True, "transfer_id": transfer.get("id"),
             "outbound_transfer_id": ot["id"], "bill_id": (bill or {}).get("id"),
             "amount": round(body.amount, 2)}
+
+
+def stripe_paid_words(name: Any) -> str:
+    """Why a Stripe-paid contractor's bills can't take another payment
+    (account-2 review S3): the 1099 summary marks the whole person as
+    Stripe's, Stripe's 1099 counts only Stripe transfers, so a check or bank
+    payment linked to them would be on no 1099 at all."""
+    who = str(name or "This contractor").strip() or "This contractor"
+    return (f"{who} is paid through Stripe, and Stripe's 1099 only counts what went through Stripe. A payment "
+            f"made another way stays typed in under their name, so the 1099 report keeps it for a 1099 you file.")
+
+
+class LinkBillsBody(BaseModel):
+    business_id: str
+    vendor_name: str
+
+
+@router.post("/{contractor_id}/link-bills")
+def link_bills(contractor_id: str, body: LinkBillsBody,
+               user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    """Link the 1099 bills typed in under a vendor's name to this contractor
+    (M-6, 2026-11-27). A church that paid its guest speaker by check and
+    entered a 1099 bill got a "Manual 1099 needed" row that could never get
+    a W-9 or a draft: the bill named no contractor. This links every
+    1099-eligible bill of this business with no contractor whose vendor
+    name is the same, ignoring case and spaces at the ends, so the 1099
+    summary counts them under the contractor and the draft can be made.
+    Nothing about the money changes: amounts, dates and the books stay."""
+    c = _owner_for_contractor(contractor_id, user, min_role="manager")
+    if str(c["business_id"]) != str(body.business_id):
+        raise HTTPException(403, "contractor belongs to a different business")
+    if c.get("stripe_account_id"):
+        raise HTTPException(409, stripe_paid_words(c.get("name")))
+    name = (body.vendor_name or "").strip().lower()
+    if not name:
+        raise HTTPException(400, "vendor_name is required")
+    biz = str(c["business_id"])
+    try:
+        rows = sb_clients.sb_get_all_as_service(
+            f"/bills?business_id=eq.{biz}&is_1099_eligible=eq.true&contractor_id=is.null"
+            f"&select=id,vendor_name", strict=True) or []
+    except sb_clients.PartialRead:
+        raise HTTPException(503, "The bills couldn't all be read just now, so none were linked. Try again shortly.")
+    ids = [str(r["id"]) for r in rows if (r.get("vendor_name") or "").strip().lower() == name]
+    for n in range(0, len(ids), 60):
+        chunk = ",".join(ids[n:n + 60])
+        sb_clients.sb_patch_as_service(
+            f"/bills?business_id=eq.{biz}&contractor_id=is.null&id=in.({chunk})",
+            {"contractor_id": str(contractor_id), "updated_at": _now_iso()})
+    logger.info(f"[f1] linked {len(ids)} bill(s) to contractor={str(contractor_id)[:8]} biz={biz[:8]}")
+    return {"ok": True, "linked": len(ids)}
+
+
+# ─── No longer working with them: archive, restore, delete (Kevin, 2026-11-28) ─
+# Archive is the normal way: archived_on holds the day (their last job, or
+# today), they leave the list and the Bills picker, and every bill, transfer
+# and 1099 of theirs stays: the 1099 summary reads bills, never this flag.
+# Delete is only for someone added by mistake and never paid: no paid bill,
+# no transfer, no Stripe account. A bill names its contractor
+# (ON DELETE SET NULL), so a delete with a bill still naming them would
+# quietly drop it from their 1099: delete asks first, every time.
+# The owner's or an Admin's, through the money wall (_access at "admin").
+# archived_on comes with supabase/APPLY-2026-11-28-contractors-archive.sql;
+# until then archive and restore answer 503 ARCHIVE_NOT_READY.
+
+ARCHIVE_NOT_READY = "Archiving contractors is being switched on. Try again shortly."
+CONTRACTOR_PAID_KEEP = "They’ve been paid, so archive them instead: their 1099 records must be kept."
+CONTRACTOR_BILL_NAMES = ("A bill in Bills names them. Take them off that bill or delete it first, "
+                         "or archive them instead.")
+CONTRACTOR_STRIPE_KEEP = "They have a payout account through Solutionist, so archive them instead."
+CONTRACTOR_CHECK_503 = "Their payments couldn't be checked just now, so nothing was deleted. Try again."
+_UUID_FULL = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def _contractor_id(v: Any) -> str:
+    if not isinstance(v, str) or not _UUID_FULL.fullmatch(v):
+        raise HTTPException(400, "That contractor id isn't valid.")
+    return v.lower()
+
+
+class ContractorArchiveBody(BaseModel):
+    last_day: Optional[str] = None
+
+
+def _patch_archive(cid: str, biz: str, patch: Dict[str, Any]) -> None:
+    if sb_clients.sb_patch_as_service(f"/contractors?id=eq.{cid}&business_id=eq.{biz}", patch) is not None:
+        return
+    err = sb_clients.last_error() or {}
+    if err.get("code") in ("PGRST204", "42703"):          # the column isn't there yet
+        raise HTTPException(503, ARCHIVE_NOT_READY)
+    raise HTTPException(503, "That didn't save. Nothing changed. Try again.")
+
+
+def contractor_delete_refusal(c: Dict[str, Any]) -> Optional[str]:
+    """Why this contractor can't be deleted, or None when nothing of theirs is kept."""
+    cid, biz = str(c["id"]), str(c["business_id"])
+    if c.get("stripe_account_id"):
+        return CONTRACTOR_STRIPE_KEEP
+    transfers = sb_clients.sb_get_as_service(
+        f"/outbound_transfers?business_id=eq.{biz}&contractor_id=eq.{cid}&select=id&limit=1")
+    bills = sb_clients.sb_get_as_service(
+        f"/bills?business_id=eq.{biz}&contractor_id=eq.{cid}&select=id,status&limit=1000")
+    if not isinstance(transfers, list) or not isinstance(bills, list):
+        raise HTTPException(503, CONTRACTOR_CHECK_503)    # never "never paid" from a failed read
+    if transfers or any(b.get("status") == "paid" for b in bills):
+        return CONTRACTOR_PAID_KEEP
+    if any(b.get("status") != "cancelled" for b in bills):
+        return CONTRACTOR_BILL_NAMES
+    return None
+
+
+@router.post("/{contractor_id}/archive")
+def archive_contractor(contractor_id: str, body: ContractorArchiveBody,
+                       user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    biz = str(c["business_id"])
+    day = (body.last_day or "").strip() or date.today().isoformat()
+    try:
+        on = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(400, "last_day must be YYYY-MM-DD")
+    if on > date.fromordinal(date.today().toordinal() + 1):
+        raise HTTPException(400, "Their last job can't be in the future. Archive them after it.")
+    patch = {"archived_on": on.isoformat(), "updated_at": _now_iso()}
+    _patch_archive(cid, biz, patch)
+    logger.info(f"[f1] contractor archived biz={biz[:8]}")
+    return {"ok": True, "contractor": {**c, **patch}}
+
+
+@router.post("/{contractor_id}/restore")
+def restore_contractor(contractor_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    patch = {"archived_on": None, "updated_at": _now_iso()}
+    _patch_archive(cid, str(c["business_id"]), patch)
+    return {"ok": True, "contractor": {**c, **patch}}
+
+
+@router.delete("/{contractor_id}")
+def delete_contractor(contractor_id: str, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
+    cid = _contractor_id(contractor_id)
+    c = _owner_for_contractor(cid, user, min_role="admin")
+    why = contractor_delete_refusal(c)
+    if why:
+        raise HTTPException(409, why)
+    biz = str(c["business_id"])
+    if not sb_clients.sb_delete_as_service(f"/contractors?id=eq.{cid}&business_id=eq.{biz}"):
+        raise HTTPException(503, "They weren't deleted: the change didn't go through. Try again.")
+    logger.info(f"[f1] contractor deleted biz={biz[:8]}")
+    return {"ok": True, "deleted": cid}
 
 
 @router.get("/transfers")

@@ -127,23 +127,23 @@ def test_prices_and_ai_actions_come_from_the_dials(monkeypatch):
 def test_a_church_plan_has_no_free_days_on_any_church_page(monkeypatch, no_card):
     # Kevin, 2026-11-13: "we should remove the 7 days for free". Checkout
     # charges a church plan's first month the day it is chosen, so no church
-    # page may promise free days. Signing up without a card is still true.
+    # page may promise free days. 2026-11-28 ("remove the Start free / 7-day
+    # trial things"): a church gets no no-card trial either, so the Start
+    # buttons say "Get started" and nothing says "no card to sign up", whatever
+    # the business trial's switch says.
     monkeypatch.delenv("PLAN_CHURCH_FREE_WEEK", raising=False)
     monkeypatch.delenv("CHURCH_FREE_WEEK", raising=False)
+    monkeypatch.setenv("CHURCH_SAMPLE", "off")
     monkeypatch.setattr(mp, "_no_card_trial_offered", lambda: no_card)
     monkeypatch.setattr(mp, "_trial_days", lambda: 7)
     for path, html in _all().items():
         low = html.lower()
         assert "days free" not in low and "trial ends" not in low and "free trial" not in low, path
+        assert "start free" not in low and "no card to sign up" not in low, path
         # every church page ends on the promise that stands where the free week stood
         assert cs.PROMISE in html, path
-        if no_card:
-            assert "Start free, no card" in html, path
-            assert f"{cs.PROMISE} No card to sign up." in html, path
-        else:
-            assert "start free, no card" not in low and "no card to sign up" not in low, path
-    fine = "No card to sign up" if no_card else "No setup fee"
-    assert f"{fine} · your first month starts the day you choose your plan · month to month" in cs.render("")
+        assert f">{cs.CHURCH_CTA}</a>" in html, path
+    assert "No setup fee · your first month starts the day you choose your plan · month to month" in cs.render("")
 
 
 def test_the_promise_is_under_the_plan_cards_and_says_only_what_is_true(monkeypatch):
@@ -165,19 +165,23 @@ def test_the_promise_is_under_the_plan_cards_and_says_only_what_is_true(monkeypa
 
 
 @pytest.mark.parametrize("no_card,days", [(True, 7), (False, 7), (False, 0)])
-def test_the_trial_and_card_wording_follow_checkout(monkeypatch, no_card, days):
-    # The free week brought back (PLAN_CHURCH_FREE_WEEK=1): the pages say
-    # what checkout then grants, as they did before 2026-11-13.
+def test_the_free_week_brought_back_is_said_and_no_card_is_never_promised(monkeypatch, no_card, days):
+    # The free week brought back (PLAN_CHURCH_FREE_WEEK=1): checkout grants
+    # the free days once a plan is chosen, so the pages may say so. A church
+    # still never gets the no-card trial (no_card_trial.eligible: "church"),
+    # so no church page says "no card" or "Start free", whatever the business
+    # trial's switch says (2026-11-28).
     monkeypatch.setenv("PLAN_CHURCH_FREE_WEEK", "1")
+    monkeypatch.setenv("CHURCH_SAMPLE", "off")
     monkeypatch.setattr(mp, "_no_card_trial_offered", lambda: no_card)
     monkeypatch.setattr(mp, "_trial_days", lambda: days)
     for path, html in _all().items():
-        if no_card:
-            assert "Start free, no card" in html and "7 days free, no card needed." in html, path
-        else:
-            assert "no card needed" not in html.lower() and "start free, no card" not in html.lower(), path
-    if not no_card and days:
-        assert "7 days free, no card charged until the trial ends." in cs.render("")
+        low = html.lower()
+        assert "no card" not in low and "start free" not in low and "free trial" not in low, path
+    if days:
+        assert "7 days free once you choose your plan." in cs.render("")
+    else:
+        assert "days free" not in cs.render("").lower()
 
 
 def test_the_founding_seat_is_the_live_offer(monkeypatch):
@@ -439,7 +443,7 @@ def test_the_overview_draws_four_plans_from_the_dials(by_size):
         "Small Church", "Growing Church", "Established Church", "Large Church"]
     assert [c.startswith('<div class="pc mid">') for c in cards] == [False, True, False, False]   # Growing is lit
     # The founding offer is closed here (no count read), so the regular prices.
-    for price, year in (("99", "990"), ("249", "2,490"), ("499", "4,990"), ("899", "8,990")):
+    for price, year in (("129", "1,290"), ("249", "2,490"), ("499", "4,990"), ("899", "8,990")):
         assert f'data-m="{price}" data-y="{year}">{price}<' in html, price
     assert 'class="fband"' not in html and "Regular price" not in html
     for card, size, logins, texts, hours in zip(cards, _SIZES, (3, 8, 15, 35), ("500", "1,500", "3,000", "8,000"),
@@ -529,7 +533,7 @@ def test_the_product_pages_strips_follow(by_size):
         assert strip.startswith('<div class="planrow four">'), slug
         assert re.findall(r'<span class="pn">([^<]+)</span>', strip) == [
             "Small Church", "Growing Church", "Established Church", "Large Church"], slug
-        assert re.findall(r'<span class="pp">\$(\d+) <small>', strip) == ["99", "249", "499", "899"], slug
+        assert re.findall(r'<span class="pp">\$(\d+) <small>', strip) == ["129", "249", "499", "899"], slug
         for words in (*_SIZES, "3 office logins", "8 office logins", "15 office logins", "35 office logins",
                       "1,500 texts a month", "7,500 AI actions a month", "Clips from 20 hours of sermons a month"):
             assert words in strip, (slug, words)
@@ -572,7 +576,7 @@ def test_by_size_every_page_is_whole_true_and_linked(by_size):
             page, _, anchor = target.partition("#")
             assert page in pages and (not anchor or f'id="{anchor}"' in pages[page]), (path, target)
         assert "love-city" not in html.lower(), path
-    assert pages["/churches"].count('href="https://mysolutionist.app/start?for=church" class="pbtn"') == 4
+    assert pages["/churches"].count(f'href="{cs.ORIGIN}{cs.START_PATH}" class="pbtn"') == 4
 
 
 def test_every_start_button_on_a_church_page_says_church(monkeypatch):
@@ -585,7 +589,9 @@ def test_every_start_button_on_a_church_page_says_church(monkeypatch):
         for slug in cs.PAGES:
             html = cs.render(slug)
             assert 'href="https://mysolutionist.app/start"' not in html, slug
-            assert 'href="https://mysolutionist.app/start?for=church"' in html, slug
+            # and since 2026-11-28 it says which door: intent=plan (Choose a plan)
+            assert f'href="{cs.ORIGIN}{cs.START_PATH}"' in html, slug
+            assert cs.START_PATH == "/start?for=church&intent=plan"
 
 
 def test_the_faq_says_how_logins_come(monkeypatch):

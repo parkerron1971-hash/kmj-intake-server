@@ -367,6 +367,9 @@ from worship_router import router as worship_router
 app.include_router(worship_router)
 from worship_show_router import router as worship_show_router
 app.include_router(worship_show_router)
+# A Sunday the pastor opens for live changes, and whose each plan item is (M-7).
+from sunday_live import router as sunday_live_router
+app.include_router(sunday_live_router)
 from worship_media_router import router as worship_media_router
 app.include_router(worship_media_router)
 # The announcements board: made once, shown where they belong, gone when over.
@@ -381,6 +384,12 @@ app.include_router(worship_announce_import_router)
 # Who does what in a church's ChurchSavvy: planner, worship leader, booth, admin.
 from worship_team import router as worship_team_router
 app.include_router(worship_team_router)
+# The one Sunday hub (M-7): who holds which Sunday role, "This Sunday" or
+# "Next service". SUNDAY_HUB=off|owner|on (default off) until the one launch.
+from sunday_hub import router as sunday_hub_router
+app.include_router(sunday_hub_router)
+from sunday_summary import router as sunday_summary_router
+app.include_router(sunday_summary_router)
 # The map: every part of a church's system in one area, and who reaches it.
 from church_areas import router as church_areas_router
 app.include_router(church_areas_router)
@@ -426,6 +435,11 @@ app.include_router(church_register_router)
 # decisions log (2026-10-27; CHURCH_BOARD off | owner | on).
 from church_board import router as church_board_router
 app.include_router(church_board_router)
+# Church documents: the bylaws, policies, agreements and board papers, each
+# with who sees it, its versions and who has read it (2026-12-05, M-17;
+# CHURCH_DOCUMENTS off | owner | on).
+from church_documents import router as church_documents_router
+app.include_router(church_documents_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).
@@ -460,6 +474,14 @@ app.include_router(church_my_week_router)
 # week in counts, for whoever is over the lanes (2026-11-02; CHURCH_TEAM_ROLLUP).
 from church_team_week import router as church_team_week_router
 app.include_router(church_team_week_router)
+from church_guide_answers import router as church_guide_answers_router  # the guided questions' answers (M-15)
+app.include_router(church_guide_answers_router)
+from church_languages import router as church_languages_router  # bilingual churches, switched off (M-15 PR 8)
+app.include_router(church_languages_router)
+from church_help_center import router as church_help_center_router  # the Help Center reads the guidebook (M-15)
+app.include_router(church_help_center_router)
+from church_role_courses import router as church_role_courses_router  # a course from each role's playbook (M-15)
+app.include_router(church_role_courses_router)
 # Church assignments (/church/assignments*, /church/duty-days): whoever is over
 # people starts them, hands them work and sees it move; each login picks the
 # days its weekly jobs fall on (2026-11-12; CHURCH_ASSIGNMENTS off | owner | on).
@@ -508,10 +530,27 @@ app.include_router(church_money_ticks_router)
 # Sermons from ChurchSavvy, for the team's Media part (no seat needed).
 from worship_sermons import router as worship_sermons_router
 app.include_router(worship_sermons_router)
+# A cover for a series, a picture for a sermon (mission M-13): /sermons/{business_id}/pictures and the
+# three writes, for a signed-in login. SERMON_PICTURES=off|owner|on (default owner). BEFORE
+# public_site_router, whose /sermons pages are served by host, never under a business id.
+from sermon_pictures import router as sermon_pictures_router
+app.include_router(sermon_pictures_router)
 # ChurchSavvy Planning: Sunday teams and who serves when.
 # SUNDAY_PLANNING=off|owner|on (default owner) until Kevin turns it on.
 from sunday_planning import router as sunday_planning_router
 app.include_router(sunday_planning_router)
+# An event's volunteers (/church/event-volunteers/*; event_volunteers.py,
+# docs/EVENT_VOLUNTEERS.md): an event in Services & Events asks the serving
+# teams for its own numbers, and whoever schedules them says yes on Who serves
+# when. EVENT_VOLUNTEERS=off|owner|on (default owner). BEFORE public_site_router.
+from event_volunteers import router as event_volunteers_router
+app.include_router(event_volunteers_router)
+# An event's sign-up link (/church/event-links/*, POST /public/event-link;
+# the page itself is public_site's /e/<code>; event_signup_links.py,
+# docs/EVENT_SIGNUP_LINKS.md). EVENT_SIGNUP_LINKS=off|owner|on (default on).
+# BEFORE public_site_router.
+from event_signup_links import router as event_signup_links_router
+app.include_router(event_signup_links_router)
 # Its order of service: when each item starts, and a note for each team.
 from sunday_order import router as sunday_order_router
 app.include_router(sunday_order_router)
@@ -531,6 +570,9 @@ from academy_calendar import router as academy_calendar_router
 app.include_router(academy_calendar_router)
 from academy_work import router as academy_work_router
 app.include_router(academy_work_router)
+# The teacher hears when a student turns work in (academy_tell_teacher.py).
+from academy_tell_teacher import router as academy_tell_teacher_router
+app.include_router(academy_tell_teacher_router)
 app.include_router(module_spec_router)
 app.include_router(module_check_router)
 # Phase C.1 — Bookings archetype
@@ -646,6 +688,12 @@ app.include_router(member_classes_router)
 # invitation, logs a conversation, marks a step, hands someone back.
 from member_portal_lead import router as member_portal_lead_router
 app.include_router(member_portal_lead_router)
+# A member-app leader's role and their team's guided questions (member_portal_playbook, M-15).
+from member_portal_playbook import router as member_portal_playbook_router
+app.include_router(member_portal_playbook_router)
+# The church's documents in the members app: the tick (member_portal_documents, M-17).
+from member_portal_documents import router as member_portal_documents_router
+app.include_router(member_portal_documents_router)
 # A Sunday team's leader schedules their team (Lead → Sundays; ChurchSavvy Planning).
 from member_portal_leading import router as member_portal_leading_router
 app.include_router(member_portal_leading_router)
@@ -670,6 +718,17 @@ app.include_router(member_portal_checkin_router)
 # staff view. BEFORE public_site_router.
 from member_photos import router as member_photos_router
 app.include_router(member_photos_router)
+# The member warning (member_warning.py, 2026-11-27): a church's own "the pastor
+# will never ask you for gift cards" note and its Give-page line. Off by default.
+# BEFORE public_site_router.
+from member_warning import router as member_warning_router
+app.include_router(member_warning_router)
+
+# What's New from the database (platform_updates.py, 2026-11-27): the weekly
+# card and the Updates list for each login, seen-state per login, and the
+# platform owner's queue. Tables: supabase/APPLY-2026-11-27-whats-new.sql.
+from platform_updates import router as platform_updates_router
+app.include_router(platform_updates_router)
 # A member's Look in the new look (member_lumen_look.py): POST /my/look,
 # Light, Dark or Same as my phone. BEFORE public_site_router.
 from member_lumen_look import router as member_lumen_look_router
@@ -680,11 +739,21 @@ app.include_router(member_lumen_look_router)
 # BEFORE public_site_router.
 from member_lumen_watch import router as member_lumen_watch_router
 app.include_router(member_lumen_watch_router)
+# A message's own video picture in the new look (member_yt_pictures.py):
+# GET /my/yt/<id>.jpg, fetched by the server from YouTube's picture host,
+# signed, kept. Before the site catch-all.
+from member_yt_pictures import router as member_yt_pictures_router
+app.include_router(member_yt_pictures_router)
 # The app's own pictures (member_app_pictures.py): POST /my/pictures, for
 # the owner (from a preview) and the people the owner named. BEFORE
 # public_site_router.
 from member_app_pictures import router as member_app_pictures_router
 app.include_router(member_app_pictures_router)
+# The same pictures from the office (member_pictures_office.py): Settings →
+# Member page → Pictures, GET/POST /member-portal/{biz}/pictures, for the
+# same people, through the same save.
+from member_pictures_office import router as member_pictures_office_router
+app.include_router(member_pictures_office_router)
 # Meet the pastor (member_pastor.py): POST /my/pastor/note, the pastor's
 # welcome note, for the same people as the pictures. BEFORE public_site_router.
 from member_pastor import router as member_pastor_router
@@ -694,6 +763,10 @@ app.include_router(member_pastor_router)
 # BEFORE public_site_router.
 from member_posts import router as member_posts_router
 app.include_router(member_posts_router)
+# A pastor's or a leader's own moment (member_moments: /my/moment, its marks
+# and taking it down; the composer is member_portal's GET /my/moment/new).
+from member_moments import router as member_moments_router
+app.include_router(member_moments_router)
 # Share in the new look (member_lumen_share.py): the sheet's script
 # (GET /my/share.<hash>.js) and a story picture of the church's own content
 # (GET /my/story/<kind>/<id>.png). BEFORE public_site_router.
@@ -711,6 +784,9 @@ from member_portal_devotionals import router as member_portal_devotionals_router
 app.include_router(member_portal_devotionals_router)
 from devotional_voice import router as devotional_voice_router
 app.include_router(devotional_voice_router)
+# Read a plan with your group, and a reminder at your hour (member_plan_prefs.py).
+from member_plan_prefs import router as member_plan_prefs_router
+app.include_router(member_plan_prefs_router)
 from devotionals import router as devotionals_router
 app.include_router(devotionals_router)
 # The devotional a day at a time, before sign-in (devotional_daily.py):
@@ -727,6 +803,14 @@ app.include_router(new_here_router)
 # they scan the bulletin's "New here?" code; the first-time guests' choice.
 from guest_card import router as guest_card_router
 app.include_router(guest_card_router)
+# The Guests room (church_guests.py): People › Guests, This week and the
+# Scorecard. Read-only; behind GUEST_PATH (guest_path.switched_on).
+from church_guests import router as church_guests_router
+app.include_router(church_guests_router)
+# Chief's call brief for one guest (guest_brief.py, the Welcome Path step 3):
+# GET /church/guests/{biz}/brief/{follow_up_id}; behind GUEST_PATH.
+from guest_brief import router as guest_brief_router
+app.include_router(guest_brief_router)
 # A church's own texting hours, quiet hours and alert limit (texting_hours.py).
 from texting_hours import router as texting_hours_router
 app.include_router(texting_hours_router)
@@ -765,6 +849,10 @@ app.include_router(kids_station_router)
 # public_site_router.
 from church_router import router as church_router
 app.include_router(church_router)
+# Who calls our guests (guest_calls.py): the church's own way of handing a
+# first-time guest's welcome call, behind GUEST_PATH.
+from guest_calls import router as guest_calls_router
+app.include_router(guest_calls_router)
 # The leaders map's office routes (/church/map; CHURCH_MAP). BEFORE
 # public_site_router.
 from church_map_router import router as church_map_router
@@ -831,6 +919,12 @@ app.include_router(stripe_data_proxy_router)
 # All under /payments/* prefix; FastAPI merges with the other
 # /payments routers cleanly.
 app.include_router(stripe_payments_router)
+# A church's Payments page, the new Overview (payments_overview.py):
+# GET /payments/overview, /payments/feed and /payments/feed.csv. Read-only,
+# behind PAYMENTS_OVERVIEW (off | owner | on, owner when unset). BEFORE
+# public_site_router.
+from payments_overview import router as payments_overview_router
+app.include_router(payments_overview_router)
 # The invoice drawer's Void button — POST /invoices/{id}/void, the same
 # path as Chief's void_invoice (pay-link cleanup included).
 from chief_invoice_actions import router as invoice_lifecycle_router
@@ -1070,18 +1164,35 @@ app.include_router(lead_admin_diag_router)
 # Tauri app.
 from platform_console import router as platform_console_router
 app.include_router(platform_console_router)
+# Money → Scoreboard (2026-11-30): revenue, churches gained/lost and why, first wins, support. Owner-only.
+from platform_scoreboard import router as platform_scoreboard_router
+app.include_router(platform_scoreboard_router)
 # Mission Control → Today (2026-10-01 redesign): the ranked, deduplicated
 # "needs you" queue + pulse + overnight in one owner-only read.
 from platform_today import router as platform_today_router
 app.include_router(platform_today_router)
+# Mission Control → Switches (2026-12-02): every three-way switch, and the
+# owner's Push for every church (feature_switches.json, platform_switches.py).
+from platform_switches import router as platform_switches_router
+app.include_router(platform_switches_router)
+# Money → Taxes (2026-11-30): the sales-tax check and the estimated-tax dates. Owner-only.
+from platform_money_taxes import router as platform_money_taxes_router
+app.include_router(platform_money_taxes_router)
 # Mission Control → Money (2026-11-14): bills, when they're due, live usage,
 # income and the tax / reserve / pay split. Owner-only.
 from platform_money import router as platform_money_router
 app.include_router(platform_money_router)
+# Money → The split (2026-11-30): five accounts, the 10th / 25th move
+# checklist from what Stripe paid out, and the pay goal. Owner-only.
+from platform_money_accounts import router as platform_money_accounts_router
+app.include_router(platform_money_accounts_router)
 # Mission Control → Systems → Database (2026-11-18): the weekly database
 # health check and when to move the database up a size. Owner-only.
 from db_health import router as db_health_router
 app.include_router(db_health_router)
+# Money → Cost to serve (2026-11-30): AI + texts per church and business, the owner's own apart. Owner-only.
+from platform_money_serve import router as platform_money_serve_router
+app.include_router(platform_money_serve_router)
 from platform_chief_authority import router as platform_chief_authority_router
 app.include_router(platform_chief_authority_router)
 # Chief's two-track reply: first-token SLO + routing mix (2026-09-25). Owner-only.
@@ -1096,6 +1207,10 @@ app.include_router(voice_metrics_router)
 # What BILLING_ENFORCE=on would do today, without flipping it (2026-09-04). Owner-only.
 from billing_rehearsal import router as billing_rehearsal_router
 app.include_router(billing_rehearsal_router)
+# The care month (care_month.py): a month on us for a church in a hard season.
+from care_month import router as care_month_router, platform_router as care_month_platform_router
+app.include_router(care_month_router)
+app.include_router(care_month_platform_router)
 # Dev Bridge (2026-08-19) — Mission Control's Dev Desk dispatches dev
 # tasks: the cloud lane fires @claude build issues, the local lane is
 # polled by Solution Space on Kevin's machine. /platform/dev-desk/*
@@ -1124,11 +1239,20 @@ app.include_router(creative_director_business_router)
 # the ticket area in Solution Space renders without Kevin's JWT).
 from support_router import router as support_queue_router
 app.include_router(support_queue_router)
+# Book a call with the support team: each person's hours and the call
+# types, owner-only (support_calls.py).
+from support_calls import router as support_calls_router
+app.include_router(support_calls_router)
 # Phase 5b of BILLING_PLAN — Stripe subscription billing.
 # /billing/checkout (authed), /billing/portal (authed),
 # /billing/webhook (Stripe signature-verified), /billing/status (open).
 from stripe_billing import router as stripe_billing_router
 app.include_router(stripe_billing_router)
+# The cancel flow (plan_cancel.py): why, a pause or a smaller plan first,
+# then cancel at the period end; and Mission Control's list of reasons.
+from plan_cancel import router as plan_cancel_router, platform_router as plan_cancel_platform_router
+app.include_router(plan_cancel_router)
+app.include_router(plan_cancel_platform_router)
 # Church plans' extras (2026-11-03): one more office login, and the move.
 from church_billing import router as church_billing_router
 app.include_router(church_billing_router)
@@ -1289,6 +1413,12 @@ app.include_router(document_ledger_router)
 # Same reason it sits here: the catch-all below would swallow it.
 from agent_site import router as agent_site_router
 app.include_router(agent_site_router)
+
+# Needs a look (inbound_hold.py, 2026-11-27): the office's queue of cards held
+# before anything ran, and Real person / Not a guest / Scam; the platform
+# owner's shared list. INBOUND_SAFETY=off|watch|owner|on|<ids> (default off).
+from inbound_hold import router as inbound_hold_router
+app.include_router(inbound_hold_router)
 
 # public_site_router MUST remain LAST — it defines `/` and `/{path:path}`
 # catch-alls that would otherwise shadow every specific API route.
@@ -1904,11 +2034,24 @@ async def startup():
             import support_drafts as _support_drafts
             scheduler.add_job(g("support_drafts", _support_drafts.drafts_tick), "interval",
                               minutes=5, id="support_drafts", max_instances=1)
+            # A new ticket is heard (M-10): within a minute, the church gets
+            # "We got this, you'll hear by <time>", the support team gets an
+            # email, and the owner's phone for urgent, money or account ones.
+            import support_heard as _support_heard
+            scheduler.add_job(g("support_heard", _support_heard.heard_tick), "interval",
+                              minutes=1, id="support_heard", max_instances=1)
             # Chief quality & cost (agent ops Wave 3) — the nightly sense over
             # model_route_log and api_usage. 07:00 UTC = 3 AM Eastern.
             import chief_quality as _chief_quality
             scheduler.add_job(g("chief_quality", _chief_quality.quality_tick), "cron",
                               hour=7, minute=0, id="chief_quality")
+            # The guidebook's nightly test church and the Monday misses list
+            # (guidebook_nightly.py, M-15): 06:30 UTC nightly, 13:00 UTC Mondays.
+            import guidebook_nightly as _guidebook_nightly
+            scheduler.add_job(g("guidebook_nightly", _guidebook_nightly.night_tick), "cron",
+                              hour=6, minute=30, id="guidebook_nightly")
+            scheduler.add_job(g("guidebook_misses", _guidebook_nightly.misses_tick), "cron",
+                              day_of_week="mon", hour=13, minute=0, id="guidebook_misses")
             # Customer health (agent ops, Agent 9) — 14:00 UTC = 10 AM Eastern.
             import customer_health as _customer_health
             scheduler.add_job(g("customer_health", _customer_health.health_tick), "cron",
@@ -1922,6 +2065,12 @@ async def startup():
             import ops_desk as _ops_desk
             scheduler.add_job(g("scope_keeper", _ops_desk.keeper_tick), "cron",
                               hour=10, minute=30, id="scope_keeper")
+            # The Monday switches reminder (platform_switches.py): what has been
+            # Love City only for over a week, one Today card. 12:30 UTC Monday,
+            # before Kevin's morning queue.
+            import platform_switches as _platform_switches
+            scheduler.add_job(g("switches_reminder", _platform_switches.switches_tick), "cron",
+                              day_of_week="mon", hour=12, minute=30, id="switches_reminder")
             import money_auditor as _money
             scheduler.add_job(g("money_auditor", _money.audit_tick), "cron",
                               hour=10, minute=0, id="money_auditor")
@@ -1933,6 +2082,12 @@ async def startup():
             scheduler.add_job(g("church_texts", _church_texts.bill_tick), "cron",
                               hour=9, minute=15, id="church_texts")
             # Member messages are kept a year (each church can change it).
+            # A course from each role's playbook for whoever was just given the
+            # role, and trained when a serving place's course is finished
+            # (church_role_courses, M-15). CHURCH_ROLE_COURSES=off stops it.
+            import church_role_courses as _role_courses
+            scheduler.add_job(g("role_courses", _role_courses.sweep_tick), "interval",
+                              minutes=30, id="role_courses")
             import member_portal_messaging as _msgs
             scheduler.add_job(g("msg_retention", _msgs.retention_tick), "cron",
                               hour=8, minute=30, id="msg_retention")
@@ -1991,6 +2146,17 @@ async def startup():
                           id="db_health", max_instances=1)
     except Exception as e:
         print(f"   [warn] database health check not scheduled: {e}")
+    # The backup watch (backup_watch.py): hourly, asks GitHub whether the
+    # nightly backup and the weekly restore drill ran, and tells the owner
+    # when one failed or went missing. The jobs themselves run on GitHub;
+    # the watch is here so that a job that never started is still noticed.
+    # BACKUP_WATCH=off stops it.
+    try:
+        import backup_watch as _backup_watch
+        scheduler.add_job(g("backup_watch", _backup_watch.tick), "cron", minute=25,
+                          id="backup_watch", max_instances=1)
+    except Exception as e:
+        print(f"   [warn] backup watch not scheduled: {e}")
     # Requests for giving access (church_money_ticks.py): hourly, mark the
     # ones that ran out (seven days) and remind each owner once, 48 hours
     # in. CHURCH_MONEY_TICKS=off: the job reads nothing.
@@ -2085,6 +2251,27 @@ async def startup():
                           id="church_follow_up_sweep")
     except Exception as e:
         print(f"   [warn] church follow-up sweep not scheduled: {e}")
+    # A Welcome Path guest's reply waiting on a person (guest_replies.py,
+    # 2026-11-20): one the quiet hours held is told, a day later the caller
+    # is reminded once, three days later the office's alert once. A hold
+    # never ends by itself. GUEST_PATH=off: reads nothing.
+    try:
+        import guest_replies as _guest_replies
+        scheduler.add_job(g("guest_replies_sweep", _guest_replies.sweep), "interval", minutes=10,
+                          id="guest_replies_sweep", max_instances=1)
+    except Exception as e:
+        print(f"   [warn] guest replies sweep not scheduled: {e}")
+    # The Welcome Path after week one (2026-11-20): the two roads' texts
+    # (came back, not yet, the church's next step, the door is open), the
+    # held texts once a reply is answered, and Saturday's heads-up to the
+    # greeters and the kids desk. Each send claimed first and read again
+    # (guest_path_weeks.sweep_tick); GUEST_PATH=off sends nothing.
+    try:
+        import guest_path_weeks as _gpw
+        scheduler.add_job(g("guest_path_weeks_sweep", _gpw.sweep_tick), "interval", minutes=15,
+                          id="guest_path_weeks_sweep")
+    except Exception as e:
+        print(f"   [warn] guest path weeks sweep not scheduled: {e}")
     # Prayer & care handed to an office login (2026-11-18, Kevin: "build the
     # heads-up and due time for logins"): the login hears once, two minutes
     # after the hand-off; when it's due they're reminded, a day late whoever
@@ -2167,6 +2354,17 @@ async def startup():
                           id="church_handovers_sweep")
     except Exception as e:
         print(f"   [warn] hand-overs sweep not scheduled: {e}")
+    # The office's missing tells (2026-11-21, Love City's connection map): a
+    # closed count, a pay-back request, a room request and its answer, a
+    # leader's yes, a sermon draft, Sunday's missing count, an event with no
+    # flyer, each told once to whoever does that job (church_tells.sweep_tick;
+    # CHURCH_TELLS, read here on the worker too).
+    try:
+        import church_tells as _ctl
+        scheduler.add_job(g("church_tells_sweep", _ctl.sweep_tick), "interval", minutes=30,
+                          id="church_tells_sweep")
+    except Exception as e:
+        print(f"   [warn] church tells sweep not scheduled: {e}")
     # The leaders schedule (2026-11-18): an ask to be away, and its answer,
     # are told once; one nudge after three days; a waiting ask follows whoever
     # is over the asker now; a private reason is cleared 90 days after the
@@ -2287,6 +2485,18 @@ async def startup():
                           minutes=15, id="serving_alerts")
     except Exception as e:
         print(f"   [warn] serving alerts not scheduled: {e}")
+    # An event's volunteers (2026-11-21): an ask for the serving teams, and its
+    # answer, told once each from the ask's own ledger when the write couldn't
+    # (quiet hours, a send that failed) (event_volunteers.sweep_tick;
+    # EVENT_VOLUNTEERS, read here on the worker too). Nothing is read while the
+    # switch is off, and before supabase/APPLY-2026-11-21-event-volunteers.sql
+    # only whether its column and table are there.
+    try:
+        import event_volunteers as _event_volunteers
+        scheduler.add_job(g("event_volunteers_sweep", _event_volunteers.sweep_tick), "interval",
+                          minutes=15, id="event_volunteers_sweep")
+    except Exception as e:
+        print(f"   [warn] event volunteers sweep not scheduled: {e}")
     # Class-night reminders: a few hours before each live class, its students
     # by email and a church's member app by its "Class nights" notification
     # (academy_reminders.sweep_tick; each night once).
@@ -2653,8 +2863,17 @@ async def startup():
     # registration on its way to Twilio, moved along and the owner told.
     try:
         import texting_registration as _texting_reg
+        # A run that starts late still runs (APScheduler's default grace is one
+        # second, and sixteen 15-minute jobs fire at the same instant): on
+        # 2026-12-01 a church's campaign sat unsent for hours with no sign
+        # of a run. Each run now says what it did (texting sweep: ... lines).
         scheduler.add_job(g("texting_registration_sweep", _texting_reg.sweep_tick),
-                          "interval", minutes=15, id="texting_registration_sweep")
+                          "interval", minutes=15, id="texting_registration_sweep",
+                          misfire_grace_time=600, coalesce=True, max_instances=1)
+        # A church a week past getting its number with no registration sent:
+        # its owner told once (2026-11-22; TEXTING_REGISTRATION_REMINDER=off).
+        scheduler.add_job(g("texting_registration_reminder", _texting_reg.remind_tick),
+                          "interval", hours=1, id="texting_registration_reminder")
     except Exception as e:
         print(f"   [warn] texting registration sweep not scheduled: {e}")
     # Chief Layers arc — trusted-autonomy sweep: executes pending
@@ -2670,6 +2889,16 @@ async def startup():
                           "interval", hours=1, id="platform_watchdog")
     except Exception as e:
         print(f"   [warn] platform watchdog not scheduled: {e}")
+    # Prepaid balances (prepaid_watch.py): Twilio's balance and this month's
+    # Anthropic spend against a budget, every three hours on the clock (a
+    # cron, so a deploy never resets the wait). Kevin is told on his phone
+    # and by email before either runs dry. PREPAID_WATCH=off stops it.
+    try:
+        import prepaid_watch as _prepaid
+        scheduler.add_job(g("prepaid_watch", _prepaid.tick),
+                          "cron", hour="*/3", minute=35, id="prepaid_watch")
+    except Exception as e:
+        print(f"   [warn] prepaid watch not scheduled: {e}")
     try:
         from rules_router import trusted_sweep_tick as _trusted_tick
         scheduler.add_job(g("trusted_proposals", _trusted_tick),
@@ -2733,6 +2962,12 @@ async def startup():
                           "cron", minute=30, id="lifecycle_emails")
         scheduler.add_job(g("welcome_retry", _lifecycle.welcome_retry_tick),
                           "interval", minutes=15, id="welcome_retry")
+        # One kind note a month after a church chose to leave
+        # (church_win_back.py). Daily at 15:10 server time (UTC on Railway);
+        # once per church. WIN_BACK_EMAIL=on turns it on (default off).
+        import church_win_back as _win_back
+        scheduler.add_job(g("church_win_back", _win_back.tick),
+                          "cron", hour=15, minute=10, id="church_win_back")
         scheduler.add_job(g("signup_reminders", _lifecycle.signup_reminders_tick),
                           "cron", minute=5, id="signup_reminders")
         # The week (2026-09-02): day-three and day-seven beats, once each.
@@ -2743,6 +2978,20 @@ async def startup():
         # nobody in; never reads a sample row.
         scheduler.add_job(g("sample_follow_up", _lifecycle.sample_follow_up_tick),
                           "cron", minute=50, id="sample_follow_up")
+        # A failed card (card_failed.py): the first email if a webhook was
+        # missed, and the one reminder before the plan pauses. Hourly;
+        # once per invoice each. CARD_FAILED_NOTICE=off stops it.
+        import card_failed as _card_failed
+        scheduler.add_job(g("card_failed_reminders", _card_failed.reminder_tick),
+                          "cron", minute=20, id="card_failed_reminders")
+        # A yearly or three-monthly plan about to renew (renewal_reminder.py):
+        # one email with the day, the amount and where to change or cancel,
+        # about 14 days ahead (yearly) or 7 (every three months). Daily at
+        # 14:40 server time (UTC on Railway); once per renewal.
+        # RENEWAL_REMINDER=off stops it.
+        import renewal_reminder as _renewal
+        scheduler.add_job(g("renewal_reminders", _renewal.tick),
+                          "cron", hour=14, minute=40, id="renewal_reminders")
     except Exception as e:
         print(f"   [warn] lifecycle email sweep not scheduled: {e}")
 
@@ -2763,6 +3012,26 @@ async def startup():
                           misfire_grace_time=240, coalesce=True, id="devotional_daily_morning")
     except Exception as e:
         print(f"   [warn] devotional evening texts not scheduled: {e}")
+
+    # Plan reminders (member_plan_prefs.py): a member's own reminder for a
+    # plan, at the quarter hour they picked on the church's clock, once a day,
+    # never in quiet hours. On the clock, every quarter hour; PLAN_REMINDERS=off stops it.
+    try:
+        import member_plan_prefs as _plan_prefs
+        scheduler.add_job(g("plan_reminders", _plan_prefs.remind_tick), "cron", minute="0,15,30,45",
+                          misfire_grace_time=240, coalesce=True, id="plan_reminders")
+    except Exception as e:
+        print(f"   [warn] plan reminders not scheduled: {e}")
+
+    # What's New: the old whatsNew.ts keeps flowing into platform_updates
+    # (whats_new_ledger.py) until PRs put their updates in their descriptions.
+    # Adds what's missing, never overwrites. WHATS_NEW_LEDGER_SYNC=off stops it.
+    try:
+        import whats_new_ledger as _wn_ledger
+        scheduler.add_job(g("whats_new_ledger", _wn_ledger.sync_tick), "cron", minute="7,22,37,52",
+                          misfire_grace_time=600, coalesce=True, id="whats_new_ledger")
+    except Exception as e:
+        print(f"   [warn] What's New ledger sync not scheduled: {e}")
 
     # The sample church's daily cleanup (sample_church.py, BE-3): deletes the
     # samples whose home now pays or is gone, the ones a deploy left

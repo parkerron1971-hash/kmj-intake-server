@@ -24,6 +24,7 @@ will wire the helpers into every page footer.
 """
 
 import asyncio
+import contextvars
 import html as _html
 import inspect
 import json
@@ -498,6 +499,9 @@ def _rewrite_nav_for_preview(html: str, slug: str,
     return out
 # Sub-paths served by their own handlers — never 404, never in the
 # "unknown path" branch.
+# Where a hand-built Events page wants the live "Coming up" section
+# (events_rsvp_router.render_events_section).
+_EVENTS_MARKER = "<!--solutionist:events-->"
 _ALWAYS_WINS_PATHS = ("/book", "/give", "/events", "/store", "/texting-terms", "/texting-privacy", "/texts")
 
 
@@ -853,6 +857,13 @@ def _inject_brand_meta(html: str, business_id: Optional[str]) -> str:
     # practitioner checking their own draft does not pollute their
     # numbers.
     html = _inject_traffic_beacon(html, business_id)
+    # And the form door's token (site_form_guard, M-5): the script puts it on
+    # each contact-submit the page sends, frozen form scripts included.
+    try:
+        import site_form_guard
+        html = site_form_guard.inject(html, business_id)
+    except Exception:  # noqa: BLE001: a page always renders
+        pass
     if not business_id:
         return html
     try:
@@ -1982,6 +1993,7 @@ async def get_site_page_html(slug: str, page_path: str, pv: Optional[str] = None
                 html, biz_id, (biz_rows[0].get("settings") if biz_rows else {}) or {})
             html = await _fill_give_slots(client, biz_id, slug, html)
             html = await _fill_faq_slot(client, biz_id, html)
+            html = await _fill_guest_texts_slot(client, biz_id, html)
         # page_path makes this page canonical to ITSELF. Without it every
         # secondary page claimed to be the home page, telling Google the
         # site has one page and three duplicates. The clean-path handlers
@@ -2408,21 +2420,21 @@ async def layout_override_endpoint(business_id: str, body: Dict[str, Any], user:
 
 # ─── Pass 3.6: contact-form submission via Resend ──────────────────────
 
-# In-memory rate limiter — 5 submissions per minute per IP. Acceptable
-# for v1; restarts reset state.
-_contact_rate: Dict[str, List[float]] = {}
+def _check_contact_rate(key: str) -> bool:
+    """The form door's limit per church and visitor address (`key` is
+    "<business id>:<ip>"), shared by every replica and fail-open
+    (rate_limit "site_contact", M-5, 2026-11-27). It was a dict in each
+    process, so the real limit was 5 a minute times the replicas."""
+    import rate_limit
+    return rate_limit.allow_shared("site_contact", key or "unknown")
 
 
-def _check_contact_rate(ip: str) -> bool:
-    now = time.time()
-    cutoff = now - 60
-    bucket = [t for t in _contact_rate.get(ip, []) if t > cutoff]
-    if len(bucket) >= 5:
-        _contact_rate[ip] = bucket
-        return False
-    bucket.append(now)
-    _contact_rate[ip] = bucket
-    return True
+def _check_contact_email(business_id: str, body: Any) -> bool:
+    """One email address sending this church's form again and again
+    (rate_limit "site_contact_email", in-process, fail-open)."""
+    import rate_limit
+    email = str((body or {}).get("email") or "").strip().lower()[:200] if isinstance(body, dict) else ""
+    return True if not email else rate_limit.allow("site_contact_email", f"{business_id}:{email}")
 
 
 def _record_website_sms_consent(business_id: str, phone_raw: str,
@@ -2452,10 +2464,16 @@ def _capture_contact_from_form(business_id: str, name: str, email: str,
                                phone_raw: str, message: str,
                                attribution: Optional[Dict[str, Any]] = None,
                                form: str = "", fields: Optional[Dict[str, Any]] = None,
-                               submission_id: str = "", receipt: Optional[str] = None) -> Optional[str]:
+                               submission_id: str = "", receipt: Optional[str] = None,
+                               texts_ok: bool = False,
+                               hold: Optional[Dict[str, Any]] = None) -> Optional[str]:
     """Bound recent metadata; retain each complete submission in an immutable event.
     Conditional updates protect concurrent cards, and receipt ids make retries safe.
     Called in a worker thread, including the synchronous database operations.
+    `texts_ok`: a church connect card's "Text me" yes (the Welcome Path).
+    `hold`: the card needs a look (inbound_hold.begin): the contact carries the
+    mark, and nothing runs on its own (no follow-up, Welcome Path or scoring)
+    until a person says it's real.
     """
     import urllib.parse
     import uuid
@@ -2494,6 +2512,8 @@ def _capture_contact_from_form(business_id: str, name: str, email: str,
             meta["website_form_messages"] = (history + [entry])[-website_forms.HISTORY_LIMIT:]
             if form == "connect_card":
                 meta["website_connect_card"] = dict(fields or {}, source=source)
+            if hold:
+                meta["inbound_hold"] = hold
             if existing:
                 cid = existing["id"]
                 path = (f"/contacts?id=eq.{urllib.parse.quote(str(cid), safe='')}"
@@ -2541,12 +2561,15 @@ def _capture_contact_from_form(business_id: str, name: str, email: str,
     except Exception as exc:
         print(f"[contact-submit] contact/note storage failed biz={business_id[:8]}: {exc!r}", flush=True)
         return None
+    if hold:
+        # Needs a look: saved and marked; what it would start waits (inbound_hold.decide).
+        return contact_id
     if form == "connect_card":
         # No lead scoring or automated outreach for church cards: a person
         # follows up instead. Chief hands them to a leader (church_follow_up).
         try:
             import church_follow_up
-            church_follow_up.on_connect_card(business_id, contact_id, data, receipt or "")
+            church_follow_up.on_connect_card(business_id, contact_id, data, receipt or "", texts_ok=texts_ok)
         except Exception as exc:
             print(f"[contact-submit] church follow-up skipped biz={business_id[:8]}: {type(exc).__name__}", flush=True)
         return contact_id
@@ -2575,7 +2598,21 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
     def failure(status, error):
         return JSONResponse(status_code=status, content={"ok": False, "error": error})
 
-    if not _check_contact_rate(rate_limit.trusted_client_ip(request)):
+    if not _check_contact_rate(f"{business_id}:{rate_limit.trusted_client_ip(request)}"):
+        return failure(429, "Too many submissions. Please try again later.")
+    # A bot (site_form_guard: the hidden field filled, a token that isn't
+    # this church's, or sent faster than a person could): thanked like a
+    # person, and nothing is read, stored, alerted or mailed. Never logs
+    # what it said. A card with no token goes on: old pages don't send one.
+    import site_form_guard
+    bot = site_form_guard.verdict(business_id, body)
+    kind_seen = site_form_guard.form_kind(body) if isinstance(body, dict) else ""
+    if bot:
+        print(f"[contact-submit] bot dropped biz={business_id[:8]} form={kind_seen or '-'} why={bot}", flush=True)
+        return {"ok": True}
+    if isinstance(body, dict) and not body.get(site_form_guard.TOKEN_KEY):
+        print(f"[contact-submit] no form token biz={business_id[:8]} form={kind_seen or '-'}", flush=True)
+    if not _check_contact_email(business_id, body):
         return failure(429, "Too many submissions. Please try again later.")
     # A sample church (sample_church.py) takes no submissions: nothing in it
     # is real, so nothing is stored, alerted or mailed. The write guard
@@ -2607,21 +2644,45 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
             print(f"[contact-submit] ministry lookup failed biz={business_id[:8]}: {exc!r}", flush=True)
             return failure(503, "Your submission could not be saved. Please try again.")
     receipt = website_forms.receipt_id(business_id, data)
+    # The Welcome Path: a church connect card's "Text me" box (the slot
+    # _fill_guest_texts_slot fills) is a yes to the church's texts. It's kept
+    # (sms_consents, source connect_card) before the guest joins New here's
+    # path through church_follow_up.on_connect_card.
+    texts_ok = False
+    if kind == "connect_card" and body.get("sms_consent") is True and data["phone"]:
+        import new_here
+        if await asyncio.to_thread(new_here.path_on, business_id):
+            texts_ok = await asyncio.to_thread(
+                new_here.keep_yes, business_id, data["phone"], source=new_here.YES_SOURCES["web"], name=name,
+                ip=rate_limit.trusted_client_ip(request) or "", user_agent=request.headers.get("user-agent") or "")
+    # Needs a look (inbound_risk, inbound_hold): one verdict for the card. A held
+    # card is saved as usual and marked; what it would start on its own waits for
+    # a person. Prayer is never held (it may carry a "may not be genuine" mark).
+    import inbound_risk
+    import inbound_hold
+    risk = await inbound_risk.check(
+        business_id, door=kind if church_form else "contact_form", name=name, email=email,
+        phone=data["phone"], message=message, fields=fields)
+    hold = await asyncio.to_thread(inbound_hold.begin, business_id, receipt, risk,
+                                   pending={"texts_ok": texts_ok}) if risk else None
     stored = False
+    contact_id = None
     try:
         if kind == "prayer_request":
             # No contacts, consent, attribution, lead events or scoring.
-            await asyncio.to_thread(website_forms.save_prayer, business_id, data, receipt)
+            await asyncio.to_thread(website_forms.save_prayer, business_id, data, receipt,
+                                    flag=inbound_hold.prayer_flag(risk))
             stored = True
         else:
             import lead_attribution
             # Connect-card attribution is intentionally omitted: ministry interest
             # must not enter marketing analytics or automated lead workflows.
             attribution = lead_attribution.capture(request, body) if not church_form else None
-            stored = bool(await asyncio.to_thread(
+            contact_id = await asyncio.to_thread(
                 _capture_contact_from_form, business_id, name, email, data["phone"], message,
                 attribution=attribution, form=kind, fields=fields,
-                submission_id=data["submission_id"], receipt=receipt))
+                submission_id=data["submission_id"], receipt=receipt, texts_ok=texts_ok, hold=hold)
+            stored = bool(contact_id)
             if not stored:
                 raise RuntimeError("contact capture did not confirm storage")
     except Exception as exc:
@@ -2629,7 +2690,12 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
     if church_form and not stored:
         return failure(503, "Your submission could not be fully saved. Please try again.")
 
-    if stored and not church_form:
+    if risk and contact_id:
+        await asyncio.to_thread(inbound_hold.attach, business_id, receipt, contact_id)
+    if hold and stored:
+        # One quiet line in place of the guest alert and the lead nudge.
+        await inbound_hold.signal(business_id, church=church_form)
+    elif stored and not church_form:
         try:
             # The nudge schedules work on this loop; synchronous storage ran off it.
             import chief_agent
@@ -2637,7 +2703,7 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
         except Exception as exc:
             print(f"[contact-submit] optional lead nudge failed: {exc!r}", flush=True)
 
-    if church_form:
+    if church_form and not hold:
         try:
             await website_forms.alert_church(business_id, kind, receipt)
         except Exception as exc:
@@ -2719,6 +2785,15 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
         f'<p style="font-size:0.85em;color:#666;">Sent via your {_esc(business_name)} website.</p>'
     )
 
+    if hold:
+        # The inbox copy says so too, and a quick reply can't confirm a live inbox.
+        subject = f"[Needs a look] {subject}"[:200]
+        reasons = "".join(f"<li>{_esc(w)}</li>" for w in hold.get("reasons") or [])
+        html_body = ('<p style="padding:10px;border:1px solid #d9a400;background:#fff8e1;">'
+                     "<strong>This card needs a look.</strong> Nothing went out automatically. "
+                     "Don't reply 'yes' or open links in it until you know who sent it."
+                     + (f"<ul>{reasons}</ul>" if reasons else " ")
+                     + "Open Members to mark it Real person, Not a guest or Scam.</p>" + html_body)
     private_notice = kind == "prayer_request" and not website_forms.PRAYER_EMAIL_INCLUDE_CONTENT
     if private_notice:
         subject = f"[{business_name}] New prayer request"[:200]
@@ -2727,7 +2802,7 @@ async def contact_submit_endpoint(business_id: str, body: Dict[str, Any], reques
                      'Client Forms → Private prayer and care requests.</p>')
     mail = {"from": "noreply@mysolutionist.app", "to": [target_email],
             "subject": subject, "html": html_body}
-    if not private_notice:
+    if not private_notice and not hold:
         mail["reply_to"] = email
 
     try:
@@ -5056,756 +5131,6 @@ async def design_health(user: AuthedUser = Depends(require_user)):
 # API calls from kmj-intake-server-production.up.railway.app pass through
 # because extract_slug_from_host returns None → 404 → FastAPI continues.
 
-MARKETING_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>The Solutionist System — One workspace that runs your whole practice</title>
-<meta name="description" content="The Solutionist System is one AI-powered workspace that replaces 8+ tools for solo practitioners. Contacts, invoices, sessions, content, goals, and a Chief of Staff that knows your business.">
-<meta property="og:title" content="The Solutionist System">
-<meta property="og:description" content="One AI-powered workspace that runs your whole practice. Built for pastors, coaches, consultants, and solo studios.">
-<meta property="og:url" content="https://mysolutionist.app">
-<meta property="og:type" content="website">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  /* ─── tokens (mirrors the app's Neon Command theme) ─── */
-  :root {
-    --bg: #0a0a0e;
-    --bg-2: #11111a;
-    --surface: rgba(255,255,255,0.04);
-    --surface-2: rgba(255,255,255,0.06);
-    --border: rgba(255,255,255,0.08);
-    --border-strong: rgba(255,255,255,0.14);
-    --text-primary: #fafafa;
-    --text-secondary: #d4d4d4;
-    --text-muted: #a1a1a1;
-    --text-dim: #737373;
-    --accent: #7c3aed;
-    --accent-2: #6366f1;
-    --info: #06b6d4;
-    --success: #34d399;
-    --warning: #fbbf24;
-    --danger: #f87171;
-    --glow: rgba(124, 58, 237, 0.35);
-    --glow-cyan: rgba(6, 182, 212, 0.28);
-    --font-heading: 'Space Grotesk', system-ui, sans-serif;
-    --font-body: 'Inter', system-ui, sans-serif;
-  }
-  *{margin:0;padding:0;box-sizing:border-box;}
-  html,body{background:var(--bg);color:var(--text-primary);font-family:var(--font-body);line-height:1.6;-webkit-font-smoothing:antialiased;}
-  body{overflow-x:hidden;}
-  a{color:inherit;text-decoration:none;}
-
-  /* ─── shared atoms ─── */
-  .container{max-width:1140px;margin:0 auto;padding:0 28px;}
-  .eyebrow{display:inline-flex;align-items:center;gap:8px;padding:5px 14px;font-size:10px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:var(--accent);background:color-mix(in srgb, var(--accent) 12%, transparent);border:1px solid color-mix(in srgb, var(--accent) 28%, transparent);border-radius:99px;}
-  .gradient-text{background:linear-gradient(135deg, var(--accent), var(--info));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
-  h1,h2,h3{font-family:var(--font-heading);letter-spacing:-0.015em;line-height:1.1;}
-  h1{font-size:clamp(38px, 6vw, 64px);font-weight:600;}
-  h2{font-size:clamp(28px, 4vw, 40px);font-weight:600;margin-bottom:14px;}
-  h3{font-size:18px;font-weight:600;color:var(--text-primary);margin-bottom:6px;}
-  p{color:var(--text-secondary);font-size:16px;}
-  .lead{font-size:18px;color:var(--text-muted);line-height:1.65;}
-
-  /* ─── nav ─── */
-  .nav{position:sticky;top:0;z-index:50;background:rgba(10,10,14,0.78);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid var(--border);}
-  .nav-inner{display:flex;align-items:center;justify-content:space-between;padding:14px 28px;max-width:1140px;margin:0 auto;}
-  .brand{font-family:var(--font-heading);font-size:17px;font-weight:600;color:var(--text-primary);letter-spacing:-0.01em;}
-  .brand .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg, var(--accent), var(--info));margin-right:9px;box-shadow:0 0 10px var(--glow);}
-  .nav-links{display:flex;align-items:center;gap:22px;font-size:13px;font-weight:500;}
-  .nav-links a{color:var(--text-muted);transition:color 0.15s;}
-  .nav-links a:hover{color:var(--text-primary);}
-  .nav-cta{padding:8px 16px;background:linear-gradient(135deg, var(--accent), var(--info));color:var(--text-primary);border-radius:8px;font-weight:600;font-size:13px;box-shadow:0 2px 14px color-mix(in srgb, var(--accent) 28%, transparent);transition:transform 0.15s, box-shadow 0.15s;}
-  .nav-cta:hover{transform:translateY(-1px);box-shadow:0 4px 18px color-mix(in srgb, var(--accent) 42%, transparent);}
-  @media (max-width: 720px){.nav-links{gap:12px;font-size:12px;} .nav-links a:not(.nav-cta){display:none;}}
-
-  /* ─── hero ─── */
-  .hero{position:relative;padding:88px 0 96px;text-align:center;overflow:hidden;}
-  .hero::before{content:'';position:absolute;inset:-80px 0 auto;height:520px;background:radial-gradient(60% 80% at 50% 0%, var(--glow), transparent 70%);pointer-events:none;}
-  .hero::after{content:'';position:absolute;left:50%;top:-40px;transform:translateX(-50%);width:560px;height:560px;border-radius:50%;background:radial-gradient(circle at center, var(--glow-cyan), transparent 65%);pointer-events:none;opacity:0.5;}
-  .hero .container{position:relative;z-index:1;}
-  .hero h1{margin:18px auto 22px;max-width:900px;}
-  .hero h1 .accent{background:linear-gradient(135deg, var(--accent), var(--info));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
-  .hero .lead{max-width:680px;margin:0 auto 36px;}
-  .hero-ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;}
-  .btn-primary{display:inline-flex;align-items:center;gap:8px;padding:13px 26px;background:linear-gradient(135deg, var(--accent), var(--info));color:var(--text-primary);font-weight:600;font-size:14px;border-radius:10px;border:none;cursor:pointer;box-shadow:0 4px 22px color-mix(in srgb, var(--accent) 35%, transparent);transition:transform 0.15s, box-shadow 0.15s;}
-  .btn-primary:hover{transform:translateY(-2px);box-shadow:0 8px 30px color-mix(in srgb, var(--accent) 50%, transparent);}
-  .btn-secondary{display:inline-flex;align-items:center;gap:8px;padding:13px 22px;background:var(--surface);color:var(--text-primary);font-weight:600;font-size:14px;border-radius:10px;border:1px solid var(--border-strong);cursor:pointer;transition:background 0.15s, border-color 0.15s;}
-  .btn-secondary:hover{background:var(--surface-2);border-color:color-mix(in srgb, var(--accent) 50%, transparent);}
-  .hero-note{margin-top:22px;font-size:12px;color:var(--text-dim);}
-
-  /* ─── section base ─── */
-  section{position:relative;padding:80px 0;}
-  .section-head{text-align:center;max-width:680px;margin:0 auto 56px;}
-  .section-head .eyebrow{margin-bottom:14px;}
-  .section-head p{color:var(--text-muted);margin-top:8px;}
-
-  /* ─── glass card ─── */
-  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:26px;transition:transform 0.18s, border-color 0.18s, background 0.18s;}
-  .card:hover{transform:translateY(-2px);border-color:color-mix(in srgb, var(--accent) 35%, transparent);background:color-mix(in srgb, var(--surface) 100%, transparent);}
-  .card-icon{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:10px;background:color-mix(in srgb, var(--accent) 14%, transparent);color:var(--accent);font-size:20px;margin-bottom:14px;border:1px solid color-mix(in srgb, var(--accent) 30%, transparent);}
-
-  /* ─── features grid ─── */
-  .features-grid{display:grid;grid-template-columns:repeat(3, 1fr);gap:18px;}
-  @media (max-width: 920px){.features-grid{grid-template-columns:repeat(2, 1fr);}}
-  @media (max-width: 600px){.features-grid{grid-template-columns:1fr;}}
-  .feature-card p{font-size:14px;color:var(--text-muted);line-height:1.6;}
-
-  /* ─── audience ─── */
-  .audience{padding:64px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:linear-gradient(180deg, transparent, color-mix(in srgb, var(--accent) 4%, transparent), transparent);}
-  .audience-grid{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;}
-  .audience-pill{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;background:var(--surface);border:1px solid var(--border);border-radius:99px;font-size:14px;font-weight:500;color:var(--text-secondary);transition:border-color 0.18s, background 0.18s;}
-  .audience-pill:hover{border-color:color-mix(in srgb, var(--accent) 40%, transparent);background:color-mix(in srgb, var(--accent) 8%, transparent);}
-  .audience-pill .emoji{font-size:18px;}
-
-  /* ─── how it works ─── */
-  .how-grid{display:grid;grid-template-columns:repeat(3, 1fr);gap:18px;position:relative;}
-  @media (max-width: 920px){.how-grid{grid-template-columns:1fr;}}
-  .step-card{position:relative;}
-  .step-num{position:absolute;top:-14px;left:24px;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg, var(--accent), var(--info));color:var(--text-primary);font-family:var(--font-heading);font-weight:700;font-size:13px;letter-spacing:0;box-shadow:0 0 16px var(--glow);}
-
-  /* ─── why us ─── */
-  .why-grid{display:grid;grid-template-columns:repeat(2, 1fr);gap:18px;}
-  @media (max-width: 760px){.why-grid{grid-template-columns:1fr;}}
-  .why-card{display:flex;gap:16px;}
-  .why-card .check{flex-shrink:0;width:32px;height:32px;border-radius:8px;background:color-mix(in srgb, var(--success) 18%, transparent);color:var(--success);display:inline-flex;align-items:center;justify-content:center;font-weight:700;border:1px solid color-mix(in srgb, var(--success) 40%, transparent);}
-
-  /* ─── meta callout ─── */
-  .meta-callout{padding:36px;background:linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--info) 8%, transparent));border:1px solid color-mix(in srgb, var(--accent) 30%, transparent);border-radius:18px;text-align:center;}
-  .meta-callout .platforms{display:inline-flex;align-items:center;gap:10px;margin-bottom:18px;font-size:12px;font-weight:600;letter-spacing:1.6px;text-transform:uppercase;color:var(--text-muted);}
-  .meta-callout .platforms .badge-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);font-size:11px;color:var(--text-secondary);text-transform:none;letter-spacing:0;}
-
-  /* ─── final CTA ─── */
-  .final-cta{padding:96px 0;text-align:center;position:relative;overflow:hidden;}
-  .final-cta::before{content:'';position:absolute;inset:0;background:radial-gradient(60% 100% at 50% 50%, var(--glow), transparent 65%);pointer-events:none;opacity:0.65;}
-  .final-cta .container{position:relative;z-index:1;}
-  .final-cta h2{margin-bottom:14px;}
-  .final-cta p{max-width:520px;margin:0 auto 32px;color:var(--text-muted);}
-
-  /* ─── footer ─── */
-  footer{background:var(--bg-2);border-top:1px solid var(--border);padding:42px 0 32px;}
-  .footer-inner{max-width:1140px;margin:0 auto;padding:0 28px;display:flex;justify-content:space-between;align-items:flex-start;gap:24px;flex-wrap:wrap;}
-  .footer-brand{display:flex;flex-direction:column;gap:6px;}
-  .footer-brand .small{font-size:12px;color:var(--text-dim);}
-  .footer-links{display:flex;flex-wrap:wrap;gap:18px;font-size:13px;}
-  .footer-links a{color:var(--text-muted);transition:color 0.15s;}
-  .footer-links a:hover{color:var(--text-primary);}
-  .footer-bottom{max-width:1140px;margin:32px auto 0;padding:16px 28px 0;border-top:1px solid var(--border);font-size:11px;color:var(--text-dim);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;}
-
-  /* ═════ Animation pass: motion that mirrors the app heroes ═════ */
-  /* Brand-dot heartbeat (persistent, sub-2s cycle) */
-  @keyframes brandPulse {
-    0%, 100% { box-shadow: 0 0 10px var(--glow); }
-    50%      { box-shadow: 0 0 16px var(--glow), 0 0 4px color-mix(in srgb, var(--accent) 80%, transparent); }
-  }
-  .brand .dot, .footer-brand .brand .dot { animation: brandPulse 2.6s ease-in-out infinite; }
-
-  /* Floating background orbs in the hero — drift slowly to give the
-     page a "living" feeling without distracting the eye. */
-  .orb {
-    position: absolute;
-    border-radius: 50%;
-    filter: blur(50px);
-    opacity: 0.55;
-    pointer-events: none;
-    z-index: 0;
-  }
-  .orb-1 { top: 10%;  left: 8%;   width: 280px; height: 280px;
-           background: radial-gradient(circle, var(--glow), transparent 70%);
-           animation: orbDrift1 18s ease-in-out infinite; }
-  .orb-2 { top: 60%;  right: 6%;  width: 220px; height: 220px;
-           background: radial-gradient(circle, var(--glow-cyan), transparent 70%);
-           animation: orbDrift2 22s ease-in-out infinite; }
-  .orb-3 { bottom:-40px; left: 40%; width: 200px; height: 200px;
-           background: radial-gradient(circle, color-mix(in srgb, var(--accent-2) 35%, transparent), transparent 70%);
-           animation: orbDrift3 26s ease-in-out infinite; opacity: 0.4; }
-  @keyframes orbDrift1 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(40px, -30px); } }
-  @keyframes orbDrift2 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(-30px, 25px); } }
-  @keyframes orbDrift3 { 0%,100% { transform: translate(0,0); } 50% { transform: translate(20px, -20px); } }
-
-  /* Scroll reveal — IntersectionObserver at the bottom of body adds
-     .visible when an element enters view; CSS handles the transition. */
-  .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.6s ease, transform 0.6s ease; }
-  .reveal.visible { opacity: 1; transform: translateY(0); }
-  .reveal-delay-1 { transition-delay: 0.08s; }
-  .reveal-delay-2 { transition-delay: 0.16s; }
-  .reveal-delay-3 { transition-delay: 0.24s; }
-
-  /* Stat highlight in hero — count-up effect via animated stroke */
-  .stat-block { display: inline-flex; align-items: baseline; gap: 8px; margin-top: 6px; padding: 8px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 99px; font-size: 13px; color: var(--text-muted); }
-  .stat-block .big { font-family: var(--font-heading); font-size: 22px; font-weight: 700; color: transparent;
-                     background: linear-gradient(135deg, var(--accent), var(--info));
-                     -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; line-height: 1; }
-  .stat-block .big::after { content: ''; display: inline-block; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); margin-left: 6px; box-shadow: 0 0 6px var(--glow); animation: brandPulse 1.8s ease-in-out infinite; }
-
-  /* ═════ Signature mini-visuals inside feature cards ═════ */
-  .mini-visual { height: 64px; margin-bottom: 18px; position: relative;
-                 background: linear-gradient(180deg, color-mix(in srgb, var(--surface-2) 60%, transparent), transparent);
-                 border-radius: 10px; overflow: hidden;
-                 display: flex; align-items: center; justify-content: center; }
-
-  /* Orbit (Command Center) */
-  .mv-orbit { position: relative; width: 56px; height: 56px; }
-  .mv-orbit::before, .mv-orbit::after { content: ''; position: absolute; border-radius: 50%; border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
-  .mv-orbit::before { inset: 0; }
-  .mv-orbit::after  { inset: 12px; border-color: color-mix(in srgb, var(--info) 35%, transparent); }
-  .mv-orbit .center { position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--info)); transform: translate(-50%, -50%); box-shadow: 0 0 10px var(--glow); }
-  .mv-orbit .moon { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin: -3px 0 0 -3px;
-                     animation: orbitSpin 6s linear infinite; transform-origin: 0 0; }
-  .mv-orbit .moon-2 { background: var(--info); animation-duration: 9s; animation-delay: -3s; }
-  @keyframes orbitSpin { from { transform: rotate(0deg) translateX(22px) rotate(0deg); }
-                          to   { transform: rotate(360deg) translateX(22px) rotate(-360deg); } }
-
-  /* Stacked cards (Build) */
-  .mv-stack { position: relative; width: 64px; height: 48px; }
-  .mv-stack span { position: absolute; width: 48px; height: 30px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); transition: transform 0.25s ease; }
-  .mv-stack span:nth-child(1) { top: 0;  left: 0;  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent); }
-  .mv-stack span:nth-child(2) { top: 6px; left: 8px; background: linear-gradient(135deg, color-mix(in srgb, var(--info) 16%, transparent), transparent); animation: stackFloat 5s ease-in-out infinite; }
-  .mv-stack span:nth-child(3) { top: 14px; left: 16px; background: linear-gradient(135deg, color-mix(in srgb, var(--success) 15%, transparent), transparent); animation: stackFloat 5s ease-in-out infinite; animation-delay: -2.5s; }
-  @keyframes stackFloat { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
-
-  /* Calendar grid pulse (Operate) */
-  .mv-grid { display: grid; grid-template-columns: repeat(5, 8px); grid-template-rows: repeat(3, 8px); gap: 3px; }
-  .mv-grid span { width: 8px; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid var(--border); }
-  .mv-grid span.live { background: linear-gradient(135deg, var(--accent), var(--info)); border-color: transparent; box-shadow: 0 0 6px var(--glow); animation: gridPing 2.4s ease-in-out infinite; }
-  @keyframes gridPing { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.6; transform: scale(1.2); } }
-
-  /* Rising bars (Grow) */
-  .mv-bars { display: flex; align-items: flex-end; gap: 4px; height: 36px; }
-  .mv-bars span { width: 6px; border-radius: 2px 2px 0 0; background: linear-gradient(180deg, var(--accent), var(--info)); animation: barRise 3.2s ease-in-out infinite; }
-  .mv-bars span:nth-child(1) { height: 40%; animation-delay: -0.0s; }
-  .mv-bars span:nth-child(2) { height: 70%; animation-delay: -0.4s; }
-  .mv-bars span:nth-child(3) { height: 55%; animation-delay: -0.8s; }
-  .mv-bars span:nth-child(4) { height: 90%; animation-delay: -1.2s; }
-  .mv-bars span:nth-child(5) { height: 65%; animation-delay: -1.6s; }
-  @keyframes barRise { 0%,100% { transform: scaleY(0.85); opacity: 0.85; transform-origin: bottom; } 50% { transform: scaleY(1.05); opacity: 1; } }
-
-  /* Pulsing sparkle (Chief) */
-  .mv-spark { position: relative; width: 36px; height: 36px; }
-  .mv-spark::before, .mv-spark::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--accent); opacity: 0.5; animation: sparkExpand 2.6s ease-out infinite; }
-  .mv-spark::after { animation-delay: -1.3s; border-color: var(--info); }
-  .mv-spark .core { position: absolute; top: 50%; left: 50%; width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--info)); transform: translate(-50%, -50%); box-shadow: 0 0 14px var(--glow); }
-  @keyframes sparkExpand { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
-
-  /* FB ↔ IG flow (Publish) */
-  .mv-publish { display: flex; align-items: center; gap: 12px; }
-  .mv-publish .platform { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: #fff; }
-  .mv-publish .fb { background: #1877F2; }
-  .mv-publish .ig { background: linear-gradient(135deg, #833AB4, #FD1D1D, #FCB045); }
-  .mv-publish .flow { flex: 1; min-width: 16px; max-width: 24px; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), var(--info), transparent); background-size: 200% 100%; animation: flowSweep 2.4s linear infinite; border-radius: 2px; }
-  @keyframes flowSweep { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-
-  /* ═════ Comparison table ═════ */
-  .compare { width: 100%; border-collapse: separate; border-spacing: 0;
-             background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
-             font-family: var(--font-body); }
-  .compare th, .compare td { padding: 14px 18px; text-align: left; font-size: 14px; }
-  .compare thead { background: color-mix(in srgb, var(--accent) 8%, transparent); }
-  .compare thead th { font-family: var(--font-heading); font-weight: 600; color: var(--text-primary); letter-spacing: -0.005em; font-size: 13px; border-bottom: 1px solid var(--border); }
-  .compare thead th.sol-col { color: var(--accent); }
-  .compare tbody td { border-top: 1px solid var(--border); color: var(--text-secondary); }
-  .compare tbody td:first-child { font-weight: 600; color: var(--text-primary); }
-  .compare td.sol { color: var(--success); }
-  .compare td.alt { color: var(--text-muted); font-style: italic; }
-  .compare-foot { margin-top: 12px; font-size: 12px; color: var(--text-dim); text-align: center; font-style: italic; }
-  @media (max-width: 720px) {
-    .compare th, .compare td { padding: 10px 12px; font-size: 12.5px; }
-  }
-
-  /* ═════ Everything-included list ═════ */
-  .included-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
-  @media (max-width: 760px) { .included-grid { grid-template-columns: 1fr; } }
-  .included-cat { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px; }
-  .included-cat h3 { font-family: var(--font-heading); font-size: 16px; color: var(--accent); margin-bottom: 12px; letter-spacing: -0.01em; }
-  .included-cat ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 10px; }
-  .included-cat li { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-secondary); padding: 4px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
-  .included-cat li::before { content: ''; width: 4px; height: 4px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--info)); }
-
-  /* ═════ FAQ ═════ */
-  .faq-list { display: flex; flex-direction: column; gap: 10px; }
-  .faq-item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; transition: border-color 0.18s; }
-  .faq-item[open] { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-  .faq-item summary { padding: 18px 22px; cursor: pointer; font-family: var(--font-heading); font-weight: 600; font-size: 15px; color: var(--text-primary); list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .faq-item summary::-webkit-details-marker { display: none; }
-  .faq-item summary::after { content: '+'; font-family: var(--font-body); font-weight: 400; font-size: 22px; color: var(--accent); transition: transform 0.18s; line-height: 1; }
-  .faq-item[open] summary::after { transform: rotate(45deg); }
-  .faq-body { padding: 0 22px 20px; font-size: 14.5px; color: var(--text-secondary); line-height: 1.65; }
-  .faq-body p { margin-bottom: 10px; }
-  .faq-body p:last-child { margin-bottom: 0; }
-
-  /* ═════ Founder note ═════ */
-  .founder { position: relative; padding: 36px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-             display: grid; grid-template-columns: 64px 1fr; gap: 22px; align-items: flex-start; }
-  @media (max-width: 640px) { .founder { grid-template-columns: 1fr; padding: 28px; } }
-  .founder-avatar { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
-                    background: linear-gradient(135deg, var(--accent), var(--info)); color: var(--text-primary); font-family: var(--font-heading); font-weight: 600; font-size: 24px; box-shadow: 0 4px 22px var(--glow); }
-  .founder-body p { font-size: 15.5px; line-height: 1.7; color: var(--text-secondary); margin-bottom: 14px; }
-  .founder-body p:last-of-type { margin-bottom: 0; }
-  .founder-sig { margin-top: 14px; font-family: var(--font-heading); font-weight: 600; color: var(--text-primary); font-size: 14px; }
-  .founder-sig .small { display: block; font-family: var(--font-body); font-weight: 400; font-size: 12px; color: var(--text-dim); margin-top: 2px; }
-</style>
-</head>
-<body>
-
-<!-- ═══ NAV ═══ -->
-<nav class="nav">
-  <div class="nav-inner">
-    <a class="brand" href="/"><span class="dot"></span>The Solutionist System</a>
-    <div class="nav-links">
-      <a href="#features">Features</a>
-      <a href="#compare">Compare</a>
-      <a href="#faq">FAQ</a>
-      <a href="/help">Help</a>
-      <a class="nav-cta" href="mailto:kmjcreativesolution@gmail.com?subject=Get%20Started%20with%20Solutionist">Get Started</a>
-    </div>
-  </div>
-</nav>
-
-<!-- ═══ HERO ═══ -->
-<section class="hero">
-  <span class="orb orb-1" aria-hidden></span>
-  <span class="orb orb-2" aria-hidden></span>
-  <span class="orb orb-3" aria-hidden></span>
-  <div class="container">
-    <span class="eyebrow reveal">For solo practitioners + small studios</span>
-    <h1 class="reveal reveal-delay-1">One workspace that runs your <span class="accent">whole practice.</span></h1>
-    <p class="lead reveal reveal-delay-2">Contacts, invoices, sessions, content, goals, and an AI Chief of Staff that knows your business — replacing eight tools and the friction between them.</p>
-    <div class="hero-ctas reveal reveal-delay-3">
-      <a class="btn-primary" href="mailto:kmjcreativesolution@gmail.com?subject=Get%20Started%20with%20Solutionist">Get Started →</a>
-      <a class="btn-secondary" href="#features">See what it does</a>
-    </div>
-    <div class="reveal reveal-delay-3" style="margin-top:18px;">
-      <span class="stat-block">
-        <span class="big">8</span>
-        <span>tools replaced by one workspace</span>
-      </span>
-    </div>
-    <div class="hero-note reveal reveal-delay-3">Currently in private beta · Email us to request access</div>
-  </div>
-</section>
-
-<!-- ═══ FEATURES ═══ -->
-<section id="features">
-  <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">What it does</span>
-      <h2>Six surfaces, one workspace.</h2>
-      <p>Each tab is its own command center. They share contacts, content, brand, and your Chief — so nothing falls between the cracks.</p>
-    </div>
-    <div class="features-grid">
-      <div class="card feature-card reveal">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-orbit">
-            <span class="center"></span>
-            <span class="moon"></span>
-            <span class="moon moon-2"></span>
-          </div>
-        </div>
-        <div class="card-icon">🏠</div>
-        <h3>Command Center</h3>
-        <p>Daily dashboard: today's schedule, what needs attention, recent activity. Voice-first option — wake your Chief by name.</p>
-      </div>
-      <div class="card feature-card reveal reveal-delay-1">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-stack"><span></span><span></span><span></span></div>
-        </div>
-        <div class="card-icon">🧱</div>
-        <h3>Build</h3>
-        <p>Practitioner sites, brand kits, intake forms, integrations. Connect Stripe, Facebook Pages, and the tools you already use.</p>
-      </div>
-      <div class="card feature-card reveal reveal-delay-2">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-grid">
-            <span></span><span></span><span></span><span class="live"></span><span></span>
-            <span></span><span class="live"></span><span></span><span></span><span></span>
-            <span></span><span></span><span></span><span></span><span class="live"></span>
-          </div>
-        </div>
-        <div class="card-icon">⚙️</div>
-        <h3>Operate</h3>
-        <p>Contacts, invoices, calendar, tasks, email + SMS hubs. The day-to-day plumbing that keeps clients moving forward.</p>
-      </div>
-      <div class="card feature-card reveal">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-bars"><span></span><span></span><span></span><span></span><span></span></div>
-        </div>
-        <div class="card-icon">📈</div>
-        <h3>Grow</h3>
-        <p>Revenue analytics, goals across five lenses (Business / Team Building / Personal / Custom), sales funnel, and a content calendar with pillars.</p>
-      </div>
-      <div class="card feature-card reveal reveal-delay-1">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-spark"><span class="core"></span></div>
-        </div>
-        <div class="card-icon">🤖</div>
-        <h3>Chief of Staff</h3>
-        <p>An AI that reads your real data every turn. Drafts emails, plans posts, sets goals, sends reports, and gives tactical input on what to push.</p>
-      </div>
-      <div class="card feature-card reveal reveal-delay-2">
-        <div class="mini-visual" aria-hidden>
-          <div class="mv-publish">
-            <span class="platform fb">f</span>
-            <span class="flow"></span>
-            <span class="platform ig">📷</span>
-          </div>
-        </div>
-        <div class="card-icon">📣</div>
-        <h3>Publish anywhere</h3>
-        <p>Connect your Facebook Page and linked Instagram Business account, then publish from the Content tab in one click. Posts and engagement live next to your goals.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ AUDIENCE ═══ -->
-<section id="audience" class="audience">
-  <div class="container">
-    <div class="section-head" style="margin-bottom:32px;">
-      <span class="eyebrow">Who it's for</span>
-      <h2 style="margin-top:14px;">Built for people who serve people.</h2>
-    </div>
-    <div class="audience-grid">
-      <span class="audience-pill"><span class="emoji">⛪</span> Pastors</span>
-      <span class="audience-pill"><span class="emoji">🎯</span> Coaches</span>
-      <span class="audience-pill"><span class="emoji">💼</span> Consultants</span>
-      <span class="audience-pill"><span class="emoji">🎨</span> Creatives</span>
-      <span class="audience-pill"><span class="emoji">🧘</span> Practitioners</span>
-      <span class="audience-pill"><span class="emoji">🏠</span> Solo Studios</span>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ HOW IT WORKS ═══ -->
-<section id="how">
-  <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">How it works</span>
-      <h2>Three steps to a working practice.</h2>
-    </div>
-    <div class="how-grid">
-      <div class="card step-card">
-        <span class="step-num">1</span>
-        <h3 style="margin-top:14px;">Sign up</h3>
-        <p style="font-size:14px;color:var(--text-muted);">Create your account, set up your business profile, and tell Chief what you do. Onboarding takes about 10 minutes.</p>
-      </div>
-      <div class="card step-card">
-        <span class="step-num">2</span>
-        <h3 style="margin-top:14px;">Connect your tools</h3>
-        <p style="font-size:14px;color:var(--text-muted);">Plug in Stripe, your Facebook Page, QuickBooks, your bank — whatever you already use. Tokens stay server-side; you control disconnection.</p>
-      </div>
-      <div class="card step-card">
-        <span class="step-num">3</span>
-        <h3 style="margin-top:14px;">Run your practice</h3>
-        <p style="font-size:14px;color:var(--text-muted);">Use the workspace daily. Track contacts, invoice clients, plan posts, hit goals. Ask Chief for input anytime.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ META CALLOUT ═══ -->
-<section style="padding:48px 0;">
-  <div class="container">
-    <div class="meta-callout">
-      <div class="platforms">
-        <span class="badge-pill">f Facebook</span>
-        <span class="badge-pill">📷 Instagram</span>
-      </div>
-      <h2 style="font-size:28px;">Publish to Facebook + Instagram from one place.</h2>
-      <p style="max-width:560px;margin:14px auto 0;color:var(--text-muted);">Connect your Facebook Page once. Draft posts in the Content tab, publish to your Page (and linked Instagram Business account) in one click. Tokens are stored securely on our servers — your browser never sees them, and you can disconnect anytime.</p>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ WHY US ═══ -->
-<section>
-  <div class="container">
-    <div class="section-head">
-      <span class="eyebrow">Why Solutionist</span>
-      <h2>One workspace replacing the chaos of eight.</h2>
-    </div>
-    <div class="why-grid">
-      <div class="card why-card">
-        <div class="check">✓</div>
-        <div>
-          <h3>One brain, not eight</h3>
-          <p style="font-size:14px;color:var(--text-muted);">Your CRM, invoicing, calendar, content, and analytics all talk to each other. Update a contact once; every tool sees it.</p>
-        </div>
-      </div>
-      <div class="card why-card">
-        <div class="check">✓</div>
-        <div>
-          <h3>AI that knows your business</h3>
-          <p style="font-size:14px;color:var(--text-muted);">Chief reads your real data every turn — not a generic LLM. Asks for context once, then uses it forever.</p>
-        </div>
-      </div>
-      <div class="card why-card">
-        <div class="check">✓</div>
-        <div>
-          <h3>Real-time, not weekly reports</h3>
-          <p style="font-size:14px;color:var(--text-muted);">Every metric — revenue, contacts at risk, goals on pace — updates as data changes. No CSV exports, no waiting for someone to refresh.</p>
-        </div>
-      </div>
-      <div class="card why-card">
-        <div class="check">✓</div>
-        <div>
-          <h3>Built for solo, not enterprise</h3>
-          <p style="font-size:14px;color:var(--text-muted);">No teams, no seat math, no Slack-integration sprawl. Designed for one operator running their whole practice.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ COMPARISON ═══ -->
-<section id="compare">
-  <div class="container">
-    <div class="section-head reveal">
-      <span class="eyebrow">The alternative</span>
-      <h2>One workspace vs. cobbling 8 tools together.</h2>
-      <p>What you'd normally pay $200+/month for and lose to context-switching every day.</p>
-    </div>
-    <div class="reveal reveal-delay-1">
-      <table class="compare">
-        <thead>
-          <tr>
-            <th>What you need</th>
-            <th class="sol-col">Solutionist</th>
-            <th>The 8-tool stack</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr><td>CRM &amp; contacts</td><td class="sol">✓ Built-in</td><td class="alt">HubSpot / Notion / spreadsheet</td></tr>
-          <tr><td>Invoicing &amp; payments</td><td class="sol">✓ Built-in</td><td class="alt">Stripe + QuickBooks</td></tr>
-          <tr><td>Calendar &amp; booking</td><td class="sol">✓ Built-in</td><td class="alt">Calendly + Google Calendar</td></tr>
-          <tr><td>Content planning &amp; publishing</td><td class="sol">✓ Built-in</td><td class="alt">Buffer / Hootsuite + Notion</td></tr>
-          <tr><td>Goals &amp; tracking</td><td class="sol">✓ Built-in</td><td class="alt">Spreadsheet + sticky notes</td></tr>
-          <tr><td>Funnel &amp; pipeline analytics</td><td class="sol">✓ Built-in</td><td class="alt">Mixpanel / Looker / DIY</td></tr>
-          <tr><td>Website &amp; brand</td><td class="sol">✓ Built-in</td><td class="alt">Squarespace / Webflow + Figma</td></tr>
-          <tr><td>AI assistant that knows your business</td><td class="sol">✓ Chief of Staff</td><td class="alt">ChatGPT + manual context every time</td></tr>
-        </tbody>
-      </table>
-      <div class="compare-foot">Every tool above also needs its own login, billing, sync setup, and prayers that it talks to the others.</div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ EVERYTHING INCLUDED ═══ -->
-<section id="included">
-  <div class="container">
-    <div class="section-head reveal">
-      <span class="eyebrow">Everything in the workspace</span>
-      <h2>Yes, all of this is built in.</h2>
-      <p>No add-ons, no premium tier hiding the basics, no upsells. The whole product is the whole product.</p>
-    </div>
-    <div class="included-grid">
-      <div class="included-cat reveal">
-        <h3>🏠 Command Center</h3>
-        <ul>
-          <li>Daily dashboard</li><li>Voice-first Chief</li><li>Command palette</li>
-          <li>Wake-word listening</li><li>Activity feed</li><li>Smart notifications</li>
-        </ul>
-      </div>
-      <div class="included-cat reveal reveal-delay-1">
-        <h3>🧱 Build</h3>
-        <ul>
-          <li>Practitioner sites</li><li>Brand kits</li><li>Intake forms</li><li>Custom modules</li>
-          <li>Print materials</li><li>Booking page</li><li>Link page</li><li>Email templates</li>
-          <li>Products &amp; services</li><li>Integrations hub</li>
-        </ul>
-      </div>
-      <div class="included-cat reveal">
-        <h3>⚙️ Operate</h3>
-        <ul>
-          <li>Contacts (CRM)</li><li>Invoices &amp; payments</li><li>Calendar</li><li>Tasks</li>
-          <li>Email hub</li><li>SMS hub</li><li>Projects</li><li>Documents</li><li>Autopilot agents</li>
-        </ul>
-      </div>
-      <div class="included-cat reveal reveal-delay-1">
-        <h3>📈 Grow</h3>
-        <ul>
-          <li>Revenue analytics</li><li>Revenue Allocator</li><li>Expense tracking</li>
-          <li>Goals (5 lenses)</li><li>Goal reminders</li><li>Funnel analytics</li>
-          <li>Drop-off insights</li><li>Lost-reason logging</li><li>Content calendar</li>
-          <li>Content pillars</li><li>Idea inbox</li><li>Engagement tracking</li>
-          <li>Weekly briefing</li><li>Insights feed</li>
-        </ul>
-      </div>
-      <div class="included-cat reveal">
-        <h3>🤖 Chief of Staff (AI)</h3>
-        <ul>
-          <li>Voice mode</li><li>Memory + standing instructions</li>
-          <li>Action delegation</li><li>Goal coaching</li><li>Content drafting</li>
-          <li>Direct publishing</li><li>Report generation</li><li>Insight + tactical input</li>
-        </ul>
-      </div>
-      <div class="included-cat reveal reveal-delay-1">
-        <h3>🔌 Connections</h3>
-        <ul>
-          <li>Stripe</li><li>Square</li><li>PayPal</li><li>Facebook Pages</li>
-          <li>Instagram Business</li><li>Resend (email)</li><li>Supabase Storage</li>
-          <li>More coming</li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ FAQ ═══ -->
-<section id="faq">
-  <div class="container">
-    <div class="section-head reveal">
-      <span class="eyebrow">Common questions</span>
-      <h2>Answers to what people ask first.</h2>
-    </div>
-    <div class="faq-list reveal reveal-delay-1" style="max-width:780px;margin:0 auto;">
-      <details class="faq-item">
-        <summary>Who is this actually for?</summary>
-        <div class="faq-body">
-          <p>Solo practitioners and small studios. The people we built it for: pastors, coaches, consultants, creatives, agencies-of-one, and small service businesses. If you run your whole show — sales, delivery, marketing, finances — Solutionist is for you. If you have a 20-person team with a dedicated ops person, it's overkill.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>Do I need a team to use this?</summary>
-        <div class="faq-body">
-          <p>No. The whole product assumes one operator. No seat math, no "add a teammate" friction, no admin role management. If you grow to a team later, the data model supports it — but it's not the default.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>What about pricing?</summary>
-        <div class="faq-body">
-          <p>We're in private beta right now. Pricing is coming when we open public access. Email us — if you're a fit, we'll get you in early and grandfather you on whatever pricing launches.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>How is this different from Notion, HubSpot, or just using ChatGPT?</summary>
-        <div class="faq-body">
-          <p><strong>Notion</strong> is a blank canvas — you'd build all this yourself, and it doesn't have an AI that knows your actual business data.</p>
-          <p><strong>HubSpot</strong> is enterprise CRM with a steep learning curve, sales-team assumptions, and pricing that doesn't fit a solo practice.</p>
-          <p><strong>ChatGPT</strong> is generic — you have to re-explain your business every time. Chief reads your real contacts, invoices, goals, content, and brand on every turn.</p>
-          <p>Solutionist is purpose-built for solo operators with AI woven through every surface.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>Does the AI replace my judgment?</summary>
-        <div class="faq-body">
-          <p>No. Chief drafts, suggests, and assists — it never sends without you approving (except for explicit actions you ask it to take, like "send this email" or "publish this post"). It's an instrument, not a replacement.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>What about my existing tools — do I have to move everything?</summary>
-        <div class="faq-body">
-          <p>No. Connect what you want (Stripe for payments, Facebook for publishing, Resend for email). The rest stays. Solutionist is opinionated about workflow but not greedy — you can keep Calendly or your existing email tool and Solutionist will work around it.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>How secure is my data?</summary>
-        <div class="faq-body">
-          <p>Connected social account tokens and other credentials are stored server-side only — your browser never sees them. We use Supabase for data storage and Railway for hosting. You can disconnect any integration immediately from the app, which deletes the stored token. Full details in the <a href="/privacy">Privacy Policy</a>.</p>
-        </div>
-      </details>
-      <details class="faq-item">
-        <summary>When can I sign up?</summary>
-        <div class="faq-body">
-          <p>Now — email us at <a href="mailto:kmjcreativesolution@gmail.com">kmjcreativesolution@gmail.com</a> with a few sentences about your practice. If we're a fit, we'll onboard you within a few days.</p>
-        </div>
-      </details>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ FOUNDER NOTE ═══ -->
-<section id="founder" style="padding:64px 0;">
-  <div class="container" style="max-width:820px;">
-    <div class="section-head reveal" style="margin-bottom:32px;">
-      <span class="eyebrow">From the founder</span>
-    </div>
-    <div class="founder reveal reveal-delay-1">
-      <div class="founder-avatar">KM</div>
-      <div class="founder-body">
-        <p>I built the Solutionist System because I was tired of running my own business across eight tools that didn't talk to each other.</p>
-        <p>Every solo operator I know lives in the same chaos: Notion for notes, Stripe for invoices, Calendly for booking, Buffer for content, a spreadsheet for goals, a CRM nobody actually uses. The friction between tools eats more time than the actual work.</p>
-        <p>So we built one workspace where everything lives together — with an AI Chief of Staff that actually knows your business, not generic prompts. We're growing it carefully in private beta. If you're a coach, pastor, consultant, or solo studio, I'd love to talk.</p>
-        <div class="founder-sig">
-          Kevin McCloud Jr.
-          <span class="small">Founder &middot; The Solutionist System LLC</span>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ═══ FINAL CTA ═══ -->
-<section class="final-cta">
-  <div class="container">
-    <span class="eyebrow">Ready when you are</span>
-    <h2 style="margin-top:14px;">Run your practice from one place.</h2>
-    <p>Currently in private beta. Email us — we'll set you up with access and walk you through onboarding.</p>
-    <a class="btn-primary" href="mailto:kmjcreativesolution@gmail.com?subject=Get%20Started%20with%20Solutionist">Email us to get started →</a>
-  </div>
-</section>
-
-<!-- ═══ FOOTER ═══ -->
-<footer>
-  <div class="footer-inner">
-    <div class="footer-brand">
-      <span class="brand"><span class="dot"></span>The Solutionist System</span>
-      <span class="small">Built by The Solutionist System LLC · Michigan, USA</span>
-    </div>
-    <div class="footer-links">
-      <a href="/help">Help</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/data-deletion">Data Deletion</a>
-      <a href="/terms">Terms</a>
-      <a href="mailto:kmjcreativesolution@gmail.com">Contact</a>
-    </div>
-  </div>
-  <div class="footer-bottom">
-    <span>&copy; 2026 The Solutionist System LLC</span>
-    <span>mysolutionist.app</span>
-  </div>
-</footer>
-
-<script>
-  // Scroll-reveal: add .visible to .reveal elements as they enter view.
-  // Pure vanilla JS, no dependencies. Respects prefers-reduced-motion —
-  // when reduced motion is on, just reveal everything immediately.
-  (function() {
-    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var els = document.querySelectorAll('.reveal');
-    if (reduced || !('IntersectionObserver' in window)) {
-      // Show everything without animation
-      for (var i = 0; i < els.length; i++) els[i].classList.add('visible');
-      return;
-    }
-    var io = new IntersectionObserver(function(entries) {
-      entries.forEach(function(entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('visible');
-          io.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-    for (var j = 0; j < els.length; j++) io.observe(els[j]);
-
-    // Smooth-scroll anchor links
-    document.querySelectorAll('a[href^="#"]').forEach(function(a) {
-      a.addEventListener('click', function(e) {
-        var id = a.getAttribute('href').slice(1);
-        if (!id) return;
-        var target = document.getElementById(id);
-        if (target) {
-          e.preventDefault();
-          target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-        }
-      });
-    });
-  })();
-</script>
-
-</body>
-</html>"""
-
 
 async def _fill_give_slots(client: httpx.AsyncClient, biz_id: Optional[str], slug: str, html: str) -> str:
     """A hand-built page's give slots (giving_router.fill_give_slots): the
@@ -5841,6 +5166,36 @@ async def _fill_faq_slot(client: httpx.AsyncClient, biz_id: Optional[str], html:
         rows = None
     settings = rows[0].get("settings") if isinstance(rows, list) and rows else None
     return business_faq.fill_slots(html, settings)
+
+
+GUEST_TEXTS_SLOT = "<!--solutionist:guest-texts-->"
+
+
+async def _fill_guest_texts_slot(client: httpx.AsyncClient, biz_id: Optional[str], html: str) -> str:
+    """A hand-built church connect card's "Text me" box (the Welcome Path,
+    2026-11-20): the page marks where it goes with GUEST_TEXTS_SLOT, inside
+    its form. Filled, unticked, with the church's words (new_here
+    .text_me_words) only where a yes would bring New here's texts; else the
+    mark goes and the card is as it was. Only a page that marks the slot pays
+    for the read; a failed read leaves the box out. The card's script sends
+    it as sms_consent (contact_submit_endpoint)."""
+    if not html or GUEST_TEXTS_SLOT not in html:
+        return html
+    words = ""
+    try:
+        rows = (await _sb_service(client, f"/businesses?id=eq.{biz_id}&select=id,name,type,settings&limit=1")
+                if biz_id else None)
+        if isinstance(rows, list) and rows:
+            import new_here
+            words = await asyncio.to_thread(new_here.text_me_words, rows[0])
+    except Exception as e:
+        logger.info(f"[manual-site] guest texts: business read failed: {e}")
+    box = ""
+    if words:
+        import html as _h
+        box = ('<label class="check texts-ok"><input type="checkbox" name="sms_consent" value="yes"> '
+               f'<span><b>Text me.</b> {_h.escape(words)}</span></label>')
+    return html.replace(GUEST_TEXTS_SLOT, box)
 
 
 async def _augment_html(client: httpx.AsyncClient, biz_id: Optional[str], slug: str, html: str,
@@ -5885,6 +5240,7 @@ async def _augment_html(client: httpx.AsyncClient, biz_id: Optional[str], slug: 
         html = _apply_manual_source(html, biz_id, biz_settings)
         html = await _fill_give_slots(client, biz_id, slug, html)
         html = await _fill_faq_slot(client, biz_id, html)
+        html = await _fill_guest_texts_slot(client, biz_id, html)
     html = _inject_canonical(html, slug, custom_domain, page_path)
     # Pass 3: activate the Pass 2.5a `_brand_head_meta_tags` helper for
     # legacy sites too — favicons + OG + Twitter Cards now render for
@@ -6122,16 +5478,53 @@ async def _serve_form_page(client, biz_id: Optional[str], slug: str, form_id: st
             status_code=404, media_type="text/html",
             headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
     from chief_host import FALLBACK_BASE
+    import new_here
+    # A church guest card's "Text me" box (the Welcome Path), or none.
+    text_me = await asyncio.to_thread(new_here.text_me_for_form, biz_rows[0], rows[0])
     html = render_form_page(
         biz_rows[0], rows[0],
         submit_url=f"{FALLBACK_BASE.rstrip('/')}/intake/submit",
         canonical_url=f"https://{slug}.mysolutionist.app{_FORM_PAGE_PREFIX}{fid}",
-        site=site_rows[0] if site_rows else None)
+        site=site_rows[0] if site_rows else None, text_me=text_me)
     return HTMLResponse(content=html, media_type="text/html",
                         headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 
-async def _serve_events_page(client, biz_id: Optional[str], slug: str) -> HTMLResponse:
+async def _events_section(client, biz_id: Optional[str], slug: str) -> str:
+    """The "Coming up" section for a hand-built site's Events page (its
+    _EVENTS_MARKER): the hosted events page's cards under the same gate
+    (events_rsvp_router.events_public_is_active). "" when the gate is shut,
+    nothing public is coming up, or a read fails: the page then reads as it
+    was written."""
+    try:
+        from events_rsvp_router import (MAX_ENTRIES_PER_MODULE, build_occasions,
+                                        events_public_is_active, render_events_section)
+        biz_rows = await _sb_service(client, f"/businesses?id=eq.{biz_id}&select=id,name,type,settings&limit=1")
+        if not biz_rows:
+            return ""
+        business = biz_rows[0]
+        modules = await _sb_service(
+            client,
+            f"/custom_modules?business_id=eq.{biz_id}&archetype=eq.event_roster&is_active=eq.true"
+            f"&select=id,name,archetype_params&limit=50") or []
+        if not events_public_is_active(business, modules):
+            return ""
+        entries_by_module = {}
+        for mod in modules:
+            entries_by_module[str(mod["id"])] = await _sb_service(
+                client,
+                f"/module_entries?module_id=eq.{mod['id']}&status=eq.active"
+                f"&select=id,module_id,data&order=created_at.desc&limit={MAX_ENTRIES_PER_MODULE}") or []
+        occasions = build_occasions(modules, entries_by_module, business_id=str(biz_id))
+        import church_event_signups
+        occasions = await asyncio.to_thread(church_event_signups.annotate, str(biz_id), occasions)
+        return render_events_section(business, occasions, slug, api_origin=_EMBED_ORIGIN)
+    except Exception as e:  # noqa: BLE001 - the page always renders as written
+        print(f"[public_site] events section for {str(biz_id)[:8]} skipped: {e!r}", flush=True)
+        return ""
+
+
+async def _serve_events_page(client, biz_id: Optional[str], slug: str, *, query: str = "") -> HTMLResponse:
     """Public event RSVP — render the events page at
     https://<slug>.mysolutionist.app/events (mirrors _serve_give_page).
 
@@ -6183,7 +5576,9 @@ async def _serve_events_page(client, biz_id: Optional[str], slug: str) -> HTMLRe
         ) or []
         entries_by_module[str(mod["id"])] = rows
 
-    occasions = build_occasions(modules, entries_by_module)
+    # Each public event carries its flyer (event_volunteers.flyer_of, the one
+    # reader): only public events are here, so no other flyer can be.
+    occasions = build_occasions(modules, entries_by_module, business_id=str(biz_id))
     # Events that take sign-ups (church_event_signups): price, places,
     # deadline, questions. Fail-soft: a read that fails leaves the page as
     # it was.
@@ -6191,12 +5586,35 @@ async def _serve_events_page(client, biz_id: Optional[str], slug: str) -> HTMLRe
     occasions = await asyncio.to_thread(church_event_signups.annotate, str(biz_id), occasions)
     from public_form_theme import SITE_SELECT
     site_rows = await _sb_service(client, f"/business_sites?business_id=eq.{biz_id}&status=eq.published&select={SITE_SELECT}&limit=1") or []
+    # /events?event=<id>: one event's own page, for its share preview.
+    from urllib.parse import parse_qs
+    focus = (parse_qs(query or "").get("event") or [""])[0][:64] or None
     html = render_events_page(business, occasions, canonical, slug,
-                              api_origin=_EMBED_ORIGIN, site=site_rows[0] if site_rows else None)
+                              api_origin=_EMBED_ORIGIN, site=site_rows[0] if site_rows else None,
+                              focus=focus)
     return HTMLResponse(
         content=html, media_type="text/html",
         headers={**_PUBLIC_SITE_NO_STORE_HEADERS},
     )
+
+
+# The visitor's address for the request being served (set by the site
+# entry points that have the request): the sign-up link's page limits by it.
+_VISITOR_IP: "contextvars.ContextVar[str]" = contextvars.ContextVar("public_site_visitor_ip", default="")
+
+
+async def _serve_event_link(biz_id: Optional[str], token: str) -> Optional[HTMLResponse]:
+    """An event's sign-up link, https://<church host>/e/<entry>.<code>
+    (docs/EVENT_SIGNUP_LINKS.md): the one event and its sign-up, or the one
+    "not taking sign-ups" page (404) for every way it can't. A church's only:
+    None for any other business, whose site keeps its own /e/ pages. Live
+    state: no-store, noindex, and the code never leaves in a Referer."""
+    import event_signup_links
+    church = await asyncio.to_thread(event_signup_links.church_row, biz_id)
+    if church is None:
+        return None
+    return await event_signup_links.serve_page(church, token, ip=_VISITOR_IP.get(), api_origin=_EMBED_ORIGIN,
+                                               headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 
 async def _serve_sermons_page(client, biz_id: Optional[str], slug: str, path: str) -> HTMLResponse:
@@ -6214,25 +5632,40 @@ async def _serve_sermons_page(client, biz_id: Optional[str], slug: str, path: st
     from public_form_theme import SITE_SELECT
     site_rows = await _sb_service(client, f"/business_sites?business_id=eq.{biz_id}&status=eq.published&select={SITE_SELECT}&limit=1") or []
     site = site_rows[0] if site_rows else None
+    # Sermon pictures (mission M-13, sermon_art): the placed covers and
+    # pictures ride along only when they're switched on for this church and
+    # the columns are there; otherwise the selects are today's and `art` is
+    # None, which draws every page exactly as before.
+    import sermon_art
+    series_more, sermon_more = await asyncio.gather(asyncio.to_thread(sermon_art.series_cols, biz_id),
+                                                    asyncio.to_thread(sermon_art.sermon_cols, biz_id))
     sermons = await _sb_service(
         client,
         f"/sermons?business_id=eq.{biz_id}&published=eq.true"
-        f"&select=id,series_id,title,preached_on,speaker,scripture,summary,questions,video_url,audio_url,published"
+        f"&select=id,series_id,title,preached_on,speaker,scripture,summary,questions,video_url,audio_url,published{sermon_more}"
         f"&order=preached_on.desc,created_at.desc&limit=500") or []
-    series = await _sb_service(client, f"/sermon_series?business_id=eq.{biz_id}&select=id,title,description&limit=200") or []
+    series = await _sb_service(
+        client, f"/sermon_series?business_id=eq.{biz_id}&select=id,title,description{series_more}&limit=200") or []
     rest = path[len("/sermons"):].strip("/")
-    canonical = f"https://{slug}.mysolutionist.app/sermons" + (f"/{rest}" if rest else "")
+    origin = f"https://{slug}.mysolutionist.app"
+    canonical = f"{origin}/sermons" + (f"/{rest}" if rest else "")
+    art = await asyncio.to_thread(sermon_art.for_site, business, site, sermons, series, origin) if series_more else None
     if rest:
+        if art is not None and rest.startswith("series/"):
+            series_id = rest[len("series/"):]
+            if sp.UUID_RE.match(series_id) and sp.series_is_public(series_id, sermons, series):
+                return HTMLResponse(content=sp.render_series(business, series_id, sermons, series, canonical, site, art=art),
+                                    media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
         match = next((x for x in sermons if str(x["id"]) == rest), None) if sp.UUID_RE.match(rest) else None
         if not match:
             return HTMLResponse(content=sp.render_unavailable(business, canonical, site), status_code=404,
                                 media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-        return HTMLResponse(content=sp.render_sermon(business, match, sermons, series, canonical, site),
+        return HTMLResponse(content=sp.render_sermon(business, match, sermons, series, canonical, site, art=art),
                             media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
     if not sp.sermons_are_public(sermons):
         return HTMLResponse(content=sp.render_unavailable(business, canonical, site), status_code=404,
                             media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-    return HTMLResponse(content=sp.render_library(business, sermons, series, canonical, site),
+    return HTMLResponse(content=sp.render_library(business, sermons, series, canonical, site, art=art),
                         media_type="text/html", headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 
@@ -7029,6 +6462,44 @@ async def _serve_learner(path: str) -> HTMLResponse:
                             headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
 
+async def _serve_name_pages(biz_id: str, norm: str, query: str = "") -> Optional[Response]:
+    """The pages a business's site serves in its own name, on either of its
+    addresses (its subdomain, _serve_site_by_slug, and its own domain,
+    _serve_site_by_custom_domain). Asked after a hand-built page has had its
+    chance to claim the path. None when the path isn't one of these:
+      /texting-terms, /texting-privacy  texting terms and privacy (2026-10-11,
+            docs/plans/ISV_TEXTING_PLAN_2026-10-11.md), the pages the
+            business's texting registration points Twilio's reviewers at
+      /texts  a church's texts sign-up page (2026-11-13), there once its
+            texting registration is sent. Never cached: it carries the
+            form's note
+      /new, /new/<code>  a church's New here card (new_here.py, 2026-11-14).
+            new_here.page_for's None means it isn't a church with New here,
+            and the address is served as it would be anyway (None here too)
+    """
+    if norm in ("/texting-terms", "/texting-privacy"):
+        import texting_registration
+        page = await texting_registration.page_for(
+            biz_id, "terms" if norm == "/texting-terms" else "privacy")
+        if page is None:
+            raise HTTPException(404, "Page not found")
+        return HTMLResponse(page, headers={**_PUBLIC_SITE_EDGE_CACHE_HEADERS})
+    if norm == "/texts":
+        import texting_registration
+        from urllib.parse import parse_qs
+        note = (parse_qs(query or "").get("note") or [None])[0]
+        page = await texting_registration.page_for(biz_id, "signup", note=note)
+        if page is None:
+            raise HTTPException(404, "Page not found")
+        return HTMLResponse(page, headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+    import new_here
+    if new_here.is_card_path(norm):
+        got = await new_here.page_for(biz_id, norm, query)
+        if got is not None:
+            return HTMLResponse(got[0], status_code=got[1], headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+    return None
+
+
 async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") -> HTMLResponse:
     """Shared logic: look up site by slug and return HTML.
     Pass 3: when site_config.use_smart_sites is true, attempt Smart Sites
@@ -7064,6 +6535,14 @@ async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") ->
         site = sites[0]
         biz_id = site.get("business_id")
 
+        # An event's sign-up link (/e/<entry>.<code>; event_signup_links.py),
+        # a church's only. Before the offline and coming-soon checks: it is a
+        # sign-up, not the website.
+        if (path.rstrip("/") or "/").startswith("/e/"):
+            _link = await _serve_event_link(biz_id, path.rstrip("/")[3:])
+            if _link is not None:
+                return _link
+
         # Practitioner took the public site down to work on it. Editor
         # preview (/public/site/{slug}) is unaffected — only the public
         # address shows the maintenance page.
@@ -7088,13 +6567,16 @@ async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") ->
         manual_page = (secondary_pages(_cfg).get(normalized_path[1:])
                        if _is_manual_source(_cfg) else None)
         if manual_page:
+            live = _EVENTS_MARKER in manual_page
+            if live:
+                manual_page = manual_page.replace(_EVENTS_MARKER, await _events_section(client, biz_id, slug), 1)
             html = await _augment_html(
                 client, biz_id, slug, manual_page,
                 custom_domain=_cfg.get("custom_domain"), page_path=normalized_path, manual=True)
             return HTMLResponse(
                 content=html, media_type="text/html",
                 headers={"X-Solutionist-Source": "manual-site",
-                         **_PUBLIC_SITE_EDGE_CACHE_HEADERS})
+                         **(_PUBLIC_SITE_NO_STORE_HEADERS if live else _PUBLIC_SITE_EDGE_CACHE_HEADERS)})
         if normalized_path == "/book":
             return await _serve_booking_page(client, biz_id, slug)
         # Online giving — /give serves the hosted give page (same
@@ -7104,7 +6586,7 @@ async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") ->
         # Public event RSVP — /events serves the hosted events page
         # (same always-wins sub-path contract as /book and /give).
         if normalized_path == "/events":
-            return await _serve_events_page(client, biz_id, slug)
+            return await _serve_events_page(client, biz_id, slug, query=query)
         # The sermon library — /sermons and /sermons/<id> (same always-wins
         # sub-path contract).
         if normalized_path == "/sermons" or normalized_path.startswith("/sermons/"):
@@ -7116,35 +6598,12 @@ async def _serve_site_by_slug(slug: str, path: str = "/", *, query: str = "") ->
         # URL the visitor has never seen (2026-08-13 gap list).
         if normalized_path == "/store":
             return await _serve_store_page(slug)
-        # Texting terms and privacy in the business's own name (2026-10-11,
-        # docs/plans/ISV_TEXTING_PLAN_2026-10-11.md): the pages its texting
-        # registration points Twilio's reviewers at.
-        if normalized_path in ("/texting-terms", "/texting-privacy"):
-            import texting_registration
-            page = await texting_registration.page_for(
-                biz_id, "terms" if normalized_path == "/texting-terms" else "privacy")
-            if page is None:
-                raise HTTPException(404, "Page not found")
-            return HTMLResponse(page, headers={**_PUBLIC_SITE_EDGE_CACHE_HEADERS})
-        # A church's texts sign-up page (2026-11-13): there once its texting
-        # registration is sent. Never cached: it carries the form's note.
-        if normalized_path == "/texts":
-            import texting_registration
-            from urllib.parse import parse_qs
-            note = (parse_qs(query or "").get("note") or [None])[0]
-            page = await texting_registration.page_for(biz_id, "signup", note=note)
-            if page is None:
-                raise HTTPException(404, "Page not found")
-            return HTMLResponse(page, headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
-        # A church's New here card (new_here.py, 2026-11-14): /new and
-        # /new/<code>. Asked only after a hand-built page claimed the path;
-        # None means it isn't a church with New here, and the address is
-        # served as it would be anyway.
-        import new_here
-        if new_here.is_card_path(normalized_path):
-            got = await new_here.page_for(biz_id, normalized_path, query)
-            if got is not None:
-                return HTMLResponse(got[0], status_code=got[1], headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+        # Texting terms and privacy, the texts sign-up page and a church's
+        # New here card: the same on the church's own domain
+        # (_serve_name_pages).
+        _named = await _serve_name_pages(biz_id, normalized_path, query)
+        if _named is not None:
+            return _named
         # ─── Academy Phase 4 — /academy catalog + course pages ─────
         if normalized_path == "/academy" or normalized_path.startswith("/academy/"):
             return await _serve_academy(client, biz_id, normalized_path, standalone=False)
@@ -7286,6 +6745,12 @@ async def _serve_site_by_custom_domain(domain: str, path: str = "/", *, query: s
         biz_id = site.get("business_id")
         slug = site.get("slug") or domain
 
+        # An event's sign-up link on the church's own domain too.
+        if (path.rstrip("/") or "/").startswith("/e/"):
+            _link = await _serve_event_link(biz_id, path.rstrip("/")[3:])
+            if _link is not None:
+                return _link
+
         _cfg = site.get("site_config") or {}
         if _cfg.get("offline"):
             return await _render_offline_page(client, biz_id)
@@ -7302,13 +6767,16 @@ async def _serve_site_by_custom_domain(domain: str, path: str = "/", *, query: s
         manual_page = (secondary_pages(_cfg).get(_norm[1:])
                        if _is_manual_source(_cfg) else None)
         if manual_page:
+            live = _EVENTS_MARKER in manual_page
+            if live:
+                manual_page = manual_page.replace(_EVENTS_MARKER, await _events_section(client, biz_id, slug), 1)
             html = await _augment_html(
                 client, biz_id, slug, manual_page,
                 custom_domain=domain, page_path=_norm, manual=True)
             return HTMLResponse(
                 content=html, media_type="text/html",
                 headers={"X-Solutionist-Source": "manual-site",
-                         **_PUBLIC_SITE_EDGE_CACHE_HEADERS})
+                         **(_PUBLIC_SITE_NO_STORE_HEADERS if live else _PUBLIC_SITE_EDGE_CACHE_HEADERS)})
         if _norm == "/academy" or _norm.startswith("/academy/"):
             return await _serve_academy(client, biz_id, _norm, standalone=False)
         # Online giving works on custom domains too — a church that
@@ -7318,7 +6786,7 @@ async def _serve_site_by_custom_domain(domain: str, path: str = "/", *, query: s
         # Public event RSVP works on custom domains too — same parity
         # reasoning as /give.
         if _norm == "/events":
-            return await _serve_events_page(client, biz_id, slug)
+            return await _serve_events_page(client, biz_id, slug, query=query)
         # The sermon library works on custom domains too.
         if _norm == "/sermons" or _norm.startswith("/sermons/"):
             return await _serve_sermons_page(client, biz_id, slug, _norm)
@@ -7335,6 +6803,13 @@ async def _serve_site_by_custom_domain(domain: str, path: str = "/", *, query: s
         # sent custom-domain visitors to a railway.app address mid-purchase.
         if _norm == "/store":
             return await _serve_store_page(slug)
+        # Texting terms and privacy, the texts sign-up page and the New here
+        # card (2026-12-05): the same parity gap /book had. New here's links
+        # and the texting registration's terms links are built on the
+        # church's own domain first, so here they were all a 404.
+        _named = await _serve_name_pages(biz_id, _norm, query)
+        if _named is not None:
+            return _named
 
         # ─── Findability bundle (2026-08-02), custom-domain parity ──
         if _norm == "/robots.txt":
@@ -7441,8 +6916,9 @@ async def subdomain_root(request: Request):
     # Known base domain with no subdomain: the front door. Since 2026-11-04
     # that's the church overview (church_site.is_home; churches first, coaches
     # through the strip). HOME_EDITION=v3 or v2 puts the business home back
-    # (marketing_pages.render_home). The legacy MARKETING_HTML constant stays
-    # defined for reference but is no longer served.
+    # (marketing_pages.render_home). The old summer-2026 landing page that sat
+    # here as MARKETING_HTML was never served after 2026-08 and was removed
+    # on 2026-11-28.
     import church_site
     if church_site.is_home():
         return HTMLResponse(content=church_site.render(""), media_type="text/html")
@@ -7833,6 +7309,8 @@ async def _site_response_or_none(request: Request, *, charge_page_views: bool = 
     alone.
     """
     path = "/" + (request.url.path or "").lstrip("/")
+    import rate_limit
+    _VISITOR_IP.set(rate_limit.trusted_client_ip(request) or "")
     # ChurchSavvy's own domain is neither the platform nor a practitioner's
     # site: it answers with ChurchSavvy's website (churchsavvy_site.py).
     import churchsavvy_site
@@ -8176,6 +7654,28 @@ async def public_edition_consultants(request: Request):
 async def public_get_started(request: Request):
     return await _platform_page_or_site(request, render_get_started)
 
+# Book a call with the Solutionist support team (support_calls.py). One
+# stable link for every button (the church pages, the Move-in room, the
+# "We got this" message, Chief's Write to us): it sends the visitor to
+# Solutionist's booking page with the call type already picked, or to the
+# Talk to us form while booking isn't ready, never to a dead end.
+@router.get("/book-a-call", include_in_schema=False)
+async def public_book_a_call(request: Request):
+    from fastapi.responses import RedirectResponse
+    host = public_host(request)
+    if extract_slug_from_host(request) or (
+            not _is_api_host(host) and "." in host
+            and not any(host == b or host.endswith(f".{b}") for b in BASE_DOMAINS)):
+        return await _platform_page_or_site(request, lambda: "")
+    import asyncio
+    import support_calls
+    kind = (request.query_params.get("type") or "")[:20]
+    target = await asyncio.to_thread(support_calls.redirect_target, kind)
+    if not target:
+        from fastapi.responses import HTMLResponse
+        return HTMLResponse(support_calls.soon_page(kind))
+    return RedirectResponse(target, status_code=302)
+
 # Arc 18 — desktop download page + login convenience redirect.
 @router.get("/download", include_in_schema=False)
 async def public_download(request: Request):
@@ -8219,6 +7719,12 @@ async def public_start(request: Request):
     # Whitelisted like plan.
     if (request.query_params.get("for") or "").strip().lower() == "church":
         carried["for"] = "church"
+        # Which church door (church_site, Kevin 2026-11-28): "plan" (Choose a
+        # plan, straight to the subscription) or "sample" (See the sample
+        # church). Whitelisted like plan.
+        intent = (request.query_params.get("intent") or "").strip().lower()
+        if intent in ("plan", "sample"):
+            carried["intent"] = intent
     # Everyone who reaches /start pressed a "start" button, so the app opens on
     # Create account. Without this it opened on "Welcome back / Sign in" and the
     # 21 people who clicked Start in September all stopped there (2026-10-01).
@@ -8323,6 +7829,8 @@ async def subdomain_catch_all(request: Request, path: str):
     # Normalize: FastAPI strips the leading slash from path:path, but the
     # downstream renderer expects /about, /services, etc.
     request_path = "/" + (path or "")
+    import rate_limit
+    _VISITOR_IP.set(rate_limit.trusted_client_ip(request) or "")
 
     # ChurchSavvy's own domain: its website, and nothing of a church's.
     import churchsavvy_site

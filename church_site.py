@@ -155,7 +155,7 @@ BUSINESS_PATH = "/business"
 
 # Where a church page's Start buttons go: public_site's /start carries for=church to the
 # app, whose signup and setup then speak church (Kevin's run-through, 2026-11-05).
-START_PATH = "/start?for=church"
+START_PATH = "/start?for=church&intent=plan"
 
 
 def business_path() -> str:
@@ -249,42 +249,63 @@ def _sample_open() -> bool:
         return False
 
 
+# What a church's doors say (Kevin, 2026-11-28). "Remove the Start free /
+# 7-day trial things": a church has no free days and no no-card trial
+# (no_card_trial.eligible says "church"). Then the three doors, "no one is
+# forced through a demo": Choose a plan (straight to the subscription) and
+# Book a demo (a guided tour with a person, the support team's booking) are
+# the main pair on every church page; See the sample church is a quieter
+# link, only while the sample is open to every new church. The plan cards
+# and the size picker name a plan, so they say CHURCH_PLAN_GO. Pinned by
+# __tests__/test_church_pages_no_trial.py.
+CHURCH_CTA = "Choose a plan"
+CHURCH_DEMO = "Book a demo"
+CHURCH_CTA_SAMPLE = "See the sample church"
+CHURCH_PLAN_GO = "Choose this plan"
+# The support team's booking page (support_calls, /book-a-call), the demo
+# call type; an unknown type still lands on the booking page, never a dead end.
+DEMO_PATH = "/book-a-call?type=demo"
+# The quieter door: signing up with intent=sample opens the sample church.
+SAMPLE_PATH = "/start?for=church&intent=sample"
+
+
+def _church_start_tokens() -> Dict[str, str]:
+    """The church section's doors, from what signing up really does: the
+    first month is charged the day the church chooses its plan (or its free
+    days, while PLAN_CHURCH_FREE_WEEK brings them back; checkout then grants
+    them, so saying so is true), and the sample church only while it is
+    open to every new church (sample_church.open_to_all)."""
+    import marketing_pages as mp
+    import pricing_config
+    if pricing_config.church_free_week() and mp._trial_days():
+        start = f"{mp._trial_free_phrase()} once you choose your plan"      # "7 days free once ..."
+        then = f"{start}."
+    else:
+        start, then = "your first month starts the day you choose your plan", PROMISE
+    sample = ""
+    if _sample_open():
+        # Looking around takes no card and costs nothing; the plan does.
+        sample = (f'<p style="margin: 6px 0 0; font-size: 15px; font-weight: 400; color: #C9CDD6"><a href="{ORIGIN}{SAMPLE_PATH}" '
+                  'style="color: #C9CDD6; text-decoration: underline; text-underline-offset: 3px">'
+                  f'Or {CHURCH_CTA_SAMPLE[0].lower()}{CHURCH_CTA_SAMPLE[1:]} first</a>, no card needed.</p>')
+    return {"CTA_START": CHURCH_CTA,
+            "CTA_DEMO": CHURCH_DEMO,
+            "DEMO_URL": ORIGIN + DEMO_PATH,
+            "SAMPLE_LINK": sample,
+            "CTA_STEPS": "Choose a plan, then ask for the move",
+            "TRIAL_LINE": then,
+            "TRIAL_FINE": f"No setup fee · {start}"}
+
+
 def _trial_tokens(church: bool = False) -> Dict[str, str]:
     """The trial and card wording, from what checkout actually grants:
     "no card" only while signup really starts the trial without one.
-    `church` is the church section's own pages; the coach section
-    (coach_site) fills its pages from here too, and its plans keep their
-    free days."""
+    `church` is the church section's own pages (_church_start_tokens); the
+    coach section (coach_site) fills its pages from here too, and its plans
+    keep their free days."""
     import marketing_pages as mp
-    import pricing_config
-    if church and _sample_open():
-        # Every new church looks around a sample church first (CHURCH_SAMPLE=on,
-        # sample_church.open_to_all): no card and no trial, and its plan starts
-        # the day it chooses one (or after the free week, while that is back).
-        # The Start buttons stay "Start free": looking around costs nothing.
-        if pricing_config.church_free_week() and mp._trial_days():
-            start = f"{mp._trial_free_phrase()} once you choose your plan"     # "7 days free once …"
-            then = f"{start}."
-        else:
-            start, then = "your first month starts the day you choose your plan", PROMISE
-        return {"CTA_START": "Start free, no card",
-                "TRIAL_LINE": f"{SAMPLE_LINE}, no card needed. {then}",
-                "TRIAL_FINE": f"{SAMPLE_LINE}, no card needed · {start}"}
-    # A church plan has no free days (pricing_config.church_free_week, Kevin
-    # 2026-11-13): the first month is charged the day the church chooses its
-    # plan. Signing up is still free and takes no card while the no-card
-    # start is on, so the Start buttons stay true; the "N days free" is gone.
-    if church and not pricing_config.church_free_week():
-        # What stands where the free week stood is the promise (PROMISE):
-        # every church page ends on it, and the fine print under the plan
-        # cards says when the first month starts.
-        first = "your first month starts the day you choose your plan"
-        if mp._no_card_trial_offered():
-            return {"CTA_START": "Start free, no card",
-                    "TRIAL_LINE": f"{PROMISE} No card to sign up.",
-                    "TRIAL_FINE": f"No card to sign up · {first}"}
-        return {"CTA_START": "Get started", "TRIAL_LINE": PROMISE,
-                "TRIAL_FINE": f"No setup fee · {first}"}
+    if church:
+        return _church_start_tokens()
     free = mp._trial_free_phrase()
     if mp._no_card_trial_offered():
         return {"CTA_START": "Start free, no card", "TRIAL_LINE": f"{free}, no card needed.",
@@ -294,6 +315,42 @@ def _trial_tokens(church: bool = False) -> Dict[str, str]:
                 "TRIAL_FINE": free}
     return {"CTA_START": "Get started", "TRIAL_LINE": "Month to month. Cancel any time.",
             "TRIAL_FINE": free}
+
+
+def faq_price_answer() -> str:
+    """The FAQ's price answer for a church (marketing_pages.render_faq), one
+    <p>. Before 2026-11-28 a pastor reading /faq got the business plans and
+    "every plan opens with 7 days free". Everything here comes from the
+    dials: the plans by Sunday size and their prices (pricing_config), the
+    founding price while a place is open (_founding_offer), Multi-site
+    (church_offer), and when the first month starts (_church_start_tokens'
+    rule). Without the church plans on sale it points at the church page."""
+    import feature_gates as fg
+    import marketing_pages as mp
+    import pricing_config
+    link = '<a href="/churches#pricing" style="color:var(--accent);">church pricing</a>'
+    if not plans_by_size():
+        return f"<p><strong>For a church</strong>, see {link}.</p>"
+    prices = pricing_config.church_price_cents()
+    founding = _founding_offer().get("prices") or {}
+    parts = []
+    for plan in fg.CHURCH_PLANS:
+        low, high = pricing_config.church_size_bands()[plan]
+        size = (f"{low:,} or more" if high is None else f"up to {high:,}" if not low else f"{low:,} to {high:,}")
+        price = f"${_dollars(prices[plan])} a month"
+        if plan in founding:
+            price = f"${_dollars(founding[plan])} a month at the founding price (regular {price.replace(' a month', '')})"
+        parts.append(f"{escape(_short(plan))} ({size} people) {price}")
+    top = max(h for (_low, h) in pricing_config.church_size_bands().values() if h is not None)
+    multi = _dollars(pricing_config.church_offer()["multi_site_from_cents"])
+    if pricing_config.church_free_week() and mp._trial_days():
+        first = f"The first {mp._trial_days()} days are free once you choose your plan."
+    else:
+        first = "A church plan has no free days: your first month starts the day you choose your plan."
+    look = " Before you choose, you can look around a sample church that is already set up." if _sample_open() else ""
+    return (f"<p><strong>For a church</strong>, the plan goes by how many come on a Sunday: {_and(parts)}. "
+            f"Over {top:,} people or more than one campus, Multi-site starts at ${multi} a month. "
+            f"{first}{look} No contract: you can switch or cancel from Billing. See {link}.</p>")
 
 
 _ARROW = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#0B0C11" stroke-width="2.2" '
@@ -524,7 +581,7 @@ def _plan_cards() -> str:
             price = (f'<div class="pz"><b>$<span class="pnum" {three}data-m="{month}" data-y="{year}">{month}</span></b>'
                      '<span class="pper">a month</span></div>\n'
                      '<div class="pbl">Billed monthly · cancel anytime</div>\n')
-            go = "Start free"
+            go = CHURCH_PLAN_GO
         cards.append(
             f'<div class="pc{" mid" if lit else ""}{" fd" if deal else ""}">\n'
             '<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 24px">'
@@ -720,7 +777,7 @@ def _picker() -> str:
         f'<div class="top"><span class="nm" id="pk-name">{escape(start["name"])}</span>'
         f'<span class="pr"><b id="pk-price">{escape(start["m"])}</b><span id="pk-per">a month</span></span></div>\n'
         f'<ul id="pk-list">{items}</ul>\n'
-        f'<a id="pk-go" href="{{{{HOME}}}}/start">Start free</a>\n'
+        f'<a id="pk-go" href="{{{{HOME}}}}/start">{CHURCH_PLAN_GO}</a>\n'
         '</div>\n</div>\n<div class="pk-room">\n'
         '<canvas id="pk-canvas" aria-label="A sanctuary drawn as seats. Lit seats are your people on a Sunday; '
         'the room is the size of your plan."></canvas>\n'

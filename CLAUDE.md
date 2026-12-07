@@ -82,7 +82,19 @@ Kevin runs the company alone, so how much gets built at once is capped
 (`docs/OPERATIONS.md`, Mission Control → Build → Plan). **Fix** needs no
 slot. A new feature must be one of the two items in **Build**. If it
 isn't, ask Kevin or file it in **Try** instead of building it. At most
-three build sessions run at a time. Features switch on on Thursdays.
+three build sessions run at a time.
+
+## Switches (every feature behind one)
+
+A feature ships at `owner` (Kevin's own churches, Love City). Kevin tries it,
+and on his "push for everyone" a small PR changes the **code default** to
+`on`, never a Railway edit: the default is the record, and Railway is only the
+rollback lever (`X=owner` or `X=off` on both services). Every three-way
+switch has a row in `feature_switches.json` (plain words, intent, the day it
+went to owner, the one thing Kevin should try, what it needs), and
+`__tests__/test_feature_switches.py` fails a PR that adds a switch without
+one. The push PR also brings the What's New entry and any frontend copy of
+the switch. Mission Control → Switches lists what's waiting.
 
 ## Work log (every session, Claude Code and Codex)
 
@@ -97,6 +109,57 @@ three build sessions run at a time. Features switch on on Thursdays.
   saying what is unfinished and where. Uncommitted work on one machine is
   invisible to every other session (the 2026-09-30 security audit sat
   uncommitted for days because of exactly this).
+
+## Chief impact (every PR, Claude Code and Codex)
+
+Kevin, 2026-11-28: "Any changes we do in the system, Chief needs to be
+aware of, at all times." M-7 and M-8 shipped routes a pastor uses every
+week, and Chief had no verb for either.
+
+- **A PR that adds or changes something a user can do teaches Chief** (a
+  verb, prompt text, or a church skill) **or says why not.** The PR
+  description says which, on its own line: `Chief impact: <verbs/prompt
+  updated> | not needed because <reason>`.
+- **CI holds the routes to it** (`__tests__/test_chief_impact.py`): every
+  write route a signed-in login can call is in `chief_impact.json`, either
+  under `verbs` (its Chief verb) or under `not_for_chief` with a reason.
+  Today's gaps are listed there and only shrink; a new route never goes in
+  them. The report: `python scripts/chief_impact_tool.py report`.
+- The check can't see a screen writing straight to Supabase or a new
+  choice on an old route. The rule still covers both.
+- Chief reads the What's New list every turn (`chief_whats_new.py`), so a
+  user-facing change also needs its What's New entry.
+
+## Guidebook (every PR, Claude Code and Codex)
+
+Kevin, 2026-12-02: the Help Center is the guidebook, one book for people and
+for Chief (`guidebook/church/*.md`, 26 chapters; `church_guidebook.py`).
+
+- **A user-facing PR updates its chapter in the same PR** (a page, a how-to,
+  a verb, a route prefix) and says so on its own line, beside Chief impact:
+  `Guidebook: <chapter> (<what changed>) | not needed because <reason>`.
+  Move the chapter's `checked:` date when you re-read it.
+- **CI holds it** (`__tests__/test_guidebook.py`): every church ability
+  (`chief_areas.VERBS`) and every route in `chief_impact.json` is in a
+  chapter, or in `guidebook/outside.json` with a reason (that list only
+  shrinks). A What's New entry names its chapter (`chapter: 'serving'`); the
+  What's New sync reports a name that matches no chapter, and a chapter
+  older than the newest entry pointing at it.
+
+## Local test load (every session, Claude Code and Codex)
+
+Kevin's PC runs several sessions at once and is short on memory; CI is
+where the whole suite runs (about 6 minutes, 28,000 tests), not the PC.
+Locally, run only the tests for what you touched: the test files for the
+modules you changed, plus the ones your desk playbook lists. Never the
+whole suite, and never `-n auto`: use no `-n` for a few files, at most
+`-n 2` for more. For a database check, run only the one you changed
+(`node scripts/db_checks.mjs --run __tests__/<name>_db.mjs`). Don't install
+or launch Playwright/Chromium locally unless the change is UI, or the test
+you changed opens a browser. No background watchers (`gh run watch`, poll
+loops, `--watch`): push, then check once with `gh pr checks <n>` when you
+need the answer. If you want the full suite's verdict, push and let CI
+give it.
 
 ## Conventions
 

@@ -77,7 +77,7 @@ _open_until: dict[str, float] = {}
 
 def configuration(business_id: str) -> dict:
     result = {**ds.configuration(business_id), "revision": REVISION}
-    if os.environ.get("CHIEF_COMPUTER_DECISIONS", "off").strip().lower() != "on":
+    if (os.environ.get("CHIEF_COMPUTER_DECISIONS") or "on").strip().lower() != "on":  # on since 2026-12-01
         result["status"] = "disabled"
     return result
 

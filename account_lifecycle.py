@@ -98,6 +98,15 @@ HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 # belong here with a reason.
 
 EXPORT_EXCLUDED: Dict[str, str] = {
+    "church_role_courses": "which course was made from which role's playbook (church_role_courses.py): a role key and a course id, which a restore gives new ids, so it can't point anywhere in another business; the courses themselves are exported as ordinary classes with their lessons and enrollments, and the next person given a role at a restored church gets a fresh course. Cascade on business and course deletion",
+    "plan_pauses": "the window a paused church is read-only for (plan_pause.py): Solutionist's own billing state, written by the server only and meaningless in another business; a restored business is not paused. The row goes with the business (cascade)",
+    "plan_cancellations": "why a plan was cancelled, paused or made smaller (plan_cancel.py): Solutionist's own record of its customer, read only by the platform owner in Mission Control, never the church's own records. It carries no foreign key on purpose, so the reason outlives the business's row: a delete leaves it, holding the business's name, the plan, the reason picked and the note the owner chose to write",
+    "platform_update_seen": "What's New (platform_updates.py): which app updates a login has seen in this business, and how. App bookkeeping, not the business's records, and meaningless outside Solutionist; the rows go with the business (cascade)",
+    "inbound_checks": "Needs a look (inbound_hold.py): one row a checked website card, its verdict, reasons and salted hashes (no words); the card itself is exported with its contact and event. Hashes salted with this server's secret mean nothing elsewhere; the rows go with the business (cascade)",
+    "inbound_decisions": "Needs a look: each Real person / Not a guest / Scam tap and what it changed, for a week's undo; the outcome is on the contact (status, metadata.inbound_decision), which is exported. The rows go with the business (cascade)",
+    "inbound_senders": "Needs a look: a church's memory of a sender as salted hashes (real or scam), meaningful only under this server's secret; restored, a church starts its sender memory again. The rows go with the business (cascade)",
+    "care_months": "the care months Solutionist has given (care_month.py): who, when, what it cost and who decided. Solutionist's own log, read only by the platform owner and the support team, never the church's records. It carries no foreign key on purpose, so the log outlives the business's row: a delete leaves it, holding the business's name, the plan and the team's own note",
+    "chief_thread_summaries": "a long chat's running summary (chief_thread_summary.py): one row a chat, keyed by a sign-in user id and the app's own id for a chat on one device, neither of which means anything in another business; a restored business's chats start again, and the rows go with the business (cascade)",
     "sample_church_questions": "the questions a person asked Chief about the made-up sample church before starting their own (sample_church.py): about Grace Street Fellowship, not their church, and counted per person so a restore must not hand back the ten; keyed by user_id, deleted with the person (USER_CHILD_TABLES), its business links set null when a business goes",
     "church_keepers": "who keeps a church's guarded areas (church_keys.py): sign-in user ids that can't mean anything in another business; a restored church names its keepers again, and until it does nothing is locked; cascade on business deletion",
     "church_area_keys": "asks for an hour's key to a guarded area and their answers: sign-in user ids and a hashed one-time code, over within a day; nothing to restore; cascade on business deletion",
@@ -117,6 +126,10 @@ EXPORT_EXCLUDED: Dict[str, str] = {
     "church_schedule_department_limits": "how many of a department's people may be away at once, the leaders schedule step 2 (docs/CHURCH_SCHEDULE.md): keyed by a department id an import mints anew, set by a sign-in user id or a person's id that can't mean anything in another business; a restored church's departments have no limit until each sets its number again; cascade on business and department deletion",
     "church_protected_days": "the days a church lets nobody take off, the leaders schedule step 2 (docs/CHURCH_SCHEDULE.md): a date, a short name and the sign-in user id that added it; a restored church names its days again, and until it does no day is protected; cascade on business deletion",
     "church_away_pairs": "two people who can't be away together, the leaders schedule step 2 (docs/CHURCH_SCHEDULE.md): both people are ids an import mints anew, so a restore could not carry a pair, and it is private (only the owner and whoever oversees the office read one); a restored church pairs them again; cascade on business and person deletion",
+    "church_meeting_series": "a meeting that repeats, Meetings & minutes (docs/CHURCH_SCHEDULE.md section 10): it cites its group, its room and the login that set it by ids an import mints anew or a sign-in user id that can't mean anything in another business; the meetings it made are exported with the board's tables; a restored church sets its repeating meetings again; cascade on business and group deletion",
+    "church_meeting_answers": "each person's \"I'll be there\" or \"I can't\" to a meeting, Meetings & minutes (docs/CHURCH_SCHEDULE.md section 10): keyed by seats and meetings an import doesn't restore, with a private note and who answered as a sign-in user id; nothing a restore could hang them on; cascade on business, meeting and seat deletion",
+    "church_meeting_notices": "the meeting reminders' sent-once ledger, Meetings & minutes (docs/CHURCH_SCHEDULE.md section 10): which day-before reminder or nudge already went to whom, so nobody hears it twice; the server's own, nothing a church keeps or restores; cascade on business, meeting and seat deletion",
+    "church_calendar_links": "a person's private link for their phone's calendar, Meetings & minutes (docs/CHURCH_SCHEDULE.md section 10): the hash of a private key that must never come back to life in a restore, for a person an import mints anew; the person makes a new link; cascade on business and person deletion",
     "church_mailboxes": "a church's own email addresses (church_mail.py): the login each names is a sign-in user id that can't mean anything in another business, and an address only works at a domain whose mail reaches this system; a restored church gives its addresses out again; cascade on business deletion",
     "church_mail": "mail that came in to a church address (church_mail.py): kept for the address's history, its rows tied to boxes that aren't restored; never Chief's; cascade on business deletion",
     "church_mail_people": "each login's own church mail setting, copies to their own email on or off (church_mail_room.py): keyed by a sign-in user id that can't mean anything in another business; cascade on business deletion",
@@ -188,6 +201,7 @@ EXPORT_EXCLUDED: Dict[str, str] = {
     # The same for a member's devotional days: their journal is private.
     "devotional_progress":     "a member's own devotional days: done, practices ticked and a private journal (staff can't read it), so never in the church's export; cascade on member/business/devotional deletion",
     "member_plan_starts":      "the reading plans and devotionals a member started on their own day; keyed to devotional ids an import re-mints; cascade on member/business deletion",
+    "member_plan_prefs":       "a member's own choices for a plan (the group they read it with, a reminder time); keyed to devotional ids an import re-mints; cascade on member/business deletion",
     "mcp_oauth_refresh":       "user-keyed OAuth refresh tokens",
     "site_events":             "anonymous marketing-site traffic; no business_id by design",
     # The tamper-evident ledger has its own door. audit_log is exported
@@ -215,6 +229,11 @@ BUSINESS_CHILD_TABLES: List[str] = [
     # units before the department, and both before the boards, ministries,
     # groups, roles and contacts they cite.
     "church_department_units", "church_departments",
+    # Church documents (church_documents.py): who has read a version, then
+    # the versions (which cite a board decision), then the documents (which
+    # cite teams and a board); all before the contacts, decisions, groups
+    # and boards they cite. Their files go with the church-documents bucket.
+    "church_document_reads", "church_document_versions", "church_documents",
     # Board & minutes (church_board.py): decisions and attendance before the
     # items and members they cite, items before their meetings, meetings and
     # members before their boards; all before the contacts and tasks they cite.
@@ -265,6 +284,10 @@ BUSINESS_CHILD_TABLES: List[str] = [
     # the teams' turns, all before the services they're for, the teams'
     # groups and contacts (see _IMPORT_SKIP).
     "serve_notes", "serve_assignments", "serve_trained", "serve_away", "serve_prefs", "serve_positions", "serve_teams",
+    # An event's ask for the serving teams (event_volunteers.py): the event,
+    # the numbers per place, the note and the answer. It cites the event and
+    # the event date by id, so it goes before the services (see _IMPORT_SKIP).
+    "event_volunteer_requests",
     # Sundays on screens: the services (their order, notes and the songs
     # they point at; see _IMPORT_SKIP) and the look every slide wears.
     "worship_services", "worship_settings",
@@ -287,6 +310,13 @@ BUSINESS_CHILD_TABLES: List[str] = [
     # groups and contacts.
     "church_post_reports", "church_post_comment_loves", "church_post_comments", "church_post_reactions",
     "church_post_seen", "church_posts", "church_news_posters",
+    # Leaders' moments (member_moments): who saw or loved one before the
+    # moment, and the moments (which may be for one group) before groups and
+    # contacts.
+    "church_moment_marks", "church_moments",
+    # A church's answers to its guidebook's guided questions (church_guide_answers): an answer may be for one
+    # group, so before groups.
+    "church_guide_answers",
     # Celebrations (celebrations.py): what each member said yes to, and a
     # couple's anniversary — both before contacts.
     "member_celebrations", "member_anniversaries",
@@ -624,7 +654,10 @@ STORAGE_BUCKETS: List[str] = ["image-originals", "business-assets", "business-do
                               "academy-work",
                               # Count sheet photos (giving_sheets.py): "{business_id}/{count_id}/…".
                               # Donors' names, amounts and check numbers: they go with the church.
-                              "giving-sheets"]
+                              "giving-sheets",
+                              # Church documents (church_documents.py): "{business_id}/{document_id}/…".
+                              # The bylaws, policies and board papers go with the church.
+                              "church-documents"]
 
 
 def _service_headers() -> Dict[str, str]:
@@ -938,6 +971,11 @@ _IMPORT_SKIP = {
     # same reason.
     "church_posts", "church_post_reactions", "church_post_seen", "church_post_comments",
     "church_post_comment_loves", "church_post_reports", "church_news_posters",
+    # A leader's moments cite people and groups by id, and who saw or loved
+    # one cites the moment; same reason.
+    "church_moments", "church_moment_marks",
+    # A church's guided answers cite a group and a person by id; same reason.
+    "church_guide_answers",
     # Celebrations cite people by id; same reason.
     "member_celebrations", "member_anniversaries",
     # The week's email log cites people by id; same reason.
@@ -999,6 +1037,11 @@ _IMPORT_SKIP = {
     # id; same reason. A restored church keeps its list of spaces (they cite
     # nothing) and books them again.
     "church_space_bookings",
+    # A church document cites its teams and its board by id, a version its
+    # file in storage and the board decision that adopted it, and a read its
+    # person and login; same reason. The export keeps them all; a restored
+    # church adds its documents again.
+    "church_document_reads", "church_document_versions", "church_documents",
     # A board's members cite its people and logins by id; its meetings,
     # agenda items (carried from one another, linked to tasks), attendance
     # and decisions cite each other by id; same reason. The export keeps the
@@ -1088,6 +1131,10 @@ _IMPORT_SKIP = {
     # A service's items point at song ids the import mints anew; the
     # services stay in the archive, readable, and are planned again.
     "worship_services",
+    # An event's ask for the serving teams cites the event, the event date
+    # and the places by id, which a restore mints anew; the export keeps it,
+    # and the event asks again.
+    "event_volunteer_requests",
     # Who serves when cites people, services, places and teams by id; the
     # export keeps it, and the church schedules again after a restore.
     "serve_notes", "serve_assignments", "serve_trained", "serve_away", "serve_prefs", "serve_positions", "serve_teams",
@@ -1320,8 +1367,27 @@ async def _release_sms_lines(client: httpx.AsyncClient, business_id: str) -> int
     return released
 
 
-async def _delete_business(client: httpx.AsyncClient, biz: Dict[str, Any]) -> Dict[str, int]:
+async def _stop_billing(biz: Dict[str, Any], actor_id: Optional[str] = None) -> List[Dict[str, str]]:
+    """Stop the business's Stripe subscription(s) before anything of it is
+    deleted (billing_on_delete.py). A church that leaves must never be
+    charged again. If Stripe can't confirm it, the delete is refused with
+    a plain 502 and NOTHING is removed. Safe to call twice."""
+    import billing_on_delete
+    try:
+        return await billing_on_delete.stop_billing(biz, actor_id)
+    except billing_on_delete.BillingNotStopped as e:
+        logger.error(f"delete of business {biz.get('id')} refused: billing not stopped ({e})")
+        raise HTTPException(502, billing_on_delete.REFUSED)
+
+
+async def _delete_business(client: httpx.AsyncClient, biz: Dict[str, Any],
+                           actor_id: Optional[str] = None) -> Dict[str, int]:
     counts: Dict[str, int] = {}
+    # FIRST, before a single row goes: no business is deleted while it
+    # can still be billed (billing_on_delete.py).
+    stopped = await _stop_billing(biz, actor_id)
+    if stopped:
+        counts["_subscriptions_stopped"] = len(stopped)
     lines = await _release_sms_lines(client, biz["id"])
     if lines:
         counts["_sms_lines_released"] = lines
@@ -1386,7 +1452,7 @@ async def delete_business(business_id: str, request: Request,
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"sample {str(sample['id'])[:8]} of {business_id} not deleted: {e}")
         logger.warning(f"DELETE business {business_id} ({target.get('name')}) by user={user.id}")
-        counts = await _delete_business(client, target)
+        counts = await _delete_business(client, target, str(user.id))
     return {"ok": True, "deleted_business": business_id, "rows_removed": counts}
 
 
@@ -1404,9 +1470,19 @@ async def delete_account(request: Request,
         ledger_unlock.require_unlock(request, str(user.id), ledger_unlock.SCOPE_DANGER,
                                      [b["id"] for b in businesses])
         logger.warning(f"DELETE ACCOUNT user={user.id} email={user.email} businesses={len(businesses)}")
+        # Every business's billing stops BEFORE any of them is deleted: a
+        # refusal on the third must not leave the first two gone and the
+        # account half there. _delete_business asks again (a no-op now).
+        for biz in businesses:
+            try:
+                await _stop_billing(biz, str(user.id))
+            except HTTPException as e:
+                # The ones before it may already be set to end: say so.
+                import billing_on_delete
+                raise HTTPException(e.status_code, billing_on_delete.REFUSED_ACCOUNT) from e
         removed = []
         for biz in businesses:
-            await _delete_business(client, biz)
+            await _delete_business(client, biz, str(user.id))
             removed.append(biz["id"])
         # Person-scoped rows (push subscriptions, profile) — keyed by
         # user_id, so they'd survive the per-business sweep otherwise.

@@ -14,7 +14,7 @@ import logging
 import os
 import asyncio
 import re
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from dataclasses import dataclass, field
 from typing import Any
@@ -49,6 +49,43 @@ UNVERIFIED_REPLY = ("Your request came through. I couldn't verify the answer "
                     "from the information available.")
 NO_ACTION_REPLY = ("No action ran in this request. I couldn't verify my proposed answer. "
                    "Would you like me to try again?")
+# CHIEF_FLOW (M-9 step 2 E): the same withheld answer, for a turn that asked something rather than asked
+# for work. Kevin's call, 2026-11-28: "I'm just trying to get an understanding of your limits" was
+# answered "No action ran in this request..." after 16 s of silence, and he hung up. Still says plainly
+# that the answer was not given; "couldn't confirm" keeps the wall counts (chief_quality, chief_rail).
+QUESTION_WITHHELD_REPLY = "Sorry, I couldn't confirm that answer, so I won't guess. Ask me again and I'll go through it."
+WITHHELD_REPLIES = (UNVERIFIED_REPLY, NO_ACTION_REPLY, QUESTION_WITHHELD_REPLY)
+# A message that asks for work: an action verb first, after an optional "please" / "can you" / "go ahead
+# and", or a go-ahead. Anything else (a question, "just asking", thinking out loud) asked something.
+_ASKS_FOR_WORK = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|so|and|also|now|then|alright|all right)[,\s]+)*"
+    r"(?:(?:please|pls|can you|could you|would you|will you|go ahead and|i need you to|i want you to|"
+    r"i'?d like you to|let'?s|you can|just)\s+)*"
+    r"(?:send|text|email|e-mail|message|create|add|book|schedule|draft|make|write|update|change|set|remind|post|"
+    r"cancel|move|reschedule|delete|remove|assign|invite|ask|put|record|pay|charge|mark|log|file|fill|approve|"
+    r"publish|turn|start|stop|archive|undo|save|plan|order|refund|void|match|import|share|call|reply|forward)\b"
+    r"|^\W*(?:yes|yep|yeah|go ahead|do it|send it|make it so|confirm|approved?)\b", re.I)
+
+
+def asks_for_work(message):
+    """Does the owner's message ask Chief to do something (rather than ask or think out loud)?"""
+    return bool(_ASKS_FOR_WORK.search((message or '').strip()))
+
+
+def question_withheld_reply(reply, message, taken):
+    """The withheld line in a question's words, when the turn asked rather than asked for work and nothing was
+    written (a write that ran makes "ask me again" a way to do it twice). Otherwise the reply unchanged."""
+    if reply not in (UNVERIFIED_REPLY, NO_ACTION_REPLY) or asks_for_work(message):
+        return reply
+    try:
+        import action_registry
+        for t in taken or []:
+            kind = (action_registry.classification(str((t or {}).get('type') or '')) or {}).get('effect')
+            if kind not in ('read', 'ui'):
+                return reply
+    except Exception:  # noqa: BLE001 — can't tell what ran: today's line
+        return reply
+    return QUESTION_WITHHELD_REPLY
 
 
 def conversation_check_reply(message: str) -> str | None:
@@ -202,6 +239,10 @@ Estimates/hypotheticals need explicit labels and supplied assumptions; check ari
 An action claim asserts an operation was performed or started. A capability statement
 ("I can text an invoice"), conditional offer or clarification question is NOT an
 executed action: classify any capability assertion as fact and check capability sources.
+An offer of work to come ("give me the amounts and I'll record them", "want me to match
+them?") is supported by a capability source that names that action; the details the person
+will give need not exist yet. Any person, record or status the offer names ("Maria's overdue
+invoice", "the open count") is a fact that needs its own source.
 An explicit statement that no action ran is a fact supported by turn execution state.
 What a saved record holds now ("your FAQ has...", "both are in that answer", and "yes" when
 that is what it means) is a fact: cite the record and quote it, even when the owner asked
@@ -230,6 +271,8 @@ A record saying 0 updates, no updates or no changes supports "nothing changed" a
 Counts, totals, sums, and oldest/newest/largest over the records of a cited source are
 arithmetic, kind fact, not estimates: cite that source and quote one of the figures; the
 check verifies the arithmetic against the whole cited source.
+system:calendar states today's date and the days ahead. Cite it for a date or a weekday
+worked out from today ("the Sunday after this one is December 13"), quoting its line.
 An invoice record with days_overdue above zero is past due / overdue. A record list that
 contains N entries supports "N <things>" for what the list is.
 A claim you cannot support is still listed: give it source_id "" and quote "" and a
@@ -268,6 +311,200 @@ CAPABILITY_EVIDENCE = (
     'An identifiable invoice and a contact phone are required for SMS delivery. '
     'Capability does not establish that any action ran or that an account is configured.'
 )
+
+# What Chief can do, for the review (2026-11-27). Kevin, on a held-back offer: "when i said what said it
+# said it could[n't] verify it's answer. that needs to be fixed in general". Chief offered to record the
+# 22nd's gifts once it had them; the review held it back: "Nothing in the supplied sources shows ... that
+# Chief can record offerings". The only capability sources were invoice delivery and Chief's computer, so
+# any offer of any other action had nothing to stand on. Now the actions THIS login may use whose words
+# the draft shares are a capability source, each with what it does (action_registry): an honest offer
+# is supported, and it still proves nothing ran, is set up, or what a record holds.
+CAPABILITY_ACTIONS_MAX = 10
+# A claim that reads as an ability or an offer: the only kind the list of actions backs.
+_ABILITY_OR_OFFER = re.compile(
+    r"\b(?:can|could|able to|support|supports|i['\u2019]ll|i will|i would|i['\u2019]d|want me to|shall i|should i|"
+    r"would you like|do you want|let me know|tell me|give me|send me|once you|if you|when you|whenever you|"
+    r"as soon as you|happy to|glad to)\b", re.I)
+# Chief's own ability or offer in the sentence a claim was quoted from, or in the line that introduces a
+# list of them ("I can:", "Here's what I can do:"). First person only, never "can't", and never a
+# perception verb: "I can see Minnie leads prayer" states how things stand.
+_OWN_ABILITY = re.compile(
+    r"\b(?:i\s+(?:can|could)(?!['’]t|not)(?!\s+(?:see|tell|confirm|verify|find|show)\b)"
+    r"|i(?:\s+am|['’]m)\s+able\s+to|i\s+will|i['’]ll|i\s+would|i['’]d|want\s+me\s+to"
+    r"|shall\s+i|should\s+i|would\s+you\s+like\s+me\s+to|do\s+you\s+want\s+me\s+to|happy\s+to|glad\s+to)\b",
+    re.I)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•–]|\d+[.)])\s+")
+_PAST_FORMS = frozenset("sent made wrote ran built did got took gave told paid kept left met spoke brought "
+                        "bought sold".split())
+
+
+def _reads_as_ability(text_, reply):
+    """Does a claim citing the list of actions read as an ability or an offer?
+
+    The reviewer quotes fragments: "ask someone into a leader role" out of "For a leader role, I can ask
+    someone into a leader role". Read on its own the fragment had no "can", so every answer to "what can
+    you do" was withheld (Kevin, 2026-11-28: "I'm just trying to get an understanding of your limits",
+    then "I couldn't verify my proposed answer" after 16 s on a call). The fragment counts when it falls
+    after Chief's own "I can" in its sentence, with no break between, or is an item of a list whose
+    introducing line says what Chief can do. The sentence must still state nothing done."""
+    if _ABILITY_OR_OFFER.search(text_ or ''):
+        return True
+    # How Chief works, in the present tense: "I ask people, I don't assign them" (_OWN_WAY). The list of
+    # actions says exactly that, and without this the sentence was cut from a walkthrough Kevin asked for
+    # (his fourth call, 2026-11-30: 605 of 1,270 characters went out). Nothing done: a past tense anywhere
+    # in it keeps the old rule.
+    if _OWN_WAY.search(text_ or '') and not _says_done(text_ or ''):
+        return True
+
+    def norm(s):
+        return ' '.join((s or '').split()).lower()
+
+    want = norm(text_).rstrip('.!?')
+    if not want:
+        return False
+    first = re.match(r"[-*•–\d.)\s]*([a-z']+)", want)
+    first = first.group(1) if first else ''
+    if (first in _PAST_FORMS or (first.endswith('ed') and len(first) > 4 and not first.endswith('eed'))):
+        return False        # "asked Minnie" is work done, whatever introduces it
+    for line in (reply or '').split('\n'):
+        for sentence in re.split(r'(?<=[.!?])\s+', line):
+            flat = norm(sentence)
+            at = flat.find(want)
+            if at < 0:
+                continue
+            if _DONE_CLAIM.search(_work_text(_asserted_text(sentence))) or has_completion_claim(sentence):
+                return False
+            for m in _OWN_ABILITY.finditer(flat):
+                if m.end() <= at and not re.search(r'[;—–]| - ', flat[m.end():at]):
+                    return True
+    lines = (reply or '').split('\n')
+    for i, line in enumerate(lines):
+        if want not in norm(line) or not _LIST_ITEM.match(line):
+            continue
+        j = i - 1
+        while j >= 0 and (_LIST_ITEM.match(lines[j]) or not lines[j].strip()):
+            j -= 1
+        lead = lines[j].strip() if j >= 0 else ''
+        if lead.endswith(':') and _OWN_ABILITY.search(lead) and not _DONE_CLAIM.search(_work_text(_asserted_text(lead))):
+            return True
+    return _follows_an_offer(want, reply)
+
+
+# Kevin's second call, 2026-11-29, Love City, "What can you do with roles and leaders?" twice: both answers were
+# withheld over a TRUE sentence that follows Chief's "I can" and isn't one itself. What happens next ("They get
+# an email explaining the role and say yes on their member page.") and where the limit is ("Anything involving
+# money levels or the board's yes stays with you alone."): both are in the list of actions, word for word.
+# Such a sentence counts when an earlier sentence of the reply says what Chief can do, and it names nobody,
+# states no record, no figure, nothing absent and nothing done (kai/reviews/chief-test-call-2.md).
+_FOLLOW_ON_PAST = re.compile(
+    r"\b(?:was|were|had|has been|have been|got|said|asked|accepted|agreed|answered|replied|signed|" +
+    "|".join(sorted(_PAST_FORMS)) + r")\b", re.I)
+_FOLLOW_ON_COUNT = re.compile(r"\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozens?|"
+                              r"hundreds?|thousands?|several|most|half)\b", re.I)
+# A capitalised first word that opens a follow-on or a limit, never a name ("Money levels ... are the owner's").
+_FOLLOW_ON_OPENERS = frozenset("anything everything something money giving spending once until either both each "
+                               "whatever whoever nobody someone anyone everyone".split())
+
+
+def _follows_an_offer(want, reply):
+    sentences = [s for line in (reply or '').split('\n') for s in re.split(r'(?<=[.!?])\s+', line) if s.strip()]
+    for i, sentence in enumerate(sentences):
+        flat = ' '.join(sentence.split()).lower()
+        if want not in flat:
+            continue
+        body = _LIST_ITEM.sub('', sentence).strip()
+        words = body.split()
+        rest = ' '.join(words[1:]) if words and words[0].lower().strip(",'’") in _FOLLOW_ON_OPENERS else body
+        if (_DONE_CLAIM.search(_work_text(_asserted_text(body))) or has_completion_claim(body) or _FOLLOW_ON_PAST.search(body)
+                or _STATE_CLAIM.search(body) or _STANDING_CLAIM.search(body) or _ABSENCE.search(body)
+                or _numbers(body) or _FOLLOW_ON_COUNT.search(body) or _fast_lane_names(rest)
+                or _weather_assertions(body)
+                or _OWN_ABILITY.search(body)):
+            return False    # Chief's own "I can" in it is read by the sentence rule above, never here
+        return any(_OWN_ABILITY.search(s) and not _DONE_CLAIM.search(_work_text(_asserted_text(s))) for s in sentences[:i])
+    return False
+
+
+# Descriptions written for engineers, never for the person in the chat or a repaired reply.
+_INTERNAL_WORDS = re.compile(
+    r"\b(?:stripe|telnyx|twilio|github|claude|docstring|model spend|frontend|backend|class [abc]|builder bridge|"
+    r"agent surface|chief_only|rls|jwt|webhook)\b", re.I)
+_CAPABILITY_STOP = frozenset((
+    "the a an and or of to in on for with by from at as is are be it its this that one any all "
+    "your you their them they his her our we i chief what when how who which not no can will "
+    "reads read lists list returns shows writes row rows business businesses owner name names person "
+    "people only never each per via also want should about would like just there here then them into".split()))
+
+
+_CAP_SAME = {"sms": "text", "messag": "text", "message": "text", "appoint": "book", "session": "book"}
+
+
+def _cap_stem(word):
+    """book/booking/booked, assign/assignment, text/texting: one word each (_stem strips only a plural s)."""
+    for end in ("ments", "ment", "ings", "ing", "ed", "es", "s"):
+        if len(word) > len(end) + 3 and word.endswith(end):
+            word = word[: -len(end)]
+            break
+    return _CAP_SAME.get(word, word)
+
+
+def _capability_terms(text):
+    return {_cap_stem(w) for w in _words(text) if len(w) > 2 and w not in _CAPABILITY_STOP}
+
+
+def _switched_off(handler, business_id) -> bool:
+    """A verb behind a per-church switch carries `open_here(business_id)` on its handler (chief_group_leads,
+    chief_sunday_hub). The M-9 review's M1/M2: this list named every verb in ACTION_HANDLERS, so at a church
+    where a verb is off, "I can name a group's leader" was backed and the tag then failed "isn't switched on for
+    this church yet". Off, or can't tell, leaves the verb out; a verb without the attribute is listed as before."""
+    gate = getattr(handler, 'open_here', None)
+    if gate is None:
+        return False
+    try:
+        return not gate(business_id)
+    except Exception:  # noqa: BLE001 — can't tell: off
+        return True
+
+
+def actions_capability(reply, scope=None, *, handlers=None, business_id=None):
+    """A capability source: the actions this login may use that the draft's words point at, with what each
+    does. '' when none do. `scope` is the login's lane (chief_areas.TURN; None is every action);
+    `business_id` is the turn's church, for the verbs behind a per-church switch (_switched_off)."""
+    try:
+        import action_registry
+        import chief_areas
+        if handlers is None:
+            import chief_of_staff
+            handlers = chief_of_staff.ACTION_HANDLERS
+        want = _capability_terms(reply)
+        if not want:
+            return ''
+        scored = []
+        for verb in sorted(handlers):
+            cls = action_registry.classification(verb) or {}
+            why = str(cls.get('why') or '').strip()
+            if not why or cls.get('effect') == 'ui' or _INTERNAL_WORDS.search(why):
+                continue
+            hits = want & _capability_terms(verb + ' ' + why)
+            named = want & _capability_terms(verb)
+            # The action's own name shares a word with the draft, or its description shares three.
+            if not named and len(hits) < 3:
+                continue
+            if chief_areas.refusal(verb, {}, scope) is not None:
+                continue
+            if _switched_off(handlers[verb], business_id):
+                continue
+            scored.append((-(len(hits) + 2 * len(named)), verb, why))
+        scored.sort()
+        lines = [f"- {verb}: {why[:220]}" for _, verb, why in scored[:CAPABILITY_ACTIONS_MAX]]
+        if not lines:
+            return ''
+        return ("Actions Chief can use for the person in this chat, each with what it does. This is a capability: "
+                "it supports 'I can ...' and offers of work to come, never that anything ran, that anything is "
+                "set up, or what a record holds.\n" + "\n".join(lines))
+    except Exception:  # noqa: BLE001 — no capability source is today's review
+        return ''
+
 
 def computer_capability(business_id) -> str:
     """What Chief's computer can do, for the reviewer: a true sentence about
@@ -313,7 +550,7 @@ def verification_explanation(message, history):
         role = entry.get('role') if isinstance(entry, dict) else getattr(entry, 'role', None)
         content = entry.get('content', '') if isinstance(entry, dict) else getattr(entry, 'content', '')
         if role == 'assistant':
-            if content not in (UNVERIFIED_REPLY, NO_ACTION_REPLY):
+            if content not in WITHHELD_REPLIES:
                 return None
             return ("I check answers against available records, this conversation, and results from actions that ran. "
                     "My previous answer failed that check; that message did not confirm any work was completed. "
@@ -404,6 +641,107 @@ def _sentence_containing(reply, text):
         if want and want in _squash(s).lower():
             return s
     return text or ''
+
+
+def _sentences_of(text):
+    return [s for s in re.split(r'(?<=[.!?])\s+|\n+', text or '') if s.strip()]
+
+
+def _sentences_covering(draft, text):
+    """The whole sentences of `draft` that carry `text`, in order: the one that holds it, or the run it was
+    quoted across. [] when it can't be found. Kevin's third call (2026-11-29): a claim the reviewer quoted
+    over a sentence break was cut as its bare words, and he heard "For a person's seat, If you'd like to see
+    a change before it happens, ..."."""
+    want = _squash(text).lower()
+    if not want:
+        return []
+    sents = _sentences_of(draft)
+    low = [_squash(s).lower() for s in sents]
+    for s, l in zip(sents, low):
+        if want in l:
+            return [s]
+    for i in range(len(sents)):
+        for j in range(i + 1, min(i + 4, len(sents))):
+            if want in ''.join(low[i:j + 1]):
+                while i < j and want in ''.join(low[i + 1:j + 1]):
+                    i += 1
+                return sents[i:j + 1]
+    return []
+
+
+# A sentence that only announces what follows it: "it splits into reading, changing, and asking",
+# "Here is what's actually open.", anything ending in a colon.
+_LEAD_IN = re.compile(
+    r":\s*$|\b(?:splits?|breaks?|falls?) (?:down )?into\b|\b(?:comes?|boils?) down to\b|\bas follows\b"
+    r"|\bhere(?:'s|’s| is| are) (?:what|how|where|who|the (?:list|rundown|breakdown|summary|options|steps))\b"
+    r"|\b(?:a few|a couple of|two|three|four|five|several) (?:things|parts|ways|pieces|steps|options)\b", re.I)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+_LEANS_BACK = re.compile(r"^(\s*)(?:And|But|Plus|Also)\b,?\s+(\S)")
+_ALTERNATIVE = re.compile(r"^\s*(?:Or|Nor)\b")
+
+
+def _mend_after_cuts(original, draft):
+    """`draft` (the reply after whole sentences were cut from `original`) without what the cuts left
+    pointing at nothing: a sentence that only announced the one cut after it, bare list labels whose heading
+    was cut, an "Or ..." whose other half was cut, and the "And" / "But" that leaned on a cut sentence. No model
+    call, and nothing is added.
+    Kevin's third call (2026-11-29): "Quite a bit, and it splits into reading, changing, and asking. Or I can
+    stage it so it waits for your yes first." was what was left of 1,168 characters, and "Here is what's
+    actually open." was followed by nothing."""
+    if not draft or _squash(draft) == _squash(original):
+        return draft
+    orig = _sentences_of(original)
+    left = [_squash(s).lower() for s in _sentences_of(draft)]
+
+    def _same(q, got):
+        # The same sentence; what the aside cut left of it ("..., but those look like test invoices"); or
+        # the sentence an earlier mend took its "And" / "But" from (a trim, then the clean-up).
+        return (got == q or (len(got) > 12 and q.startswith(got.rstrip('.!?')))
+                or got == re.sub(r'^(?:and|but|plus|also),?', '', q))
+
+    kept, at = [], 0
+    for s in orig:
+        q = _squash(s).lower()
+        hit = next((k for k in range(at, len(left)) if _same(q, left[k])), None)
+        kept.append(hit is not None)
+        at = at if hit is None else hit + 1
+    out = draft
+    # Last sentence first, so a lead-in that announced a lead-in goes when that one does.
+    for i in range(len(orig) - 1, -1, -1):
+        s = orig[i]
+        if not kept[i] or s not in out:
+            continue
+        nxt_cut = i + 1 < len(orig) and not kept[i + 1]
+        prev_cut = i > 0 and not kept[i - 1]
+        if _LIST_ITEM.match(s):
+            # A bare label ("- Kids") means nothing without its heading. An item that is a sentence of
+            # its own ("- Is there parking? Yes, in the church lot.") stands, as it always has.
+            head = next((h for h in range(i - 1, -1, -1) if not _LIST_ITEM.match(orig[h])), None)
+            if (head is not None and not kept[head] and orig[head].rstrip().endswith(':')
+                    and not s.rstrip().endswith(('.', '!', '?'))):
+                out, kept[i] = out.replace(s, '', 1), False
+            continue
+        # A heading over a list goes only when every item under it went; any other lead-in, when the
+        # sentence it announced did. Never a sentence that says work was done: that one is the receipt.
+        items = []
+        if s.rstrip().endswith(':'):
+            for nxt in range(i + 1, len(orig)):
+                if not _LIST_ITEM.match(orig[nxt]):
+                    break
+                items.append(nxt)
+        gone = not any(kept[n] for n in items) if items else nxt_cut
+        if gone and _LEAD_IN.search(s) and not has_completion_claim(s):
+            out, kept[i] = out.replace(s, '', 1), False
+            continue
+        if prev_cut and _ALTERNATIVE.match(s) and not has_completion_claim(s):
+            out, kept[i] = out.replace(s, '', 1), False
+            continue
+        m = _LEANS_BACK.match(s) if prev_cut else None
+        if m:
+            out = out.replace(s, m.group(1) + m.group(2).upper() + s[m.end():], 1)
+    out = re.sub(r'[ \t]{2,}', ' ', out)
+    out = re.sub(r'(?m)^[ \t]+|[ \t]+$', '', out)
+    return re.sub(r'\n{3,}', '\n\n', out).strip()
 
 
 def _is_recommendation_text(sentence):
@@ -731,6 +1069,7 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
     # checked, so nothing can be cleared.
     model_says_unsupported = review['verdict'] != 'supported'
     prover = None   # built on first need: corroborates a figure a quote lacks
+    today = calendar_today(sources)
     if model_says_unsupported and not claims:
         return 'unsupported', [], 'reviewer verdict unsupported, nothing cited'
     try:
@@ -752,6 +1091,17 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
                 return 'invalid', [], 'claim text is not in the draft'
             if claim['kind'] not in ('fact', 'action', 'estimate', 'reference'):
                 return 'invalid', [], 'unknown claim kind'
+            # A day named with its date is held to the calendar itself, whatever the reviewer cited or
+            # could not find (date_verdict). A wrong one fails; a right one that says nothing else needs
+            # no record ("The Sunday after this one is December 13." was cut twice on Kevin's fifth call).
+            if today is not None and claim['kind'] != 'action':
+                said_on = date_verdict(_sentence_containing(reply, text_) or text_, today)
+                if said_on is False:
+                    return 'unsupported', [], _claim_fail('date does not match the calendar', text_)
+                if said_on and _only_a_date(text_):
+                    if CALENDAR_SOURCE in sources:
+                        cited.append(CALENDAR_SOURCE)
+                    continue
             # A public rule with nothing to cite ("the 990-N is for gross
             # receipts of $50,000 or less") is delivered labeled as general
             # knowledge. Held to the same bar as a business figure, every
@@ -793,8 +1143,17 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
             # turn read something; any write verb in it keeps the old rule.
             if claim['kind'] == 'action' and is_read_narration(text_) and read_anything(sources):
                 continue
-            if claim['kind'] == 'action' and is_owner_instruction(text_):
+            if claim['kind'] == 'action' and (is_owner_instruction(text_) or is_invitation(text_)):
                 continue
+            # "If you tell me who should lead it, I can set them as the lead": an offer, filed as an action.
+            # With no write receipt it withheld the whole greeters answer (Kevin's fifth call, 2026-11-30).
+            # An ability or an offer that states nothing done is a claim about what Chief CAN do: held to
+            # the list of actions like any other, never to a receipt.
+            # Only when the reviewer itself pointed at the list of actions for it; "Now I can actually see it"
+            # and "Which invoice should I text?" with no such citation keep the action rule.
+            if claim['kind'] == 'action' and sid == 'system:chief_actions' and not _says_done(text_) \
+                    and _reads_as_ability(text_, reply):
+                claim = {**claim, 'kind': 'fact'}
             if (isinstance(gap, str) and gap.strip()) or not (isinstance(sid, str) and sid.strip()) \
                     or not (isinstance(quote, str) and quote.strip()):
                 why = gap.strip()[:120] if isinstance(gap, str) and gap.strip() else 'no source'
@@ -864,6 +1223,23 @@ def assess_review(raw: str, reply: str, sources: dict) -> tuple[str, list[str], 
                     return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
             if claim['kind'] == 'action' and source['kind'] != 'receipt':
                 return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
+            # A capability says what Chief CAN do. It never backs work done, whatever kind the reviewer
+            # gave the claim (2026-11-27: "I recorded the gifts", filed as a fact citing an action's
+            # description, passed). The list of actions (system:chief_actions) backs only a claim that
+            # reads as an ability or an offer, never one about how things stand.
+            if source['kind'] == 'capability':
+                if _says_done(text_):
+                    return 'unsupported', [], _claim_fail(ACTION_WITHOUT_RECEIPT, text_)
+                # "Nothing is being changed" on a turn that wrote nothing is the turn's own state, as for an
+                # action claim above, never an ability or work done. Kevin's second call (2026-11-29): the
+                # repair of a withheld "what can you do" answer said it and was rejected as an action claim.
+                if is_non_execution_claim(text_) and not wrote_anything(sources) and not _numbers(text_) \
+                        and not _STATE_CLAIM.search(re.sub(r'\bnothing\b', '', text_, flags=re.I)):
+                    if 'turn:execution' in sources:
+                        cited.append('turn:execution')
+                    continue
+                if sid == 'system:chief_actions' and not _reads_as_ability(text_, reply):
+                    return 'unsupported', [], _claim_fail('a capability supports only what Chief can do', text_)
             # A reviewer cannot bless a fabricated number with an unrelated
             # real quote.
             if claim['kind'] != 'estimate':
@@ -1026,8 +1402,12 @@ ACTION_WITHOUT_RECEIPT = 'action claim without a write receipt'
 # mark Task colon … due two thousand twenty-six…" (2026-09-25). The false
 # sentence is cut instead, the rest re-checked, and the reply says a part
 # is not done.
-_TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|"
-                        r"cited source does not exist|" + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
+# A sentence the list of actions can't back is cut the same way, never the whole answer: Kevin's second call
+# (2026-11-29) lost "what can you do with roles" twice, 20 s each, over one sentence ("a capability supports
+# only what Chief can do" was not cuttable).
+_TRIMMABLE = re.compile(r"^(?:claim number [^:]*|quote is not in the cited source|date does not match the calendar|"
+                        r"cited source does not exist|a capability supports only what Chief can do|"
+                        + ACTION_WITHOUT_RECEIPT + r") :: (.+)$",
                         re.S)
 _UNREVIEWED_FIGURE = re.compile(r"^draft number ([\d.,]+) has no reviewed claim$")
 
@@ -1062,7 +1442,7 @@ def _trim_unsupported(raw, reply, sources, reason, max_cuts=3, keep_ratio=0.4, u
                         and c['text'].strip()[:80].strip() == head), None)
             if bad is None:
                 return _no_trim('failed claim not found in the review', reason)
-            sentence = _sentence_containing(draft, bad['text'])
+            parts = _sentences_covering(draft, bad['text'])
             claims = [c for c in claims if c is not bad]
             if undone is not None and (reason or '').startswith(ACTION_WITHOUT_RECEIPT):
                 undone.append(bad['text'].strip())
@@ -1073,12 +1453,16 @@ def _trim_unsupported(raw, reply, sources, reason, max_cuts=3, keep_ratio=0.4, u
             want = {Decimal(x.replace(',', '')).normalize() for x in u.group(1).split(',') if x}
             sentence = next((s for s in re.split(r'(?<=[.!?])\s+|\n+', draft)
                              if _numbers(s) & want), None)
-        if not sentence or sentence not in draft:
+            parts = [sentence] if sentence else []
+        if not parts or any(part not in draft for part in parts):
             return _no_trim('sentence not located', reason)
-        draft = re.sub(r'[ \t]*\n{3,}', '\n\n', draft.replace(sentence, '', 1)).strip()
+        for part in parts:
+            draft = draft.replace(part, '', 1)
+        draft = re.sub(r'[ \t]*\n{3,}', '\n\n', draft).strip()
         # A sentence that led into a list ends in a colon the split left
         # behind ("Yes, it's all there:" cut, ":" opening the reply).
         draft = re.sub(r'(?m)^[ \t]*[:;,][ \t]*$\n?', '', draft).strip()
+        draft = _mend_after_cuts(reply or '', draft)
         cuts += 1
         if len(draft) < keep_ratio * len(reply or ''):
             return _no_trim('too little left after %d cut(s)' % cuts, reason)
@@ -1138,10 +1522,12 @@ def _reference_notice(references, draft):
     return ""
 
 
-def _clean_review_gaps(raw, reply, sources, gaps, references):
+def _clean_review_gaps(raw, reply, sources, gaps, references, original=None):
     """Remove unsupported claims, not just their warning label. No extra model call.
     Keep the review details in metadata; re-check remaining claims against
-    the original evidence before presenting the shorter answer.
+    the original evidence before presenting the shorter answer. `original` is the
+    draft before an earlier trim, when there was one: what the cuts are mended and
+    measured against.
     """
     draft = reply
     cuts = 0
@@ -1153,21 +1539,28 @@ def _clean_review_gaps(raw, reply, sources, gaps, references):
             continue
         if _squash(gap) not in _squash(draft) and _squash(gap) in _squash(reply):
             continue  # a prior cut removed both gaps in the same sentence
-        sentence = _sentence_containing(draft, gap)
-        if not sentence:
+        parts = _sentences_covering(draft, gap)
+        if not parts or any(part not in draft for part in parts):
             # A truncated/ambiguous reviewer excerpt must not clear a claim
             # just because we could not locate it for removal.
+            logger.info('reply review cleanup gave up: a doubted claim is not in one piece in the draft')
             return UNVERIFIED_REPLY, {'status': 'withheld', 'sources': [], 'gaps': gaps}
         # A final aside can be removed without losing its verified main
         # clause: "Invoice X is overdue, but those look like test invoices."
         replacement = ''
-        for join in re.finditer(r',\s+(?:but|and|though|although)\s+', sentence, re.I):
+        sentence = parts[0]
+        for join in re.finditer(r',\s+(?:but|and|though|although)\s+', sentence if len(parts) == 1 else '', re.I):
             tail = sentence[join.end():].strip().rstrip('.!?')
             if _squash(gap).rstrip('.!?') == _squash(tail):
                 replacement = sentence[:join.start()].rstrip() + '.'
                 break
-        draft = draft.replace(sentence, replacement, 1).strip()
+        draft = draft.replace(sentence, replacement, 1)
+        for part in parts[1:]:
+            draft = draft.replace(part, '', 1)
+        draft = draft.strip()
         cuts += 1
+    # What the cuts left pointing at nothing goes too, before the rest is re-checked.
+    draft = _mend_after_cuts(original or reply, draft)
     # Each way the cleanup gives up is logged by name: a cleanup that gives
     # up costs a repair and a second review, and the 2026-11-13 measurement
     # could see THAT it gave up (10 of the week's 26 repairs) but not why.
@@ -1186,6 +1579,8 @@ def _clean_review_gaps(raw, reply, sources, gaps, references):
         logger.info('reply review cleanup gave up: the rest claims work no receipt backs')
         return UNVERIFIED_REPLY, {'status': 'withheld', 'sources': [], 'gaps': gaps}
     draft = re.sub(r'\n{3,}', '\n\n', draft).strip()
+    # How much of the answer went out: the cut count alone hid a reply that kept 215 of 1,168 characters.
+    logger.info('reply review kept %d of %d characters after the cuts', len(draft), len(original or reply))
     notice = _reference_notice(refs, draft)
     if notice:
         draft += "\n\n" + notice
@@ -1546,7 +1941,8 @@ _NON_EXECUTION = re.compile(
     r"\b(?:never|nothing (?:has|was|went|happened|is)|no (?:action|invoice|text|email|message|"
     r"payment|charge|booking|post|change)s?\b|not (?:yet |been |actually |already )?"
     r"(?:created|sent|booked|saved|paid|published|scheduled|run|done|completed|gone|"
-    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted)|"
+    r"started|texted|emailed|charged|recorded|deleted|updated|made|placed|posted|changed|moved|removed|"
+    r"added|asked|touched|set up|turned on|turned off)|"
     r"(?:has|have|had|was|were|did|is|are)n['’]t|(?:has|have|had|was|were|did|is|are) not|"
     # "I couldn't pull the full Retention report just now": a read that
     # failed, not work claimed. Filed as an action, it withheld whole
@@ -1568,6 +1964,21 @@ _FIRST_PERSON = re.compile(r"\b(?:I|I['’](?:ve|ll|d|m)|we|we['’](?:ve|ll|d|r
 
 def is_owner_instruction(text):
     return bool(_OWNER_INSTRUCTION.match(text or '')) and not _FIRST_PERSON.search(text or '')
+
+
+# "Give me a department and the person you have in mind, and we'll start there.", "tell me which one",
+# "let me know when you're ready": Chief asking the person for something. Nothing in it was done. Filed as an
+# action with no write receipt, it withheld a whole answer on Kevin's fourth call (2026-11-30). Anything that
+# reads as work done in the same sentence keeps the action rule ("Give me a second, I sent it").
+_INVITATION = re.compile(
+    r"^\W*(?:(?:when(?:ever)? you(?:['’]re| are) ready|just|so|then|and|first|next|if you(?:['’]d| would) like)"
+    r",?\s+)*(?:(?:give|tell|send|show|point|name|share)\s+(?:me|us)\b|let\s+(?:me|us)\s+know\b|say the word\b)",
+    re.I)
+
+
+def is_invitation(text):
+    t = text or ''
+    return bool(_INVITATION.match(t)) and not _says_done(t)
 
 
 def is_non_execution_claim(text):
@@ -1660,14 +2071,23 @@ _OFFER_MARK = re.compile(
     re.I)
 _OFFER_PHRASES = ("i'll add", "i’ll add", "i'll create", "i’ll create",
                   "creating the", "sending the", "adding them now")
+# "I know how it's set up", "the way the office is set up": a description of how things are arranged,
+# not work done. On a call it held a whole answer for 12.6 s (Kevin, 2026-11-28, "how all works at the
+# office"). Only after "how" or "the way" and a linking verb; "I set up", "it's set up now" still count.
+_DESCRIBED_SETUP = re.compile(
+    r"\b((?:how|the way)\s+(?:[\w'’-]+\s+){0,4}?[\w-]+(?:\s+(?:is|are|was|were)|['’](?:s|re))\s+)"
+    r"set up\b"
+    r"(?!\s+(?:now|for you|already)\b)", re.I)
 
 
 def _asserted_text(reply):
     """The reply with offers neutralised: a sentence that hinges on a
     condition or asks a question keeps its words except the future-tense
-    completion phrases, so only what is stated as done is tested."""
+    completion phrases, so only what is stated as done is tested. A
+    description of how something is set up is not a claim either."""
     out = []
     for sentence in re.split(r'(?<=[.!?])\s+', reply or ''):
+        sentence = _DESCRIBED_SETUP.sub(r'\1arranged', sentence)
         if _OFFER_MARK.search(sentence):
             for phrase in _OFFER_PHRASES:
                 sentence = re.sub(re.escape(phrase), 'could', sentence, flags=re.I)
@@ -1760,6 +2180,158 @@ _ABSENCE = re.compile(
     r"\b(?:no|none|nothing|nobody|zero|empty|clear)\b|\b0\b(?!\.\d)"
     r"|\b(?:do|does|did|have|has|are|is|were|was)(?:n['’]t| not)\s+(?:have\s+|got\s+)?any(?:thing|one)?\b",
     re.I)
+
+
+CALENDAR_SOURCE = 'system:calendar'
+
+
+def _long_date(d):
+    return d.strftime('%A, %B ') + str(d.day) + d.strftime(', %Y')
+
+
+def calendar_facts(ctx, today=None):
+    """Today's date and the days ahead, in the business's own timezone, as lines the check can quote.
+
+    Kevin's fifth call (2026-11-30): "When is the Sunday after this one?" was asked twice, Chief wrote
+    "December 13" both times, and both checks cut it both times, because no record says "December 13". The
+    author is told today's date; the check was shown the same clock but nothing that says which date a
+    Sunday falls on, and a figure that is in no quote fails. A calendar is not a record of the business,
+    but it is a fact, and the server can state it without a model. One line a day, so a date and its
+    weekday are quoted together."""
+    try:
+        if today is None:
+            if not (ctx or {}).get('business'):
+                return ''               # not a turn of a business: no clock to read
+            import mailbox_policy
+            clock = mailbox_policy.email_clock(ctx or {})
+            today = date.fromisoformat(clock['date']) if clock.get('date') else datetime.now(clock['timezone']).date()
+    except Exception:  # noqa: BLE001 - no clock, no calendar; the check runs as before
+        return ''
+    day = lambda n: today + timedelta(days=n)
+    to_sunday = (6 - today.weekday()) % 7           # Monday is 0, Sunday is 6
+    lines = ['Today is %s.' % _long_date(today),
+             'Tomorrow is %s.' % _long_date(day(1)),
+             'Yesterday was %s.' % _long_date(day(-1))]
+    if to_sunday == 0:
+        lines.append('Today is a Sunday: this Sunday is today, %s.' % _long_date(today))
+        lines.append('Last Sunday, the Sunday before today, was %s.' % _long_date(day(-7)))
+    else:
+        lines.append('This Sunday, the coming Sunday, is %s.' % _long_date(day(to_sunday)))
+        lines.append('Last Sunday, the most recent Sunday, was %s.' % _long_date(day(to_sunday - 7)))
+    lines.append('The Sunday after this one, the following Sunday, is %s.' % _long_date(day(to_sunday + 7)))
+    lines.append('The Sunday after that is %s.' % _long_date(day(to_sunday + 14)))
+    lines.append('The Sunday after that one is %s.' % _long_date(day(to_sunday + 21)))
+    lines.append('The next 21 days, in order:')
+    lines.extend('%s.' % _long_date(day(n)) for n in range(2, 22))
+    return '\n'.join(lines)
+
+
+_CALENDAR_TODAY = re.compile(r"^Today is \w+, (\w+) (\d{1,2}), (\d{4})\.")
+_WEEKDAY_NUMBER = {'mon': 0, 'tue': 1, 'wed': 2, 'thu': 3, 'fri': 4, 'sat': 5, 'sun': 6}
+# One pass, left to right: a way of naming a day ("this Sunday", "tomorrow") or a written date
+# ("Sunday, December 13th", "the 13th"). The longer names come first: "the Sunday after this Sunday"
+# holds "this Sunday".
+_DAY_TOKEN = re.compile(
+    r"\b(?P<after_this>the sunday after (?:this one|this sunday|this coming sunday|this)|the following sunday)\b"
+    r"|\b(?P<after_that>the (?:sunday|one) after that(?: one)?)\b"
+    r"|\b(?P<this>(?:this|this coming|the coming|this upcoming|the upcoming)\s+sunday)\b"
+    r"|\b(?P<last>(?:last|this past|the past)\s+sunday)\b"
+    r"|\b(?P<today>today)\b|\b(?P<tomorrow>tomorrow)\b|\b(?P<yesterday>yesterday)\b"
+    r"|(?:\b(?P<wd>mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+)?"
+    r"(?:(?:the\s+)?(?P<mon>jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+"
+    r"(?P<day>\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(?P<year>\d{4}))?"
+    r"|the\s+(?P<dayonly>\d{1,2})(?:st|nd|rd|th)\b)", re.I)
+# What may sit between a day's name and its date for the two to be one statement: "is", "falls on", a comma.
+_DAY_LINK = re.compile(
+    r"^[\s,:(–—-]*(?:(?:which\s+)?(?:is|was|will be|would be|falls on|lands on|being)\s+)?(?:on\s+)?[\s,(]*$", re.I)
+
+
+def calendar_today(sources):
+    """The date the calendar source says today is, or None."""
+    m = _CALENDAR_TODAY.match(((sources or {}).get(CALENDAR_SOURCE) or {}).get('text') or '')
+    if not m:
+        return None
+    try:
+        return date(int(m.group(3)), _MONTHS[m.group(1)[:3].lower()], int(m.group(2)))
+    except (KeyError, ValueError):
+        return None
+
+
+def date_verdict(sentence, today):
+    """Does the sentence name a day and give its date, and do the two agree with the calendar?
+
+    True: at least one ("this Sunday is December 6", "tomorrow, December 1") and every one agrees.
+    False: one disagrees ("the Sunday after this one is December 14", "tomorrow is Wednesday, December
+    1"). None: nothing here to hold to a calendar; a date on its own ("Wednesday, September 24") may be
+    from any year. A calendar holds every number from 1 to 31, so a date is never proved by finding its
+    number: only by this."""
+    if today is None or not sentence:
+        return None
+    to_sunday = (6 - today.weekday()) % 7
+    expected = {'today': today, 'tomorrow': today + timedelta(days=1), 'yesterday': today - timedelta(days=1),
+                'this': today + timedelta(days=to_sunday), 'last': today + timedelta(days=to_sunday - 7),
+                'after_this': today + timedelta(days=to_sunday + 7)}
+    tokens, last = [], None
+    for m in _DAY_TOKEN.finditer(sentence):
+        kind = next((k for k in ('after_this', 'after_that', 'this', 'last', 'today', 'tomorrow', 'yesterday')
+                     if m.group(k)), None)
+        if kind == 'after_that':
+            when = None if last is None else last + timedelta(days=((6 - last.weekday()) % 7) or 7)
+        elif kind:
+            when = expected[kind]
+        else:
+            when = None
+            if m.group('mon'):
+                month, day = _MONTHS[m.group('mon')[:3].lower()], int(m.group('day'))
+                years = [int(m.group('year'))] if m.group('year') else [today.year - 1, today.year, today.year + 1]
+            else:
+                month, day, years = None, int(m.group('dayonly')), []
+            candidates = []
+            for year in years:
+                try:
+                    candidates.append(date(year, month, day))
+                except ValueError:
+                    pass
+            if month is None:           # "the 13th": the next day with that number
+                for n in range(0, 62):
+                    if (today + timedelta(days=n)).day == day:
+                        candidates.append(today + timedelta(days=n))
+                        break
+            if not candidates:
+                continue                # February 30: not a date this can place
+            when = min(candidates, key=lambda d: abs((d - today).days))
+        tokens.append((kind or 'date', when, m.start(), m.end(), m.group('wd')))
+        if when is not None:
+            last = when
+    agreed = 0
+    for (k1, d1, _s1, e1, wd1), (k2, d2, s2, _e2, wd2) in zip(tokens, tokens[1:]):
+        if (k1 == 'date') == (k2 == 'date') or d1 is None or d2 is None:
+            continue                    # two names or two dates side by side: not a statement of one
+        if not _DAY_LINK.match(sentence[e1:s2]):
+            continue
+        if d1 != d2:
+            return False
+        # The weekday is held only here, where the date is known to be this year's: a record from another
+        # year ("Wednesday, September 24") has its own weekday, and no year to work it out from.
+        wd = wd1 or wd2
+        if wd and _WEEKDAY_NUMBER[wd[:3].lower()] != d1.weekday():
+            return False
+        agreed += 1
+    return True if agreed else None
+
+
+_DATE_GLUE = frozenset("""
+a an and are as be but by date day days falls for from in is it its it's lands makes means of on one so that
+that's the then this to was week weeks which will would yes right okay ok sure well
+""".split())
+
+
+def _only_a_date(text):
+    """Is this text nothing but a day and its date ("so this Sunday is December 6, and the Sunday after that
+    is December 13")? Anything else in it ("nobody is serving this Sunday, December 6") is a claim about the
+    records, and the calendar proves none of that."""
+    rest = _DAY_TOKEN.sub(' ', text or '')
+    return not _numbers(rest) and not (_words(rest) - _DATE_GLUE)
 
 
 def evidence_for_review(ctx, view_detail, taken):
@@ -1923,6 +2495,10 @@ def evidence_for_review(ctx, view_detail, taken):
                                      'complete': kind == 'receipt' and len(text) <= MAX_SOURCE_CHARS
                                                  and not (displayed and item.get('limit_reached')),
                                      **({'display_only': True} if displayed or plan_evidence is not None else {})}
+    # Today's date and the Sundays ahead, as a fact (see calendar_facts). Last, so the budget keeps it.
+    calendar = calendar_facts(ctx)
+    if calendar:
+        sources[CALENDAR_SOURCE] = {'kind': 'record', 'text': calendar, 'complete': True}
     # Latest results first, then context, then earlier reads. Excluded evidence
     # is unavailable to the review; it cannot be cited by guessing its ID.
     bounded, remaining = {}, MAX_EVIDENCE_CHARS
@@ -2165,6 +2741,83 @@ _DONE_CLAIM = re.compile(
     # "Your invoice was sent", "it has been booked".
     r"|\b(?:was|were|has been|have been|is now|are now|got)\s+\w+(?:ed|sent|made|set|paid|built)\b",
     re.I)
+_CLAUSE = re.compile(r"[,;:]\s*|\s+[—–-]\s+|\s+(?:but|and|so|then|while|until)\s+|(?<=[.!?])\s+", re.I)
+
+
+def _says_done(text):
+    """Does this claim say work was done? _DONE_CLAIM reads a past tense, and before 2026-11-29 it read one
+    that was negated the same way: "nothing is being changed" and "I haven't changed anything" counted as
+    work done, so an honest repair on Kevin's second call was rejected (kai/reviews/chief-test-call-2.md). A
+    clause that says something did NOT happen is not work done; any other clause still is."""
+    t = text or ''
+    if has_completion_claim(t):
+        return True
+    for sentence in re.split(r'(?<=[.!?])\s+|\n+', t):
+        history = _dated_history(sentence)
+        for c in _CLAUSE.split(sentence):
+            if c and c.strip() and _DONE_CLAIM.search(_work_text(_asserted_text(c), history=history)) \
+                    and not is_non_execution_claim(c):
+                return True
+    return False
+
+
+# "... than what I said earlier, which got muddled.": how an earlier answer came out, not a change to
+# anything. Read as work done, it held the first sentence of an answer for 14 s (Kevin's fourth call,
+# 2026-11-30). Only these words about wording; "got moved", "was updated" are still work done.
+_SAID_UNCLEARLY = re.compile(
+    r"\b(?:got|was|were|came out)\s+(?:a (?:bit|little)\s+)?(?:muddled|garbled|jumbled|tangled|confused|mixed up)\b",
+    re.I)
+# Words that read as work done and are not (Kevin's fifth call, 2026-11-30: four first sentences held, and
+# one whole answer withheld and ended on the "couldn't confirm the rest" line).
+#
+# "I can put people into leadership.", "If you tell me who should lead it, I can set them as the lead": "put",
+# "set" and "let" are their own past tense, so the past-tense reading took an ability for a receipt. After a
+# modal, "to", "I'll" or a habit word the verb is its base form. "I set it" and "I just put her on" still count.
+_BASE_FORM = re.compile(
+    r"\b((?:can|could|will|would|shall|should|may|might|must|to|do|does|don['’]t|doesn['’]t|won['’]t|can['’]t|"
+    r"cannot|couldn['’]t|wouldn['’]t|shouldn['’]t|(?:i|we|you|they|she|he|it)['’](?:ll|d)|let me|let['’]s|"
+    r"always|usually|normally|typically|never)\s+(?:(?:also|then|just|only|still|even|simply|\w+ly)\s+)?)"
+    r"(?:put|set up|set|let)\b", re.I)
+# "Here's what I did get.": "did" before a verb of seeing, hearing or saying is emphasis, not work.
+# "I did send it" and a bare "I did." still count.
+_DID_NOTICE = re.compile(
+    r"\b((?:i|we)\s+)did(\s+(?:get|see|find|notice|say|mention|hear|catch|check|look|read|mean|think|want|"
+    r"have|know|learn|miss)\b)", re.I)
+# "Until they do, I'll say they were asked, never that they lead it.": what Chief WILL say, not what happened.
+_WILL_SAY = re.compile(
+    r"\b((?:i|we)(?:['’]ll|['’]d|\s+will|\s+would|\s+always|\s+only|\s+never)\s+(?:(?:just|only|always)\s+)?"
+    r"(?:say|tell you|report|call (?:it|them|that)))\b[^,;:.!?]*", re.I)
+# "On November 28th, the This Sunday page got rebuilt to read top to bottom": a dated change to the system,
+# read from the What's New list. A date that is not now and no first person make it history to check as a
+# fact, never Chief's own work. "The invoice was sent" with no date, and anything "I" did, still count.
+_PAST_DATE = re.compile(
+    r"\b(?:on\s+(?:the\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}"
+    r"|\d{1,2}(?:st|nd|rd|th))"
+    r"|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?"
+    r"|last\s+(?:week|month|year)|earlier this (?:week|month|year)"
+    r"|(?:a few|a couple of|several|two|three|four|five|six|\d+)\s+(?:days|weeks|months)\s+ago)\b", re.I)
+_PASSIVE_DONE = re.compile(
+    r"\b(?:was|were|got|has been|have been|had been)\s+(?:\w+ly\s+)?"
+    r"(?:\w+ed|sent|made|set|paid|built|rebuilt|done)\b(?:\s+up\b)?", re.I)
+
+
+def _dated_history(sentence):
+    """Is this sentence a dated, third-person account of something that happened before now?"""
+    s = sentence or ''
+    return bool(_PAST_DATE.search(s)) and not _FIRST_PERSON.search(s)
+
+
+def _work_text(text, *, history=False):
+    """`text` with the words that only LOOK like work done set aside, for _DONE_CLAIM to read."""
+    t = _SAID_UNCLEARLY.sub(' ', text or '')
+    t = _BASE_FORM.sub(r'\1arrange', t)
+    t = _DID_NOTICE.sub(r'\1do\2', t)
+    t = _WILL_SAY.sub(r'\1 so', t)
+    if history:
+        t = _PASSIVE_DONE.sub(' ', t)
+    return t
+
+
 # Capitalised words that are not names: sentence openers, days, months,
 # the assistant's own title. Any other capitalised word is treated as a
 # name and must be in the same record as the sentence's figures.
@@ -2205,6 +2858,10 @@ _STANDING_CLAIM = re.compile(r'\b(?:current(?:ly)?|latest|now|still|total|balanc
 def _fast_evidence(sid, source):
     if sid in _FAST_CONTEXT:
         return True
+    if sid == CALENDAR_SOURCE:
+        # Every number from 1 to 31 is in it. It proves a date through date_verdict and nothing else:
+        # matched like a record, "It takes 13 steps." would find its 13 on a line of December.
+        return False
     if source.get('kind') != 'record' or sid == 'turn:execution' or sid.startswith('context:'):
         return False
     text = source.get('text') or ''
@@ -2318,7 +2975,25 @@ _STREAM_OPENERS = frozenset('''
 step here here's let let's start pick lock set build run keep make try think that's it's
 sounds great okay alright got good perfect absolutely sure honestly quick then once after
 before while since because instead also plus both either each every another same other
+''' '''
+quite partly exactly actually really basically maybe perhaps well oh hmm
+thanks thank please sorry welcome hello hi hey
+whenever whatever whichever wherever however
+tell give ask say show choose check look wait hold
 '''.split())
+# The second block: Kevin's third call (2026-11-29). "Quite a bit, and it splits into reading, changing, and
+# asking." and "Partly, yes." were held as names no record holds, so nothing was said until the whole answer
+# had been checked (12 s and 21 s). Only the words of ordinary talk that open a sentence and are never a
+# person's first name (no "Will", "May", "Mark", "Grace"). Kept out on purpose, because being read as a
+# name is what holds the claim they open for the reviewer: number words ("Eleven of your twelve
+# departments"), how-many words ("Most", "Everyone", "Several") and "We've", "Doesn't" ("We've got six
+# leaders").
+
+
+def _stream_names(sentence):
+    """The capitalised words of a sentence said early that could be names: _fast_lane_names without the
+    ordinary words that open a sentence."""
+    return [n for n in _fast_lane_names(sentence) if n.lower().replace('’', "'") not in _STREAM_OPENERS]
 
 
 _TENS_WORDS = {'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60,
@@ -2430,6 +3105,8 @@ class _SentenceProver:
                         if s.get('text') and _fast_evidence(sid, s)]
         self.tz = tz
         self._figures_of = {}
+        self.addressee = _addressee_words(sources)
+        self.today = calendar_today(sources)
 
     def _items(self, sid, text):
         if sid not in self._figures_of:
@@ -2486,7 +3163,9 @@ class _SentenceProver:
             return True, None
         if re.search(r'\[\s*ACTION', sentence, re.I) or not self.link_ok(sentence):
             return False, None
-        if has_completion_claim(sentence) or _DONE_CLAIM.search(_asserted_text(sentence)):
+        if has_completion_claim(sentence) or _DONE_CLAIM.search(
+                _work_text(_asserted_text(sentence), history=_dated_history(sentence)) if stream
+                else _asserted_text(sentence)):
             return False, None
         if _weather_assertions(sentence):
             return False, None  # external current state needs the citation reviewer
@@ -2499,6 +3178,15 @@ class _SentenceProver:
             import chief_of_staff as chief
             if chief._looks_like_completed_action(sentence):
                 return False, None
+            # "Glad that helps, Pastor Kevin.": the person's own name, said to them, is not a claim.
+            sentence = _without_addressee(sentence, self.addressee)
+        # A day named with its date: the calendar decides, and nothing else can ("The Sunday after this
+        # one is December 13."). A wrong one is never said early; a right one that says nothing else is.
+        said_on = date_verdict(sentence, self.today)
+        if said_on is False:
+            return False, None
+        if said_on and _only_a_date(sentence):
+            return True, CALENDAR_SOURCE
         # A count said in words is a figure like any other: "Five invoices"
         # must match a record's 5, and "Six invoices" must not.
         figures = _numbers(_counts_as_digits(sentence))
@@ -2519,8 +3207,7 @@ class _SentenceProver:
             keywords = _state_keywords(sentence)
             if not keywords:
                 return False, None
-        names = _record_names([n for n in _fast_lane_names(sentence)
-                               if not (stream and n.lower().replace('’', "'") in _STREAM_OPENERS)])
+        names = _record_names(_stream_names(sentence) if stream else _fast_lane_names(sentence))
         if not figures:
             # Nothing to check it against. "Your busiest day is Tuesday."
             # and "Tasha prefers mornings." are claims with no figure in
@@ -2532,6 +3219,13 @@ class _SentenceProver:
                 return True, None
             if stream and not names and not _ABOUT_THE_BUSINESS.search(sentence) \
                     and not _RECORD_NOUN.search(sentence):
+                return True, None
+            # Talk about the talk: "It's more accurate than what I said earlier, which got muddled." The only
+            # "I" in it is Chief's own earlier answer, so there is no record to hold it to (Kevin's fourth
+            # call, 2026-11-30: held 14 s). Anything else about the business in it keeps it for the check.
+            if stream and not names and not _RECORD_NOUN.search(sentence) and _SELF_TALK.search(sentence) \
+                    and not _ABOUT_THE_BUSINESS.search(_SELF_TALK.sub(' ', sentence)) \
+                    and not _STATE_CLAIM.search(sentence) and not _STANDING_CLAIM.search(sentence):
                 return True, None
             return False, None
         state = bool(_STATE_CLAIM.search(sentence) or _STANDING_CLAIM.search(sentence))
@@ -2550,6 +3244,59 @@ class _SentenceProver:
                     continue
                 return True, sid
         return False, None
+
+
+# Who Chief is talking to: the owner's name (the practitioner block) and a login's own (the who-is-talking
+# lines). Their name SAID TO THEM ("Glad that helps, Pastor Kevin.", "Kevin, here's the short version.") is
+# an address, not a claim about a record. On Kevin's fourth call (2026-11-30) that pleasantry was held as a
+# name to prove, matched 28,000 characters of records with "Kevin" in them, and gave up on size. Only the
+# address is set aside, and only where it is one: at the very start before a comma, or at the very end after
+# one. "Pastor Kevin leads worship" is still a sentence about him.
+_TITLES = frozenset("pastor reverend rev bishop elder minister apostle deacon deaconess sister brother "
+                    "dr mr mrs ms miss coach chef".split())
+_OWN_NAME_LINE = re.compile(r"(?im)^\s*(?:Full legal name|Preferred name|Name|You are talking (?:to|with))\s*:\s*(.+)$")
+_ADDRESS_END = re.compile(r",\s*((?:[A-Z][\w'’.]*\s*){1,3})(?=[.!?]*\s*$)")
+_ADDRESS_START = re.compile(r"^(\W*(?:(?:Okay|OK|Sure|Yes|No|Well|Thanks|Thank you|Right|Got it),?\s+)?)"
+                            r"((?:[A-Z][\w'’.]*\s*){1,3}),\s+")
+
+
+def _addressee_words(sources):
+    words = set()
+    for sid in ('context:practitioner_block', 'context:login'):
+        text = ((sources or {}).get(sid) or {}).get('text') or ''
+        for line in _OWN_NAME_LINE.findall(text):
+            words |= {w for w in _words(line) if len(w) > 1}
+    return words - {'jr', 'sr', 'ii', 'iii'}
+
+
+def _without_addressee(sentence, own):
+    """The sentence without the person's own name where it is only an address. Unchanged when there is no
+    known name, or when the words after the comma are not theirs."""
+    if not own or not sentence:
+        return sentence
+
+    def theirs(group):
+        said = _words(group)
+        return bool(said - _TITLES) and said <= (own | _TITLES)
+
+    m = _ADDRESS_END.search(sentence)
+    if m and theirs(m.group(1)):
+        end = sentence.rstrip()[-1:]
+        sentence = sentence[:m.start()] + sentence[m.end():]
+        if end in '.!?' and not sentence.rstrip().endswith(('.', '!', '?')):
+            sentence = sentence.rstrip() + end
+    m = _ADDRESS_START.match(sentence)
+    if m and theirs(m.group(2)):
+        rest = sentence[m.end():]
+        sentence = m.group(1) + rest[:1].upper() + rest[1:]
+    return sentence
+
+
+# Chief speaking of its own words, not of the records: "what I said earlier", "my last answer".
+_SELF_TALK = re.compile(
+    r"\b(?:what i (?:said|told you|gave you)(?: (?:earlier|before|last time|a moment ago))?"
+    r"|my (?:last|earlier|previous) (?:message|answer|reply|summary|list)"
+    r"|i (?:said|mentioned) (?:earlier|before))\b", re.I)
 
 
 def _fast_lane_off():
@@ -2619,6 +3366,9 @@ are not evidence: do not assume they are empty or infer absence from this subset
 A source with rows_omitted holds only the rows that match this sentence: it supports
 what those rows say, never a total, ranking or absence. Completed actions
 are never supported in this lane. If multiple sources are needed, return false.
+A capability source (system:chief_actions) supports only a sentence about what Chief can
+do, the way Chief does it ("I ask people, I don't assign them"), or offers to do, never
+that anything ran, how a record stands, or a name or number.
 Pure suggestions or conversational remarks may use empty source_id and quote,
 but a factual premise inside a suggestion still needs evidence. No explanation."""
 
@@ -2627,7 +3377,11 @@ but a factual premise inside a suggestion still needs evidence. No explanation."
 # answers in 0.74 s median, 1.4 s p90 at this size (the streamer allows
 # 4 s), for about $0.0007. With row matching, 9 of 31 real sentences fit
 # 14,000 and 17 fit this.
-STREAM_REVIEW_EVIDENCE_CHARS = 24000
+# Raised from 24,000 on 2026-11-30. On Kevin's fourth call five of eight first sentences were held for
+# size alone, at 27,400 to 34,500 characters of matching records, and each held sentence cost about ten
+# seconds of silence while the whole answer was reviewed. Love City's context is 31,000 characters before a
+# single lookup, so nearly every sentence about its records matched more than the old limit.
+STREAM_REVIEW_EVIDENCE_CHARS = 36000
 _STREAM_REVIEW_FILLER = frozenset("""
 a an the and or but to of in on at for with by from as is are was were be been
 being do does did have has had i me my we our you your it its this that these
@@ -2770,17 +3524,119 @@ def _stream_review_sources(sources, sentence, preceding, message):
     return selected, [sid for sid in valid if sid not in selected]
 
 
+def _offer_only(sentence):
+    """A sentence the list of actions alone may back in the early check: Chief's own "I can" or offer, and
+    nothing about the records in it. The early check reviews a whole sentence as ONE claim, so "Minnie leads
+    prayer, and I can ask her" or "Your count is open, so I can record the gifts" must never pass on the
+    "I can" (said early, it cannot be taken back)."""
+    s = sentence or ''
+    # How Chief works ("I ask people, I don't assign them") counts like an offer, but only as a plain
+    # present-tense sentence: "I ask people, and three have said yes" carries a count and a result.
+    way = (bool(_OWN_WAY.search(s)) and not re.search(r"\b(?:has|have|had)\b", s, re.I)
+           and not any(w in _NUMBER_WORDS and w != 'one' for w in _words(s)))
+    return bool(_OWN_ABILITY.search(s) or way) and not (
+        _DONE_CLAIM.search(_asserted_text(s)) or has_completion_claim(s) or _STATE_CLAIM.search(s)
+        or _STANDING_CLAIM.search(s) or _ABSENCE.search(s) or _numbers(s) or _stream_names(s)
+        or _weather_assertions(s))
+
+
+# How Chief works, said in the present tense with no "I can": "I ask people, I don't assign them.", "I send
+# them an ask." It is the same kind of sentence as an offer, and the list of actions is what backs it. On
+# Kevin's fourth call (2026-11-30) it was sent to the records instead, matched 34,500 characters of them
+# and was held for size, 14 s. Present tense only: "I asked" and "I sent" are work done and never reach
+# here (_DONE_CLAIM), and "put", "set" and "read" are left out because they read as past too.
+_OWN_WAY = re.compile(
+    r"\bI\s+(?:(?:always|never|only|just|also|then|first)\s+)?(?:(?:don['’]t|do not|won['’]t)\s+)?"
+    r"(?:ask|assign|send|check|look|draft|stage|name|tell|say|show|file|make|add|change|take|open|pull|keep|"
+    r"give|use|start|work|go|handle|record|move)\b", re.I)
+
+
+def _early_capability(sentence, business_id=None):
+    """The list of actions for the early check, for a sentence that only says what Chief can do (Kevin's call,
+    2026-11-28: "For a leader role, I can ask the person." was not_supported early, because the list was only
+    ever given to the full review, so the rest of the answer waited 4-5 s for it). None otherwise."""
+    if not _offer_only(sentence):
+        return None
+    try:
+        import chief_areas
+        text = actions_capability(sentence, chief_areas.TURN.get(), business_id=business_id)
+    except Exception:  # noqa: BLE001 — no list is today's early check
+        return None
+    return {'kind': 'capability', 'complete': True, 'text': text} if text else None
+
+
+_PREFIX_REASON: contextvars.ContextVar[str] = contextvars.ContextVar('chief.truth.prefix_reason', default='')
+REFUSED_SENTENCE_CHARS = 120
+
+
 def _prefix_review_diagnostic(reason, **counts):
-    """Why early speech waited, without logging sentence or record contents."""
+    """Why early speech waited, without logging sentence or record contents (the refused sentence has its own
+    line, `[chief prefix refused]`)."""
     import chief_request_timing
     trace = chief_request_timing.CURRENT.get()
+    _PREFIX_REASON.set(reason)
     logger.info('[chief prefix review] %s', json.dumps({
         'request_id': trace.request_id if trace else '', 'reason': reason,
         **counts,
     }, separators=(',', ':')))
 
 
+def _refused_text(text):
+    """A refused sentence as the log keeps it: its first 120 characters, figures as #, no email or link."""
+    t = ' '.join((text or '').split())[:REFUSED_SENTENCE_CHARS]
+    t = re.sub(r'\S+@\S+', '[email]', t)
+    t = re.sub(r'https?://\S+', '[link]', t)
+    return re.sub(r'\d', '#', t)
+
+
+def _log_refused(prefix):
+    """Which sentence the early check held, so the next call can be read (Kevin's second call, 2026-11-29:
+    both turns' first sentences were held, action_guard and not_supported, and nothing kept them). For
+    action_guard, the words that read as work done, which may sit in an earlier sentence."""
+    import chief_request_timing
+    trace = chief_request_timing.CURRENT.get()
+    sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', (prefix or '').strip()) if s.strip()]
+    reason = _PREFIX_REASON.get()
+    row = {'request_id': trace.request_id if trace else '', 'reason': reason,
+           'sentence': _refused_text(sentences[-1] if sentences else '')}
+    if reason == 'action_guard':
+        hit = _DONE_CLAIM.search(_asserted_text(prefix or ''))
+        if hit:
+            row['words'] = _refused_text(hit.group(0))
+    logger.info('[chief prefix refused] %s', json.dumps(row, ensure_ascii=False, separators=(',', ':')))
+
+
+def refused_log_on(business_id) -> bool:
+    """Whether a held sentence is logged for this business. The early check's lines are otherwise
+    content-free (test_chief_connected_stream), so the sentence is kept only where it is the platform owner's
+    own (CHIEF_LOG_REFUSED = owner, the default: his test calls), or everywhere on `on`. `owner` reads only the
+    owner answer this replica keeps (CHIEF_FLOW's check fills it each turn), never a fresh read."""
+    m = (os.environ.get('CHIEF_LOG_REFUSED') or 'owner').strip().lower()
+    if m == 'on':
+        return True
+    if m != 'owner' or not business_id:
+        return False
+    try:
+        import member_asks
+        return member_asks.platform_church_kept(business_id) is True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def review_stream_prefix(client, prefix, *, sources, message, business_id):
+    """The early sentence check (_review_stream_prefix), and a log line naming what it held."""
+    _PREFIX_REASON.set('')
+    ok = await _review_stream_prefix(client, prefix, sources=sources, message=message, business_id=business_id)
+    if not ok:
+        try:
+            if refused_log_on(business_id):
+                _log_refused(prefix)
+        except Exception:  # noqa: BLE001 — a log line never costs the answer
+            pass
+    return ok
+
+
+async def _review_stream_prefix(client, prefix, *, sources, message, business_id):
     """Small, bounded check of the next sentence, in the context already said.
     The caller limits it to two attempts/four seconds; no repair or unchecked
     fallback. Existing provenance checks still decide whether it may stream.
@@ -2788,8 +3644,13 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
     if not prefix or len(prefix) > 1800:
         _prefix_review_diagnostic('prefix_size', prefix_chars=len(prefix or ''))
         return False
-    if has_completion_claim(prefix) or _DONE_CLAIM.search(_asserted_text(prefix)) \
-            or re.search(r'\[\s*ACTION', prefix, re.I):
+    # "I looked at the Greeter spot for Sunday." says only that Chief READ, and on a turn that read the
+    # records that is true (is_read_narration, the full review's own rule). Held as work done, it cost
+    # Kevin's fourth call a first sentence (2026-11-30). Any write word in it keeps the guard.
+    guarded = ' '.join(
+        s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix or '')
+        if s.strip() and not (is_read_narration(s) and read_anything(sources)))
+    if _says_done(guarded) or re.search(r'\[\s*ACTION', prefix, re.I):
         _prefix_review_diagnostic('action_guard')
         return False
     sentences = [s for s in re.split(r'(?<=[.!?])\s+|\n+', prefix.strip()) if s.strip()]
@@ -2797,9 +3658,16 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         return False
     sentence = sentences[-1]
     preceding = ' '.join(sentences[:-1])
-    sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
-    if sources is None:
+    # A day named with the wrong date is never said early, whatever a record's numbers happen to match.
+    if date_verdict(sentence, calendar_today(sources)) is False:
+        _prefix_review_diagnostic('date_mismatch')
         return False
+    capability = _early_capability(sentence, business_id)
+    sources, omitted = _stream_review_sources(sources, sentence, preceding, message or '')
+    if sources is None and capability is None:
+        return False
+    if capability is not None:
+        sources = {**(sources or {}), 'system:chief_actions': capability}
     turn = _turn.get()
     payload = {'owner_message': (message or '')[:1200], 'preceding_text': preceding,
                'sentence': sentence, 'sources': sources, 'omitted_sources': omitted,
@@ -2828,11 +3696,14 @@ async def review_stream_prefix(client, prefix, *, sources, message, business_id)
         safe = not quote and not (_weather_assertions(sentence) or _ABOUT_THE_BUSINESS.search(sentence)
             or _STATE_CLAIM.search(sentence) or _STANDING_CLAIM.search(sentence)
             or _RECORD_NOUN.search(sentence)
-            or _fast_lane_names(sentence) or _numbers(sentence))
+            or _stream_names(sentence) or _numbers(sentence))
         _prefix_review_diagnostic('accepted' if safe else 'uncited_claim')
         return safe
     if sid not in sources or not quote:
         _prefix_review_diagnostic('missing_citation')
+        return False
+    if sid == 'system:chief_actions' and not _offer_only(sentence):
+        _prefix_review_diagnostic('capability_not_an_offer')
         return False
     if _UNPROVABLE_STATE.search(sentence) and not sources[sid].get('complete'):
         _prefix_review_diagnostic('incomplete_source')
@@ -2855,7 +3726,7 @@ def _names_in_quoted_item(sentence, quote, source):
     invoice INV-2026-013 is for $55" was Demetrio's invoice, quoted for its
     number and total, and Haiku approved it in 4 of 8 live runs (2026-10-22).
     Said early, it could not be taken back."""
-    names = set().union(*(_words(n) for n in _record_names(_fast_lane_names(sentence))))
+    names = set().union(*(_words(n) for n in _record_names(_stream_names(sentence))))
     if not names:
         return True
     text = source.get('text') or ''
@@ -2890,21 +3761,25 @@ def with_job_sentences(text, taken):
 
 
 async def finalize_reply(client, reply, *, ctx, view_detail, taken, message, business_id, reviewer,
-                         conversation_history=None, repairer=None, budget_s=45.0):
+                         conversation_history=None, repairer=None, budget_s=45.0, call_check=False):
     """The checked reply, then each started job's sentence once."""
     clean, grounding = await _finalize_reply(
         client, reply, ctx=ctx, view_detail=view_detail, taken=taken, message=message,
         business_id=business_id, reviewer=reviewer, conversation_history=conversation_history,
-        repairer=repairer, budget_s=budget_s)
+        repairer=repairer, budget_s=budget_s, call_check=call_check)
     return with_job_sentences(clean, taken), grounding
 
 
 async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, business_id, reviewer,
-                          conversation_history=None, repairer=None, budget_s=45.0):
+                          conversation_history=None, repairer=None, budget_s=45.0, call_check=False):
     """`budget_s` is the whole check's wall-clock allowance: review, then
     repair, then re-review. A spoken turn cannot afford 15 s + 15 s of
     repair after a 25 s review — "give me an update" took 58 s and ended
-    in "No action ran" (2026-09-19). Each later leg gets what is left."""
+    in "No action ran" (2026-09-19). Each later leg gets what is left.
+
+    `call_check`: a voice call with CHIEF_FLOW on (chief_call_check). The receipt-written replies below
+    still win. After them no model reads the answer: it goes out as written, less any sentence that says
+    work was done with no receipt for it."""
     import time as _time
     _t0 = _time.monotonic()
 
@@ -2926,6 +3801,20 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
     # A deterministic failure report always wins, including on native-tool turns.
     if any(chief._action_failed(r) for r in receipts):
         return chief._deterministic_fallback_reply(receipts), {'status': 'receipts', 'sources': []}
+    if any(r.get('ran_as_read_back') for r in receipts):
+        # A go-ahead ran the action as it was read back, and the model wrote it differently on this turn
+        # (another time, other words). Its reply describes the copy that did not run, so what is said is
+        # what the receipts say ran.
+        try:
+            import action_registry
+            from chief_receipts import receipt_lines
+            ran = [r for r in receipts if not r.get('needs_confirmation')
+                   and action_registry.effect(str(r.get('type') or '')) == action_registry.WRITE]
+            said = _receipts_said(receipt_lines(ran))
+        except Exception:  # noqa: BLE001 — the receipts unread: the reply is checked as usual
+            said = ''
+        if said:
+            return said, {'status': 'receipts', 'sources': [], 'reason': 'ran as read back'}
     from chief_invoice_readout import direct_invoice_answer
     invoice_answer = direct_invoice_answer(message, receipts)
     if invoice_answer is not None:
@@ -2947,16 +3836,47 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
     if arithmetic is not None:
         return arithmetic, {'status': 'calculated', 'sources': []}
     check_in = conversation_check_reply(message) if not receipts else None
+    if check_in and call_check and (reply or '').strip():
+        # On a call the model's own greeting stands and goes through the call-only check like any reply
+        # (a claim of work done in it is still blocked). Kevin's sixth test call, 2026-11-30: "Hey, Chief."
+        # heard the greeting, already spoken, and then this stock line after it.
+        check_in = None
     if check_in:
         return check_in, {'status': 'acknowledged', 'sources': []}
     explanation = verification_explanation(message, conversation_history) if not receipts else None
     if explanation:
         return explanation, {'status': 'explained', 'sources': []}
+    if call_check:
+        import chief_call_check
+        said, grounding = await chief_call_check.finish_turn(client, reply, receipts, message,
+                                                             business_id=business_id)
+        logger.info('reply call check: cuts=%d receipts=%d draft_chars=%d kept_chars=%d',
+                    grounding.get('cuts', 0), len(receipts), len(reply or ''), len(said or ''))
+        try:
+            if grounding.get('cuts') and refused_log_on(business_id):
+                logger.info('[chief call check] %s', json.dumps(
+                    {'cut': [_refused_text(c) for c in grounding.get('cut_sentences', [])][:4]},
+                    ensure_ascii=False))
+        except Exception:  # noqa: BLE001 — a log line never costs the answer
+            pass
+        grounding.pop('cut_sentences', None)
+        if grounding.get('judge') != 'unavailable' or grounding.get('cuts'):
+            return said, grounding
+        # He asked for work, the judge could not be asked, and the words found no claim: this one turn
+        # gets the full check below, as every call turn did before. Slower, and never weaker.
+        logger.info('reply call check: judge unavailable after a request for work; full check')
     sources = evidence_for_review(ctx, view_detail, receipts)
     sources.update(conversation_for_review(message, conversation_history))
     sources['system:invoice_delivery'] = {'kind': 'capability', 'text': CAPABILITY_EVIDENCE, 'complete': True}
     sources['system:chief_computer'] = {'kind': 'capability', 'complete': True,
                                         'text': computer_capability(((ctx or {}).get('business') or {}).get('id'))}
+    try:
+        import chief_areas
+        _can = actions_capability(reply, chief_areas.TURN.get(), business_id=business_id)
+    except Exception:  # noqa: BLE001
+        _can = ''
+    if _can:
+        sources['system:chief_actions'] = {'kind': 'capability', 'complete': True, 'text': _can}
     if not receipts:
         sources['turn:execution'] = {'kind': 'record', 'text': 'No action ran in this request.', 'complete': True}
     logger.info('reply review input: message_chars=%d history_turns=%d sources=%d draft_chars=%d',
@@ -3011,7 +3931,7 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
                 raw, (verdict, cited, reason) = raw2, second
     # A vacuous reviewer verdict cannot clear a recognizable completion claim.
     if verdict == 'supported' and has_completion_claim(reply) and (
-            not cited or all(sources[sid]['kind'] == 'conversation' for sid in cited)):
+            not cited or all(sources[sid]['kind'] in ('conversation', 'capability') for sid in cited)):
         verdict, reason = 'unsupported', 'completion claim without a receipt'
     # One figure it cannot back should not cost the whole answer. Cut the
     # sentence(s) carrying the failed claim, re-check the rest with the
@@ -3036,7 +3956,7 @@ async def _finalize_reply(client, reply, *, ctx, view_detail, taken, message, bu
             t_refs = [r for r in reference_claims(raw, t_reason) if _squash(r) in _squash(t_reply)]
             if (t_gaps or t_refs) and not has_completion_claim(t_reply):
                 logger.info('reply review trimmed %d claim(s); rest caveated', cuts)
-                clean, metadata = _clean_review_gaps(raw, t_reply, sources, t_gaps, t_refs)
+                clean, metadata = _clean_review_gaps(raw, t_reply, sources, t_gaps, t_refs, original=reply)
                 metadata['cuts'] = cuts + metadata.get('cuts', 0)
                 if metadata['status'] != 'withheld':
                     return clean + note, metadata

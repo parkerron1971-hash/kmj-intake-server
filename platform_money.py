@@ -62,6 +62,10 @@ router = APIRouter(prefix="/platform/money", tags=["platform-money"],
 BILLS = "/platform_money_bills"
 CONFIG = "/platform_money_config"
 MIGRATION = "supabase/APPLY-2026-11-14-platform-money.sql"
+# Bills that come once a year (domains, Apple's developer program): the
+# `every` and `due_month` columns. Until it's applied every bill is monthly
+# and saving a yearly one answers 503 naming this file.
+YEARLY_MIGRATION = "supabase/APPLY-2026-11-30-platform-money-yearly.sql"
 
 CACHE_SECONDS = 600.0        # a live read is good for ten minutes
 FAIL_CACHE_SECONDS = 60.0    # a failed one is tried again after a minute
@@ -82,8 +86,9 @@ TWILIO_BASE = "https://api.twilio.com/2010-04-01/Accounts"
 # Kevin's bills on 2026-11-14, the same rows the migration seeds. Read when
 # the table isn't there yet, so the room works before the migration.
 DEFAULT_BILLS: List[Dict[str, Any]] = [
-    {"key": "claude", "vendor": "Claude plan", "what": "Your building tool", "kind": "flat",
-     "amount_cents": 20000, "billing_day": 4, "live": None, "note": None, "watch": False, "sort": 10},
+    # Two Claude Code plans, $200 each (Kevin runs two accounts; M-10, 2026-11-28).
+    {"key": "claude", "vendor": "Claude plan", "what": "Your building tools (two Claude Code plans)", "kind": "flat",
+     "amount_cents": 40000, "billing_day": 4, "live": None, "note": None, "watch": False, "sort": 10},
     {"key": "supabase", "vendor": "Supabase", "what": "The database", "kind": "flat",
      "amount_cents": 3500, "billing_day": 22, "live": None, "note": None, "watch": False, "sort": 20},
     {"key": "vercel", "vendor": "Vercel", "what": "Hosts the app", "kind": "flat",
@@ -97,8 +102,10 @@ DEFAULT_BILLS: List[Dict[str, Any]] = [
     {"key": "twilio", "vendor": "Twilio", "what": "Texts and phone numbers", "kind": "usage",
      "amount_cents": 4000, "billing_day": None, "live": "twilio", "note": "Paid from your Twilio balance",
      "watch": False, "sort": 70},
+    # Read live from api_usage. The amount is only the last resort when no
+    # month has been measured yet: about what was measured (Oct $95, Nov $87).
     {"key": "anthropic", "vendor": "Anthropic", "what": "Chief's AI, by the message", "kind": "usage",
-     "amount_cents": 7000, "billing_day": None, "live": "api_usage:anthropic", "note": None, "watch": False, "sort": 80},
+     "amount_cents": 9000, "billing_day": None, "live": "api_usage:anthropic", "note": None, "watch": False, "sort": 80},
     {"key": "openai", "vendor": "OpenAI", "what": "Voice, transcription, backup AI", "kind": "usage",
      "amount_cents": 200, "billing_day": None, "live": "api_usage:openai", "note": None, "watch": False, "sort": 90},
     {"key": "inworld", "vendor": "Inworld", "what": "Spoken voice, pay as you go", "kind": "usage",
@@ -115,11 +122,25 @@ DEFAULT_BILLS: List[Dict[str, Any]] = [
 DEFAULT_CONFIG: Dict[str, Any] = {"tax_pct": 30, "reserve_pct": 10, "pay_pct": 60, "reserve_goal_months": 3}
 
 BILL_FIELDS = ("key", "vendor", "what", "kind", "amount_cents", "billing_day", "live",
-               "note", "watch", "active", "sort")
+               "note", "watch", "active", "sort", "every", "due_month")
+
+# The quarterly estimated-tax dates for a single-member LLC (federal Form
+# 1040-ES; most states use the same days): (month, day, the months it covers).
+TAX_DATES = ((1, 15, "September to December"), (4, 15, "January to March"),
+             (6, 15, "April and May"), (9, 15, "June to August"))
+YEAR_AHEAD_DAYS = 366
 
 # The plan model behind the screen's "what if" slider (Kevin's numbers).
-PER_CHURCH_COST_CENTS = 1500       # about $10 of AI and $5 of texts a church
-CARD_FEE_PCT = 2.9
+# A church at typical use (AI, texts, storage, its number): M-10's measured
+# $18.50, the same as platform_money_accounts.PER_CHURCH_TYPICAL_CENTS, so the
+# Pay-yourself slider and The split agree (M-12 review).
+PER_CHURCH_COST_CENTS = 1850
+# What Stripe keeps of a plan payment: the card fee (2.9% + 30¢) plus
+# Stripe Billing's 0.7% on every subscription charge. November measured
+# $10.00 kept of $278 (3.6%), M-10.
+CARD_PCT = 2.9
+STRIPE_BILLING_PCT = 0.7
+CARD_FEE_PCT = round(CARD_PCT + STRIPE_BILLING_PCT, 2)
 CARD_FEE_FIXED_CENTS = 30
 BASE_STEPS = ((25, 50000), (50, 80000), (100, 150000))
 
@@ -174,6 +195,46 @@ def next_due(billing_day: Any, today: date) -> Optional[date]:
         return candidate
     y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return date(y, m, min(day, monthrange(y, m)[1]))
+
+
+def next_yearly(month: Any, day: Any, today: date) -> Optional[date]:
+    """The next date on or after `today` in `month` on `day` (no day: the
+    1st), held to the month's last day. None without a month."""
+    try:
+        m = int(month)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= m <= 12:
+        return None
+    try:
+        d = int(day) if day is not None else 1
+    except (TypeError, ValueError):
+        d = 1
+    d = max(1, min(31, d))
+    for y in (today.year, today.year + 1):
+        candidate = date(y, m, min(d, monthrange(y, m)[1]))
+        if candidate >= today:
+            return candidate
+    return None
+
+
+def bill_due(bill: Dict[str, Any], today: date) -> Optional[date]:
+    if bill.get("every") == "year":
+        return next_yearly(bill.get("due_month"), bill.get("billing_day"), today)
+    return next_due(bill.get("billing_day"), today)
+
+
+def tax_dates(today: date, horizon: date) -> List[Dict[str, Any]]:
+    """The estimated-tax dates from today to the horizon, nearest first."""
+    out = []
+    for y in (today.year, today.year + 1):
+        for m, d, covers in TAX_DATES:
+            due = date(y, m, d)
+            if today <= due <= horizon:
+                out.append({"key": f"tax-{y}-{m:02d}", "vendor": "Estimated taxes", "date": due.isoformat(),
+                            "amount_cents": None, "source": "tax", "every": "quarter",
+                            "what": f"For {covers}, from TAX"})
+    return sorted(out, key=lambda t: t["date"])
 
 
 def on_pace(so_far_cents: int, start: datetime, end: datetime, now: datetime) -> int:
@@ -268,9 +329,7 @@ def _api_usage_by_provider(start: datetime, end: datetime) -> Dict[str, float]:
 _closed_months: Dict[str, Dict[str, float]] = {}
 
 
-def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
-    start, end = month_bounds(now)
-    this = _api_usage_by_provider(start, end)
+def _last_month_usage(now: datetime) -> Optional[Dict[str, float]]:
     last_start, last_end = last_month_bounds(now)
     last: Optional[Dict[str, float]] = _closed_months.get(last_start.strftime("%Y-%m"))
     if last is None:
@@ -279,6 +338,29 @@ def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
             _closed_months[last_start.strftime("%Y-%m")] = last
         except Exception as e:  # noqa: BLE001 — last month is context; this month still stands
             logger.warning("money: api_usage last month unread: %s", _why(e))
+    return last
+
+
+def read_api_usage(now: datetime) -> Dict[str, Dict[str, Any]]:
+    """This month's api_usage by provider, and last month's.
+
+    When this month can't be read but last month was measured, the bill
+    shows LAST MONTH'S MEASURED total (flagged as a failed read, so the
+    room says Check) instead of the entered amount: Anthropic's typed $70
+    sat under a measured $87 (M-10). so_far_cents None marks it. Only when
+    neither month can be read does it raise, and the entered amount stands."""
+    start, end = month_bounds(now)
+    try:
+        this: Optional[Dict[str, float]] = _api_usage_by_provider(start, end)
+    except Exception as e:  # noqa: BLE001
+        last = _last_month_usage(now)
+        if last is None:
+            raise
+        logger.warning("money: api_usage this month unread (%s); showing last month's measured", _why(e))
+        return {f"api_usage:{p}": {"so_far_cents": None, "last_month_cents": int(round(last.get(p, 0.0))),
+                                   "start": start, "end": end}
+                for p in API_USAGE_PROVIDERS}
+    last = _last_month_usage(now)
     return {f"api_usage:{p}": {"so_far_cents": int(round(this.get(p, 0.0))),
                                "last_month_cents": None if last is None else int(round(last.get(p, 0.0))),
                                "start": start, "end": end}
@@ -456,15 +538,25 @@ def plan_name(plan: str) -> str:
 
 
 def monthly_price_cents(plan: str, price_id: str, *, founding_ids: set, founder_ids: set,
-                        annual_ids: set) -> Tuple[int, bool]:
+                        annual_ids: set, kept_founding: bool = False) -> Tuple[int, bool]:
     """(what this subscription brings in a month, whether it's a founding
     church price). A church on a founding price id pays the founding price;
-    the Founder seat pays its own; an annual price counts a twelfth of its
-    year (ten months' price)."""
+    a church on a kept price (raised since it joined) pays what that price
+    charges, and it is a founding price when the church holds a place
+    (`kept_founding`); the Founder seat pays its own; an annual price counts
+    a twelfth of its year (ten months' price)."""
+    import church_founding
     import feature_gates
     import pricing_config
     founding = False
     if plan in feature_gates.CHURCH_PLANS:
+        # A church still on a price raised since it joined pays that price
+        # (STRIPE_PRICE_IDS_KEPT; Small's $79 founding price, 2026-11-27).
+        kept = church_founding.kept_price(price_id)             if feature_gates.kept_price_ids().get(price_id) == plan else None
+        if kept:
+            if kept["year"]:
+                return int(round(kept["unit_amount"] / 12)), kept_founding
+            return int(kept["month_cents"]), kept_founding
         if price_id in founding_ids:
             base, founding = pricing_config.church_founding_price_cents().get(plan, 0), True
         else:
@@ -495,7 +587,7 @@ def income_from_rows(rows: List[Dict[str, Any]],
     annual_ids = _price_ids(annual=True)
     by_plan: Dict[str, Dict[str, Any]] = {}
     owners: Dict[Any, Optional[bool]] = {}
-    mrr = paying = founding = comped = unchecked = 0
+    mrr = paying = founding = comped = unchecked = own_paying = own_cents = 0
     for row in rows or []:
         if str(row.get("comp_tier") or "").strip():
             comped += 1
@@ -513,10 +605,17 @@ def income_from_rows(rows: List[Dict[str, Any]],
         if mine is None:
             unchecked += 1
             continue
-        if mine:
-            continue
         cents, is_founding = monthly_price_cents(plan, price_id, founding_ids=founding_ids,
-                                                 founder_ids=founder_ids, annual_ids=annual_ids)
+                                                 founder_ids=founder_ids, annual_ids=annual_ids,
+                                                 kept_founding=bool(row.get("founding")))
+        if mine:
+            # Not income on This month. But the owner's own church paying its
+            # own plan (Love City, money-4) is real money reaching the bank:
+            # counted on its own for the split (platform_money_accounts).
+            if plan in feature_gates.CHURCH_PLANS and row.get("subscription_status") == "active":
+                own_paying += 1
+                own_cents += cents
+            continue
         entry = by_plan.setdefault(plan, {"plan": plan, "name": plan_name(plan), "count": 0, "cents": 0})
         entry["count"] += 1
         entry["cents"] += cents
@@ -525,7 +624,7 @@ def income_from_rows(rows: List[Dict[str, Any]],
         founding += 1 if is_founding else 0
     return {"mrr_cents": mrr, "paying": paying, "founding": founding, "comped": comped,
             "by_plan": sorted(by_plan.values(), key=lambda e: (-e["cents"], e["plan"])),
-            "unchecked": unchecked}
+            "unchecked": unchecked, "own_paying": own_paying, "own_cents": own_cents}
 
 
 def read_income() -> Dict[str, Any]:
@@ -533,7 +632,7 @@ def read_income() -> Dict[str, Any]:
     rows = sb_clients.sb_get_all_as_service(
         "/businesses?or=(subscription_status.in.(active,past_due),comp_tier.not.is.null)"
         "&is_sample=not.is.true"   # a sample church never pays (sample_church.py, BE-3)
-        "&select=id,owner_id,subscription_status,subscription_plan,comp_tier",
+        "&select=id,owner_id,subscription_status,subscription_plan,comp_tier,founding:settings->founding_church",
         key="id", strict=True, redact=True) or []
     return income_from_rows(rows, church_founding._owner_is_platform)
 
@@ -575,6 +674,8 @@ def _bill_out(row: Dict[str, Any]) -> Dict[str, Any]:
     out["watch"] = bool(row.get("watch"))
     out["amount_cents"] = int(row.get("amount_cents") or 0)
     out["sort"] = int(row.get("sort") if row.get("sort") is not None else 100)
+    out["every"] = "year" if row.get("every") == "year" else "month"
+    out["due_month"] = row.get("due_month") if out["every"] == "year" else None
     return out
 
 
@@ -623,14 +724,20 @@ def _money(cents: int) -> str:
 def cost_row(bill: Dict[str, Any], live: Dict[str, Tuple[str, Optional[Dict[str, Any]]]],
              now: datetime, today: date) -> Dict[str, Any]:
     amount = int(bill.get("amount_cents") or 0)
-    due = next_due(bill.get("billing_day"), today)
+    due = bill_due(bill, today)
+    yearly = bill.get("every") == "year"
+    # A yearly bill counts a twelfth of itself each month, so BILLS has it
+    # ready on its day; the calendar shows the whole amount.
     row = {"key": bill["key"], "vendor": bill.get("vendor"), "what": bill.get("what"),
            "kind": bill.get("kind"), "source": "entered", "live_error": False,
-           "so_far_cents": None, "on_pace_cents": amount, "last_month_cents": None,
+           "so_far_cents": None, "on_pace_cents": int(round(amount / 12)) if yearly else amount,
+           "last_month_cents": None,
            "billing_day": bill.get("billing_day"), "next_due": due.isoformat() if due else None,
-           "note": bill.get("note"), "watch": bool(bill.get("watch"))}
+           "note": bill.get("note"), "watch": bool(bill.get("watch")),
+           "every": "year" if yearly else "month", "due_month": bill.get("due_month") if yearly else None,
+           "amount_cents": amount}
     live_key = bill.get("live")
-    if bill.get("kind") != "usage" or not live_key:
+    if bill.get("kind") != "usage" or not live_key or yearly:
         return row
     reader = reader_for(live_key)
     state, values = live.get(reader, ("failed", None)) if reader else ("failed", None)
@@ -639,6 +746,16 @@ def cost_row(bill: Dict[str, Any], live: Dict[str, Tuple[str, Optional[Dict[str,
         # Not set up is no error: it's the entered amount, as asked. A reader
         # that is set up and didn't answer is.
         row["live_error"] = state != "unset"
+        return row
+    if value.get("so_far_cents") is None:
+        # This month unread, last month measured: show the measurement, and
+        # say the read failed (the room tags it Check).
+        if value.get("last_month_cents") is not None:
+            row.update(source="last_month", live_error=True,
+                       on_pace_cents=int(value["last_month_cents"]),
+                       last_month_cents=int(value["last_month_cents"]))
+        else:
+            row["live_error"] = True
         return row
     so_far = int(value["so_far_cents"])
     row.update(source="live", so_far_cents=so_far,
@@ -723,11 +840,25 @@ def assemble(bills: List[Dict[str, Any]], config: Dict[str, Any],
               "so_far_usage_cents": sum(c["so_far_cents"] for c in costs
                                         if c["kind"] != "flat" and c["so_far_cents"] is not None)}
     horizon = today + timedelta(days=DUE_WINDOW_DAYS)
+
+    def _due(c: Dict[str, Any]) -> Dict[str, Any]:
+        yearly = c.get("every") == "year"
+        return {"key": c["key"], "vendor": c["vendor"], "date": c["next_due"],
+                "amount_cents": c["amount_cents"] if yearly else c["on_pace_cents"], "source": c["source"],
+                "every": c.get("every") or "month"}
     due_next = sorted(
-        ({"key": c["key"], "vendor": c["vendor"], "date": c["next_due"],
-          "amount_cents": c["on_pace_cents"], "source": c["source"]}
-         for c in costs if c["next_due"] and date.fromisoformat(c["next_due"]) <= horizon),
+        [_due(c) for c in costs if c["next_due"] and date.fromisoformat(c["next_due"]) <= horizon]
+        + [{k: t[k] for k in ("key", "vendor", "date", "amount_cents", "source", "every")}
+           for t in tax_dates(today, horizon)],
         key=lambda d: (d["date"], d["key"]))
+    # The year ahead: what doesn't come monthly. Yearly bills on their day
+    # (one with no month yet is listed without a date, to be filled in) and
+    # the four tax dates.
+    year_end = today + timedelta(days=YEAR_AHEAD_DAYS)
+    year_ahead = sorted(
+        [{**_due(c), "what": c.get("what")} for c in costs if c.get("every") == "year"]
+        + tax_dates(today, year_end),
+        key=lambda d: (d["date"] or "9999", d["key"]))
     inc = income_value or {"mrr_cents": 0, "paying": 0, "founding": 0, "comped": 0, "by_plan": []}
     income_out = {"mrr_cents": int(inc["mrr_cents"]), "paying": int(inc["paying"]),
                   "founding": int(inc["founding"]), "comped": int(inc["comped"]),
@@ -737,7 +868,7 @@ def assemble(bills: List[Dict[str, Any]], config: Dict[str, Any],
             "as_of": now.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
             "income": income_out, "costs": costs, "totals": totals, "left_over_cents": left_over,
             "split": split_for(left_over, config, totals["on_pace_cents"]),
-            "due_next": due_next, "alerts": alerts_for(costs, income_value),
+            "due_next": due_next, "year_ahead": year_ahead, "alerts": alerts_for(costs, income_value),
             "plan_model": plan_model(totals["on_pace_cents"])}
 
 
@@ -783,6 +914,8 @@ class BillIn(BaseModel):
     note: Optional[str] = Field(None, max_length=500)
     watch: bool = False
     sort: int = Field(100, ge=0, le=10_000)
+    every: Literal["month", "year"] = "month"
+    due_month: Optional[int] = Field(None, ge=1, le=12)
 
 
 class BillPatch(BaseModel):
@@ -796,9 +929,11 @@ class BillPatch(BaseModel):
     watch: Optional[bool] = None
     active: Optional[bool] = None
     sort: Optional[int] = Field(None, ge=0, le=10_000)
+    every: Optional[Literal["month", "year"]] = None
+    due_month: Optional[int] = Field(None, ge=1, le=12)
 
 
-_NULLABLE = {"what", "billing_day", "note"}
+_NULLABLE = {"what", "billing_day", "note", "due_month"}
 
 
 class ConfigIn(BaseModel):
@@ -818,6 +953,9 @@ def _write(fn: Callable[[], Any]) -> Any:
             raise _not_set_up()
         if err and err.get("code") == "23505":
             raise HTTPException(409, "There's already a bill with that key.")
+        if err and err.get("code") in ("PGRST204", "42703"):
+            # A column the table doesn't have yet: the yearly columns.
+            raise HTTPException(503, f"Yearly bills aren't set up yet: apply {YEARLY_MIGRATION}.")
         raise HTTPException(503, "That didn't save just now. Try again in a minute.")
     return result
 
@@ -896,6 +1034,14 @@ async def create_bill(req: BillIn):
     body = {"key": key, "vendor": vendor, "what": _clean(req.what), "kind": req.kind,
             "amount_cents": req.amount_cents, "billing_day": req.billing_day, "live": req.live,
             "note": _clean(req.note), "watch": req.watch, "sort": req.sort, "active": True}
+    if req.every == "year":
+        if req.kind != "flat":
+            raise HTTPException(422, "A yearly bill is the same each year: make it a flat bill.")
+        # Only a yearly bill names the new columns, so a monthly one still
+        # saves before the yearly migration is applied.
+        body.update(every="year", due_month=req.due_month)
+    elif req.due_month is not None:
+        raise HTTPException(422, "Only a yearly bill has a month.")
     rows = await asyncio.to_thread(_insert_bill, body, bool(explicit), "sort" in req.model_fields_set)
     row = rows[0] if isinstance(rows, list) and rows else body
     return {"ok": True, "bill": _bill_out(row)}
@@ -915,6 +1061,8 @@ async def update_bill(key: str, req: BillPatch):
     for field in ("what", "note"):
         if field in said:
             said[field] = _clean(said[field])
+    if said.get("every") == "month":
+        said["due_month"] = None
     if not said:
         raise HTTPException(422, "Nothing to change.")
     said["updated_at"] = _iso(_now())

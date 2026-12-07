@@ -19,6 +19,9 @@
 #   GET    /planning/events?business_id=            upcoming Services & Events entries that could be an event date
 #   POST   /planning/dates                          an event date that isn't a Sunday, for the volunteer teams
 #   DELETE /planning/dates/{service_id}             take an event date off (only while nobody was asked)
+#   PUT    /planning/dates/{service_id}/needs       an event date's own numbers for the Volunteers' places
+#   GET    /planning/requests?business_id=          events' asks for the serving teams, waiting and lately answered
+#   POST   /planning/requests/{id}/answer           yes (the event date is made) or no, with a note back
 #   GET    /planning/candidates?business_id=&service_id=&position_id=
 #                                                   who could take a place, the most rested first
 #   POST   /planning/ask                            ask someone; it goes out on the next sweep
@@ -51,6 +54,18 @@
 # serve it: ChurchSavvy's teams are never asked, filled or shown a place on
 # it, and ChurchSavvy's door doesn't list it. It doesn't count toward a
 # team's Sundays a month. CHURCH_EVENT_VOLUNTEERS decides who may add one.
+#
+# An event's volunteers (event_volunteers.py, docs/EVENT_VOLUNTEERS.md; Kevin
+# 2026-11-20, "go"): an event in Services & Events asks the serving teams for
+# its own number of each Volunteers place, and whoever changes the
+# Volunteers' teams says yes with one tap. The yes makes the event date with
+# those numbers (worship_services.needs) through make_date, the one way an
+# event date is made, here and from an ask. Every slot loop counts a place
+# with serve_dates.needed(service, place): an event date with numbers needs
+# exactly those (0 for a place it doesn't name), anything else the place's
+# Sunday number. EVENT_VOLUNTEERS also lets an event date fall on a Sunday
+# afternoon (never within two hours of a Sunday service) and makes a typed
+# date a Services & Events entry too.
 from __future__ import annotations
 
 import logging
@@ -78,6 +93,11 @@ MAX_TRAINED = 100
 MAX_WEEKS = 8
 MAX_EVENT_DATES = 30        # event dates still to come at one church
 EVENT_AHEAD_DAYS = 180      # an event date this far ahead at most
+SUNDAY_HOURS = 2            # a Sunday event date starts at least this long from a Sunday service
+SUNDAY_TIME = "10:30"       # Add the next five Sundays' time when none is given and the church has no
+                            # Sunday service of its own set up (church_sunday_times)
+USUAL_WEEKS = 8             # a church's usual Sunday times: its Sunday services this many weeks either side of today
+SUNDAY_CLASH = "That's during Sunday's service. Sunday services are already on Who serves when."
 TEEN_UNDER = 18
 FILLED_BY = "Chief, filling the month"
 # The places a new team can start with: shapes, never anyone's names.
@@ -226,6 +246,10 @@ def _owners_for(biz: str, user: AuthedUser) -> Tuple[FrozenSet[str], Optional[st
     mine = {owner for owner, duties in OWNER_DUTIES.items() if any(d in held for d in duties)}
     if can(parts_of(biz, user.id), "serve"):
         mine.add(CHURCHSAVVY)
+    # Ministry operations (the one Sunday hub, M-7): the Volunteers' teams, as
+    # serve_schedule; ChurchSavvy's only team by team, once opened (_team_gate).
+    if "ministry_ops" in held and _hub_on(user):
+        mine.add(VOLUNTEERS)
     return frozenset(mine), role
 
 
@@ -240,11 +264,13 @@ def _scheduler(biz: str, user: AuthedUser) -> Dict[str, Any]:
     if not _office(biz):
         if not can(roles, "serve"):
             raise HTTPException(403, REFUSED["serve"])
-        return {"roles": roles, "office": False, "owners": frozenset(OWNERS), "role": None}
+        return {"roles": roles, "office": False, "owners": frozenset(OWNERS), "role": None, "leads": frozenset(),
+                "ops": False, "cid": None}
     owners, role = _owners_for(biz, user)
-    if not owners and role != "manager":
+    who = _with_hub(biz, user, {"roles": roles, "office": True, "owners": owners, "role": role})
+    if not owners and role != "manager" and not who["leads"] and not who["ops"]:
         raise HTTPException(403, REFUSED["serve"])
-    return {"roles": roles, "office": True, "owners": owners, "role": role}
+    return who
 
 
 def _refusal(biz: str, owner: str) -> str:
@@ -254,16 +280,122 @@ def _refusal(biz: str, owner: str) -> str:
     return church_duties.refusal(biz, duty) if duty else REFUSED["serve"]
 
 
-def _team_gate(biz: str, who: Dict[str, Any], owner: str) -> None:
-    """403 unless `who` (_scheduler) changes this owner's teams."""
-    if who["office"] and owner not in who["owners"]:
-        raise HTTPException(403, _refusal(biz, owner))
+def _team_gate(biz: str, who: Dict[str, Any], owner: str, gid: Optional[str] = None, schedule: bool = False) -> None:
+    """403 unless `who` (_scheduler) changes this owner's teams. With the
+    one Sunday hub on, scheduling one team (`schedule`, `gid`: an ask, an
+    offer, taking an ask back, a fill) is also open to that team's own leader,
+    and a ChurchSavvy team to ministry operations once it's opened to them."""
+    if not who["office"] or owner in who["owners"]:
+        return
+    if schedule and gid:
+        if gid in who.get("leads", ()):
+            return
+        if who.get("ops") and owner == CHURCHSAVVY:
+            if gid in _opened(biz):
+                return
+            raise HTTPException(403, f"{_team_name(biz, gid)}'s leader hasn't opened its spots to ministry operations.")
+    raise HTTPException(403, _refusal(biz, owner))
 
 
-def _place_gate(biz: str, who: Dict[str, Any], group_id: Any) -> None:
+def _place_gate(biz: str, who: Dict[str, Any], group_id: Any, schedule: bool = False) -> None:
     """_team_gate for the team a place is on."""
     if who["office"]:
-        _team_gate(biz, who, _team_row(biz, str(group_id))["owner"])
+        _team_gate(biz, who, _team_row(biz, str(group_id))["owner"], str(group_id), schedule)
+
+
+# ─── the one Sunday hub (sunday_hub.py, M-7) ─────────────────────────
+# With SUNDAY_HUB on, a team's own leader schedules their team from the
+# office too (as from the member app's Lead tab, sunday_leading), and
+# ministry operations (the ministry_ops duty) the Volunteers' teams, and
+# ChurchSavvy's one by one once their leader or the pastor opens them
+# (serve_teams.open_to_ops); that team's leaders are told what they did.
+# Off, none of this is asked.
+
+
+def _hub_on(user: AuthedUser) -> bool:
+    import sunday_hub
+    return sunday_hub.open_to(user)
+
+
+def _with_hub(biz: str, user: AuthedUser, who: Dict[str, Any]) -> Dict[str, Any]:
+    """`who` with the teams this login leads, whether it holds ministry
+    operations, and its person (sunday_hub.standing), with the hub on."""
+    who.update(leads=frozenset(), ops=False, cid=None)
+    if who["office"] and _hub_on(user):
+        import sunday_hub
+        st = sunday_hub.standing(biz, user)
+        who.update(leads=frozenset(t["group_id"] for t in st["leads"]), ops="ministry_ops" in st["duties"],
+                   cid=st["contact_id"])
+    return who
+
+
+def _opened(biz: str) -> Set[str]:
+    import sunday_hub
+    return sunday_hub.open_to_ops(biz)
+
+
+def _team_name(biz: str, gid: str) -> str:
+    rows = _read(f"/groups?id=eq.{_q(gid)}&business_id=eq.{_q(biz)}&select=name&limit=1")
+    return (rows[0].get("name") if rows else None) or "This team"
+
+
+def _borrowed(who: Dict[str, Any], owner: str, gid: str) -> bool:
+    """Ministry operations scheduling a ChurchSavvy team it doesn't change by
+    its own duties: the team's leaders are told."""
+    return bool(who["office"] and who.get("ops") and owner not in who["owners"] and gid not in who.get("leads", ()))
+
+
+def _tell_team(biz: str, user: AuthedUser, who: Dict[str, Any], gid: str, what: str, ctx: Dict[str, Any]) -> None:
+    """Tell a team's own leaders what ministry operations did on it
+    (sunday_leading's note). Never able to fail the write it follows: a read
+    that fails here only means no note."""
+    try:
+        import sunday_leading as sl
+        church = _read(f"/businesses?id=eq.{_q(biz)}&select=id,name,type,settings,owner_id&limit=1")
+        if not church:
+            return
+        me = {"id": who.get("cid") or "", "name": _asker(biz, user)}
+        sl._tell_its_leaders(church[0], me, {"group_id": gid, "name": _team_name(biz, gid)}, what, ctx)
+    except Exception:  # noqa: BLE001 — a note is never worth failing the write it is about
+        logger.warning("planning: a note to %s's leaders wasn't handed on (%s)", gid, what, exc_info=True)
+
+
+def _borrowed_unsent(biz: str, who: Dict[str, Any], ids: List[str]) -> Dict[str, int]:
+    """Of these asks, the ones not yet sent on ChurchSavvy teams ministry
+    operations schedules only because they're opened to it: team -> how many."""
+    if not (who["office"] and who.get("ops")) or CHURCHSAVVY in who["owners"] or not ids:
+        return {}
+    opened = _opened(biz) - set(who.get("leads") or ())
+    if not opened:
+        return {}
+    out: Dict[str, int] = {}
+    for i in range(0, len(ids), 100):
+        rows = _read(f"/serve_assignments?business_id=eq.{_q(biz)}&id=in.({_ids(ids[i:i + 100])})&status=eq.asked"
+                     "&notified_at=is.null&select=id,position_id")
+        pids = sorted({str(r["position_id"]) for r in rows})
+        places = {str(p["id"]): str(p["group_id"]) for p in (_read(
+            f"/serve_positions?business_id=eq.{_q(biz)}&id=in.({_ids(pids)})&select=id,group_id") if pids else [])}
+        for r in rows:
+            gid = places.get(str(r["position_id"]))
+            if gid in opened:
+                out[gid] = out.get(gid, 0) + 1
+    return out
+
+
+def _hub_marks(biz: str, user: AuthedUser, teams: List[Dict[str, Any]]) -> None:
+    """With the hub on, each team says whether it's open to ministry
+    operations and whether this login leads it (in place)."""
+    if not _hub_on(user) or not teams:
+        return
+    import sunday_hub
+    opened = sunday_hub.open_to_ops(biz)
+    try:
+        leads = {t["group_id"] for t in sunday_hub.standing(biz, user)["leads"]}
+    except HTTPException:
+        leads = set()
+    for t in teams:
+        t["open_to_ops"] = t["group_id"] in opened
+        t["mine"] = t["group_id"] in leads
 
 
 def _new_owner(who: Dict[str, Any], given: Any, name: str) -> str:
@@ -484,7 +616,8 @@ def status(business_id: Optional[str] = None, user: AuthedUser = Depends(require
     if not business_id:
         return {"enabled": True}
     biz = _uuid(business_id)
-    roles = roles_of(biz, user, part=None)
+    # Never walled (sunday_hub): the app reads it to know what to show.
+    roles = roles_of(biz, user, part=None, wall=False)
     settings = _church(biz).get("settings") or {}
     cs = settings.get("churchsavvy") if isinstance(settings.get("churchsavvy"), dict) else {}
     portal = settings.get("member_portal") if isinstance(settings.get("member_portal"), dict) else {}
@@ -529,6 +662,7 @@ def list_teams(business_id: str, owner: Optional[str] = None, user: AuthedUser =
     teams, others = _teams(biz)
     if which:
         teams = [t for t in teams if t["owner"] == which]
+    _hub_marks(biz, user, teams)
     return {"teams": teams, "other_teams": others, "starters": STARTERS, "can_write": can(roles, "serve"),
             "owner": which, "owner_words": list(CHURCHSAVVY_WORDS), **_doors(biz, user, roles)}
 
@@ -595,8 +729,10 @@ def change_team(group_id: str, body: Dict[str, Any], user: AuthedUser = Depends(
     _gate(user)
     body = body or {}
     biz = _uuid(body.get("business_id"))
-    who = _scheduler(biz, user)
     gid = _uuid(group_id, "team")
+    if "open_to_ops" in body:
+        return _open_to_ops(biz, user, gid, body)
+    who = _scheduler(biz, user)
     team = _team_row(biz, gid)
     _team_gate(biz, who, team["owner"])
     fields: Dict[str, Any] = {}
@@ -641,6 +777,29 @@ def change_team(group_id: str, body: Dict[str, Any], user: AuthedUser = Depends(
         raise HTTPException(503, "That didn't save. Try again.")
     teams, _ = _teams(biz)
     return {"team": next((t for t in teams if t["group_id"] == gid), None)}
+
+
+def _open_to_ops(biz: str, user: AuthedUser, gid: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    """Open (or close) one Sunday team's spots to ministry operations: the
+    owner, an Admin, or that team's own leader, and sent on its own. With
+    the hub off it isn't there."""
+    if not _hub_on(user):
+        raise HTTPException(404, "Not Found")
+    if set(body) - {"business_id", "open_to_ops"}:
+        raise HTTPException(400, "Open a team to ministry operations on its own")
+    if not isinstance(body.get("open_to_ops"), bool):
+        raise HTTPException(400, "open_to_ops is yes or no")
+    import sunday_hub
+    roles_of(biz, user, part="planning")
+    _team_row(biz, gid)
+    st = sunday_hub.standing(biz, user)
+    if not st["approve"] and gid not in {t["group_id"] for t in st["leads"]}:
+        raise HTTPException(403, "Only the pastor or this team's leader opens its spots to ministry operations.")
+    saved = sb_clients.sb_patch_as_service(f"/serve_teams?group_id=eq.{_q(gid)}&business_id=eq.{_q(biz)}&select=group_id",
+                                           {"open_to_ops": body["open_to_ops"], "updated_at": _now().isoformat()})
+    if not isinstance(saved, list) or not saved:
+        raise HTTPException(503, "That didn't save. Try again.")
+    return {"group_id": gid, "open_to_ops": body["open_to_ops"]}
 
 
 @router.delete("/teams/{group_id}")
@@ -892,8 +1051,10 @@ def _services(biz: str, lo: datetime, hi: datetime, zone, plans: bool = False) -
                "starts_at": r["starts_at"], "day": at.date().isoformat(), "time": at.strftime("%H:%M"),
                "month": at.strftime("%Y-%m"), "kind": sd.EVENT if event else sd.SERVICE, "weekday": sd.weekday(at)}
         if event:
+            # Its own numbers for the Volunteers' places (null: their Sunday numbers).
             svc.update({"place": r.get("place") or "", "only": VOLUNTEERS,
-                        "event_entry_id": str(r["event_entry_id"]) if r.get("event_entry_id") else None})
+                        "event_entry_id": str(r["event_entry_id"]) if r.get("event_entry_id") else None,
+                        "needs": r["needs"] if isinstance(r.get("needs"), dict) else None})
         out.append(svc)
     out.sort(key=lambda x: x["starts_at"] and datetime.fromisoformat(str(x["starts_at"]).replace("Z", "+00:00")))
     return out
@@ -975,6 +1136,8 @@ class _Board:
         if not team or not serves(self.service[sid], team):
             return []
         place = next(p for p in team["places"] if p["id"] == pid)
+        if sd.needed(self.service[sid], place) < 1:
+            return []           # an event date that doesn't need this place
         level = {p["contact_id"]: p["level"] for p in place["people"]}
         month = self.service[sid]["month"]
         # An event date isn't one of the team's Sundays a month: no cap.
@@ -1019,6 +1182,7 @@ def schedule(business_id: str, user: AuthedUser = Depends(require_user), weeks: 
         raise HTTPException(400, f"Show 1 to {MAX_WEEKS} weeks")
     board = _Board(biz, start, weeks)
     teams = [t for t in board.teams if not which or t["owner"] == which]
+    _hub_marks(biz, user, teams)
     # ChurchSavvy's door doesn't list an event date: none of its teams serve one.
     services = [s for s in board.services if not (which == CHURCHSAVVY and s.get("kind") == sd.EVENT)]
     places = {p["id"] for t in teams for p in t["places"]}
@@ -1029,6 +1193,14 @@ def schedule(business_id: str, user: AuthedUser = Depends(require_user), weeks: 
     who = _people(biz, [r.get("contact_id") for r in rows] + [r.get("swap_to") for r in rows]
                   + [a["contact_id"] for a in board.away])
     doors = _doors(biz, user, roles)
+    # How many each shown place needs at each service (serve_dates.needed): its
+    # Sunday number, or an event date's own (0: not needed that night).
+    services = [{**s, "needed": {p["id"]: sd.needed(s, p) for t in teams if serves(s, t) for p in t["places"]}}
+                for s in services]
+    # An event date's flyer {thumb, url}, and `event_moved` when its event
+    # moved and the date didn't follow (event_volunteers, spec 6.7, 6.12).
+    import event_volunteers
+    event_volunteers.date_extras(biz, services, user)
     return {
         "from": board.first.isoformat(), "weeks": weeks,
         "services": services,
@@ -1038,7 +1210,18 @@ def schedule(business_id: str, user: AuthedUser = Depends(require_user), weeks: 
                   "starts_on": a["starts_on"], "ends_on": a["ends_on"]} for a in board.away],
         "can_write": can(roles, "serve"),
         "owner": which, **doors, "event_dates": _may_add_dates(biz, user, doors),
+        # Events' asks for the serving teams still waiting (the band; event_volunteers).
+        "requests_waiting": _requests_waiting(biz, user, doors),
     }
+
+
+def _requests_waiting(biz: str, user: AuthedUser, doors: Dict[str, Any]) -> int:
+    """How many events' asks wait at this church: 0 outside a church whose
+    teams have owners, before the migration and with EVENT_VOLUNTEERS closed."""
+    if not doors.get("two_doors"):
+        return 0
+    import event_volunteers
+    return event_volunteers.waiting_count(biz, user)
 
 
 @router.post("/sundays")
@@ -1052,7 +1235,7 @@ def add_sundays(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     count = body.get("count", 5)
     if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= MAX_WEEKS:
         raise HTTPException(400, f"Add 1 to {MAX_WEEKS} Sundays")
-    at = body.get("time") or "10:30"
+    at = body.get("time") or first_sunday_time(biz)
     if not isinstance(at, str) or not _HHMM.match(at):
         raise HTTPException(400, "The time is like 10:30")
     zone, first, lo, hi = _window(biz, body.get("start"), count)
@@ -1087,11 +1270,82 @@ def _dates_gate(biz: str, user: AuthedUser, switch: bool = True) -> Dict[str, An
     return who
 
 
-def _upcoming_events(biz: str, zone, now: datetime) -> List[Dict[str, Any]]:
+def _sunday_services(biz: str, lo: datetime, hi: datetime) -> List[datetime]:
+    """When each Sunday service (kind service, not a template) starts in the
+    window: the plans alone, never an event date."""
+    out = []
+    for r in _read(f"/worship_services?business_id=eq.{_q(biz)}&archived_at=is.null&is_template=eq.false"
+                   f"{sd.plans_only()}&starts_at=gte.{_q(lo.astimezone(timezone.utc).isoformat())}"
+                   f"&starts_at=lt.{_q(hi.astimezone(timezone.utc).isoformat())}&select=id,starts_at&limit=500"):
+        try:
+            out.append(datetime.fromisoformat(str(r["starts_at"]).replace("Z", "+00:00")))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _clashes(starts: datetime, services: Iterable[datetime]) -> bool:
+    """Starts within SUNDAY_HOURS of one of these services (either side)."""
+    return any(abs(starts - at) < timedelta(hours=SUNDAY_HOURS) for at in services)
+
+
+def church_sunday_times(biz: str) -> List[str]:
+    """The church's own Sunday service times ("11:00"), earliest first, from its weekly services (Giving, Services:
+    "Sunday Worship, Sundays, 11:00 AM", the services line Chief's fact sheet reads). [] with none, or unread.
+
+    Kevin's tenth test call (2026-12-03): Love City's service is at 11:00, but Add the next five Sundays had put
+    every planned Sunday at SUNDAY_TIME, 10:30, so Chief read 10:30 on the schedule and 11:00 on the church."""
+    rows = sb_clients.sb_get_as_service(f"/giving_services?business_id=eq.{_q(biz)}&archived_at=is.null"
+                                        f"&kind=eq.weekly&weekday=eq.6&select=start_time")
+    got = {str(r.get("start_time") or "")[:5] for r in rows or [] if isinstance(r, dict)}
+    return sorted(t for t in got if _HHMM.match(t))
+
+
+def first_sunday_time(biz: str) -> str:
+    """The time a Sunday is added at when none is given: the church's own first Sunday service, else SUNDAY_TIME."""
+    return (church_sunday_times(biz) or [SUNDAY_TIME])[0]
+
+
+def usual_sunday_times(biz: str, zone) -> List[time]:
+    """When this church's Sunday services usually start, for a Sunday that
+    isn't planned yet (Sundays are added a few at a time; event dates go
+    180 days out): the times of its Sunday services from USUAL_WEEKS before
+    today to USUAL_WEEKS after; with none, its own Sunday service times
+    (church_sunday_times), else SUNDAY_TIME."""
+    today = _now().astimezone(zone).date()
+    lo = datetime.combine(today - timedelta(days=7 * USUAL_WEEKS), time(0), tzinfo=zone)
+    hi = datetime.combine(today + timedelta(days=7 * USUAL_WEEKS + 1), time(0), tzinfo=zone)
+    got = {at.astimezone(zone).time().replace(second=0, microsecond=0) for at in _sunday_services(biz, lo, hi)
+           if at.astimezone(zone).weekday() == 6}
+    if got:
+        return sorted(got)
+    return [time(int(t[:2]), int(t[3:])) for t in church_sunday_times(biz) or [SUNDAY_TIME]]
+
+
+def _that_sunday(day: date, planned: List[datetime], zone, usual) -> List[datetime]:
+    """The Sunday services on this day: those planned, else the church's
+    usual times on it (`usual`: called once, only when needed)."""
+    mine = [at for at in planned if at.astimezone(zone).date() == day]
+    return mine or [datetime.combine(day, t, tzinfo=zone) for t in usual()]
+
+
+def during_sunday_service(biz: str, starts: datetime, zone) -> bool:
+    """Whether a Sunday event date starting then would be during a Sunday
+    service that day (docs/EVENT_VOLUNTEERS.md 6.9): one planned, or, with
+    that Sunday not planned yet, one at the church's usual time."""
+    day = starts.astimezone(zone).date()
+    lo = datetime.combine(day, time(0), tzinfo=zone)
+    return _clashes(starts, _that_sunday(day, _sunday_services(biz, lo, lo + timedelta(days=1)), zone,
+                                         lambda: usual_sunday_times(biz, zone)))
+
+
+def _upcoming_events(biz: str, zone, now: datetime, sundays: bool = False) -> List[Dict[str, Any]]:
     """The church's Services & Events entries from today to EVENT_AHEAD_DAYS
     out that aren't on a Sunday (a Sunday is Add the next five Sundays'),
     soonest first: {entry_id, title, day, weekday, time (or None), place,
-    taken (already an event date)}."""
+    taken (already an event date)}. `sundays` (EVENT_VOLUNTEERS open): a
+    Sunday afternoon's is one too, unless it starts within SUNDAY_HOURS of a
+    Sunday service that day or carries no time to tell."""
     import church_leaders_note as cln
     import events_rsvp_router as ev
     mods = _read(f"/custom_modules?business_id=eq.{_q(biz)}&archetype=eq.event_roster&is_active=eq.true"
@@ -1104,6 +1358,13 @@ def _upcoming_events(biz: str, zone, now: datetime) -> List[Dict[str, Any]]:
         "&event_entry_id=not.is.null&select=event_entry_id&limit=500") if r.get("event_entry_id")}
     today = now.date()
     last = today + timedelta(days=EVENT_AHEAD_DAYS)
+    plans: Optional[List[datetime]] = None
+    usual: List[List[time]] = []
+
+    def usual_times() -> List[time]:
+        if not usual:
+            usual.append(usual_sunday_times(biz, zone))
+        return usual[0]
     ids = sorted(fields)
     out: List[Dict[str, Any]] = []
     for i in range(0, len(ids), 50):
@@ -1114,8 +1375,16 @@ def _upcoming_events(biz: str, zone, now: datetime) -> List[Dict[str, Any]]:
             if not f:
                 continue
             day, at = cln._when_of(data.get(f["date_field"]), zone)
-            if not day or not today <= day <= last or day.weekday() == 6 or (at is not None and at <= now):
+            if not day or not today <= day <= last or (at is not None and at <= now):
                 continue
+            if day.weekday() == 6:
+                if not sundays or at is None:
+                    continue
+                if plans is None:
+                    lo = datetime.combine(today, time(0), tzinfo=zone)
+                    plans = _sunday_services(biz, lo, lo + timedelta(days=EVENT_AHEAD_DAYS + 1))
+                if _clashes(at, _that_sunday(day, plans, zone, usual_times)):
+                    continue
             out.append({"entry_id": str(e["id"]), "title": " ".join(str(data.get(f["title_field"]) or "").split())[:120]
                         or "An event", "day": day.isoformat(), "weekday": sd.weekday(day),
                         "time": at.strftime("%H:%M") if at else None,
@@ -1123,6 +1392,13 @@ def _upcoming_events(biz: str, zone, now: datetime) -> List[Dict[str, Any]]:
                         "taken": str(e["id"]) in taken})
     out.sort(key=lambda x: (x["day"], x["time"] or "", x["title"].lower()))
     return out
+
+
+def _asks_open(biz: str, user: AuthedUser) -> bool:
+    """EVENT_VOLUNTEERS open here, with its migration in: Sunday afternoons
+    and typed dates becoming Services & Events entries."""
+    import event_volunteers
+    return event_volunteers.ready() and event_volunteers.open_for(biz, user)
 
 
 @router.get("/events")
@@ -1133,7 +1409,8 @@ def upcoming_events(business_id: str, user: AuthedUser = Depends(require_user)):
     biz = _uuid(business_id)
     _dates_gate(biz, user)
     zone = _zone(biz)
-    return {"events": [e for e in _upcoming_events(biz, zone, _now().astimezone(zone)) if not e["taken"]][:60]}
+    return {"events": [e for e in _upcoming_events(biz, zone, _now().astimezone(zone), sundays=_asks_open(biz, user))
+                       if not e["taken"]][:60]}
 
 
 @router.post("/dates")
@@ -1141,29 +1418,76 @@ def add_date(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     """An event date that isn't a Sunday, for the volunteer teams: one of
     the church's upcoming Services & Events entries (entry_id: its title,
     day, place and time when it has one; a time given here wins), or typed
-    (title, day, time, place). Never a Sunday, never past, at most
-    EVENT_AHEAD_DAYS ahead; an entry once while it's on the schedule, and
-    one title once a day. It has no order of service, so ChurchSavvy's plan
-    and screens never see it."""
+    (title, day, time, place). Never past, at most EVENT_AHEAD_DAYS ahead;
+    an entry once while it's on the schedule, and one title once a day. It
+    has no order of service, so ChurchSavvy's plan and screens never see it.
+    With EVENT_VOLUNTEERS open it may be a Sunday afternoon, and a typed one
+    goes into Services & Events too (make_date)."""
     _gate(user)
     body = body or {}
     biz = _uuid(body.get("business_id"))
     _dates_gate(biz, user)
+    entry_id = _uuid(body.get("entry_id"), "event") if body.get("entry_id") else None
+    if entry_id:
+        import event_volunteers
+        if event_volunteers.ready() and event_volunteers.live_request(biz, entry_id):
+            raise HTTPException(409, "This event already asked for volunteers. Answer its ask on Who serves when "
+                                     "instead.")
+    return make_date(biz, user, entry_id=entry_id, title=body.get("title"), day=body.get("day"),
+                     at_time=body.get("time"), place=body.get("place"))
+
+
+def _typed_entry(biz: str, title: str, starts: datetime, place: str) -> Optional[Dict[str, Any]]:
+    """A typed event date's Services & Events entry (docs/EVENT_VOLUNTEERS.md
+    6.8), in the church's first events room (the oldest active event_roster
+    module), private, with no sign-ups and no roles of its own. None when the
+    church has no events room. A write that fails is a 503: the date isn't
+    made either."""
+    import events_rsvp_router as ev
+    mods = _read(f"/custom_modules?business_id=eq.{_q(biz)}&archetype=eq.event_roster&is_active=eq.true"
+                 "&select=id,archetype_params,created_at&order=created_at.asc&limit=50")
+    if not mods:
+        return None
+    mod = min(mods, key=lambda m: (str(m.get("created_at") or ""), str(m["id"])))
+    f = ev.resolve_fields(mod.get("archetype_params"))
+    data = {f["title_field"]: title, f["date_field"]: starts.strftime("%Y-%m-%dT%H:%M"), f["location_field"]: place,
+            "_visibility": "private", f["signups_field"]: [], "_roles": []}
+    got = sb_clients.sb_post_as_service("/module_entries", {
+        "business_id": biz, "module_id": str(mod["id"]), "status": "active", "created_by": "who_serves_when",
+        "data": data})
+    if not isinstance(got, list) or not got:
+        raise HTTPException(503, "The event date didn't save. Try again.")
+    return {"entry_id": str(got[0]["id"]), "module_id": str(mod["id"]), "title": title}
+
+
+def make_date(biz: str, user: AuthedUser, *, entry_id: Optional[str] = None, title: Any = None, day: Any = None,
+              at_time: Any = None, place: Any = None, needs: Optional[Dict[str, int]] = None,
+              gone: Optional[str] = None) -> Dict[str, Any]:
+    """The one way an event date is made (docs/EVENT_VOLUNTEERS.md 6.3): Add
+    an event date (POST /dates) and an event's ask for the serving teams
+    (event_volunteers: a yes, or an ask put straight on), which passes its
+    numbers (`needs`). Every rule holds whichever way it comes: never past,
+    EVENT_AHEAD_DAYS ahead at most, MAX_EVENT_DATES still to come at most,
+    one live event date an entry, one title once a day. A Sunday only with
+    EVENT_VOLUNTEERS open, and never within SUNDAY_HOURS of a Sunday
+    service. The caller gates who; this gates what. {date, event}: the
+    event is the Services & Events entry a typed date made (6.8), else
+    None. `gone`: the words when the entry isn't coming up (an ask's own)."""
     zone = _zone(biz)
     now = _now().astimezone(zone)
-    entry_id: Optional[str] = None
-    if body.get("entry_id"):
-        entry_id = _uuid(body.get("entry_id"), "event")
-        ev = next((e for e in _upcoming_events(biz, zone, now) if e["entry_id"] == entry_id), None)
+    asks = _asks_open(biz, user)
+    if entry_id:
+        ev = next((e for e in _upcoming_events(biz, zone, now, sundays=asks) if e["entry_id"] == entry_id), None)
         if not ev:
-            raise HTTPException(404, "That event isn't coming up in Services & Events. Pick another, or type it in.")
+            raise HTTPException(404, gone or "That event isn't coming up in Services & Events. Pick another, or "
+                                             "type it in.")
         if ev["taken"]:
             raise HTTPException(409, "That event is already on Who serves when.")
-        title, raw_day, at_time, place = ev["title"], ev["day"], body.get("time") or ev["time"], ev["place"]
+        title, raw_day, at_time, place = ev["title"], ev["day"], at_time or ev["time"], ev["place"]
     else:
-        title = _clean_name(body.get("title"), "event", 120)
-        raw_day, at_time = body.get("day"), body.get("time")
-        place = " ".join(str(body.get("place") or "").split())
+        title = _clean_name(title, "event", 120)
+        raw_day = day
+        place = " ".join(str(place or "").split())
         if len(place) > 120:
             raise HTTPException(400, "Keep the place to 120 letters")
     if not isinstance(raw_day, str) or not _DAY.match(raw_day):
@@ -1174,7 +1498,7 @@ def add_date(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
         raise HTTPException(400, "Pick the day it's on")
     if not isinstance(at_time, str) or not _HHMM.match(at_time):
         raise HTTPException(400, "Give it a start time, like 19:00")
-    if day.weekday() == 6:
+    if day.weekday() == 6 and not asks:
         raise HTTPException(400, "Sundays are already on Who serves when: add them with Add the next five Sundays.")
     if day > now.date() + timedelta(days=EVENT_AHEAD_DAYS):
         raise HTTPException(400, f"Pick a day in the next {EVENT_AHEAD_DAYS // 30} months")
@@ -1182,6 +1506,8 @@ def add_date(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     starts = datetime.combine(day, time(hh, mm), tzinfo=zone)
     if starts <= now:
         raise HTTPException(400, "That day and time have passed")
+    if day.weekday() == 6 and during_sunday_service(biz, starts, zone):
+        raise HTTPException(400, SUNDAY_CLASH)
     ahead = _read(f"/worship_services?business_id=eq.{_q(biz)}&archived_at=is.null&kind=eq.{sd.EVENT}"
                   f"&starts_at=gte.{_q(now.astimezone(timezone.utc).isoformat())}&select=id,title,starts_at&limit=500")
     if len(ahead) >= MAX_EVENT_DATES:
@@ -1193,16 +1519,25 @@ def add_date(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
             continue
         if same_day and str(r.get("title") or "").strip().lower() == title.lower():
             raise HTTPException(409, f"{title} is already on Who serves when for {sd.day_label(day)}.")
+    # A typed date is a Services & Events entry too (the switch open), written
+    # first: if it can't be, the date isn't made; if the date can't be, the
+    # entry comes back out. Never half of one.
+    made = _typed_entry(biz, title, starts, place) if asks and not entry_id else None
     row = {"business_id": biz, "title": title, "starts_at": starts.astimezone(timezone.utc).isoformat(), "items": [],
-           "kind": sd.EVENT, "place": place, "event_entry_id": entry_id}
+           "kind": sd.EVENT, "place": place, "event_entry_id": made["entry_id"] if made else entry_id}
+    if needs:
+        row["needs"] = needs
     saved = sb_clients.sb_post_as_service("/worship_services?select=id,title,starts_at,kind,place,event_entry_id", row)
     if not isinstance(saved, list) or not saved:
         err = sb_clients.last_error() or {}
+        if made and not sb_clients.sb_delete_as_service(
+                f"/module_entries?id=eq.{_q(made['entry_id'])}&business_id=eq.{_q(biz)}"):
+            print(f"[sunday_planning] {biz[:8]}: a typed date's entry wasn't taken back", flush=True)
         if str(err.get("code")) == "23505":
             raise HTTPException(409, "That event is already on Who serves when.")
         raise HTTPException(503, "The event date didn't save. Try again.")
     out = _services(biz, starts - timedelta(minutes=1), starts + timedelta(minutes=1), zone)
-    return {"date": next((s for s in out if s["id"] == str(saved[0]["id"])), None)}
+    return {"date": next((s for s in out if s["id"] == str(saved[0]["id"])), None), "event": made}
 
 
 @router.delete("/dates/{service_id}")
@@ -1220,12 +1555,122 @@ def drop_date(service_id: str, business_id: str, user: AuthedUser = Depends(requ
         raise HTTPException(404, "That event date isn't on Who serves when")
     if _read(f"/serve_assignments?business_id=eq.{_q(biz)}&service_id=eq.{_q(sid)}&select=id&limit=1"):
         raise HTTPException(409, "Someone was asked for this date. Take back its asks first, then take the date off.")
+    import event_volunteers
+    # The ask that made it is closed first: a date gone with its ask still on
+    # would leave the event unable to ask again or take it back.
+    if not event_volunteers.close_for_date(biz, sid):
+        raise HTTPException(503, "That didn't take the date off. Try again.")
     saved = sb_clients.sb_patch_as_service(
         f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&kind=eq.{sd.EVENT}&archived_at=is.null&select=id",
         {"archived_at": _now().isoformat()})
     if not isinstance(saved, list) or not saved:
         raise HTTPException(503, "That didn't take the date off. Try again.")
     return {"ok": True}
+
+
+# ─── events' asks for the serving teams (event_volunteers) ───────────
+
+
+def _requests_gate(biz: str, user: AuthedUser) -> Dict[str, Any]:
+    """Events' asks are answered by whoever changes the Volunteers' teams
+    (_dates_gate), with EVENT_VOLUNTEERS open here and its migration in:
+    otherwise 404, as if there were nothing here."""
+    import event_volunteers
+    if not event_volunteers.ready() or not event_volunteers.open_for(biz, user):
+        raise HTTPException(404, "Not Found")
+    return _dates_gate(biz, user, switch=False)
+
+
+@router.get("/requests")
+def event_requests(business_id: str, user: AuthedUser = Depends(require_user)):
+    """The events' asks for the serving teams: those waiting, soonest event
+    first, and those answered in the last week (event_volunteers.requests_list)."""
+    _gate(user)
+    biz = _uuid(business_id)
+    _requests_gate(biz, user)
+    import event_volunteers
+    return {"requests": event_volunteers.requests_list(biz)}
+
+
+@router.post("/requests/{request_id}/answer")
+def answer_request(request_id: str, body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
+    """Yes (the event date is made with the ask's numbers, or the ones given
+    here) or no (with a note back). event_volunteers.answer."""
+    _gate(user)
+    body = body or {}
+    biz = _uuid(body.get("business_id"))
+    _requests_gate(biz, user)
+    import event_volunteers
+    return event_volunteers.answer(biz, user, _uuid(request_id, "ask"), body)
+
+
+@router.put("/dates/{service_id}/needs")
+def set_needs(service_id: str, body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
+    """An event date's own numbers for the Volunteers' places
+    (docs/EVENT_VOLUNTEERS.md 6.4): {needs: {place_id: n}}, or null for the
+    places' Sunday numbers. Lowering a place below a spot someone was asked
+    for, or taking that place off, is refused until that ask is taken back;
+    an open spot left past the new number (offered to the team, or a no)
+    goes with it. The ask that made the date follows."""
+    _gate(user)
+    body = body or {}
+    biz = _uuid(body.get("business_id"))
+    _requests_gate(biz, user)
+    sid = _uuid(service_id, "event date")
+    if "needs" not in body:
+        raise HTTPException(400, "Give the numbers for each place, or null for the Sunday numbers.")
+    import event_volunteers
+    rows = _read(f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&archived_at=is.null"
+                 f"&kind=eq.{sd.EVENT}&select=id,title,starts_at{sd.fields()}&limit=1")
+    if not rows:
+        raise HTTPException(404, "That event date isn't on Who serves when")
+    svc = rows[0]
+    places = event_volunteers.volunteer_places(biz)
+    needs = None if body["needs"] is None else event_volunteers.clean_needs(biz, body["needs"], places)
+    after = {"kind": sd.EVENT, "needs": needs}
+    by_id = {p["id"]: p for p in places}
+    order = {p["id"]: n for n, p in enumerate(places)}
+
+    def beyond() -> Tuple[Optional[str], List[Dict[str, Any]]]:
+        """(the refusal for the first asked spot past the new numbers, the
+        open spots past them)."""
+        held = _read(f"/serve_assignments?business_id=eq.{_q(biz)}&service_id=eq.{_q(sid)}"
+                     f"&select=id,position_id,slot,status,contact_id")
+        open_: List[Dict[str, Any]] = []
+        for r in sorted(held, key=lambda r: (order.get(str(r["position_id"]), len(order)), int(r.get("slot") or 1))):
+            place = by_id.get(str(r["position_id"]))
+            if not place or int(r.get("slot") or 1) <= sd.needed(after, place):
+                continue
+            if r.get("status") in ("asked", "yes") and r.get("contact_id"):
+                return (f"Someone was asked for {place['name']} {int(r.get('slot') or 1)}. Take that ask back "
+                        "first."), open_
+            open_.append(r)
+        return None, open_
+    refused, past = beyond()
+    if refused:
+        raise HTTPException(409, refused)
+    if past and not sb_clients.sb_delete_as_service(
+            f"/serve_assignments?business_id=eq.{_q(biz)}&service_id=eq.{_q(sid)}&id=in.({_ids(r['id'] for r in past)})"
+            "&status=in.(offered,no)"):
+        raise HTTPException(503, "That didn't save. Try again.")
+    saved = sb_clients.sb_patch_as_service(
+        f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&kind=eq.{sd.EVENT}&archived_at=is.null&select=id",
+        {"needs": needs})
+    if not isinstance(saved, list) or not saved:
+        raise HTTPException(503, "That didn't save. Try again.")
+    # An ask for a spot past the new numbers that landed meanwhile: the
+    # numbers go back, and it is said as before.
+    refused, _ = beyond()
+    if refused:
+        back = sb_clients.sb_patch_as_service(
+            f"/worship_services?id=eq.{_q(sid)}&business_id=eq.{_q(biz)}&kind=eq.{sd.EVENT}&select=id",
+            {"needs": svc.get("needs") if isinstance(svc.get("needs"), dict) else None})
+        if not isinstance(back, list) or not back:
+            print(f"[sunday_planning] {biz[:8]}: an event date's numbers weren't put back", flush=True)
+        raise HTTPException(409, refused)
+    event_volunteers.follow_needs(biz, sid, needs, places)
+    return {"service_id": sid, "needs": needs,
+            "needed": {p["id"]: sd.needed(after, p) for p in places}}
 
 
 @router.get("/candidates")
@@ -1265,9 +1710,16 @@ def _serves_gate(board: _Board, sid: str, pid: str) -> None:
         raise HTTPException(409, f"Only the volunteer teams serve at {svc['title']}. {team['name']} isn't scheduled for it.")
 
 
-def _slot(body: Dict[str, Any], place: Dict[str, Any]) -> int:
+def _slot(body: Dict[str, Any], place: Dict[str, Any], svc: Optional[Dict[str, Any]] = None) -> int:
+    """The spot asked for, within how many this place needs at this service
+    (serve_dates.needed). A place an event date doesn't need is a 409."""
+    n = sd.needed(svc, place) if svc is not None else (place.get("needed") or 1)
+    if n < 1:
+        import event_volunteers
+        raise HTTPException(409, f"{place.get('name') or 'That place'} isn't needed for "
+                                 f"{event_volunteers.the((svc or {}).get('title'))}.")
     slot = body.get("slot", 1)
-    if not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= (place.get("needed") or 1):
+    if not isinstance(slot, int) or isinstance(slot, bool) or not 1 <= slot <= n:
         raise HTTPException(400, "That place doesn't have that many spots")
     return slot
 
@@ -1298,23 +1750,49 @@ def _put(biz: str, board: _Board, sid: str, pid: str, slot: int, fields: Dict[st
 @router.post("/ask")
 def ask(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     """Ask someone on the team to take a place. The ask goes out on the
-    next sweep, with the church's quiet hours kept."""
+    next sweep, with the church's quiet hours kept. "yes": true puts the
+    person asking on it with their own yes, and nothing goes out: only for
+    their own record (Kevin, 2026-12-03: whoever may schedule a team and asks
+    to be put on it is put on it on the first yes, with no ask texted to
+    themselves)."""
     _gate(user)
     body = body or {}
     biz = _uuid(body.get("business_id"))
     who = _scheduler(biz, user)
     sid, pid = _uuid(body.get("service_id"), "service"), _uuid(body.get("position_id"), "place")
     cid = _uuid(body.get("contact_id"), "person")
-    _place_gate(biz, who, _place_row(biz, pid)["group_id"])
-    return do_ask(biz, sid, pid, body.get("slot", 1), cid, _asker(biz, user))
-
-
-def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str) -> Dict[str, Any]:
-    """The ask itself, for the office or a team's own leader (sunday_leading)."""
     place = _place_row(biz, pid)
-    slot = _slot({"slot": slot}, place)
+    gid = str(place["group_id"])
+    _place_gate(biz, who, gid, schedule=True)
+    yes = body.get("yes") is True
+    if yes and own_person(biz, user) != cid:
+        raise HTTPException(403, "Only your own yes is given here. Ask them, and their answer is theirs.")
+    out = do_ask(biz, sid, pid, body.get("slot", 1), cid, _asker(biz, user), yes=yes)
+    if _borrowed(who, _team_row(biz, gid)["owner"], gid):
+        a = out["assignment"]
+        _tell_team(biz, user, who, gid, "ask", {"service_id": sid, "place": place.get("name"), "id": a["id"],
+                                                "person_name": a.get("name"), "at": a.get("asked_at")})
+    return out
+
+
+def own_person(biz: str, user: AuthedUser) -> Optional[str]:
+    """The church's person this login is (church_over: its rule for which record a login is); None unknown."""
+    import church_over
+    rows = _read(f"/businesses?id=eq.{_q(biz)}&select=id,name,type,owner_id,settings&limit=1")
+    if not rows:
+        return None
+    cid = church_over.Church(rows[0]).login_person.get(str(user.id))
+    return str(cid) if cid else None
+
+
+def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str, yes: bool = False) -> Dict[str, Any]:
+    """The ask itself, for the office or a team's own leader (sunday_leading). `yes`: the person is putting
+    themselves on (the route checks it is their own record), so it is theirs with their yes and no ask goes
+    out; an ask of theirs already there becomes that yes."""
+    place = _place_row(biz, pid)
     board = _service_board(biz, sid)
     _serves_gate(board, sid, pid)
+    slot = _slot({"slot": slot}, place, board.service.get(sid))
     pick = next((c for c in board.candidates(sid, pid) if c["contact_id"] == cid), None)
     if not pick:
         raise HTTPException(409, "They aren't on this team yet. Add them to the team first.")
@@ -1322,7 +1800,10 @@ def do_ask(biz: str, sid: str, pid: str, slot: Any, cid: str, asker: str) -> Dic
         raise HTTPException(409, f"{pick['name']} is away that Sunday")
     if pick["clash"]:
         raise HTTPException(409, f"{pick['name']} is already on {pick['clash']} at that service")
-    row = _put(biz, board, sid, pid, slot, {"contact_id": cid, "status": "asked", "asked_by": asker})
+    fields = {"contact_id": cid, "status": "asked", "asked_by": asker}
+    if yes:
+        fields.update(status="yes", answered_at=_now().isoformat())
+    row = _put(biz, board, sid, pid, slot, fields)
     out = _assignment_out(row, {cid: {"name": pick["name"]}})
     if pick["at_most"] and pick["load"] >= pick["at_most"]:
         out["warning"] = f"That's more than {pick['at_most']} Sundays this month for {pick['name']}"
@@ -1338,15 +1819,21 @@ def offer(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     biz = _uuid(body.get("business_id"))
     who = _scheduler(biz, user)
     sid, pid = _uuid(body.get("service_id"), "service"), _uuid(body.get("position_id"), "place")
-    _place_gate(biz, who, _place_row(biz, pid)["group_id"])
-    return do_offer(biz, sid, pid, body.get("slot", 1), _asker(biz, user))
+    place = _place_row(biz, pid)
+    gid = str(place["group_id"])
+    _place_gate(biz, who, gid, schedule=True)
+    out = do_offer(biz, sid, pid, body.get("slot", 1), _asker(biz, user))
+    if _borrowed(who, _team_row(biz, gid)["owner"], gid):
+        _tell_team(biz, user, who, gid, "offer", {"service_id": sid, "place": place.get("name"),
+                                                  "id": out["assignment"]["id"]})
+    return out
 
 
 def do_offer(biz: str, sid: str, pid: str, slot: Any, asker: str) -> Dict[str, Any]:
     place = _place_row(biz, pid)
-    slot = _slot({"slot": slot}, place)
     board = _service_board(biz, sid)
     _serves_gate(board, sid, pid)
+    slot = _slot({"slot": slot}, place, board.service.get(sid))
     row = _put(biz, board, sid, pid, slot, {"contact_id": None, "status": "offered", "asked_by": asker})
     return {"assignment": _assignment_out(row, {})}
 
@@ -1358,14 +1845,14 @@ def _assignment(biz: str, aid: str) -> Dict[str, Any]:
     return rows[0]
 
 
-def _asked_gate(biz: str, who: Dict[str, Any], row: Dict[str, Any]) -> None:
+def _asked_gate(biz: str, who: Dict[str, Any], row: Dict[str, Any], schedule: bool = False) -> None:
     """_team_gate for the team an ask is on (its place retired or not)."""
     if not who["office"]:
         return
     places = _read(f"/serve_positions?id=eq.{_q(row['position_id'])}&business_id=eq.{_q(biz)}&select=group_id&limit=1")
     if not places:
         raise HTTPException(404, "That isn't on the schedule anymore")
-    _place_gate(biz, who, places[0]["group_id"])
+    _place_gate(biz, who, places[0]["group_id"], schedule)
 
 
 @router.post("/assignments/{assignment_id}/answer")
@@ -1398,8 +1885,17 @@ def take_back(assignment_id: str, business_id: str, user: AuthedUser = Depends(r
     biz = _uuid(business_id)
     who = _scheduler(biz, user)
     aid = _uuid(assignment_id, "schedule")
-    _asked_gate(biz, who, _assignment(biz, aid))
-    return do_take_back(biz, aid)
+    row = _assignment(biz, aid)
+    _asked_gate(biz, who, row, schedule=True)
+    out = do_take_back(biz, aid)
+    if who["office"] and who.get("ops"):
+        places = _read(f"/serve_positions?id=eq.{_q(row['position_id'])}&business_id=eq.{_q(biz)}"
+                       "&select=group_id,name&limit=1")
+        gid = str(places[0]["group_id"]) if places else ""
+        if gid and _borrowed(who, _team_row(biz, gid)["owner"], gid):
+            _tell_team(biz, user, who, gid, "take_back", {"service_id": str(row["service_id"]),
+                                                          "place": places[0].get("name"), "id": aid})
+    return out
 
 
 def do_take_back(biz: str, aid: str) -> Dict[str, Any]:
@@ -1429,12 +1925,15 @@ def fill(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     owners: Optional[FrozenSet[str]] = None
     if who["office"]:
         if only:
-            _place_gate(biz, who, only)
+            _place_gate(biz, who, only, schedule=True)
         elif not who["owners"]:
             raise HTTPException(403, _refusal(biz, VOLUNTEERS))
         elif set(who["owners"]) != set(OWNERS):
             owners = who["owners"]
-    return do_fill(biz, weeks, body.get("start"), only, owners=owners)
+    out = do_fill(biz, weeks, body.get("start"), only, owners=owners)
+    if only and out.get("asked") and _borrowed(who, _team_row(biz, only)["owner"], only):
+        _tell_team(biz, user, who, only, "fill", {"n": out["asked"], "id": out["ids"][0]})
+    return out
 
 
 def do_fill(biz: str, weeks: int, start: Optional[str], only: Optional[str], asker: str = FILLED_BY,
@@ -1454,11 +1953,16 @@ def do_fill(biz: str, weeks: int, start: Optional[str], only: Optional[str], ask
             if not serves(svc, team):
                 continue
             for place in team["places"]:
-                for slot in range(1, (place["needed"] or 1) + 1):
+                for slot in range(1, sd.needed(svc, place) + 1):
                     if board.holder(svc["id"], place["id"], slot):
                         continue
+                    # Never one person on two spots of one place (busy() leaves
+                    # the place's own spots out, so it can re-ask for a spot).
+                    holding = {str(r.get("contact_id")) for r in board.rows
+                               if str(r["service_id"]) == svc["id"] and str(r["position_id"]) == place["id"]
+                               and r["status"] in ("asked", "yes")}
                     pick = next((c for c in board.candidates(svc["id"], place["id"])
-                                 if c["ok"] and c["trained"] == "trained"), None)
+                                 if c["ok"] and c["trained"] == "trained" and c["contact_id"] not in holding), None)
                     if not pick:
                         left += 1
                         continue
@@ -1491,17 +1995,22 @@ def unfill(body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
         raise HTTPException(400, "Which asks to take back?")
     ids = [_uuid(i, "schedule") for i in raw]
     if who["office"] and set(who["owners"]) != set(OWNERS):
-        if not who["owners"]:
+        extra = set(who.get("leads") or ()) | (_opened(biz) if who.get("ops") else set())
+        if not who["owners"] and not extra:
             raise HTTPException(403, _refusal(biz, VOLUNTEERS))
-        ids = _asks_on(biz, ids, who["owners"])
-    return do_unfill(biz, ids)
+        ids = _asks_on(biz, ids, who["owners"], extra)
+    told = _borrowed_unsent(biz, who, ids)
+    out = do_unfill(biz, ids)
+    for gid, n in told.items():
+        _tell_team(biz, user, who, gid, "unfill", {"n": n, "id": ids[0]})
+    return out
 
 
-def _asks_on(biz: str, ids: List[str], owners: Iterable[str]) -> List[str]:
-    """Which of these asks are on the teams of these owners."""
+def _asks_on(biz: str, ids: List[str], owners: Iterable[str], extra: Iterable[str] = ()) -> List[str]:
+    """Which of these asks are on the teams of these owners (or these teams)."""
     keep = set(owners)
     teams = {str(t["group_id"]) for t in _serve_rows(f"/serve_teams?business_id=eq.{_q(biz)}", "group_id")
-             if t["owner"] in keep}
+             if t["owner"] in keep} | {str(g) for g in extra}
     out: List[str] = []
     for i in range(0, len(ids), 100):
         rows = _read(f"/serve_assignments?business_id=eq.{_q(biz)}&id=in.({_ids(ids[i:i + 100])})&select=id,position_id")

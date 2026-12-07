@@ -38,18 +38,32 @@ if(navigator.clipboard){navigator.clipboard.writeText(u).then(function(){b.lastC
 else{b.lastChild.textContent=u;}});})();</script>"""
 
 
-def load_library(business_id: str) -> Optional[Dict[str, List[Dict[str, Any]]]]:
+def load_library(business_id: str) -> Optional[Dict[str, Any]]:
     """{'sermons': newest first, 'series': [...]} — published only — or
-    None when either read failed."""
+    None when either read failed.
+
+    With sermon pictures on for the church (sermon_art, mission M-13) the
+    rows carry each message's own picture and each series' cover, and the
+    library says whose it is ('business_id') and the church's own picture
+    for messages ('church_picture', one small read more): what _art needs
+    to follow the one order. Off, it is exactly the two lists and the two
+    reads it always was."""
+    import sermon_art
     b = quote(str(business_id), safe="")
+    pictures = sermon_art.on(business_id)
     sermons = sb_clients.sb_get_as_service(
-        f"/sermons?business_id=eq.{b}&published=eq.true&select={SELECT}"
+        f"/sermons?business_id=eq.{b}&published=eq.true&select={SELECT}{',' + sermon_art.SERMON_COLS if pictures else ''}"
         f"&order=preached_on.desc,created_at.desc&limit=500")
     series = sb_clients.sb_get_as_service(
-        f"/sermon_series?business_id=eq.{b}&select=id,title,description&limit=200")
+        f"/sermon_series?business_id=eq.{b}&select=id,title,description{',' + sermon_art.SERIES_COLS if pictures else ''}"
+        f"&limit=200")
     if not isinstance(sermons, list) or not isinstance(series, list):
         return None
-    return {"sermons": [s for s in sermons if s.get("published")], "series": series}
+    lib: Dict[str, Any] = {"sermons": [s for s in sermons if s.get("published")], "series": series}
+    if pictures:
+        lib["business_id"] = str(business_id)
+        lib["church_picture"] = sermon_art.church_picture_of(business_id)
+    return lib
 
 
 def _titles(lib: Dict[str, Any]) -> Dict[str, str]:
@@ -122,19 +136,21 @@ def latest_card(lib: Optional[Dict[str, Any]], pal: Dict[str, str], *, heading: 
 
 def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str = "", bible: str = "kjv",
                    live: Optional[Dict[str, Any]] = None, next_occ: Optional[Dict[str, Any]] = None,
-                   view: str = "", show_all: bool = False, service: Optional[Dict[str, Any]] = None) -> str:
+                   view: str = "", show_all: bool = False, service: Optional[Dict[str, Any]] = None,
+                   q: Optional[str] = None) -> str:
     """Watch (the Subsplash app's Messages and On Demand, together): live
     or the next gathering, the latest message, the series, every message.
     In the new look (member_lumen) Watch, its Series and a series are
     member_lumen_watch's (Look 5.1): `view` "series" shows the series,
-    `show_all` every message, `service` the church's weekly service time."""
+    `show_all` every message, `service` the church's weekly service time,
+    `q` (asked for, even empty) the search over this same library."""
     import member_lumen
     if member_lumen.page():
         import member_lumen_watch as mlw
         if series_id and lib and series_id in _titles(lib):
             return mlw.series_page(biz, site, who, lib, series_id)
         return mlw.watch_page(biz, site, who, lib, live=live, next_occ=next_occ, bible=bible, view=view,
-                              show_all=show_all, service=service)
+                              show_all=show_all, service=service, q=q)
     import member_app_ui as ui
     import member_app_photos as photos
     from member_portal import _e, _shell, palette_for
@@ -151,7 +167,8 @@ def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str
         about = next((x.get("description") for x in lib["series"] if str(x["id"]) == series_id), "") or ""
         rows = "".join(_row(s, lib, pal, site, pool) for s in mine)
         count = f"{len(mine)} message{'' if len(mine) == 1 else 's'}"
-        cover = _art(lib, mine[0], pal, site, pool) if mine else ui.poster(series_id, pal, titles[series_id])
+        cover = (_art(lib, mine[0], pal, site, pool, series_tile=True) if mine
+                 else ui.poster(series_id, pal, titles[series_id]))
         body = f"""<div class="mb-mtile-art" style="margin-top:4px">{cover}</div>
 <p class="mb-kick" style="margin-top:16px">Series · {_e(count)}</p>
 <h1 style="margin:2px 0 8px">{_e(titles[series_id])}</h1>
@@ -198,7 +215,7 @@ def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str
     order = sorted(by_series, key=lambda k: str(by_series[k][0].get("preached_on")), reverse=True)
     shelf = "".join(
         f'<a class="mb-ser" href="/my/sermons?series={_e(sid)}"><span class="mb-mtile-art">'
-        f'{_art(lib, by_series[sid][0], pal, site, pool, used)}</span><span class="mb-mtile-b"><strong>{_e(titles[sid])}</strong>'
+        f'{_art(lib, by_series[sid][0], pal, site, pool, used, series_tile=True)}</span><span class="mb-mtile-b"><strong>{_e(titles[sid])}</strong>'
         f'<span>{len(by_series[sid])} message{"" if len(by_series[sid]) == 1 else "s"}</span></span></a>'
         for sid in order)
     shelves = f'{ui.section("Series")}<div class="mb-rail">{shelf}</div>' if shelf else ""
@@ -247,7 +264,7 @@ def render_sermon(biz, site, who, lib: Optional[Dict[str, Any]], sermon_id: str,
         # The mini player (member_mini): the player marked, so the message
         # plays on while the member moves around the app.
         player = member_mini.mark(player, title=s.get("title") or "", sub=s.get("speaker") or series,
-                                  thumb=member_mini.thumb(biz, site, series, s.get("title") or ""),
+                                  thumb=member_mini.thumb(biz, site, series, s.get("title") or "", placed=_placed_square(lib, s)),
                                   href=f"/my/sermons/{s['id']}")
     if not (s.get("video_url") or "").strip():
         # Audio only, or nothing posted yet: the series art holds the space.
@@ -296,15 +313,30 @@ def render_sermon(biz, site, who, lib: Optional[Dict[str, Any]], sermon_id: str,
 
 
 def _art(lib: Dict[str, Any], s: Dict[str, Any], pal: Dict[str, str], site=None,
-         pool: Optional[List[str]] = None, used: Optional[set] = None) -> str:
+         pool: Optional[List[str]] = None, used: Optional[set] = None, *, yt: str = "",
+         series_tile: bool = False) -> str:
     """A message's picture: its series' own art from the church's site
     (in colour), else a photo named for the series with the series name on
     it, else a generated poster in the church's colour. Never a photo picked
-    by chance (Kevin, 2026-10-19)."""
+    by chance (Kevin, 2026-10-19). The new look passes `yt` ("small" or
+    "wide"): before the poster, the message's own YouTube picture
+    (member_yt_pictures), laid over the poster's colours.
+
+    With sermon pictures on (sermon_art's order, mission M-13): first the
+    message's own picture, then its series' cover, both placed in Sermons;
+    and before the poster, the church's own picture for messages.
+    `series_tile` is a series' own tile: it shows the cover even when its
+    newest message has a picture of its own."""
     import member_app_ui as ui
     import member_app_photos as photos
     series = _titles(lib).get(str(s.get("series_id") or ""), "")
     name = series or s.get("title") or ""
+    if lib.get("business_id"):
+        import sermon_art
+        got = sermon_art.placed(s, sermon_art.series_row(lib.get("series"), s), lib["business_id"],
+                                own=not series_tile)
+        if got:
+            return placed_art(got.url, got.has_title, name)
     own = photos.series_art(site, series) if series else ""
     if own:
         return ui.art(own)
@@ -313,7 +345,31 @@ def _art(lib: Dict[str, Any], s: Dict[str, Any], pal: Dict[str, str], site=None,
         if used is not None:
             used.add(pic)
         return ui.titled_photo(pic, name)
+    if yt:
+        import member_yt_pictures as myp
+        url = myp.picture_url(s.get("video_url"), wide=yt == "wide")
+        if url:
+            return myp.art(url, ui.poster_style(_key(lib, s), pal))
+    if lib.get("church_picture"):
+        return placed_art(lib["church_picture"], False, name)
     return ui.poster(_key(lib, s), pal, name)
+
+
+def _placed_square(lib: Dict[str, Any], s: Dict[str, Any]) -> str:
+    """The placed picture cut square (the bar, the lock screen), or ''."""
+    if not lib.get("business_id"):
+        return ""
+    import sermon_art
+    got = sermon_art.placed(s, sermon_art.series_row(lib.get("series"), s), lib["business_id"], square=True)
+    return got.url if got else ""
+
+
+def placed_art(url: str, has_title: bool, name: str) -> str:
+    """A picture the church placed, in colour: as it is when it carries the
+    name already, else with the name set on it (the app's titled photo,
+    kept in colour: they chose this picture for this)."""
+    import member_app_ui as ui
+    return ui.art(url) if has_title else ui.titled_photo(url, name).replace("mb-ph is-bw mb-titled", "mb-ph mb-keep mb-titled", 1)
 
 
 def live_card(live: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]] = None) -> str:

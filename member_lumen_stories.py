@@ -15,8 +15,16 @@ member_portal_lumen.render_home from what Home already reads:
     flag on Home's posts);
   - the church's next service (member_lumen_home.service_next), its time,
     its message when one is dated that day, its picture spot;
+  - the church's newest message while it's new (preached in the last
+    seven days: member_feed_more.message_of, Home's own library), unless
+    the service's moment already carries it: Watch, and Share (Kevin's
+    Home plan, 2026-11-21: "the stories row never shows" at a church with
+    one service and no posts; message_moment);
   - each of the member's groups' next gathering within two days, with its
     RSVP;
+  - the class the member is in and hasn't finished (member_portal_lumen
+    .my_class: academy_member_classes, kept two minutes), with Continue to
+    their classes (class_moment);
   - the church's events in the next seven days that have a picture.
 In that order. Fewer than two, and the row isn't drawn. Nothing is made up:
 a moment's line is its record's own words (a title, the devotional's line
@@ -39,9 +47,10 @@ a reply pill when member messaging lets this member write there (the
 pastor, when member messages allow it; the group's chat; else the church's
 conversation while church threads are open), Love when it is a real
 reaction (a post's, through /my/news/react), and Share only on the church's
-own content with a public page (Sunday's message, or the service or an
-event on the public events page: contract 1's <a class="lm-share"> with
-data-share-id "<message|event>:<id>"; never a group's gathering, a members'
+own content with a public page (Sunday's message or the newest message, or
+the service or an event on the public events page, upcoming_for's "public" mark: contract 1's
+<a class="lm-share">, written by member_lumen_share.link, with
+data-share-id "<message|event>:<id>"; never a group's gathering, a class, a members'
 post, nor a devotional, which has no public page). Its buttons are today's forms posting to today's routes
 (each with its own session, same-site and rate checks): this file adds no
 route and no write.
@@ -53,7 +62,7 @@ rule under .lm. Pure functions, no I/O.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from string import Template
 from typing import Any, Dict, List, Optional
@@ -136,70 +145,18 @@ def ring_initials(name: Any) -> str:
     return f'<span class="lm-moini" aria-hidden="true">{_e(ui.initials(name))}</span>'
 
 
-# Contract 1's share control, written by hand until member_lumen_share (PR
-# #1986: its link()/attrs() and the public checks below) is on main; then
-# these call it. A moment stands for one of the church's own public things.
-MOMENT_OF = ("message", "series", "event")
-EVENTS_HREF = "/events"
-
-
-def message_href(sermon_id: Any) -> str:
-    from urllib.parse import quote
-    return f"/sermons/{quote(str(sermon_id), safe='')}"
-
-
-def share_link(href: str, of: str, sid: str, title: str, sub: str = "", img: str = "") -> str:
-    """A moment's share control: a link to the PUBLIC page it stands for (it
-    opens that page without script), kind "moment", its id "<of>:<id>" for
-    the story picture, everything escaped. `img` must already be public (on
-    the church's website)."""
-    if of not in MOMENT_OF or not sid:
-        raise ValueError(f"not a church moment: {of!r}")
-    out = [f'class="lm-share lm-mvac" href="{_e(href)}" data-share-kind="moment" data-share-title="{_e(title)}"']
-    if sub:
-        out.append(f'data-share-sub="{_e(sub)}"')
-    if img:
-        out.append(f'data-share-img="{_e(img)}"')
-    out.append(f'data-share-id="{_e(of)}:{_e(sid)}"')
-    return f'<a {" ".join(out)} aria-label="Share">{_ic("share", 24)}</a>'
-
-
-def events_on(biz: Dict[str, Any]) -> bool:
-    """Whether the church's public events page is switched on
-    (events_rsvp_router: settings.events_public.enabled)."""
-    import events_rsvp_router as er
-    return bool(er.events_settings((biz or {}).get("settings")).get("enabled"))
-
-
-def event_shareable(biz: Dict[str, Any], o: Dict[str, Any]) -> bool:
-    """An occasion a member may share: on the public events page (its
-    "public" mark, set by member_portal_church.upcoming_for once #1986
-    lands; until then nothing is), the page on, not a sample."""
-    import member_app_samples as samples
-    return bool(o.get("public")) and not samples.is_sample(dict(o)) and events_on(biz)
-
-
-def event_picture(biz: Dict[str, Any], site, title: str) -> str:
-    """An occasion's picture for its story, only when it is already on the
-    church's website (its media library or site files); '' otherwise: a
-    picture uploaded only into the app stays in the app."""
-    import member_app_photos as photos
-    import member_portal_church as mpc
-    pool = photos.photos(dict(biz), site, limit=None)
-    pic, _look = photos.choose(dict(biz), mpc.event_key(title), pool, title=title, look="colour")
-    return pic if pic and pic in pool else ""
-
-
-def message_art(lib: Dict[str, Any], s: Dict[str, Any], site, pool) -> str:
-    """The picture a message already shows on its public page: its series'
-    own art, else the church's photo named for it; '' for the poster."""
-    import member_app_photos as photos
-    import member_portal_sermons as mps
-    series = mps._titles(dict(lib)).get(str(s.get("series_id") or ""), "")
-    own = photos.series_art(site, series) if series else ""
-    if own:
-        return own
-    return photos.by_name(pool or [], series or s.get("title") or "") if pool else ""
+def share(of: str, oid: Any, href: str, title: str, sub: str = "", img: str = "") -> str:
+    """A moment's share control (contract 1, member_lumen_share.link): a link
+    to the PUBLIC page it stands for (it opens that page without script),
+    kind "moment", its id "<of>:<id>" for the story picture, everything
+    escaped; '' without an id. `of` is message, series or event (link()
+    refuses anything else); `img` must already be public (on the church's
+    website: member_lumen_share.message_art / event_picture)."""
+    import member_lumen_share as msh
+    if not oid:
+        return ""
+    return msh.link("moment", href, title, _ic("share", 24), sub=sub, img=img, sid=f"{of}:{oid}",
+                    cls="lm-mvac", label="Share")
 
 
 def love_form(post_id: str, on: bool) -> str:
@@ -221,9 +178,76 @@ def moment(*, mid: str, label: str, ring: str, bg: str, face: str, name: str, hr
             "love": love, "share": share}
 
 
+def _day_label(d: Optional[date], today: date) -> str:
+    """The circle's word for a message's day: 'Today', 'Yesterday', last
+    Sunday's 'Last week', else the weekday ('Wednesday')."""
+    if not d:
+        return "New message"
+    n = (today - d).days
+    if n <= 0:
+        return "Today"
+    if n == 1:
+        return "Yesterday"
+    return "Last week" if d.weekday() == 6 else f"{d:%A}"
+
+
+def message_moment(biz: Dict[str, Any], site, lib: Dict[str, Any], s: Dict[str, Any], pool: List[str], today: date, *,
+                   face: str, church: str) -> Dict[str, Any]:
+    """The church's newest message while it's new (member_feed_more.message_of):
+    its own picture (the series' art, else the church's photo named for it,
+    else its video picture), "New message · Sunday, November 15", its title,
+    who preached it and the series, Watch (Listen for a message with only
+    audio) to its page, and Share (contract 1: its public page)."""
+    import member_app_ui as ui
+    import member_lumen_home as lh
+    import member_lumen_share as msh
+    import member_portal_sermons as mps
+    import member_yt_pictures as myp
+    sid = str(s["id"])
+    title = (s.get("title") or "").strip() or "Message"
+    try:
+        d: Optional[date] = date.fromisoformat(str(s.get("preached_on") or "")[:10])
+    except ValueError:
+        d = None
+    series = mps._titles(lib).get(str(s.get("series_id") or ""), "")
+    small = msh.message_art(lib, s, site, pool)
+    wide = small
+    if small and small == myp.picture_url(s.get("video_url")):
+        wide = myp.picture_url(s.get("video_url"), wide=True) or small
+    ring = ui.art(small) if small else ui.default_art("messages")
+    bg = ui.art(wide) if wide else ui.default_art("messages", night=True)
+    n = (today - d).days if d else None
+    when = "Today" if n == 0 else "Yesterday" if n == 1 else (f"{d:%A}, {d:%B} {d.day}" if d else "")
+    kicker = " · ".join(x for x in ("New message", when) if x)
+    video, audio = (s.get("video_url") or "").strip(), (s.get("audio_url") or "").strip()
+    href = f"/my/sermons/{sid}"
+    act = lh.link_button(href, "Watch", "lm-mvb") if video or not audio else lh.link_button(f"{href}?listen=1", "Listen", "lm-mvb")
+    return moment(mid=f"ms:{sid}", label=_day_label(d, today), ring=ring, bg=bg, face=face, name=church, href=href,
+                  kicker=kicker, line=clip(title, 140), sub=" · ".join(x for x in (s.get("speaker") or "", series) if x),
+                  action=act, share=share("message", sid, msh.message_href(sid), title, kicker, small))
+
+
+def class_moment(c: Dict[str, Any], ring: str, bg: str, *, face: str, church: str) -> Dict[str, Any]:
+    """The class the member is in and hasn't finished (member_portal_lumen
+    .my_class): "Your class · Lesson 2 of 4", its name, the next lesson, and
+    Continue to the member's classes. A class has no public page: no Share."""
+    import member_lumen_home as lh
+    total, done = int(c.get("total") or 0), int(c.get("done") or 0)
+    kicker = f"Your class · Lesson {done + 1} of {total}" if total and done < total else "Your class"
+    words = (c.get("program") or c.get("title") or "").replace(":", " ").split()
+    return moment(mid=f"cl:{c['course_id']}:{done}", label=" ".join(words[:2]) or "Your class", ring=ring, bg=bg,
+                  face=face, name=church, href="/my/classes", kicker=kicker, line=clip(c.get("title") or "", 140),
+                  sub=clip(c.get("lesson") or "", 120), action=lh.link_button("/my/classes", "Continue", "lm-mvb"))
+
+
 def row(moments: List[Dict[str, Any]]) -> str:
-    """The circles, the viewer and its script; '' with fewer than two."""
+    """The circles, the viewer and its script; '' with fewer than two.
+    With a leader's own circle (member_moments: several slides a person,
+    or the member's own circle to post from) the row is member_moments'."""
     ms = [m for m in moments if m][:MOST]
+    if any(m.get("slides") is not None or m.get("compose") for m in ms):
+        import member_moments
+        return member_moments.people_row(ms)
     if len(ms) < 2:
         return ""
     circles, slides, segs = [], [], []

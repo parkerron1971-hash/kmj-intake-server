@@ -889,8 +889,7 @@ def test_a_job_alone_is_a_label_and_asks_for_no_password(db):
     assert asked == [] and not got["widens"]
     # A church job brings only the duties given on the sheet (2026-11-18), so the three she did by her
     # area are kept for her by name, and the record says so.
-    assert got["summary"] == ("changed Sarah Okafor's sheet: job: Kids Director; kept “Kids”, “Youth and Teen "
-                              "Bible Study” and “Background checks” by name")
+    assert got["summary"] == ("changed Sarah Okafor's sheet: job: Kids Director; kept “Kids”, “The youth ministry” and “Background checks” by name")
 
 
 def test_changing_only_the_areas_keeps_a_churchs_own_job_on_the_login(db):

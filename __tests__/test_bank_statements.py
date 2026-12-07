@@ -554,3 +554,9 @@ def test_the_verb_is_wired():
     import chief_prompt
     assert '"type":"bank_history"' in chief_prompt.__dict__.get("CHIEF_ACTIONS", "") or \
         '"type":"bank_history"' in open(chief_prompt.__file__, encoding="utf-8").read().replace("{{", "{")
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # Pushed to every church on 2026-12-01; owner is the platform owner's only.
+    monkeypatch.delenv("BANK_STATEMENTS", raising=False)
+    assert bs.mode() == "on"

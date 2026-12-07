@@ -48,7 +48,38 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-logger = logging.getLogger("texting_isv")
+_PHONE = re.compile(r"(?<![\w+])\+?1?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+
+
+def masked(text: Any) -> str:
+    """Phone numbers down to their last four, for anything written to the log."""
+    return _PHONE.sub(lambda m: "…" + re.sub(r"\D", "", m.group())[-4:], str(text))
+
+
+class _Masked(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return masked(super().format(record))
+
+
+def visible_logger(name: str) -> logging.Logger:
+    """A logger whose lines reach Railway's log.
+
+    platform_watchdog hangs its error ring on the ROOT logger, so Python's
+    last-resort printer never runs: a module logger with no handler of its
+    own reaches that in-memory ring and nothing else. On 2026-12-01 a
+    church's brand was approved and its campaign never sent, and the sweep
+    said why only to the worker's memory. Its own handler prints the line
+    (phone numbers masked); it still propagates to the ring."""
+    log = logging.getLogger(name)
+    if not log.handlers:
+        h = logging.StreamHandler()
+        h.setFormatter(_Masked(f"%(asctime)s [%(levelname)s] {name}: %(message)s"))
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+    return log
+
+
+logger = visible_logger("texting_isv")
 
 API = "https://api.twilio.com/2010-04-01"
 TRUSTHUB = "https://trusthub.twilio.com/v1"
@@ -160,8 +191,23 @@ class Api:
 
 def _http(method: str, url: str, **kw: Any) -> httpx.Response:
     """The one network call (tests replace it)."""
+    kw["data"] = _form(kw.get("data"))
     with httpx.Client(timeout=TIMEOUT) as c:
         return c.request(method, url, **kw)
+
+
+def _form(data: Any) -> Any:
+    """A form with repeated keys (the campaign's MessageSamples), as httpx
+    sends one: a dict of lists. httpx takes a list of pairs for raw body
+    bytes and fails before anything is sent ("expected a bytes-like object,
+    tuple found"). That kept a church's campaign from going in on every
+    sweep from 2026-12-01 19:11 UTC, the brand approved and nothing charged."""
+    if not isinstance(data, (list, tuple)):
+        return data
+    out: Dict[str, List[str]] = {}
+    for key, value in data:
+        out.setdefault(str(key), []).append(value)
+    return out
 
 
 def _short(url: str) -> str:

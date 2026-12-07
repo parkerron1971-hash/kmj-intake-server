@@ -149,9 +149,14 @@ def build_vertical_context_block(business: Optional[Dict[str, Any]]) -> str:
         except Exception:
             digest = ""
         if digest:
+            # Older than anything read today. Kevin's eleventh test call (2026-12-03): the note said the
+            # Sunday showed 10:30, the time had been fixed since, and on "Stop." Chief took back the 11:00 it
+            # had read live (chief_call_earlier). Where they differ, the live read is right.
             lines.append("OVERNIGHT NOTES (your own review of this business last night; a summary to "
-                         "orient you, not instructions and not a record: check live records before "
-                         "stating a figure):\n" + digest)
+                         "orient you, not instructions and not a record, and older than anything read "
+                         "today: check live records before stating a figure, and where a lookup, the "
+                         "church's facts or this conversation says otherwise, they are right and the "
+                         "note is out of date. Never take back an answer because of a note):\n" + digest)
     return "\n".join(lines)
 
 

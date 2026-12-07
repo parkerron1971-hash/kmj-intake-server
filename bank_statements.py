@@ -42,8 +42,8 @@ the write and at the comparison with the feed.
 Who may: the Transactions screen's readers see the coverage
 (plaid_router._require_reader); the owner alone reads files, adds and
 removes (plaid_router._require_owner). The same for Chief, as the person
-talking. Switched by BANK_STATEMENTS: off | owner | on, owner when unset
-(the platform owner's businesses, until a Thursday flip). Tables:
+talking. Switched by BANK_STATEMENTS: off | owner | on, on when unset since
+2026-12-01 (every church; owner is the platform owner's businesses). Tables:
 supabase/APPLY-2026-10-31-bank-statements.sql; before it, the routes answer
 503 and Chief says the statements aren't set up.
 """
@@ -105,7 +105,7 @@ class Unavailable(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("BANK_STATEMENTS") or "owner").strip().lower()
+    m = (os.environ.get("BANK_STATEMENTS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

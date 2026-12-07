@@ -418,6 +418,39 @@ def test_sundays_are_added_once_at_the_churchs_time(api):
     assert as_("owner").get(f"/planning/schedule?business_id={BIZ}&start=next week").status_code == 400
 
 
+def test_sundays_are_added_at_the_churchs_own_service_time(api):
+    """Kevin's tenth test call (2026-12-03): the church's Sunday service is at 11:00 (Giving, Services, the line
+    Chief's fact sheet reads), but every Sunday Add the next five Sundays put on the schedule said 10:30."""
+    db, as_ = api
+    db.t["giving_services"] = [
+        {"business_id": BIZ, "name": "Sunday Worship", "kind": "weekly", "weekday": 6, "start_time": "11:00:00",
+         "archived_at": None},
+        {"business_id": BIZ, "name": "Bible study", "kind": "weekly", "weekday": 3, "start_time": "18:00:00",
+         "archived_at": None},
+        {"business_id": BIZ, "name": "Old early service", "kind": "weekly", "weekday": 6, "start_time": "08:00:00",
+         "archived_at": "2026-01-01T00:00:00+00:00"},
+        {"business_id": "another-church", "name": "Early", "kind": "weekly", "weekday": 6, "start_time": "07:00:00",
+         "archived_at": None}]
+    assert sp.church_sunday_times(BIZ) == ["11:00"]
+    assert sundays(as_, 2).json() == {"added": 2}
+    # 11:00 in Chicago: daylight time on 10/25, standard time from 11/1.
+    assert [s["starts_at"] for s in services(db)] == ["2026-10-25T16:00:00+00:00", "2026-11-01T17:00:00+00:00"]
+    # Two Sunday services: the first one. A time said is still the time used.
+    db.t["giving_services"].append({"business_id": BIZ, "name": "Early", "kind": "weekly", "weekday": 6,
+                                    "start_time": "09:00:00", "archived_at": None})
+    assert sp.church_sunday_times(BIZ) == ["09:00", "11:00"] and sp.first_sunday_time(BIZ) == "09:00"
+    r = as_("owner").post("/planning/sundays", json={"business_id": BIZ, "count": 3, "time": "10:00"})
+    assert r.json() == {"added": 1} and services(db)[-1]["starts_at"] == "2026-11-08T16:00:00+00:00"
+
+
+def test_with_no_service_of_its_own_a_sunday_is_added_at_ten_thirty(api, monkeypatch):
+    db, as_ = api
+    assert sp.church_sunday_times(BIZ) == [] and sp.first_sunday_time(BIZ) == "10:30"
+    monkeypatch.setattr(sp.sb_clients, "sb_get_as_service",
+                        lambda path, **k: None if path.startswith("/giving_services") else db.get(path))
+    assert sp.church_sunday_times(BIZ) == [], "unread is none: the old default, never a failed add"
+
+
 def test_an_ask_waits_for_the_sweep_and_respects_people(api):
     db, as_ = api
     sundays(as_, 2)

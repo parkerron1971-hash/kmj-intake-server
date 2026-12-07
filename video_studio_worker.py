@@ -286,6 +286,9 @@ def work_once():
         import sample_church
         if sample_church.skip_id(job.get('business_id')):
             raise RuntimeError('This is a sample church, so nothing here is made.')
+        import plan_pause
+        if plan_pause.skip(job.get('business_id')):
+            raise RuntimeError("This church's plan is paused, so no videos are made until it resumes.")
         with tempfile.TemporaryDirectory(prefix='solutionist-video-') as tmp:
             folder=Path(tmp);(folder/'assets').mkdir()
             if job['kind']=='plan':plan(job,folder)

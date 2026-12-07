@@ -27,7 +27,8 @@ prefers-color-scheme: dark query. The Bible reader keeps its warm night
 and Watch its cinema black, each a narrower rule over this one.
 
 THE PIECES. The top bar of a main tab (logo and name; the bell, the message
-bubble with the unread count, the profile picture: Look 5.1's order), a
+bubble with the unread count, the profile picture: Look 5.1's order; Watch,
+Connect and the Bible draw their own top there instead, as the mock does), a
 pushed page's plain back bar, the tab bar (Look 5.1: Home · Watch · Connect ·
 Bible · Give, flat, with a hairline on top), and the small blocks the pages
 are made of.
@@ -55,10 +56,12 @@ TABS = (
 MAIN = ("home", "watch", "bible", "connect", "give")
 # Which tab a page sits under (the old map, with Messages, Me and the alerts
 # under none: they open from the top bar, over whatever tab you were on).
+# News, a post and New post sit under Home, where the feed is (Kevin,
+# 2026-11-24: under Connect they lit a tab with no way to the posts).
 TAB_OF = {"home": "home", "watch": "watch", "sermons": "watch", "live": "watch", "bible": "bible",
           "give": "give", "connect": "connect", "groups": "connect", "classes": "connect",
-          "directory": "connect", "events": "connect", "prayer": "connect", "news": "connect",
-          "ask": "connect", "lead": "lead", "board": "board"}
+          "directory": "connect", "events": "connect", "prayer": "connect", "news": "home",
+          "ask": "connect", "lead": "lead", "board": "board", "documents": "connect"}
 
 # Lumen's own icons (the rest are member_app_ui.ICONS).
 ICONS = {
@@ -310,6 +313,10 @@ body.lm{--lm-raise:var(--bg);--lm-mint:#DCF0EA;--lm-mint-ink:#0b4a40;--lm-live:#
 .lm .mb-top-t{font:650 15px/1.2 var(--mb-ui);}
 /* a main tab keeps its logo and name at the top: no title slides in over them */
 .lm.lm-tab .mb-top-t{display:none;}
+/* a main tab with its own top in place of the church's bar (Look 5.1: Watch's and Connect's large title and its one
+   button, the Bible's segmented control) */
+.lm .mb-top.lm-own{min-height:60px;}
+.lm .mb-top.lm-own h1{margin:0;font:800 30px/1 var(--mb-ui);letter-spacing:-.028em;color:var(--fg);}
 
 /* the page */
 .lm .mp-shell{padding:0 20px 40px;}
@@ -504,9 +511,9 @@ def templates() -> Tuple[Template, ...]:
     member_lumen_moments.CSS: the moments in Prayer, Give and Messages; member_lumen_feed.CSS: Home's feed and
     the comments under each post; member_lumen_home.CSS: the top of Home, Look 5.1;
     member_lumen_devotional.CSS: the devotional on the Bible tab and its
-    day; member_pastor.CSS: Meet the pastor; member_lumen_connect.CSS: Connect and a group's page, Look 5.1;
+    day; member_lumen_plans.CSS: the Bible tab's Plans and a plan's page; member_lumen_plan_day.CSS: the day in steps; member_pastor.CSS: Meet the pastor; member_lumen_connect.CSS: Connect and a group's page, Look 5.1;
     member_lumen_watch.CSS: Watch, a series and a message, Look 5.1; member_lumen_stories.CSS: Home's moments
-    and their viewer; member_lumen_share.CSS: the share sheet; member_mini.CSS: the mini player), and
+    and their viewer; member_moments.CSS: a leader's own moment and its composer; member_lumen_share.CSS: the share sheet; member_mini.CSS: the mini player), and
     last the type (member_lumen_fonts: the faces and the church's pairing, which set every block's fonts).
     member_app_ui.sheet("lumen") serves them as one file."""
     import member_lumen_bible
@@ -520,15 +527,20 @@ def templates() -> Tuple[Template, ...]:
     import member_lumen_moments
     import member_lumen_motion
     import member_lumen_people
+    import member_lumen_plan_day
+    import member_lumen_plans
     import member_lumen_share
     import member_lumen_stories
     import member_lumen_watch
     import member_mini
+    import member_moments
     import member_pastor
     return (_CSS, Template(member_lumen_bible.CSS), Template(member_lumen_classes.CSS), member_lumen_give.CSS,
             member_lumen_people.CSS_PEOPLE, member_lumen_motion.CSS, member_lumen_moments.CSS, member_lumen_feed.CSS,
-            member_lumen_home.CSS, Template(member_lumen_devotional.CSS), member_pastor.CSS, member_lumen_connect.CSS,
-            member_lumen_watch.CSS, member_lumen_stories.CSS, member_lumen_share.CSS, member_mini.CSS,
+            member_lumen_home.CSS, Template(member_lumen_devotional.CSS), Template(member_lumen_plans.CSS),
+            Template(member_lumen_plan_day.CSS), member_pastor.CSS, member_lumen_connect.CSS,
+            member_lumen_watch.CSS, member_lumen_stories.CSS, Template(member_moments.CSS), member_lumen_share.CSS,
+            member_mini.CSS,
             member_lumen_fonts.template())
 
 

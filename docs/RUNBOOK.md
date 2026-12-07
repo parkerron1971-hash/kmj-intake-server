@@ -62,7 +62,11 @@ apply the migration, unless a PR says otherwise.
 
 ## Not yet built (known gaps)
 
-Staging environment, automated backups/restore drill, and a formal
-on-call rotation don't exist. Supabase keeps automatic backups on its
-plan — verify the retention in the Supabase dashboard before relying on
-it. These are tracked in `LAUNCH_PLAN.md`.
+A staging environment and a formal on-call rotation don't exist. These
+are tracked in `LAUNCH_PLAN.md`.
+
+Backups and the restore drill DO exist (this note said otherwise until
+2026-11-30): a nightly copy (`backup.yml`), a weekly restore drill
+(`restore-drill.yml`) and an hourly watch that alerts the owner
+(`backup_watch.py`). How they work: `docs/backup_and_restore.md`. What to
+do when data is gone: `docs/RESTORE.md`.

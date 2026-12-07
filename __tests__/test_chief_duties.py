@@ -44,21 +44,21 @@ import chief_areas as ca  # noqa: E402
 import chief_duties as chd  # noqa: E402
 import church_duties as cd  # noqa: E402
 import sb_clients  # noqa: E402
-from test_church_duties import (ADMIN, BIZ, C_JESS, JESS, LAQ, MEM, NAIYA, OWNER, PLATFORM,  # noqa: E402,F401
-                                SHAP, STRANGER, TIARA, _fresh_cache, _seat, db)
+from test_church_duties import (ADMIN, BIZ, C_JENA, JENA, LAQ, MEM, NAYLA, OWNER, PLATFORM,  # noqa: E402,F401
+                                SHAP, STRANGER, TILDA, _fresh_cache, _seat, db)
 
 EXTRA = "ab000000-0000-4000-8000-0000000000ab"
 CHURCH = {"id": BIZ, "owner_id": OWNER, "name": "Love City Church", "type": "ministry",
           "settings": {"practitioner_name": "Pastor Kevin"}}
-ASK = {"duty": "weekly_text", "to": ["Tiara Adams"]}
-BEFORE_WT = "the Office & Leadership lane, by default (Naiya Clark and Jessica McCloud)"
+ASK = {"duty": "weekly_text", "to": ["Tilda Adams"]}
+BEFORE_WT = "the Office & Leadership lane, by default (Nayla Clark and Jenessa McCloud)"
 
 
 @pytest.fixture
 def church(db, monkeypatch):
-    """Love City's office with Jessica's login tied to her person, and the
+    """Love City's office with Jenessa's login tied to her person, and the
     duties switched on."""
-    next(s for s in db.t["business_users"] if s["user_id"] == JESS)["contact_id"] = C_JESS
+    next(s for s in db.t["business_users"] if s["user_id"] == JENA)["contact_id"] = C_JENA
     monkeypatch.setenv("CHURCH_DUTIES", "on")
     chd._EMAILS.clear()
     ca.forget()
@@ -115,7 +115,7 @@ def test_the_verbs_are_wired_classified_placed_and_in_the_prompt():
     assert not {"move_duty", "undo_duty"} & ca.OWNERS
     src = chief_source()
     assert "list_duties" in src and '"type":"move_duty"' in src and '"type":"undo_duty"' in src
-    assert "Jessica does the monthly report now" in src
+    assert "Sam does the monthly report now" in src
     # undo_last's inverse of a move names the change it puts back.
     assert ai.build_inverse("move_duty", {}, {"changed": True, "duty": "weekly_text", "change_id": "c1"}) == {
         "type": "undo_duty", "duty": "weekly_text", "change_id": "c1"}
@@ -138,12 +138,12 @@ def test_list_duties_is_a_mid_turn_read_and_moving_goes_through_a_tag(church):
 
 
 SCENES = [
-    ("list_duties", {}, OWNER), ("list_duties", {}, NAIYA), ("list_duties", {}, MEM), ("list_duties", {}, None),
-    ("move_duty", ASK, OWNER), ("move_duty", ASK, NAIYA), ("move_duty", ASK, None),
+    ("list_duties", {}, OWNER), ("list_duties", {}, NAYLA), ("list_duties", {}, MEM), ("list_duties", {}, None),
+    ("move_duty", ASK, OWNER), ("move_duty", ASK, NAYLA), ("move_duty", ASK, None),
     ("move_duty", {"duty": "sunday_lunch", "to": []}, OWNER), ("move_duty", {"duty": "weekly_text"}, OWNER),
-    ("move_duty", {"duty": "books", "to": ["Naiya Clark"]}, ADMIN), ("move_duty", {"duty": "weekly_text", "to": ["Bob"]}, OWNER),
+    ("move_duty", {"duty": "books", "to": ["Nayla Clark"]}, ADMIN), ("move_duty", {"duty": "weekly_text", "to": ["Bob"]}, OWNER),
     ("move_duty", {**ASK, "_unattended": True}, OWNER),
-    ("undo_duty", {"duty": "weekly_text"}, OWNER), ("undo_duty", {"duty": "weekly_text"}, NAIYA),
+    ("undo_duty", {"duty": "weekly_text"}, OWNER), ("undo_duty", {"duty": "weekly_text"}, NAYLA),
     ("undo_duty", {"duty": "nope"}, OWNER),
 ]
 
@@ -167,9 +167,9 @@ def test_a_read_that_fails_still_answers_with_a_result_and_a_label(church, monke
 # ─── Who may move a duty ──────────────────────────────────────────────
 
 def test_a_manager_is_refused_a_move_plainly(church):
-    """A Manager that isn't over the lanes (Jessica is: test_chief_office has her moves)."""
+    """A Manager that isn't over the lanes (Jenessa is: test_chief_office has her moves)."""
     assert chd.NOT_YOURS.startswith("Moving a duty is the owner's or an admin's;")
-    for uid in (NAIYA, TIARA, MEM, STRANGER):
+    for uid in (NAYLA, TILDA, MEM, STRANGER):
         out = run("move_duty", ASK, uid)
         assert out["failed"] and out["result"] == "Failed: " + chd.NOT_YOURS, uid
         out = run("undo_duty", {"duty": "weekly_text"}, uid)
@@ -184,67 +184,67 @@ def test_a_manager_is_refused_a_move_plainly(church):
 
 
 def test_the_owner_moves_a_duty_by_name_and_hears_the_record(church):
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")
-    out = run("move_duty", {"duty": "The weekly text and email", "to": ["tiara  ADAMS"]}, OWNER)
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")
+    out = run("move_duty", {"duty": "The weekly text and email", "to": ["tilda  ADAMS"]}, OWNER)
     assert not out.get("failed"), out
-    assert out["result"] == (f"Moved “The weekly text and email”. Before: {BEFORE_WT}. Now: Tiara Adams. The owner and every "
+    assert out["result"] == (f"Moved “The weekly text and email”. Before: {BEFORE_WT}. Now: Tilda Adams. The owner and every "
                              "Admin still do it too. It's in the duties' change log, and undo_duty puts it back.")
-    assert out["label"] == "“The weekly text and email” → Tiara"
-    assert out["from"] == ["Naiya Clark", "Jessica McCloud"] and out["to"] == ["Tiara Adams"]
-    assert out["holders"] == [TIARA] and out["changed"] and not out["follows_lanes"]
+    assert out["label"] == "“The weekly text and email” → Tilda"
+    assert out["from"] == ["Nayla Clark", "Jenessa McCloud"] and out["to"] == ["Tilda Adams"]
+    assert out["holders"] == [TILDA] and out["changed"] and not out["follows_lanes"]
     # One change through the duties page's own move, and its log row.
-    assert church.rpcs == [{"p_business_id": BIZ, "p_duty": "weekly_text", "p_user_ids": [TIARA], "p_by": OWNER,
+    assert church.rpcs == [{"p_business_id": BIZ, "p_duty": "weekly_text", "p_user_ids": [TILDA], "p_by": OWNER,
                             "p_undoes": None}]
     [log] = church.t["church_duty_changes"]
-    assert (log["duty"], log["from_holders"], log["to_holders"], log["changed_by"]) == ("weekly_text", None, [TIARA],
+    assert (log["duty"], log["from_holders"], log["to_holders"], log["changed_by"]) == ("weekly_text", None, [TILDA],
                                                                                         OWNER)
     assert out["change_id"] == log["id"]
-    assert cd.holds(BIZ, _u(TIARA), "weekly_text") and not cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert cd.holds(BIZ, _u(TILDA), "weekly_text") and not cd.holds(BIZ, _u(NAYLA), "weekly_text")
     # The same names again change nothing and log nothing.
-    same = run("move_duty", {"duty": "weekly_text", "to": ["Tiara"]}, ADMIN)
+    same = run("move_duty", {"duty": "weekly_text", "to": ["Tilda"]}, ADMIN)
     assert not same.get("failed") and same["changed"] is False and same["result"].startswith("Nothing changed")
     assert len(church.t["church_duty_changes"]) == 1
     # [] puts it back to the lanes, logged by the admin who did it.
     back = run("move_duty", {"duty": "weekly_text", "to": []}, ADMIN)
-    assert back["result"].startswith(f"Put “The weekly text and email” back to the lanes. Before: Tiara Adams. Now: {BEFORE_WT}.")
+    assert back["result"].startswith(f"Put “The weekly text and email” back to the lanes. Before: Tilda Adams. Now: {BEFORE_WT}.")
     assert back["label"] == "“The weekly text and email” → the lanes" and back["follows_lanes"]
     assert church.t["church_duty_changes"][-1]["changed_by"] == ADMIN and church.t["church_duty_holders"] == []
 
 
 def test_names_resolve_exactly_or_nothing_changes(church):
     logins = cd.build(cd._business(BIZ))["logins"]
-    assert chd.resolve(logins, ["  tiara   ADAMS "]) == ([TIARA], [])
-    assert chd.resolve(logins, ["Laquesha"]) == ([LAQ], [])
+    assert chd.resolve(logins, ["  tilda   ADAMS "]) == ([TILDA], [])
+    assert chd.resolve(logins, ["Laurette"]) == ([LAQ], [])
     assert chd.resolve(logins, [SHAP.upper()]) == ([SHAP], [])
-    assert chd.resolve(logins, ["Tiara", "Tiara Adams"]) == ([TIARA], [])
+    assert chd.resolve(logins, ["Tilda", "Tilda Adams"]) == ([TILDA], [])
     assert chd.resolve(logins, ["Pastor Kevin"]) == ([OWNER], [])
     ids, problems = chd.resolve(logins, ["Tia"])
     assert ids == [] and problems == ["no login on this church's office is named “Tia”"]
-    # Two Jessicas: the first name alone is nobody's.
-    church.t["business_users"].append(_seat(EXTRA, "manager", "jess.adams@lovecity.org", name="Jessica Adams"))
-    out = run("move_duty", {"duty": "weekly_text", "to": ["Jessica"]}, OWNER)
-    assert out["failed"] and "“Jessica” could be Jessica Adams and Jessica McCloud. Nothing changed." in out["result"]
+    # Two Jenessas: the first name alone is nobody's.
+    church.t["business_users"].append(_seat(EXTRA, "manager", "jena.adams@lovecity.org", name="Jenessa Adams"))
+    out = run("move_duty", {"duty": "weekly_text", "to": ["Jenessa"]}, OWNER)
+    assert out["failed"] and "“Jenessa” could be Jenessa Adams and Jenessa McCloud. Nothing changed." in out["result"]
     assert "The office logins: Pastor Kevin (owner)" in out["result"]
-    out = run("move_duty", {"duty": "weekly_text", "to": ["Jessica McCloud", "Bob"]}, OWNER)
+    out = run("move_duty", {"duty": "weekly_text", "to": ["Jenessa McCloud", "Bob"]}, OWNER)
     assert out["failed"] and "no login on this church's office is named “Bob”" in out["result"]
     assert church.rpcs == [], "nothing unknown or shared moved anything"
-    out = run("move_duty", {"duty": "weekly_text", "to": ["Jessica McCloud", "Naiya"]}, OWNER)
-    assert not out.get("failed") and out["holders"] == sorted([JESS, NAIYA])
+    out = run("move_duty", {"duty": "weekly_text", "to": ["Jenessa McCloud", "Nayla"]}, OWNER)
+    assert not out.get("failed") and out["holders"] == sorted([JENA, NAYLA])
     assert run("move_duty", {"duty": "weekly_text", "to": [""]}, OWNER)["failed"]
-    unknown = run("move_duty", {"duty": "sunday lunch", "to": ["Naiya"]}, OWNER)
+    unknown = run("move_duty", {"duty": "sunday lunch", "to": ["Nayla"]}, OWNER)
     assert unknown["failed"] and "there's no duty called “sunday lunch”" in unknown["result"]
     assert "The monthly report (monthly_report)" in unknown["result"]
     assert chd.find_duty("the Monthly Report") == chd.find_duty("monthly report") == "monthly_report"
 
 
 def test_a_money_duty_never_goes_to_a_manager_nor_any_duty_to_a_member(church):
-    out = run("move_duty", {"duty": "books", "to": ["Naiya Clark"]}, ADMIN)
+    out = run("move_duty", {"duty": "books", "to": ["Nayla Clark"]}, ADMIN)
     assert out["failed"] and out["result"] == ("Failed: “The books” is a money job: only the owner or an Admin login "
                                                "can do it. Nothing changed.")
     out = run("move_duty", {"duty": "weekly_text", "to": ["web@lovecity.org"]}, OWNER)
     assert out["failed"] and "A Member or Viewer login doesn't do office jobs" in out["result"]
     assert church.rpcs == []
-    ok = run("move_duty", {"duty": "books", "to": ["Minnie Tatum"]}, OWNER)
+    ok = run("move_duty", {"duty": "books", "to": ["Mirela Tabor"]}, OWNER)
     assert not ok.get("failed") and ok["holders"] == [ADMIN]
 
 
@@ -253,20 +253,20 @@ def test_undo_puts_it_back_and_undo_last_only_while_it_is_the_last_change(church
     run("move_duty", ASK, ADMIN)
     out = run("undo_duty", {"duty": "The weekly text and email"}, ADMIN)
     assert not out.get("failed"), out
-    assert out["result"].startswith(f"Put back the last change to “The weekly text and email”. Before: Tiara Adams. Now: {BEFORE_WT}.")
+    assert out["result"].startswith(f"Put back the last change to “The weekly text and email”. Before: Tilda Adams. Now: {BEFORE_WT}.")
     assert out["label"] == "Put back “The weekly text and email”" and out["follows_lanes"]
-    assert church.t["church_duty_holders"] == [] and cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert church.t["church_duty_holders"] == [] and cd.holds(BIZ, _u(NAYLA), "weekly_text")
     first, second = church.t["church_duty_changes"]
     assert second["undoes"] == first["id"] and first["undone_at"] and second["changed_by"] == ADMIN
     again = run("undo_duty", {"duty": "weekly_text"}, ADMIN)
     assert again["failed"] and again["result"] == "Failed: Nothing to put back for “The weekly text and email”."
     # undo_last's inverse names its change: once another came after, it's refused.
-    one = run("move_duty", {"duty": "rooms", "to": ["Laquesha"]}, OWNER)
-    two = run("move_duty", {"duty": "rooms", "to": ["Naiya"]}, OWNER)
+    one = run("move_duty", {"duty": "rooms", "to": ["Laurette"]}, OWNER)
+    two = run("move_duty", {"duty": "rooms", "to": ["Nayla"]}, OWNER)
     stale = ai.build_inverse("move_duty", {}, one)
     out = run("undo_duty", {k: v for k, v in stale.items() if k != "type"}, OWNER)
     assert out["failed"] and "has changed again since then" in out["result"]
-    assert [h["user_id"] for h in church.t["church_duty_holders"] if h["duty"] == "rooms"] == [NAIYA]
+    assert [h["user_id"] for h in church.t["church_duty_holders"] if h["duty"] == "rooms"] == [NAYLA]
     latest = ai.build_inverse("move_duty", {}, two)
     out = run("undo_duty", {k: v for k, v in latest.items() if k != "type"}, OWNER)
     assert not out.get("failed") and out["holders"] == [LAQ]
@@ -275,33 +275,33 @@ def test_undo_puts_it_back_and_undo_last_only_while_it_is_the_last_change(church
 # ─── list_duties ──────────────────────────────────────────────────────
 
 def test_list_duties_by_lane_with_who_does_each_and_what_needs_someone(church):
-    run("move_duty", {"duty": "rooms", "to": ["Laquesha"]}, OWNER)
+    run("move_duty", {"duty": "rooms", "to": ["Laurette"]}, OWNER)
     next(s for s in church.t["business_users"] if s["user_id"] == LAQ)["status"] = "revoked"
-    out = run("list_duties", {}, NAIYA)          # any Manager may read it, as the page
+    out = run("list_duties", {}, NAYLA)          # any Manager may read it, as the page
     assert not out.get("failed"), out
     lines = out["result"].split("\n")
     assert lines[0].startswith("Who does what at Love City Church. The owner and every Admin login do every duty")
     heads = [ln for ln in lines if ln.endswith(":") and not ln.startswith("-")]
     assert heads == ["Office & Leadership:", "People & Care:", "Sunday & Serving:", "Media & Communications:",
-                     "Treasurer:", "Executive Pastor:"]
+                     "Treasurer:", "Over the office:"]
     # Each with where it is done on the church's menu (chief_office.place, 2026-11-18).
-    assert ("- The weekly text and email (weekly_text; Wed): lanes: Naiya Clark, Jessica McCloud. Done in: "
+    assert ("- The weekly text and email (weekly_text; Wed): lanes: Nayla Clark, Jenessa McCloud. Done in: "
             "Messages › Texts → Announcement.") in lines
     assert ("- Rooms (rooms; Fri): moved to nobody who can do it now (named but can't do it "
             "now: Someone who has left the office). Done in: Office › Building › Rooms & spaces → Waiting for a "
             "yes.") in lines
     # Sunday's schedule, split by team: one line under each lane.
-    assert ("- Who serves when (serve_schedule; Wed): lanes: Jessica McCloud. Done in: Sunday › This week › Who serves "
+    assert ("- Who serves when (serve_schedule; Wed): lanes: Jenessa McCloud. Done in: Sunday › This week › Who serves "
             "when → Ask.") in lines
-    assert ("- Worship and production teams (production_schedule; Wed): lanes: Jessica McCloud, Shapretta McClain. "
+    assert ("- Worship and production teams (production_schedule; Wed): lanes: Jenessa McCloud, Shoshanna McClary. "
             "Done in: Sunday › This week › Who serves when.") in lines
-    assert "- The books (books; Mon, monthly; money): lanes: Minnie Tatum. Done in: Giving › Gifts." in lines
-    assert ("- The monthly report (monthly_report; first Monday): lanes: Jessica McCloud. Done in: Office › Leaders › "
+    assert "- The books (books; Mon, monthly; money): lanes: Mirela Tabor. Done in: Giving › Gifts." in lines
+    assert ("- The monthly report (monthly_report; first Monday): lanes: Jenessa McCloud. Done in: Office › Leaders › "
             "Monthly report → Send to the pastor.") in lines
     assert any(ln.startswith("Needs someone (") and ln.endswith(": Rooms.") for ln in lines)
-    assert lines[-1].startswith("Office logins: Pastor Kevin (owner); Minnie Tatum (Admin, Treasurer); ")
-    assert "Naiya Clark (Manager, Office & Leadership)" in lines[-1]
-    assert "Jessica McCloud (Manager, Executive Pastor)" in lines[-1]
+    assert lines[-1].startswith("Office logins: Pastor Kevin (owner); Mirela Tabor (Admin, Treasurer); ")
+    assert "Nayla Clark (Manager, Office & Leadership)" in lines[-1]
+    assert "Jenessa McCloud (Manager, Over the office)" in lines[-1]
     assert "web@lovecity.org" not in lines[-1], "a Member login does no duties"
     assert out["needs_someone"] == ["rooms"] and out["moved"] == ["rooms"]
     assert out["label"] == "Who does what · 1 need someone" and out["nav"] == chd.NAV
@@ -328,7 +328,7 @@ def test_a_bigger_churchs_list_reaches_chief_whole(church):
 # ─── The THIS LOGIN line ──────────────────────────────────────────────
 
 def test_a_church_login_is_told_its_jobs(church, monkeypatch):
-    line = chd.jobs_line(BIZ, NAIYA)
+    line = chd.jobs_line(BIZ, NAYLA)
     assert line.startswith("Their jobs here: The front desk; The Monday leaders note; Meetings and minutes; "
                            "Decisions to done; The weekly text and email; The church calendar; Rooms; "
                            "The building and safety; Records, files and policies; Chat rules; "
@@ -342,14 +342,14 @@ def test_a_church_login_is_told_its_jobs(church, monkeypatch):
     assert chd.jobs_line(BIZ, EXTRA).startswith("Their jobs here: none of the office's duties yet.")
     # A duty just moved shows on the next turn.
     run("move_duty", ASK, OWNER)
-    assert "The weekly text and email" not in chd.jobs_line(BIZ, NAIYA)
-    assert chd.jobs_line(BIZ, TIARA).startswith(
+    assert "The weekly text and email" not in chd.jobs_line(BIZ, NAYLA)
+    assert chd.jobs_line(BIZ, TILDA).startswith(
         "Their jobs here: The weekly text and email; First-time guests and welcome calls; Care and visits; "
         "Prayer; Help requests; Shepherding; Groups and classes; Member records and the directory; Kids; "
-        "Youth and Teen Bible Study; Devotionals and the reading plan.")
+        "The youth ministry; Devotionals and the reading plan.")
 
     # In the THIS LOGIN block, after the lane's words; and without a lane too.
-    who = {"role": "manager", "name": "Naiya Clark", "first_name": "Naiya", "jobs": line}
+    who = {"role": "manager", "name": "Nayla Clark", "first_name": "Nayla", "jobs": line}
     office = {"areas": ["messages_safety", "office"], "role": "manager", "lane": "office_leadership"}
     text = ca.block(office, who, CHURCH)
     assert line in text and text.index("THIS LOGIN — not the owner.") < text.index("Their jobs here")
@@ -357,35 +357,35 @@ def test_a_church_login_is_told_its_jobs(church, monkeypatch):
     assert "Their jobs" not in ca.block(office, {k: v for k, v in who.items() if k != "jobs"}, CHURCH)
 
     # turn_for carries it, for a church login that isn't the owner or an Admin.
-    seats = {NAIYA: {"role": "manager", "name": "Naiya Clark", "first_name": "Naiya"},
-             ADMIN: {"role": "admin", "name": "Minnie Tatum", "first_name": "Minnie"}}
+    seats = {NAYLA: {"role": "manager", "name": "Nayla Clark", "first_name": "Nayla"},
+             ADMIN: {"role": "admin", "name": "Mirela Tabor", "first_name": "Mirela"}}
     monkeypatch.setattr(ca, "scope_for", lambda b, uid, owner_id=None: None)
     monkeypatch.setattr(ca, "who_for", lambda b, uid, owner_id=None: seats.get(uid))
-    assert ca.turn_for(BIZ, NAIYA)[1]["jobs"] == chd.jobs_line(BIZ, NAIYA)
+    assert ca.turn_for(BIZ, NAYLA)[1]["jobs"] == chd.jobs_line(BIZ, NAYLA)
     assert "jobs" not in ca.turn_for(BIZ, ADMIN)[1] and ca.turn_for(BIZ, OWNER)[1] is None
-    assert "jobs" not in seats[NAIYA], "the kept speaker isn't changed"
+    assert "jobs" not in seats[NAYLA], "the kept speaker isn't changed"
     monkeypatch.setattr(chd, "jobs_line", lambda *a: 1 / 0)
-    assert "jobs" not in ca.turn_for(BIZ, NAIYA)[1], "a line that fails is left out, never the turn"
+    assert "jobs" not in ca.turn_for(BIZ, NAYLA)[1], "a line that fails is left out, never the turn"
 
 
 def test_the_line_says_so_when_duties_cant_be_read_and_nothing_outside_a_church(church, monkeypatch):
     real = church.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **kw: None if path.lstrip("/").startswith(
         "church_duty_holders") else real(path, **kw))
-    assert chd.jobs_line(BIZ, NAIYA) == chd.UNREAD
+    assert chd.jobs_line(BIZ, NAYLA) == chd.UNREAD
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda *a, **k: None)
-    assert chd.jobs_line(BIZ, NAIYA) is None, "the church's row unread: nobody knows it's a church"
+    assert chd.jobs_line(BIZ, NAYLA) is None, "the church's row unread: nobody knows it's a church"
     monkeypatch.setattr(sb_clients, "sb_get_as_service", real)
     church.t["businesses"][0]["type"] = "salon"
     cd._CACHE.clear()
-    assert chd.jobs_line(BIZ, NAIYA) is None
+    assert chd.jobs_line(BIZ, NAYLA) is None
 
 
 # ─── The switch ───────────────────────────────────────────────────────
 
 def test_the_switch_follows_the_routes(church, monkeypatch):
     import platform_suite
-    emails = {OWNER: PLATFORM, ADMIN: "minnie@lovecity.org"}
+    emails = {OWNER: PLATFORM, ADMIN: "mirela@lovecity.org"}
     monkeypatch.setattr(platform_suite, "_owner_email", lambda uid: emails.get(uid))
     monkeypatch.setenv("CHURCH_DUTIES", "off")
     for verb, action in (("list_duties", {}), ("move_duty", ASK), ("undo_duty", {"duty": "weekly_text"})):
@@ -394,7 +394,7 @@ def test_the_switch_follows_the_routes(church, monkeypatch):
     # Owner: the platform owner's own login only, as the routes.
     monkeypatch.setenv("CHURCH_DUTIES", "owner")
     assert run("move_duty", ASK, ADMIN)["result"] == "Failed: " + chd.NOT_ON
-    assert run("list_duties", {}, NAIYA)["result"] == "Failed: " + chd.NOT_ON
+    assert run("list_duties", {}, NAYLA)["result"] == "Failed: " + chd.NOT_ON
     assert not run("move_duty", ASK, OWNER).get("failed")
     # Who's signed in can't be read: not a yes.
     chd._EMAILS.clear()
@@ -409,7 +409,7 @@ def test_the_switch_follows_the_routes(church, monkeypatch):
     assert len(church.rpcs) == 1
     # The line isn't switched: the job gates read duties whatever it says.
     monkeypatch.setenv("CHURCH_DUTIES", "off")
-    assert chd.jobs_line(BIZ, TIARA).startswith("Their jobs here: The weekly text and email;")
+    assert chd.jobs_line(BIZ, TILDA).startswith("Their jobs here: The weekly text and email;")
 
 
 def test_the_platform_owners_church_moves_its_duties_through_its_own_admins_chief(church, monkeypatch):
@@ -420,7 +420,7 @@ def test_the_platform_owners_church_moves_its_duties_through_its_own_admins_chie
     import member_asks
     import messaging_router
     import platform_suite
-    emails = {OWNER: PLATFORM, ADMIN: "minnie@lovecity.org", NAIYA: "naiya@lovecity.org"}
+    emails = {OWNER: PLATFORM, ADMIN: "mirela@lovecity.org", NAYLA: "nayla@lovecity.org"}
     monkeypatch.setattr(platform_suite, "_owner_email", lambda uid: emails.get(uid))
     monkeypatch.setattr(messaging_router, "_owner_email", lambda uid: emails.get(str(uid), ""))
     monkeypatch.setenv("CHURCH_DUTIES", "owner")
@@ -428,8 +428,8 @@ def test_the_platform_owners_church_moves_its_duties_through_its_own_admins_chie
     moved = run("move_duty", ASK, ADMIN)
     assert not moved.get("failed") and moved["changed"], moved["result"]
     assert run("undo_duty", {"duty": "weekly_text"}, ADMIN)["changed"]
-    assert not run("list_duties", {}, NAIYA).get("failed"), "a Manager reads them"
-    assert run("move_duty", ASK, NAIYA)["result"] == "Failed: " + chd.NOT_YOURS
+    assert not run("list_duties", {}, NAYLA).get("failed"), "a Manager reads them"
+    assert run("move_duty", ASK, NAYLA)["result"] == "Failed: " + chd.NOT_YOURS
     emails[OWNER] = "pastor@lovecity.org"
     monkeypatch.setattr(member_asks, "_OWNER_CACHE", {})
     for verb, action in (("list_duties", {}), ("move_duty", ASK), ("undo_duty", {"duty": "weekly_text"})):

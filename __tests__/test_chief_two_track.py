@@ -757,3 +757,202 @@ def test_chat_fast_answers_do_not_inherit_voice_stall_deadlines(monkeypatch, res
     events, turns = asyncio.run(_run(_req('What does ROI mean?')))
     assert turns == [] and _router_on[-1]['lane'] == 'fast'
     assert events[-1][1]['payload']['response'] == answer
+
+
+# ─── CHIEF_FLOW on a call (M-9 step 2): one short line instead of "One second." ──
+# Kevin's call, 2026-11-28: three turns, opener_source=local and opener_cut=clause_break
+# each time. The 460 ms deadline always beat Haiku's whole sentence, and the 30-44-word
+# opening was dropped at its ", and".
+
+@pytest.fixture
+def _flow(monkeypatch):
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "on")
+    monkeypatch.setattr(chief_flow, "on_for", lambda biz: True)
+    cft.note_full_turn_ok(SESSION.user.id, BIZ)
+
+
+LIMITS = "I'm just trying to get an understanding of your limits and what you can and cannot do."
+
+
+def test_flow_a_short_line_that_fits_the_question_replaces_one_second(monkeypatch, restore_chat, _router_on, _flow):
+    line = "Good question, let me lay out what I can and can't do."
+    fake, calls = _fake_stream(lambda ep: [(0.6, line)])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req(LIMITS, client_surface="voice"),
+                                 turn_reply="I can ask people into roles.", turn_delay=1.0))
+    ds = _deltas(events)
+    assert ds[0]["text"] == line and ds[0]["lead"] == "model", ds[0]
+    shown = "".join(d["text"] for d in ds)
+    assert "One second" not in shown and shown == line + " I can ask people into roles."
+    assert "5 to 12 words" in calls[0]["system"] and "30 to 44 words" not in calls[0]["system"]
+    assert "one short line" in calls[0]["messages"][-1]["content"]
+    assert _router_on[-1]["opener_source"] == "model"
+
+
+def test_flow_a_cut_line_gets_the_turned_over_lead_at_once(monkeypatch, restore_chat, _router_on, _flow):
+    fake, _ = _fake_stream(lambda ep: [(0.05, "Let me check who leads, and I'll see who's free.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req("Who leads the prayer team?", client_surface="voice"),
+                                 turn_reply="Mirela leads it.", turn_delay=1.0))
+    ds = _deltas(events)
+    t_first = next(t for t, e in events if e["type"] == "delta")
+    assert ds[0]["lead"] == "local" and ds[0]["text"] == "Let me take a look."
+    assert t_first < 0.5, "the cut is known early: no wait for the deadline"
+    assert "and I'll see" not in "".join(d["text"] for d in ds)
+
+
+def test_flow_the_lead_turns_over_from_the_last_replies(monkeypatch, restore_chat, _router_on, _flow):
+    fake, _ = _fake_stream(lambda ep: [(2.0, "Let me look.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    monkeypatch.setattr(cft, "VOICE_OPENER_HARD_CAP_S", 1.2)
+    history = [chief.ChatMessage(role="user", content="How does the office work?"),
+               chief.ChatMessage(role="assistant", content="Let me take a look. Nayla is the hub."),
+               chief.ChatMessage(role="user", content="Can you put someone in a role?"),
+               chief.ChatMessage(role="assistant", content="One second. Yes, I can ask them.")]
+    events, _ = asyncio.run(_run(_req(LIMITS, client_surface="voice", conversation_history=history),
+                                 turn_reply="Here is what I can do.", turn_delay=1.4))
+    ds = _deltas(events)
+    assert ds[0]["lead"] == "local" and ds[0]["text"] == "Let me pull that up.", ds[0]
+
+
+def test_flow_off_keeps_todays_call_opening(monkeypatch, restore_chat, _router_on):
+    cft.note_full_turn_ok(SESSION.user.id, BIZ)
+    fake, calls = _fake_stream(lambda ep: [(0.01, "Let me check the invoices and look at what needs you. ")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Check my invoices", client_surface="voice"), turn_reply="Done.", turn_delay=0.3))
+    assert "30 to 44 words" in calls[0]["system"]
+
+
+@pytest.mark.parametrize("message", ["Actually, never mind.", "You already said that."])
+def test_flow_a_quiet_turn_gets_no_opening_and_no_lead(monkeypatch, restore_chat, _router_on, _flow, message):
+    fake, calls = _fake_stream(lambda ep: [(0.05, "Got it, let me drop that and check where we are.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req(message, client_surface="voice"), turn_reply="Okay, I'll leave that.",
+                                 turn_delay=0.7))
+    shown = "".join(d["text"] for d in _deltas(events))
+    assert shown == "Okay, I'll leave that.", shown
+    assert not [c for c in calls if c["endpoint"] == "/chief/opener"]
+
+
+@pytest.mark.parametrize("message", ["Hey, Chief.", "Hello!", "Chief, are you there?", "Hi Chief"])
+def test_flow_a_greeting_gets_no_opening_and_no_lead(monkeypatch, restore_chat, _router_on, _flow, message):
+    """Kevin's sixth call (2026-11-30): "Hey, Chief." heard an opening line, then the greeting."""
+    fake, calls = _fake_stream(lambda ep: [(0.05, "Let me say hello and see what you need today.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req(message, client_surface="voice"), turn_reply="Hey, Pastor. What's on your heart?",
+                                 turn_delay=0.7))
+    shown = "".join(d["text"] for d in _deltas(events))
+    assert shown == "Hey, Pastor. What's on your heart?", shown
+    assert not [c for c in calls if c["endpoint"] == "/chief/opener"]
+
+
+def test_flow_a_greeting_with_a_question_still_gets_its_short_line(monkeypatch, restore_chat, _router_on, _flow):
+    line = "Let me check who's serving this Sunday."
+    fake, calls = _fake_stream(lambda ep: [(0.3, line)])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req("Hey Chief, who's serving this Sunday?", client_surface="voice"),
+                                 turn_reply="Nobody yet.", turn_delay=1.0))
+    assert _deltas(events)[0]["text"] == line
+    assert [c for c in calls if c["endpoint"] == "/chief/opener"]
+
+
+def test_flow_off_a_greeting_is_as_before(monkeypatch, restore_chat, _router_on):
+    """Outside CHIEF_FLOW nothing changes: the greeting still gets today's opening."""
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "off")
+    cft.note_full_turn_ok(SESSION.user.id, BIZ)
+    fake, calls = _fake_stream(lambda ep: [(0.01, "Let me say hello and see what you need today. ")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Hey, Chief.", client_surface="voice"), turn_reply="Hey, Pastor.", turn_delay=0.3))
+    assert [c for c in calls if c["endpoint"] == "/chief/opener"]
+    assert not chief_flow.on_for(BIZ)
+
+
+def test_flow_the_first_turn_after_a_restart_knows_the_flow_from_the_prewarm(monkeypatch, restore_chat, _router_on):
+    """Kevin's sixth call: no full turn had run since the restart, so the pair was not "known good", the flow
+    check was skipped and "Hey, Chief." got the long two-sentence opening. The mic-open prewarm has already
+    read the church under his own login; that is enough to ask whether the flow is on."""
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "on")
+    monkeypatch.setattr(chief_flow, "on_for", lambda biz: True)
+    cft._STYLES.clear()
+    cft.remember_style(SESSION.user.id, {"id": BIZ})         # the prewarm, and no full turn yet
+    assert not cft.known_good(SESSION.user.id, BIZ)
+    fake, calls = _fake_stream(lambda ep: [(0.05, "Let me say hello and see what you need today.")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req("Hey, Chief.", client_surface="voice"), turn_reply="Hey, Pastor.", turn_delay=0.7))
+    assert "".join(d["text"] for d in _deltas(events)) == "Hey, Pastor."
+    assert not [c for c in calls if c["endpoint"] == "/chief/opener"]
+    # A question on that same first turn gets the flow's short line, not the 30-44-word opening.
+    cft._KNOWN_GOOD.clear()
+    line = "Let me check who's serving this Sunday."
+    fake, calls = _fake_stream(lambda ep: [(0.3, line)])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Who's serving this Sunday?", client_surface="voice"), turn_reply="Nobody yet.", turn_delay=1.0))
+    assert "5 to 12 words" in calls[0]["system"] and "30 to 44 words" not in calls[0]["system"]
+    cft._STYLES.clear()
+
+
+def test_flow_a_first_turn_with_no_prewarm_is_todays_opening(monkeypatch, restore_chat, _router_on):
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "on")
+    monkeypatch.setattr(chief_flow, "on_for", lambda biz: True)
+    cft._STYLES.clear()
+    fake, calls = _fake_stream(lambda ep: [(0.01, "Let me check the invoices and look at what needs you. ")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Check my invoices", client_surface="voice"), turn_reply="Done.", turn_delay=0.3))
+    assert "30 to 44 words" in calls[0]["system"]
+
+
+@pytest.fixture
+def _slow_owner_read(monkeypatch):
+    """CHIEF_FLOW=owner and an owner read that takes `delay` seconds (a cold replica: one row, then the login)."""
+    import chief_flow
+    monkeypatch.setenv("CHIEF_FLOW", "owner")
+    cft.note_full_turn_ok(SESSION.user.id, BIZ)
+
+    def slow(delay, answer=True):
+        def on_for(biz):
+            time.sleep(delay)
+            return answer
+        monkeypatch.setattr(chief_flow, "on_for", on_for)
+    return slow
+
+
+def test_flow_a_slow_owner_read_still_gets_the_short_line(monkeypatch, restore_chat, _router_on, _slow_owner_read):
+    """Kevin's second call (2026-11-29, b4470041): a cold owner read missed the 150 ms check, so the first turn
+    got today's 30-44-word opening, dropped at its clause, and "One second." It keeps checking now, and the
+    lead wait for the short line starts when the answer comes."""
+    _slow_owner_read(0.3)
+    line = "Good question, let me lay out what I can do."
+    fake, calls = _fake_stream(lambda ep: [(0.6, line)])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    events, _ = asyncio.run(_run(_req("What can you do with roles and leaders?", client_surface="voice"),
+                                 turn_reply="I can ask people into roles.", turn_delay=1.6))
+    assert "5 to 12 words" in calls[0]["system"], "the flow's short line, not today's opening"
+    ds = _deltas(events)
+    assert ds[0]["text"] == line and ds[0]["lead"] == "model", ds[0]
+    assert _router_on[-1]["opener_source"] == "model"
+
+
+def test_flow_an_owner_read_past_its_limit_is_todays_opening(monkeypatch, restore_chat, _router_on, _slow_owner_read):
+    monkeypatch.setenv("CHIEF_FLOW_CHECK_MS", "150")
+    _slow_owner_read(0.4)
+    fake, calls = _fake_stream(lambda ep: [(0.01, "Let me check the invoices and look at what needs you. ")])
+    monkeypatch.setattr(cft, "stream_text", fake)
+    asyncio.run(_run(_req("Check my invoices", client_surface="voice"), turn_reply="Done.", turn_delay=0.8))
+    assert "30 to 44 words" in calls[0]["system"]
+
+
+def test_the_flow_check_limit_is_bounded(monkeypatch):
+    for raw, want in (("", 0.45), ("50", 0.15), ("5000", 0.9), ("x", 0.45), ("300", 0.3)):
+        monkeypatch.setenv("CHIEF_FLOW_CHECK_MS", raw)
+        assert cft.flow_check_max_s() == want, raw
+
+
+def test_flow_quiet_turns_are_short_stops_only():
+    for m in ("Actually, never mind.", "You already said that.", "Hold on.", "Okay, forget it"):
+        assert cft.quiet_turn(m), m
+    for m in ("Wait, who leads prayer?", LIMITS, "Stop talking about the budget and tell me who leads prayer"):
+        assert not cft.quiet_turn(m), m

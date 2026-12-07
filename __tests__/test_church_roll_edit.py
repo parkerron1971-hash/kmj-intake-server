@@ -46,6 +46,7 @@ SHOUT = "33333333-0000-0000-0000-000000000002"
 TWO = "33333333-0000-0000-0000-000000000003"
 TWICE = "33333333-0000-0000-0000-000000000004"
 LOOSE = "33333333-0000-0000-0000-000000000005"
+SAME = "33333333-0000-0000-0000-000000000006"
 Q = {"business_id": BIZ}
 
 
@@ -248,6 +249,67 @@ def test_this_number_is_her_its_texts_move_and_the_record_is_kept_hidden(church,
     assert t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": NUMBER}).status_code == 409
     assert t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": TWICE}).status_code == 400
     assert any(e["event_type"] == "contact_merged" for e in church.t["events"])
+
+
+def _once(church, monkeypatch, *tables):
+    """The database's own rule, as production has it: a write that would put
+    one person in the same service, group or campaign twice is refused whole."""
+    real = sb_clients.sb_patch_as_service
+
+    def patch(path, body, **kw):
+        table = path.split("?")[0].strip("/")
+        on = cre.ONCE.get(table)
+        if table in tables and "contact_id" in body:
+            f = dict(x.split("=", 1) for x in path.split("?", 1)[1].split("&"))
+            drop = f["contact_id"][3:]
+            only = set(f[on][4:-1].split(",")) if on in f else None
+            rows = church.t[table]
+            have = {r[on] for r in rows if r["contact_id"] == body["contact_id"]}
+            if any(r["contact_id"] == drop and (only is None or r[on] in only) and r[on] in have for r in rows):
+                return None
+        return real(path, body, **kw)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", patch)
+
+
+def test_two_records_at_one_service_still_bring_the_other_sundays_over(church, monkeypatch):
+    """Love City, 2026-12-06: both records checked in that morning, so the
+    database refused the move and every earlier Sunday stayed behind."""
+    t = _client(monkeypatch)
+    _add(church, TWICE, "Ruth Abner", status="lead")
+    _add(church, SAME, "Ruth Abner", status="active")
+    church.t["attendance"] += [
+        {"id": f"m{i}", "business_id": BIZ, "entry_id": e, "contact_id": who, "name": "Ruth Abner", "method": "self",
+         "first_time": False, "checked_in_at": "2026-10-18T14:00:00+00:00"}
+        for i, (e, who) in enumerate([("svc-a", SAME), ("svc-b", SAME), ("svc-c", SAME), ("svc-c", TWICE)])]
+    _once(church, monkeypatch, "attendance")
+    r = t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": SAME})
+    assert r.status_code == 200, r.text
+    assert r.json()["left"] == []                        # the shared service is on the kept record already
+    at = {r["id"]: r["contact_id"] for r in church.t["attendance"] if r["id"] in ("m0", "m1", "m2", "m3")}
+    assert at == {"m0": TWICE, "m1": TWICE, "m2": SAME, "m3": TWICE}
+    ev = next(e for e in church.t["events"] if e["event_type"] == "contact_merged")
+    assert "attendance" in ev["data"]["moved"]
+
+
+def test_a_group_or_pledge_both_records_hold_is_said_and_the_rest_moves(church, monkeypatch):
+    t = _client(monkeypatch)
+    _add(church, TWICE, "Ruth Abner", status="active")
+    _add(church, SAME, "Ruth Abner", status="active")
+    church.t["group_members"] += [{"business_id": BIZ, "group_id": g, "contact_id": who, "role": role}
+                                  for g, who, role in (("g-x", SAME, "leader"), ("g-x", TWICE, "member"), ("g-y", SAME, "member"))]
+    _once(church, monkeypatch, "group_members")
+    r = t.post("/church/roll/merge", params=Q, json={"keep": TWICE, "drop": SAME})
+    assert r.json()["left"] == ["group_members"]         # who leads g-x differs: the office is told
+    held = {(m["group_id"], m["contact_id"]) for m in church.t["group_members"] if m["group_id"] in ("g-x", "g-y")}
+    assert held == {("g-x", SAME), ("g-x", TWICE), ("g-y", TWICE)}
+
+
+def test_check_ins_that_cant_be_read_are_left_and_said(church, monkeypatch):
+    _client(monkeypatch)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda path, body, **kw: None)
+    monkeypatch.setattr(cr, "_soft_all", lambda path, order="id.asc": None)
+    assert cre._move(BIZ, "attendance", "contact_id", TWICE, LOOSE) is False
+    assert cre._move(BIZ, "invoices", "contact_id", TWICE, LOOSE) is False
 
 
 # ─── Tidy up ──────────────────────────────────────────────────────────

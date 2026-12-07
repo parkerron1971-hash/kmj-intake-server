@@ -125,10 +125,10 @@ def dept(db, biz, name):
 # ─── Who may send to whom ─────────────────────────────────────────────
 
 def test_love_city_an_admin_may_send_any_leader_pastors_elders_and_the_owners_person_included(app, db):
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     got = leaders(app, LOVE_CITY)
-    assert {"Andre", "Marcus", "Tanya", "Jessica", "Kevin", "Yolanda", "Ruth", "Tyrone", "Gloria"} <= set(got)
-    assert "Minnie" not in got, "never yourself"
+    assert {"Andre", "Marcus", "Tanya", "Jenessa", "Kevin", "Yolanda", "Ruth", "Tyrone", "Gloria"} <= set(got)
+    assert "Mirela" not in got, "never yourself"
     assert got["Andre"]["why"] == "Oversees Youth" and [d["name"] for d in got["Andre"]["departments"]] == ["Youth"]
     assert got["Marcus"]["why"] == "Elders" and got["Kevin"]["why"] == "Lead Pastor"
     as_(app, LOVE_CITY, "owner")
@@ -136,12 +136,12 @@ def test_love_city_an_admin_may_send_any_leader_pastors_elders_and_the_owners_pe
 
 
 def test_love_city_a_manager_sends_for_the_departments_it_helps(app, db):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     got = leaders(app, LOVE_CITY)
     assert set(got) == {"Andre", "Eve", "Paul", "Ruth", "Tasha", "Yolanda"}
-    assert got["Yolanda"]["why"] == "Leads Youth · you help it as Youth and Teen Bible Study"
+    assert got["Yolanda"]["why"] == "Leads Youth · you help it as the youth ministry"
     assert got["Paul"]["why"] == "Oversees Prayer · you help it as Prayer"
-    for h in ("naiya", "laquesha", "shapretta"):
+    for h in ("nayla", "laurette", "shoshanna"):
         as_(app, LOVE_CITY, h)
         assert leaders(app, LOVE_CITY) == {}, h
 
@@ -150,7 +150,7 @@ def test_grace_the_secretary_sends_the_youth_minister_and_its_deacon_overseer(ap
     as_(app, GRACE, "sharon")
     got = leaders(app, GRACE)
     assert set(got) == {"Daniel", "Yvette"}
-    assert got["Daniel"]["why"] == "Oversees Youth · you help it as Youth and Teen Bible Study"
+    assert got["Daniel"]["why"] == "Oversees Youth · you help it as the youth ministry"
     as_(app, GRACE, "thelma")
     assert {"Daniel", "Doris", "Dwight", "Della", "Samuel", "Yvette"} <= set(leaders(app, GRACE))
 
@@ -159,7 +159,7 @@ def test_new_hope_by_duty_or_by_area_and_each_says_which(app, db):
     as_(app, NEW_HOPE, "kira")                                  # areas: kids & youth
     got = leaders(app, NEW_HOPE)
     assert set(got) == {"Amara", "Kara", "Yusuf"}
-    assert got["Amara"]["why"] == ("Oversees Youth · you help it as Youth and Teen Bible Study; "
+    assert got["Amara"]["why"] == ("Oversees Youth · you help it as the youth ministry; "
                                    "Oversees Kids · you help it as Kids")
     as_(app, NEW_HOPE, "sunny")                                 # Sunday & serving: Worship is in its area
     got = leaders(app, NEW_HOPE)
@@ -194,7 +194,7 @@ def _page(app, biz):
     return r.json()
 
 
-@pytest.mark.parametrize("handle", ["owner", "minnie"])
+@pytest.mark.parametrize("handle", ["owner", "mirela"])
 def test_the_owner_and_an_admin_are_offered_every_department_for_any_leader(app, db, handle):
     as_(app, LOVE_CITY, handle)
     got = _page(app, LOVE_CITY)
@@ -210,19 +210,19 @@ def test_the_owner_and_an_admin_are_offered_every_department_for_any_leader(app,
 
 def test_a_department_no_longer_active_isnt_offered(app, db):
     next(d for d in db.t["church_departments"] if d["id"] == dept(db, LOVE_CITY, "Prayer"))["status"] = "archived"
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert [d["name"] for d in _page(app, LOVE_CITY)["all_departments"]] == ["Outreach & Welcome", "Youth"]
 
 
 def test_a_manager_is_offered_no_other_department_and_send_still_refuses_one(app, db):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     got = _page(app, LOVE_CITY)
     assert got["all_departments"] == [], "a Manager's list stays what it may send for"
     by = {db.label[x["contact_id"]]: x for x in got["leaders"]}
     assert [d["name"] for d in by["Yolanda"]["departments"]] == ["Youth"]
     r = send(app, LOVE_CITY, "yolanda", title="x", department_id=dept(db, LOVE_CITY, "Prayer"))
     assert r.status_code == 403 and r.json()["detail"] == "That department isn't one you can send for."
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     assert _page(app, LOVE_CITY) == {"leaders": [], "all_departments": []}, "a Manager with no one to send to"
 
 
@@ -230,7 +230,7 @@ def test_all_departments_is_empty_where_no_map_is_set_up_or_the_map_is_closed(ap
     as_(app, RIVERSIDE, "owner")
     assert _page(app, RIVERSIDE) == {"leaders": [], "all_departments": []}
     monkeypatch.setenv("CHURCH_MAP", "off")
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     got = _page(app, LOVE_CITY)
     assert got["all_departments"] == [] and got["leaders"], "the map closed: leaders by role, no departments"
 
@@ -238,7 +238,7 @@ def test_all_departments_is_empty_where_no_map_is_set_up_or_the_map_is_closed(ap
 # ─── The rule beside it ───────────────────────────────────────────────
 
 def test_an_admin_cant_hand_an_elder_an_assignment_but_can_send_him_what_he_needs(app, db):
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     r = app.post("/church/assignments", json={"business_id": LOVE_CITY, "for": f"person:{db.who[LOVE_CITY]['marcus']}",
                                               "title": "Plan the elders' retreat"})
     assert r.status_code == 403, r.text
@@ -250,7 +250,7 @@ def test_an_admin_cant_hand_an_elder_an_assignment_but_can_send_him_what_he_need
     r = app.post("/church/assignments", json={"business_id": LOVE_CITY, "for": f"person:{db.who[LOVE_CITY]['marcus']}",
                                               "title": "Plan the elders' retreat"})
     assert r.status_code == 200, "the owner hands him work"
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     r = app.post("/church/assignments", json={"business_id": LOVE_CITY, "for": f"person:{db.who[LOVE_CITY]['marcus']}",
                                               "title": "Call the lodge"})
     assert r.status_code == 200, "he answers to her person on the map"
@@ -269,16 +269,16 @@ def test_the_hand_to_list_offers_no_pastor_or_elder_to_anyone_but_the_owner(app,
         got = r.json()
         return ({db.label.get(p["user_id"], p["name"]) for p in got["people"]},
                 {db.label[x["contact_id"]] for x in got.get("leaders") or []})
-    logins, leaders_ = hand_to("minnie")
-    assert not {"Jessica", "owner"} & logins and {"Naiya", "Minnie"} <= logins, "the owner is the senior pastor here"
+    logins, leaders_ = hand_to("mirela")
+    assert not {"Jenessa", "owner"} & logins and {"Nayla", "Mirela"} <= logins, "the owner is the senior pastor here"
     assert not {"Andre", "Marcus", "Tanya"} & leaders_ and {"Yolanda", "Ruth"} <= leaders_
-    logins, leaders_ = hand_to("jessica")
-    assert "Jessica" in logins, "a task to yourself stays"
+    logins, leaders_ = hand_to("jenessa")
+    assert "Jenessa" in logins, "a task to yourself stays"
     logins, leaders_ = hand_to("owner")
-    assert "Jessica" in logins and {"Andre", "Marcus", "Tanya"} <= leaders_
+    assert "Jenessa" in logins and {"Andre", "Marcus", "Tanya"} <= leaders_
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
-    logins, leaders_ = hand_to("minnie")
-    assert "Jessica" in logins and "Andre" in leaders_, "closed, the list is as it was"
+    logins, leaders_ = hand_to("mirela")
+    assert "Jenessa" in logins and "Andre" in leaders_, "closed, the list is as it was"
 
 
 def test_a_hand_to_list_whose_guard_cant_be_read_is_a_503_never_unfiltered(app, db, monkeypatch):
@@ -286,7 +286,7 @@ def test_a_hand_to_list_whose_guard_cant_be_read_is_a_503_never_unfiltered(app, 
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_shepherd_settings") else real(path, **kw))
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert app.get(f"/church/my-week/people?business_id={LOVE_CITY}").status_code == 503
 
 
@@ -349,24 +349,24 @@ def test_a_failed_read_is_a_503_never_nobody(app, db, monkeypatch):
 # ─── Seen ─────────────────────────────────────────────────────────────
 
 def test_the_owners_person_reads_it_on_my_week_and_got_it_says_seen_to_the_sender(app, db):
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     r = send(app, LOVE_CITY, "kevin", title="The insurance renewal", note="Due by the 30th.")
     hid = r.json()["saved"]["id"]
     owner = uid(db, LOVE_CITY, "owner")
     week = mw.build(c3.church(db, LOVE_CITY), owner, c3.PLATFORM, "owner")
     assert [(x["title"], x["from"], x["seen"]) for x in week["from_office"]] == [
-        ("The insurance renewal", "Minnie Tatum", False)]
+        ("The insurance renewal", "Mirela Tabor", False)]
     assert week["counts"]["from_office"] == 1
     assert not [n for n in week["needs"] + ([week["next"]] if week["next"] else []) if "insurance" in n["title"]], \
         "never one of the needs"
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     assert app.post(f"/church/handovers/{hid}/seen", json={"business_id": LOVE_CITY}).status_code == 404, "not hers"
     as_(app, LOVE_CITY, "owner")
     r = app.post(f"/church/handovers/{hid}/seen", json={"business_id": LOVE_CITY})
     assert r.status_code == 200 and r.json()["saved"]["seen"] is True
     first = db.t["church_handovers"][0]["seen_at"]
     assert app.post(f"/church/handovers/{hid}/seen", json={"business_id": LOVE_CITY}).json()["saved"]["seen_at"] == first
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     got = app.get(f"/church/handovers?business_id={LOVE_CITY}").json()
     assert [(x["to"]["name"], x["seen_text"]) for x in got["sent"]] == [("Kevin McCloud", "Seen")]
     assert got["counts"] == {"sent": 1, "seen": 1, "not_seen": 0}
@@ -374,49 +374,49 @@ def test_the_owners_person_reads_it_on_my_week_and_got_it_says_seen_to_the_sende
 
 def test_a_leaders_list_is_what_they_havent_seen_then_two_weeks_of_what_they_have(db):
     yolanda = db.who[LOVE_CITY]["yolanda"]
-    jess = uid(db, LOVE_CITY, "jessica")
+    jena = uid(db, LOVE_CITY, "jenessa")
     for n, (title, created, seen) in enumerate((("Old and seen", NOW - timedelta(days=20), NOW - timedelta(days=15)),
                                                 ("Seen last week", NOW - timedelta(days=8), NOW - timedelta(days=7)),
                                                 ("New", NOW - timedelta(days=1), None),
                                                 ("Older, never seen", NOW - timedelta(days=30), None))):
         db.t["church_handovers"].append({"id": f"5d000000-0000-4000-8000-00000000000{n}", "business_id": LOVE_CITY,
-                                         "contact_id": yolanda, "sent_by": jess, "title": title, "note": None,
+                                         "contact_id": yolanda, "sent_by": jena, "title": title, "note": None,
                                          "link": None, "for_date": None, "department_id": None,
                                          "created_at": created.isoformat(), "seen_at": seen.isoformat() if seen else None,
                                          "told_at": None})
     got = cho.for_people(c3.church(db, LOVE_CITY), [yolanda], NOW)
     assert [(x["title"], x["seen"], x["from"]) for x in got] == [
-        ("New", False, "Jessica McCloud"), ("Older, never seen", False, "Jessica McCloud"),
-        ("Seen last week", True, "Jessica McCloud")]
+        ("New", False, "Jenessa McCloud"), ("Older, never seen", False, "Jenessa McCloud"),
+        ("Seen last week", True, "Jenessa McCloud")]
     assert cho.for_people(c3.church(db, GRACE), [yolanda], NOW) == [], "another church's never"
 
 
 # ─── Told ─────────────────────────────────────────────────────────────
 
 def test_one_email_a_person_a_sweep_from_the_church_naming_who_sent_each(app, db):
-    for h in ("jessica", "minnie"):
+    for h in ("jenessa", "mirela"):
         as_(app, LOVE_CITY, h)
         assert send(app, LOVE_CITY, "yolanda", title=f"From {h}", for_date="2026-11-20", note=f"{h}'s note",
                     link=f"https://example.org/{h}").status_code == 200
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     assert send(app, LOVE_CITY, "ruth", title="The prayer room key", note="Under the mat.",
                 link="https://example.org/key").status_code == 200
     stats = cho.sweep_tick(NOW)
     assert stats["emails"] == 2 and stats["told"] == 3
     by = {m["name"]: m for m in db.sent}
     y = by["Yolanda Reed"]
-    assert y["subject"] == "Love City Church: Jessica McCloud and Minnie Tatum sent you 2 things"
+    assert y["subject"] == "Love City Church: Jenessa McCloud and Mirela Tabor sent you 2 things"
     # Grouped, each one in full (#1804 review): its title, who, its day, its note, its link.
-    for h, who in (("jessica", "Jessica McCloud"), ("minnie", "Minnie Tatum")):
+    for h, who in (("jenessa", "Jenessa McCloud"), ("mirela", "Mirela Tabor")):
         assert f"“From {h}”, from {who}, for Friday, Nov 20" in y["html"]
         assert f"{h}&#x27;s note" in y["html"] and f'href="https://example.org/{h}"' in y["html"]
     assert y["reply_to"] is None or "@" in y["reply_to"], "two senders: the church office answers"
     assert "Reply to this email to answer the church office." in y["html"]
     r = by["Ruth Okafor"]
-    assert r["subject"] == "Love City Church: Tiara Adams sent you something"
+    assert r["subject"] == "Love City Church: Tilda Adams sent you something"
     assert "Under the mat." in r["html"] and 'href="https://example.org/key"' in r["html"]
-    tiara_email = next(s["invited_email"] for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "tiara"))
-    assert r["reply_to"] == tiara_email and "Reply to this email to answer Tiara." in r["html"]
+    tilda_email = next(s["invited_email"] for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "tilda"))
+    assert r["reply_to"] == tilda_email and "Reply to this email to answer Tilda." in r["html"]
     for m in (y, r):                    # the member app's Lead tab (PR C2)
         assert "open Assignments, and it’s under From the office. Tap Got it once you have it." in m["html"]
     assert all(h["told_at"] for h in db.t["church_handovers"])
@@ -425,14 +425,14 @@ def test_one_email_a_person_a_sweep_from_the_church_naming_who_sent_each(app, db
 
 
 def test_the_owners_person_is_told_its_on_my_week(app, db):
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     send(app, LOVE_CITY, "kevin", title="The insurance renewal")
     cho.sweep_tick(NOW)
     assert len(db.sent) == 1 and "My week" in db.sent[0]["html"]
 
 
 def test_only_an_https_address_in_a_note_is_a_link(app, db):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     send(app, LOVE_CITY, "ruth", title="Two places", note="New: https://example.org/new\nOld: http://example.org/old")
     cho.sweep_tick(NOW)
     html = db.sent[0]["html"]
@@ -450,29 +450,29 @@ def test_an_upper_case_https_link_is_saved_lower_case_never_a_failed_insert_for_
 
 
 def test_see_as_never_shows_what_the_office_sent_the_one_seen(app, db):
-    """#1804 review: Jessica, over the lanes, opening See as Tiara read the
-    owner's care hand-over to Tiara. What the office sends a person is
+    """#1804 review: Jenessa, over the lanes, opening See as Tilda read the
+    owner's care hand-over to Tilda. What the office sends a person is
     theirs alone: never in another's view of their week, whatever areas."""
     db.t["church_leader_roles"].append({"id": db.nid("church_leader_roles"), "business_id": LOVE_CITY,
-                                        "contact_id": db.who[LOVE_CITY]["tiara"], "role": "intercessors", "scope": "",
+                                        "contact_id": db.who[LOVE_CITY]["tilda"], "role": "intercessors", "scope": "",
                                         "status": "active", "invited_at": "2026-10-01T00:00:00+00:00",
                                         "answered_at": None, "answers_to_contact_id": None})
     as_(app, LOVE_CITY, "owner")
-    r = send(app, LOVE_CITY, "tiara", title="The Owens family", note="Calvin is in St. Mary's, room 412")
+    r = send(app, LOVE_CITY, "tilda", title="The Owens family", note="Calvin is in St. Mary's, room 412")
     assert r.status_code == 200, r.text
-    tiara = uid(db, LOVE_CITY, "tiara")
+    tilda = uid(db, LOVE_CITY, "tilda")
     for areas in (["office"], None):
-        seat = next(s for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "jessica"))
+        seat = next(s for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "jenessa"))
         seat["areas"] = areas
-        as_(app, LOVE_CITY, "jessica")
-        w = app.get(f"/church/my-week?business_id={LOVE_CITY}&as_user={tiara}")
+        as_(app, LOVE_CITY, "jenessa")
+        w = app.get(f"/church/my-week?business_id={LOVE_CITY}&as_user={tilda}")
         assert w.status_code == 200, w.text
         assert "from_office" not in w.json() and "from_office" not in w.json()["counts"], areas
         assert "St. Mary" not in w.text
     as_(app, LOVE_CITY, "owner")
-    w = app.get(f"/church/my-week?business_id={LOVE_CITY}&as_user={tiara}")
+    w = app.get(f"/church/my-week?business_id={LOVE_CITY}&as_user={tilda}")
     assert "from_office" not in w.json() and "St. Mary" not in w.text, "the owner's See as too"
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     w = app.get(f"/church/my-week?business_id={LOVE_CITY}")
     assert [x["title"] for x in w.json()["from_office"]] == ["The Owens family"], "her own week has it"
 
@@ -481,7 +481,7 @@ def test_the_owner_is_off_an_admins_hand_to_list_only_when_the_owners_person_is_
     monkeypatch.setenv("CHURCH_LEADER_TASKS", "on")
 
     def hand_to():
-        as_(app, LOVE_CITY, "minnie")
+        as_(app, LOVE_CITY, "mirela")
         r = app.get(f"/church/my-week/people?business_id={LOVE_CITY}")
         assert r.status_code == 200, r.text
         return [p["role"] for p in r.json()["people"]]
@@ -491,12 +491,12 @@ def test_the_owner_is_off_an_admins_hand_to_list_only_when_the_owners_person_is_
                                    if not (h["business_id"] == LOVE_CITY and h["contact_id"] == db.who[LOVE_CITY]["kevin"])]
     assert "owner" in hand_to()
     # Hand-overs to the owner's person still go.
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     assert send(app, LOVE_CITY, "kevin", title="The insurance renewal").status_code == 200
 
 
 def test_a_send_that_fails_is_let_go_and_goes_next_hour(app, db):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     send(app, LOVE_CITY, "ruth", title="The prayer room key")
     email = next(c["email"] for c in db.t["contacts"] if c["id"] == db.who[LOVE_CITY]["ruth"])
     db.fail_to.add(email)
@@ -506,7 +506,7 @@ def test_a_send_that_fails_is_let_go_and_goes_next_hour(app, db):
 
 
 def test_no_email_on_file_is_told_anyway_and_an_old_untold_one_is_left(app, db):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     send(app, LOVE_CITY, "ruth", title="The prayer room key")
     next(c for c in db.t["contacts"] if c["id"] == db.who[LOVE_CITY]["ruth"])["email"] = ""
     assert cho.sweep_tick(NOW)["no_email"] == 1 and db.t["church_handovers"][0]["told_at"]
@@ -516,7 +516,7 @@ def test_no_email_on_file_is_told_anyway_and_an_old_untold_one_is_left(app, db):
 
 
 def test_the_sweep_is_quiet_with_the_switch_off(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     send(app, LOVE_CITY, "ruth", title="The prayer room key")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     assert cho.sweep_tick(NOW)["told"] == 0 and db.sent == []
@@ -525,7 +525,7 @@ def test_the_sweep_is_quiet_with_the_switch_off(app, db, monkeypatch):
 # ─── The switch, the migration ────────────────────────────────────────
 
 def test_the_switch_closes_every_route(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "minnie")
+    as_(app, LOVE_CITY, "mirela")
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
     assert app.get(f"/church/handovers/leaders?business_id={LOVE_CITY}").status_code == 404
     assert app.get(f"/church/handovers?business_id={LOVE_CITY}").status_code == 404

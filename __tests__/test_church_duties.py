@@ -50,17 +50,17 @@ import ledger_unlock  # noqa: E402
 _REAL_UNLOCK = ledger_unlock.require_unlock      # before any fixture answers it
 
 PLATFORM = "kmjcreativesolution@gmail.com"
-ADMIN = "a1000000-0000-4000-8000-000000000001"     # Minnie, the treasurer (an Admin login)
-NAIYA = "a2000000-0000-4000-8000-000000000002"     # Office & Leadership, stored
-TIARA = "a3000000-0000-4000-8000-000000000003"     # People & Care, by her picked areas
+ADMIN = "a1000000-0000-4000-8000-000000000001"     # Mirela, the treasurer (an Admin login)
+NAYLA = "a2000000-0000-4000-8000-000000000002"     # Office & Leadership, stored
+TILDA = "a3000000-0000-4000-8000-000000000003"     # People & Care, by her picked areas
 LAQ = "a4000000-0000-4000-8000-000000000004"       # Sunday & Serving, stored
-JESS = "a5000000-0000-4000-8000-000000000005"      # no lane; the Executive Pastor by her record
+JENA = "a5000000-0000-4000-8000-000000000005"      # no lane; the Executive Pastor by her record
 SHAP = "a6000000-0000-4000-8000-000000000006"      # Media & Communications, stored
 MEM = "a7000000-0000-4000-8000-000000000007"       # a Member login
 GONE = "a8000000-0000-4000-8000-000000000008"      # a login that left
 STRANGER = "a9000000-0000-4000-8000-000000000009"  # no login here at all
-C_JESS = "c5000000-0000-4000-8000-000000000005"
-C_NAIYA = "c2000000-0000-4000-8000-000000000002"
+C_JENA = "c5000000-0000-4000-8000-000000000005"
+C_NAYLA = "c2000000-0000-4000-8000-000000000002"
 
 T0 = datetime(2026, 11, 1, 12, 0, tzinfo=timezone.utc)
 
@@ -120,21 +120,21 @@ def db(monkeypatch):
         businesses=[{"id": BIZ, "name": "Love City Church", "type": "ministry", "owner_id": OWNER,
                      "settings": {"practitioner_name": "Pastor Kevin"}}],
         business_users=[
-            _seat(ADMIN, "admin", "minnie@lovecity.org", lane="treasurer", name="Minnie Tatum"),
-            _seat(NAIYA, "manager", "naiya@lovecity.org", lane="office_leadership", contact_id=C_NAIYA),
-            _seat(TIARA, "manager", "tiara@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
-                  name="Tiara Adams"),
-            _seat(LAQ, "manager", "laquesha@lovecity.org", lane="sunday_serving", name="Laquesha Bailey-Smith"),
-            _seat(JESS, "manager", "jessica@lovecity.org"),
-            _seat(SHAP, "manager", "shapretta@lovecity.org", lane="media_comms", name="Shapretta McClain"),
+            _seat(ADMIN, "admin", "mirela@lovecity.org", lane="treasurer", name="Mirela Tabor"),
+            _seat(NAYLA, "manager", "nayla@lovecity.org", lane="office_leadership", contact_id=C_NAYLA),
+            _seat(TILDA, "manager", "tilda@lovecity.org", areas=["kids_youth", "people_care", "groups_classes"],
+                  name="Tilda Adams"),
+            _seat(LAQ, "manager", "laurette@lovecity.org", lane="sunday_serving", name="Laurette Baird-Weston"),
+            _seat(JENA, "manager", "jenessa@lovecity.org"),
+            _seat(SHAP, "manager", "shoshanna@lovecity.org", lane="media_comms", name="Shoshanna McClary"),
             _seat(MEM, "member", "web@lovecity.org"),
             _seat(GONE, "manager", "gone@lovecity.org", lane="office_leadership", status="revoked"),
         ],
-        contacts=[{"id": C_NAIYA, "business_id": BIZ, "name": "Naiya  Clark", "email": "naiya@lovecity.org"},
-                  {"id": C_JESS, "business_id": BIZ, "name": "Jessica McCloud", "email": "Jessica@LoveCity.org"}],
+        contacts=[{"id": C_NAYLA, "business_id": BIZ, "name": "Nayla  Clark", "email": "nayla@lovecity.org"},
+                  {"id": C_JENA, "business_id": BIZ, "name": "Jenessa McCloud", "email": "Jenessa@LoveCity.org"}],
         church_role_defs=[{"business_id": BIZ, "key": "executive_pastor", "catalog_key": "executive_pastor",
                            "title": "Executive Pastor", "job": "pastoral", "status": "active"}],
-        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JESS, "role": "executive_pastor", "status": "active"}],
+        church_leader_roles=[{"business_id": BIZ, "contact_id": C_JENA, "role": "executive_pastor", "status": "active"}],
         church_duty_holders=[], church_duty_changes=[],
     )
     monkeypatch.setattr(sb_clients, "sb_get_as_service", fake.get)
@@ -209,7 +209,7 @@ def test_each_lanes_starter_set_is_read_from_the_catalog():
     # The volunteers: rooms are the Office's alone, and ChurchSavvy's jobs Media's.
     assert cd.STARTER["sunday_serving"] == ["serve_schedule", "serve_teams", "new_volunteers", "background_checks",
                                             "serving_thanks", "events", "outreach_nights", "attendance"]
-    # ChurchSavvy and production (Kevin, 2026-11-02: "churchsavvy is shapretta").
+    # ChurchSavvy and production (Kevin, 2026-11-02: "churchsavvy is shoshanna").
     assert cd.STARTER["media_comms"] == ["sunday_plan", "production_schedule", "churchsavvy_team", "announcements",
                                          "stream", "sermons", "clips", "posts", "flyers", "website"]
     # Each lane's duties are its own: nothing is in two lanes now.
@@ -233,13 +233,13 @@ def test_the_owner_and_admins_hold_every_duty_money_too(db):
     assert _held(OWNER) == set(cd.CATALOG)
     assert _held(ADMIN) == set(cd.CATALOG)
     # Even a duty moved to someone else.
-    _move(db, "weekly_text", NAIYA)
+    _move(db, "weekly_text", NAYLA)
     assert cd.holds(BIZ, _u(OWNER), "weekly_text") and cd.holds(BIZ, _u(ADMIN), "weekly_text")
 
 
 def test_a_manager_holds_its_lanes_duties_by_default(db):
-    assert _held(NAIYA) == set(cd.STARTER["office_leadership"])           # stored
-    assert _held(TIARA) == set(cd.STARTER["people_care"])                 # her picked areas are the lane, exactly
+    assert _held(NAYLA) == set(cd.STARTER["office_leadership"])           # stored
+    assert _held(TILDA) == set(cd.STARTER["people_care"])                 # her picked areas are the lane, exactly
     assert _held(LAQ) == set(cd.STARTER["sunday_serving"])
     assert _held(SHAP) == set(cd.STARTER["media_comms"])
 
@@ -266,17 +266,17 @@ def test_a_manager_no_lane_names_does_the_duties_in_the_areas_it_works(db, monke
     areas placed, or Who sees what not on) is every non-money duty; picked
     areas that aren't exactly a lane are the duties in those areas."""
     db.t["church_leader_roles"].clear()
-    assert _held(JESS) == BY_AREA                                # Who sees what not on
-    assert not _held(JESS) & set(cd.OVERSIGHT), "overseeing others never comes from areas"
+    assert _held(JENA) == BY_AREA                                # Who sees what not on
+    assert not _held(JENA) & set(cd.OVERSIGHT), "overseeing others never comes from areas"
     monkeypatch.setenv("CHURCH_AREAS", "on")
     ca._MY_CACHE.clear()
     cd._CACHE.clear()
-    assert _held(JESS) == BY_AREA                                # on, but nothing places her: the whole church
-    next(s for s in db.t["business_users"] if s["user_id"] == TIARA)["areas"] = ["people_care"]
+    assert _held(JENA) == BY_AREA                                # on, but nothing places her: the whole church
+    next(s for s in db.t["business_users"] if s["user_id"] == TILDA)["areas"] = ["people_care"]
     ca._MY_CACHE.clear()
     cd._CACHE.clear()
-    assert _held(TIARA) == _in_areas("people_care")
-    assert not _held(TIARA) & {"weekly_text", "posts", "deposit"}
+    assert _held(TILDA) == _in_areas("people_care")
+    assert not _held(TILDA) & {"weekly_text", "posts", "deposit"}
 
 
 def test_a_view_that_cant_be_read_is_a_503_for_a_manager_no_lane_names(db, monkeypatch):
@@ -284,26 +284,26 @@ def test_a_view_that_cant_be_read_is_a_503_for_a_manager_no_lane_names(db, monke
     monkeypatch.setenv("CHURCH_AREAS", "on")
     monkeypatch.setattr(ca, "my_areas", lambda *a, **k: None)
     with pytest.raises(HTTPException) as e:
-        cd.holds(BIZ, _u(JESS), "weekly_text")
+        cd.holds(BIZ, _u(JENA), "weekly_text")
     assert e.value.status_code == 503 and not cd._CACHE
 
 
 def test_a_row_moves_a_duty_and_the_lane_default_no_longer_decides_it(db):
-    _move(db, "weekly_text", TIARA)
-    assert cd.holds(BIZ, _u(TIARA), "weekly_text")
-    assert not cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    _move(db, "weekly_text", TILDA)
+    assert cd.holds(BIZ, _u(TILDA), "weekly_text")
+    assert not cd.holds(BIZ, _u(NAYLA), "weekly_text")
     # Only that duty moved: the rest of each lane is as it was.
-    assert _held(NAIYA) == set(cd.STARTER["office_leadership"]) - {"weekly_text"}
-    assert _held(TIARA) == set(cd.STARTER["people_care"]) | {"weekly_text"}
-    # Rooms is the Office's by default; moved to Laquesha, it's hers alone.
+    assert _held(NAYLA) == set(cd.STARTER["office_leadership"]) - {"weekly_text"}
+    assert _held(TILDA) == set(cd.STARTER["people_care"]) | {"weekly_text"}
+    # Rooms is the Office's by default; moved to Laurette, it's hers alone.
     assert not cd.holds(BIZ, _u(LAQ), "rooms")
     _move(db, "rooms", LAQ)
-    assert cd.holds(BIZ, _u(LAQ), "rooms") and not cd.holds(BIZ, _u(NAIYA), "rooms")
+    assert cd.holds(BIZ, _u(LAQ), "rooms") and not cd.holds(BIZ, _u(NAYLA), "rooms")
 
 
 def test_a_money_duty_is_never_a_managers_whatever_a_row_says(db):
-    _move(db, "books", NAIYA)
-    assert not cd.holds(BIZ, _u(NAIYA), "books")
+    _move(db, "books", NAYLA)
+    assert not cd.holds(BIZ, _u(NAYLA), "books")
     # Nor by a lane stored on a Manager's login.
     next(s for s in db.t["business_users"] if s["user_id"] == LAQ)["lane"] = "treasurer"
     cd._CACHE.clear()
@@ -313,11 +313,11 @@ def test_a_money_duty_is_never_a_managers_whatever_a_row_says(db):
 
 
 def _not_exec(db, monkeypatch):
-    """Without the role, Jessica is a Manager no lane names: whole-church
+    """Without the role, Jenessa is a Manager no lane names: whole-church
     areas, so the area defaults would also give her everything. Put her in
     one area so the Executive Pastor's lane is what's being tested."""
     monkeypatch.setenv("CHURCH_AREAS", "on")
-    next(s for s in db.t["business_users"] if s["user_id"] == JESS)["areas"] = ["office"]
+    next(s for s in db.t["business_users"] if s["user_id"] == JENA)["areas"] = ["office"]
     ca._MY_CACHE.clear()
     cd._CACHE.clear()
 
@@ -325,48 +325,48 @@ def _not_exec(db, monkeypatch):
 def test_the_executive_pastor_covers_every_lane_but_no_money(db, monkeypatch):
     _not_exec(db, monkeypatch)
     # No contact tied to her login: her email names exactly one person, who holds the role.
-    assert _held(JESS) == NON_MONEY == set(cd.STARTER[cd.EXEC])
-    assert "monthly_report" in _held(JESS) and "monthly_report" not in _held(NAIYA)
+    assert _held(JENA) == NON_MONEY == set(cd.STARTER[cd.EXEC])
+    assert "monthly_report" in _held(JENA) and "monthly_report" not in _held(NAYLA)
     # Tied to her record, the record decides, not the email.
-    seat = next(s for s in db.t["business_users"] if s["user_id"] == JESS)
-    seat["contact_id"] = C_NAIYA
+    seat = next(s for s in db.t["business_users"] if s["user_id"] == JENA)
+    seat["contact_id"] = C_NAYLA
     cd._CACHE.clear()
-    assert _held(JESS) == _in_areas("office")                     # not her: her one picked area decides
-    seat["contact_id"] = C_JESS
+    assert _held(JENA) == _in_areas("office")                     # not her: her one picked area decides
+    seat["contact_id"] = C_JENA
     cd._CACHE.clear()
-    assert _held(JESS) == NON_MONEY
+    assert _held(JENA) == NON_MONEY
 
 
 def test_a_duty_moved_to_the_lanes_person_is_no_longer_hers_unless_named(db, monkeypatch):
     _not_exec(db, monkeypatch)
-    _move(db, "weekly_text", NAIYA)
-    assert not cd.holds(BIZ, _u(JESS), "weekly_text")
-    _move(db, "weekly_text", JESS)
-    assert cd.holds(BIZ, _u(JESS), "weekly_text") and cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    _move(db, "weekly_text", NAYLA)
+    assert not cd.holds(BIZ, _u(JENA), "weekly_text")
+    _move(db, "weekly_text", JENA)
+    assert cd.holds(BIZ, _u(JENA), "weekly_text") and cd.holds(BIZ, _u(NAYLA), "weekly_text")
 
 
 def test_the_executive_pastor_by_the_catalogs_key_and_only_once_she_said_yes(db, monkeypatch):
     _not_exec(db, monkeypatch)
     db.t["church_role_defs"][0].update({"key": "exec_pastor_lc", "title": "Executive Pastor"})
     db.t["church_leader_roles"][0]["role"] = "exec_pastor_lc"
-    assert _held(JESS) == NON_MONEY
+    assert _held(JENA) == NON_MONEY
     db.t["church_leader_roles"][0]["status"] = "invited"
     cd._CACHE.clear()
-    assert _held(JESS) == _in_areas("office")
+    assert _held(JENA) == _in_areas("office")
     db.t["church_leader_roles"][0]["status"] = "active"
     db.t["church_role_defs"][0]["status"] = "archived"
     cd._CACHE.clear()
-    assert _held(JESS) == _in_areas("office")
+    assert _held(JENA) == _in_areas("office")
 
 
 def test_a_shared_family_email_names_no_one_but_the_name_they_gave(db, monkeypatch):
     _not_exec(db, monkeypatch)
     db.t["contacts"].append({"id": str(uuid.uuid4()), "business_id": BIZ, "name": "Jerome McCloud",
-                             "email": "jessica@lovecity.org"})
-    assert _held(JESS) == _in_areas("office")
-    next(s for s in db.t["business_users"] if s["user_id"] == JESS)["name"] = "Jessica"
+                             "email": "jenessa@lovecity.org"})
+    assert _held(JENA) == _in_areas("office")
+    next(s for s in db.t["business_users"] if s["user_id"] == JENA)["name"] = "Jenessa"
     cd._CACHE.clear()
-    assert _held(JESS) == NON_MONEY
+    assert _held(JENA) == NON_MONEY
 
 
 @pytest.mark.parametrize("table", ["businesses", "business_users", "church_duty_holders", "church_role_defs",
@@ -376,7 +376,7 @@ def test_a_failed_read_is_a_503_never_a_yes(db, monkeypatch, table):
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith(table + "?") else real(path, **kw))
     with pytest.raises(HTTPException) as e:
-        cd.holds(BIZ, _u(JESS), "monthly_report")
+        cd.holds(BIZ, _u(JENA), "monthly_report")
     assert e.value.status_code == 503
     # And nothing was kept from it.
     assert not cd._CACHE
@@ -389,24 +389,24 @@ def test_a_duty_that_isnt_in_the_catalog_is_a_mistake_not_a_no(db):
 
 def test_outside_a_church_only_the_owner_and_admins_hold_anything(db):
     db.t["businesses"][0]["type"] = "salon"
-    assert _held(NAIYA) == set()
+    assert _held(NAYLA) == set()
     assert _held(OWNER) == set(cd.CATALOG)
     assert cd.duties_of(BIZ, OWNER, "owner") is None
 
 
 def test_a_logins_duties_are_kept_a_minute(db, monkeypatch):
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")
     _move_quietly = db.t["church_duty_holders"].append
-    _move_quietly({"business_id": BIZ, "duty": "weekly_text", "user_id": TIARA})
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")          # still the minute-old answer
+    _move_quietly({"business_id": BIZ, "duty": "weekly_text", "user_id": TILDA})
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")          # still the minute-old answer
     now = cd.time.monotonic()
     monkeypatch.setattr(cd.time, "monotonic", lambda: now + cd.CACHE_SECONDS + 1)
-    assert not cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert not cd.holds(BIZ, _u(NAYLA), "weekly_text")
 
 
 def test_the_minute_old_answers_are_dropped_as_new_ones_come(db, monkeypatch):
-    cd.holds(BIZ, _u(NAIYA), "weekly_text")
-    cd.holds(BIZ, _u(TIARA), "care_visits")
+    cd.holds(BIZ, _u(NAYLA), "weekly_text")
+    cd.holds(BIZ, _u(TILDA), "care_visits")
     assert len(cd._CACHE) == 2
     now = cd.time.monotonic()
     monkeypatch.setattr(cd.time, "monotonic", lambda: now + cd.CACHE_SECONDS + 1)
@@ -417,32 +417,32 @@ def test_the_minute_old_answers_are_dropped_as_new_ones_come(db, monkeypatch):
 # ─── require() ────────────────────────────────────────────────────────
 
 def test_require_says_whose_job_it_is(db):
-    cd.require(BIZ, _u(NAIYA), "weekly_text")
+    cd.require(BIZ, _u(NAYLA), "weekly_text")
     with pytest.raises(HTTPException) as e:
-        cd.require(BIZ, _u(TIARA), "weekly_text")
+        cd.require(BIZ, _u(TILDA), "weekly_text")
     assert e.value.status_code == 403
     assert e.value.detail == ("“The weekly text and email” is the Office & Leadership lane's job here. "
                               "The owner or an admin can give it to you in Logins & areas.")
-    _move(db, "weekly_text", NAIYA)
+    _move(db, "weekly_text", NAYLA)
     with pytest.raises(HTTPException) as e:
-        cd.require(BIZ, _u(TIARA), "weekly_text")
-    assert e.value.detail.startswith("“The weekly text and email” is Naiya's job here.")
+        cd.require(BIZ, _u(TILDA), "weekly_text")
+    assert e.value.detail.startswith("“The weekly text and email” is Nayla's job here.")
     _move(db, "weekly_text", LAQ, OWNER)
     with pytest.raises(HTTPException) as e:
-        cd.require(BIZ, _u(TIARA), "weekly_text")
+        cd.require(BIZ, _u(TILDA), "weekly_text")
     assert e.value.detail.startswith("“The weekly text and email” is ") and "'s job here." in e.value.detail
-    assert all(n in e.value.detail for n in ("Naiya", "Laquesha", "Pastor Kevin"))
+    assert all(n in e.value.detail for n in ("Nayla", "Laurette", "Pastor Kevin"))
     # Every room is booked from one place (2026-11-02): Sunday & Serving sends a request.
-    for who in (TIARA, LAQ):
+    for who in (TILDA, LAQ):
         with pytest.raises(HTTPException) as e:
             cd.require(BIZ, _u(who), "rooms")
         assert e.value.detail == ("“Rooms” is the Office & Leadership lane's job here. "
                                   "The owner or an admin can give it to you in Logins & areas.")
     with pytest.raises(HTTPException) as e:
-        cd.require(BIZ, _u(NAIYA), "monthly_report")
-    assert e.value.detail.startswith("“The monthly report” is the Executive Pastor's job here.")
+        cd.require(BIZ, _u(NAYLA), "monthly_report")
+    assert e.value.detail.startswith("“The monthly report” is the job of whoever is over the office here.")
     with pytest.raises(HTTPException) as e:
-        cd.require(BIZ, _u(NAIYA), "books")
+        cd.require(BIZ, _u(NAYLA), "books")
     assert e.value.detail == "“The books” is a money job, so it stays with the owner and the admins."
 
 
@@ -480,20 +480,20 @@ def test_the_page_lists_each_duty_and_who_does_it(office, db):
     assert wt["follows_lanes"] and wt["day"] == "Wed" and wt["lane_labels"] == ["Office & Leadership"]
     assert wt["area_label"] == "Office"
     # The Office lane, and the Executive Pastor, who covers every lane.
-    assert {h["user_id"]: h["name"] for h in wt["holders"]}[NAIYA] == "Naiya Clark"
-    assert {h["user_id"] for h in wt["holders"]} == {NAIYA, JESS}
-    assert {h["user_id"] for h in _duty(page, "rooms")["holders"]} == {NAIYA, JESS}
+    assert {h["user_id"]: h["name"] for h in wt["holders"]}[NAYLA] == "Nayla Clark"
+    assert {h["user_id"] for h in wt["holders"]} == {NAYLA, JENA}
+    assert {h["user_id"] for h in _duty(page, "rooms")["holders"]} == {NAYLA, JENA}
     # Sunday's schedule, split by team: the volunteers' and ChurchSavvy's.
-    assert {h["user_id"] for h in _duty(page, "serve_schedule")["holders"]} == {LAQ, JESS}
-    assert {h["user_id"] for h in _duty(page, "production_schedule")["holders"]} == {SHAP, JESS}
-    assert {h["user_id"] for h in _duty(page, "monthly_report")["holders"]} == {JESS}
+    assert {h["user_id"] for h in _duty(page, "serve_schedule")["holders"]} == {LAQ, JENA}
+    assert {h["user_id"] for h in _duty(page, "production_schedule")["holders"]} == {SHAP, JENA}
+    assert {h["user_id"] for h in _duty(page, "monthly_report")["holders"]} == {JENA}
     # Money by default: the Treasurer's Admin login.
     assert [(h["user_id"], h["active"]) for h in _duty(page, "books")["holders"]] == [(ADMIN, True)]
     assert not wt["can_undo"] and wt["last_change"] is None
     # Each login, the owner first, with its lanes and whether money can go to it.
     assert page["logins"][0] == {"user_id": OWNER, "name": "Pastor Kevin", "role": "owner", "lanes": [], "money": True}
-    jess = next(x for x in page["logins"] if x["user_id"] == JESS)
-    assert jess["lanes"] == ["executive_pastor"] and jess["money"] is False
+    jena = next(x for x in page["logins"] if x["user_id"] == JENA)
+    assert jena["lanes"] == ["executive_pastor"] and jena["money"] is False
     assert GONE not in {x["user_id"] for x in page["logins"]}
     assert {ln["key"]: ln["duties"] for ln in page["lanes"]} == cd.STARTER
 
@@ -508,7 +508,7 @@ def test_the_page_is_for_a_manager_and_up_at_a_church(office, db):
 
 
 def test_the_switch_keeps_the_routes_to_the_platform_owner_then_everyone_or_no_one(office, db, monkeypatch):
-    put = lambda: office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAIYA]})  # noqa: E731
+    put = lambda: office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAYLA]})  # noqa: E731
     monkeypatch.setenv("CHURCH_DUTIES", "owner")   # unset is on since 2026-11-17
     office.who["email"] = "pastor@lovecity.org"
     assert office.get(f"/church/duties?business_id={BIZ}").status_code == 404
@@ -520,7 +520,7 @@ def test_the_switch_keeps_the_routes_to_the_platform_owner_then_everyone_or_no_o
     monkeypatch.setenv("CHURCH_DUTIES", "off")
     assert office.get(f"/church/duties?business_id={BIZ}").status_code == 404
     # holds() answers whatever the switch says: it reads only rows an owner wrote.
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text") and not cd.holds(BIZ, _u(LAQ), "weekly_text")
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text") and not cd.holds(BIZ, _u(LAQ), "weekly_text")
     monkeypatch.setenv("CHURCH_DUTIES", "sometimes")
     assert office.get(f"/church/duties?business_id={BIZ}").status_code == 404
 
@@ -535,17 +535,17 @@ def test_the_platform_owners_church_opens_the_routes_to_its_own_office(office, d
     monkeypatch.setattr(messaging_router, "_owner_email", lambda uid: owner_is["email"] if uid == OWNER else "")
     monkeypatch.setenv("CHURCH_MAP", "off")             # this fake has no leaders map (church_three has)
     monkeypatch.setenv("CHURCH_DUTIES", "owner")
-    put = lambda: office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]})  # noqa: E731
+    put = lambda: office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]})  # noqa: E731
     undo = lambda: office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ})  # noqa: E731
-    office.who.update(role="admin", id=ADMIN, email="minnie@lovecity.org")
-    assert put().status_code == 200 and cd.holds(BIZ, _u(TIARA), "weekly_text")
-    assert undo().status_code == 200 and not cd.holds(BIZ, _u(TIARA), "weekly_text")
-    office.who.update(role="manager", id=NAIYA, email="naiya@lovecity.org")
+    office.who.update(role="admin", id=ADMIN, email="mirela@lovecity.org")
+    assert put().status_code == 200 and cd.holds(BIZ, _u(TILDA), "weekly_text")
+    assert undo().status_code == 200 and not cd.holds(BIZ, _u(TILDA), "weekly_text")
+    office.who.update(role="manager", id=NAYLA, email="nayla@lovecity.org")
     assert office.get(f"/church/duties?business_id={BIZ}").status_code == 200, "a Manager reads it"
     assert (put().status_code, undo().status_code, len(db.rpcs)) == (404, 404, 2), "and moves nothing"
     owner_is["email"] = "pastor@lovecity.org"
     monkeypatch.setattr(member_asks, "_OWNER_CACHE", {})
-    office.who.update(role="admin", id=ADMIN, email="minnie@lovecity.org")
+    office.who.update(role="admin", id=ADMIN, email="mirela@lovecity.org")
     assert (office.get(f"/church/duties?business_id={BIZ}").status_code, put().status_code, undo().status_code) == (
         404, 404, 404), "another church's admin"
     assert office.put("/church/duties/weekly_text", json={"business_id": "nope", "user_ids": []}).status_code == 404
@@ -554,34 +554,34 @@ def test_the_platform_owners_church_opens_the_routes_to_its_own_office(office, d
 
 def test_an_admin_moves_a_duty_and_it_is_logged_once(office, db):
     office.who.update(role="admin", id=ADMIN)
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")      # remembered for the minute
-    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA, TIARA]})
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")      # remembered for the minute
+    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA, TILDA]})
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["holders"] == [TIARA] and out["changed"] and not out["follows_lanes"]
-    assert db.rpcs == [{"p_business_id": BIZ, "p_duty": "weekly_text", "p_user_ids": [TIARA], "p_by": ADMIN,
+    assert out["holders"] == [TILDA] and out["changed"] and not out["follows_lanes"]
+    assert db.rpcs == [{"p_business_id": BIZ, "p_duty": "weekly_text", "p_user_ids": [TILDA], "p_by": ADMIN,
                         "p_undoes": None}]
-    assert [(r["user_id"], r["given_by"]) for r in db.t["church_duty_holders"]] == [(TIARA, ADMIN)]
+    assert [(r["user_id"], r["given_by"]) for r in db.t["church_duty_holders"]] == [(TILDA, ADMIN)]
     [log] = db.t["church_duty_changes"]
-    assert (log["from_holders"], log["to_holders"], log["changed_by"]) == (None, [TIARA], ADMIN)
+    assert (log["from_holders"], log["to_holders"], log["changed_by"]) == (None, [TILDA], ADMIN)
     assert log["changed_at"]
     # Followed at once: the minute-old answer went with the change.
-    assert not cd.holds(BIZ, _u(NAIYA), "weekly_text") and cd.holds(BIZ, _u(TIARA), "weekly_text")
+    assert not cd.holds(BIZ, _u(NAYLA), "weekly_text") and cd.holds(BIZ, _u(TILDA), "weekly_text")
     # The same names again change nothing and log nothing.
-    again = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]}).json()
+    again = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]}).json()
     assert again["changed"] is False and len(db.t["church_duty_changes"]) == 1
     page = office.get(f"/church/duties?business_id={BIZ}").json()
     wt = _duty(page, "weekly_text")
-    assert not wt["follows_lanes"] and [h["name"] for h in wt["holders"]] == ["Tiara Adams"]
-    assert wt["can_undo"] and wt["last_change"]["by"] == "Minnie Tatum"
+    assert not wt["follows_lanes"] and [h["name"] for h in wt["holders"]] == ["Tilda Adams"]
+    assert wt["can_undo"] and wt["last_change"]["by"] == "Mirela Tabor"
 
 
 def test_none_puts_a_duty_back_to_the_lanes(office, db):
-    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]})
+    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]})
     out = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": []}).json()
     assert out["follows_lanes"] and out["changed"] and db.t["church_duty_holders"] == []
     assert db.t["church_duty_changes"][-1]["to_holders"] is None
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")
     out = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": None}).json()
     assert out["changed"] is False
 
@@ -590,7 +590,7 @@ def test_who_a_duty_can_go_to(office, db):
     def put(duty, ids):
         return office.put(f"/church/duties/{duty}", json={"business_id": BIZ, "user_ids": ids})
     # A money duty only to a money login: the owner or an Admin.
-    r = put("books", [NAIYA])
+    r = put("books", [NAYLA])
     assert r.status_code == 400 and "money job" in r.json()["detail"]
     assert put("books", [ADMIN, OWNER]).status_code == 200
     # Only logins on this church's office, and only ones that do office jobs.
@@ -598,9 +598,9 @@ def test_who_a_duty_can_go_to(office, db):
         r = put("weekly_text", [who])
         assert r.status_code == 400 and words in r.json()["detail"], who
     assert put("weekly_text", ["not-a-login"]).status_code == 400
-    assert put("weekly_text", "naiya").status_code == 400
+    assert put("weekly_text", "nayla").status_code == 400
     assert put("weekly_text", [str(uuid.uuid4()) for _ in range(cd.MAX_HOLDERS + 1)]).status_code == 400
-    assert put("sunday_lunch", [NAIYA]).status_code == 404
+    assert put("sunday_lunch", [NAYLA]).status_code == 404
     # Nothing refused was written.
     assert {r["duty"] for r in db.t["church_duty_holders"]} == {"books"}
     assert len(db.t["church_duty_changes"]) == 1
@@ -610,7 +610,7 @@ def test_moving_is_the_owners_or_an_admins(office, db):
     for role in ("manager", "member", None):
         office.who["role"] = role
         assert office.put("/church/duties/weekly_text",
-                          json={"business_id": BIZ, "user_ids": [TIARA]}).status_code == 404, role
+                          json={"business_id": BIZ, "user_ids": [TILDA]}).status_code == 404, role
         assert office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ}).status_code == 404, role
     assert db.rpcs == []
     office.who["role"] = "owner"
@@ -620,18 +620,18 @@ def test_moving_is_the_owners_or_an_admins(office, db):
 
 
 def test_undo_puts_the_last_change_back_then_the_one_before(office, db):
-    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAIYA]})
-    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAIYA, LAQ]})
+    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAYLA]})
+    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAYLA, LAQ]})
     first, second = db.t["church_duty_changes"]
     # The read comes back in any order; the newest is put back first.
     db.t["church_duty_changes"].reverse()
     r = office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ})
     assert r.status_code == 200, r.text
-    assert r.json()["holders"] == [NAIYA] and r.json()["change"]["undoes"] == second["id"]
+    assert r.json()["holders"] == [NAYLA] and r.json()["change"]["undoes"] == second["id"]
     assert second["undone_at"] and not cd.holds(BIZ, _u(LAQ), "weekly_text")
     r = office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ})
     assert r.json()["follows_lanes"] and r.json()["change"]["undoes"] == first["id"]
-    assert db.t["church_duty_holders"] == [] and cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert db.t["church_duty_holders"] == [] and cd.holds(BIZ, _u(NAYLA), "weekly_text")
     # Every change logged: two moves and two undos. Nothing left to put back.
     assert len(db.t["church_duty_changes"]) == 4
     r = office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ})
@@ -642,17 +642,17 @@ def test_undo_puts_the_last_change_back_then_the_one_before(office, db):
 
 def test_undo_wont_give_a_duty_back_to_someone_who_left(office, db):
     office.put("/church/duties/rooms", json={"business_id": BIZ, "user_ids": [LAQ]})
-    office.put("/church/duties/rooms", json={"business_id": BIZ, "user_ids": [NAIYA]})
+    office.put("/church/duties/rooms", json={"business_id": BIZ, "user_ids": [NAYLA]})
     next(s for s in db.t["business_users"] if s["user_id"] == LAQ)["status"] = "revoked"
     r = office.post("/church/duties/rooms/undo", json={"business_id": BIZ})
     assert r.status_code == 409 and "can't be put back" in r.json()["detail"]
-    assert [h["user_id"] for h in db.t["church_duty_holders"]] == [NAIYA]
+    assert [h["user_id"] for h in db.t["church_duty_holders"]] == [NAYLA]
 
 
 def test_a_write_that_fails_is_a_503_and_changes_nothing_remembered(office, db, monkeypatch):
-    assert cd.holds(BIZ, _u(NAIYA), "weekly_text")
+    assert cd.holds(BIZ, _u(NAYLA), "weekly_text")
     monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda *a, **k: None)
-    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]})
+    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]})
     assert r.status_code == 503
 
 
@@ -661,13 +661,13 @@ def test_a_move_whose_check_cant_be_read_is_a_503_and_writes_nothing(office, db,
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith(table + "?") else real(path, **kw))
-    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]})
+    r = office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]})
     assert r.status_code == 503
     assert db.rpcs == [] and db.t["church_duty_holders"] == []
 
 
 def test_an_undo_whose_log_cant_be_read_is_a_503(office, db, monkeypatch):
-    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TIARA]})
+    office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [TILDA]})
     real = db.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.lstrip("/").startswith("church_duty_changes?") else real(path, **kw))
@@ -685,7 +685,7 @@ def test_a_duty_moved_to_logins_that_all_left_says_it_needs_someone(office, db):
     assert rooms["needs_someone"] and page["needs_someone"] == ["rooms"]
     assert [(h["name"], h["active"]) for h in rooms["holders"]] == [("Someone who has left the office", False)]
     # The lanes don't take it back by themselves: only the owner and the admins do it now.
-    assert not cd.holds(BIZ, _u(NAIYA), "rooms")
+    assert not cd.holds(BIZ, _u(NAYLA), "rooms")
 
 
 # ─── /team/my-role ────────────────────────────────────────────────────
@@ -698,8 +698,8 @@ def _my_role(uid):
 def test_my_role_carries_the_logins_duties(db):
     assert _my_role(OWNER)["duties"] == list(cd.CATALOG)
     assert _my_role(ADMIN)["duties"] == list(cd.CATALOG)
-    assert _my_role(NAIYA)["duties"] == cd.STARTER["office_leadership"]
-    assert _my_role(JESS)["duties"] == cd.STARTER["executive_pastor"]
+    assert _my_role(NAYLA)["duties"] == cd.STARTER["office_leadership"]
+    assert _my_role(JENA)["duties"] == cd.STARTER["executive_pastor"]
     assert _my_role(MEM)["duties"] == []
     # No standing here, or not a church: no duties at all.
     assert "duties" not in _my_role(STRANGER)
@@ -718,19 +718,19 @@ def test_my_role_never_fails_for_its_duties(db, monkeypatch):
             return None   # the table before its migration
         return real(path, **kw)
     monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
-    out = _my_role(NAIYA)
+    out = _my_role(NAYLA)
     assert out["ok"] and out["role"] == "manager" and "duties" not in out
     # The next app loads don't try again for a while...
-    assert "duties" not in _my_role(NAIYA) and len(asked) == 1
+    assert "duties" not in _my_role(NAYLA) and len(asked) == 1
     # ...but a job gate always asks, and a failed read is still a 503.
     with pytest.raises(HTTPException) as e:
-        cd.holds(BIZ, _u(NAIYA), "weekly_text")
+        cd.holds(BIZ, _u(NAYLA), "weekly_text")
     assert e.value.status_code == 503 and len(asked) == 2
     # Once the wait is over, my-role asks again, and answers once it can.
     monkeypatch.setattr(sb_clients, "sb_get_as_service", real)
     now = cd.time.monotonic()
     monkeypatch.setattr(cd.time, "monotonic", lambda: now + cd.FAILED_SECONDS + 1)
-    assert _my_role(NAIYA)["duties"] == cd.STARTER["office_leadership"]
+    assert _my_role(NAYLA)["duties"] == cd.STARTER["office_leadership"]
     assert not cd._FAILED
     monkeypatch.setattr(cd, "duties_of", lambda *a: 1 / 0)
     out = _my_role(OWNER)
@@ -755,21 +755,21 @@ def test_a_move_that_gives_a_manager_a_duty_asks_for_the_password(office, db, mo
 
     def put(ids, **kw):
         return office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": ids}, **kw)
-    # Naiya does it already (her lane), so naming her alone gives nobody anything: it only takes it from Jess.
-    assert not cd.gives_more(db.t["businesses"][0], "weekly_text", [NAIYA])
-    assert put([NAIYA]).status_code == 200
-    # Tiara doesn't do it: the standard answer the app's password prompt reads, and nothing written.
+    # Nayla does it already (her lane), so naming her alone gives nobody anything: it only takes it from Jena.
+    assert not cd.gives_more(db.t["businesses"][0], "weekly_text", [NAYLA])
+    assert put([NAYLA]).status_code == 200
+    # Tilda doesn't do it: the standard answer the app's password prompt reads, and nothing written.
     before = [dict(r) for r in db.t["church_duty_holders"]]
-    r = put([NAIYA, TIARA])
+    r = put([NAYLA, TILDA])
     assert r.status_code == 403 and r.json()["detail"]["code"] == "ledger_locked"
     assert r.json()["detail"]["scope"] == "access"
     assert [dict(r) for r in db.t["church_duty_holders"]] == before
-    assert put([NAIYA, TIARA], headers=unlocked).status_code == 200
+    assert put([NAYLA, TILDA], headers=unlocked).status_code == 200
     # An Admin does every duty already: naming her beside them gives nothing.
-    assert put([NAIYA, TIARA, ADMIN]).status_code == 200
+    assert put([NAYLA, TILDA, ADMIN]).status_code == 200
     # Taking one away never asks.
-    assert put([NAIYA]).status_code == 200
-    # Back to the lanes gives it to Jess again (the Executive Pastor covers every lane).
+    assert put([NAYLA]).status_code == 200
+    # Back to the lanes gives it to Jena again (the Executive Pastor covers every lane).
     assert cd.gives_more(db.t["businesses"][0], "weekly_text", [])
     r = put([])
     assert r.status_code == 403 and r.json()["detail"]["code"] == "ledger_locked"
@@ -791,20 +791,20 @@ def test_who_may_answer_the_password_for_who_can_get_in(db):
     her would have opened every other access gate to her (an invite needs
     only a Manager). Nobody but the owner for the danger scope."""
     import ledger_unlock
-    assert cd.oversees(BIZ, JESS)
+    assert cd.oversees(BIZ, JENA)
     for uid in (OWNER, ADMIN):
         assert ledger_unlock._require_actor(BIZ, uid, ledger_unlock.SCOPE_ACCESS)["id"] == BIZ
-    for uid in (JESS, NAIYA, TIARA, MEM, STRANGER):
+    for uid in (JENA, NAYLA, TILDA, MEM, STRANGER):
         with pytest.raises(HTTPException) as e:
             ledger_unlock._require_actor(BIZ, uid, ledger_unlock.SCOPE_ACCESS)
         assert e.value.status_code == 403
-    for uid in (ADMIN, JESS):
+    for uid in (ADMIN, JENA):
         with pytest.raises(HTTPException) as e:
             ledger_unlock._require_actor(BIZ, uid, ledger_unlock.SCOPE_DANGER)
         assert e.value.status_code == 403
     # Given "Sets up jobs and people's sheets", a Manager may.
-    db.t["church_duty_holders"].append({"business_id": BIZ, "duty": "jobs_and_sheets", "user_id": NAIYA})
-    assert ledger_unlock._require_actor(BIZ, NAIYA, ledger_unlock.SCOPE_ACCESS)["id"] == BIZ
+    db.t["church_duty_holders"].append({"business_id": BIZ, "duty": "jobs_and_sheets", "user_id": NAYLA})
+    assert ledger_unlock._require_actor(BIZ, NAYLA, ledger_unlock.SCOPE_ACCESS)["id"] == BIZ
 
 
 def test_putting_a_move_back_asks_for_the_password_when_that_gives_a_duty_back(office, db, monkeypatch):
@@ -815,29 +815,29 @@ def test_putting_a_move_back_asks_for_the_password_when_that_gives_a_duty_back(o
 
     def undo(**kw):
         return office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ}, **kw)
-    # Naiya and Jess do it by the lanes. Named for Naiya alone, Jess no longer does; then Tiara is added.
-    assert put([NAIYA]).status_code == 200
-    assert put([NAIYA, TIARA], headers=unlocked).status_code == 200
-    # Putting the last move back only takes it from Tiara: nothing is asked.
+    # Nayla and Jena do it by the lanes. Named for Nayla alone, Jena no longer does; then Tilda is added.
+    assert put([NAYLA]).status_code == 200
+    assert put([NAYLA, TILDA], headers=unlocked).status_code == 200
+    # Putting the last move back only takes it from Tilda: nothing is asked.
     assert undo().status_code == 200
-    assert "weekly_text" not in cd.standing(BIZ, TIARA)["duties"]
-    # Again puts back the one before, and that hands it to Jess again: more, so the password.
+    assert "weekly_text" not in cd.standing(BIZ, TILDA)["duties"]
+    # Again puts back the one before, and that hands it to Jena again: more, so the password.
     before = [dict(r) for r in db.t["church_duty_holders"]]
     r = undo()
     assert r.status_code == 403 and r.json()["detail"]["code"] == "ledger_locked"
     assert r.json()["detail"]["scope"] == "access"
     assert [dict(r) for r in db.t["church_duty_holders"]] == before, "nothing was put back"
     assert undo(headers=unlocked).status_code == 200
-    assert "weekly_text" in cd.standing(BIZ, JESS)["duties"]
+    assert "weekly_text" in cd.standing(BIZ, JENA)["duties"]
 
 
 def test_a_password_confirmed_for_another_church_moves_no_duty_here(office, db, monkeypatch):
     _real_unlock(monkeypatch)
     elsewhere = {ledger_unlock.UNLOCK_HEADER: ledger_unlock.mint(
         OWNER, ledger_unlock.SCOPE_ACCESS, "0a000000-0000-4000-8000-00000000000a")["token"]}
-    body = {"business_id": BIZ, "user_ids": [NAIYA, TIARA]}
+    body = {"business_id": BIZ, "user_ids": [NAYLA, TILDA]}
     r = office.put("/church/duties/weekly_text", json=body, headers=elsewhere)
     assert r.status_code == 403 and r.json()["detail"]["code"] == "ledger_locked"
-    assert office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAIYA]}).status_code == 200
+    assert office.put("/church/duties/weekly_text", json={"business_id": BIZ, "user_ids": [NAYLA]}).status_code == 200
     assert office.post("/church/duties/weekly_text/undo", json={"business_id": BIZ},
                        headers=elsewhere).status_code == 403

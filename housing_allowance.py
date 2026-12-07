@@ -86,8 +86,8 @@ Who may: the business owner alone, on the screen and through Chief. A
 minister's housing costs are personal records; the board needs only the
 amount, which its own decision already holds.
 
-Switched by HOUSING_ALLOWANCE: off | owner | on, owner when unset (the
-businesses the platform owner owns, until a Thursday flip). Before the
+Switched by HOUSING_ALLOWANCE: off | owner | on, on when unset since
+2026-12-01 (every church; owner is the businesses the platform owner owns). Before the
 migration the routes answer 503 and Chief says the records aren't set up.
 """
 from __future__ import annotations
@@ -143,7 +143,8 @@ _RECEIPT_NAME = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 # #1418). An app without the tab ignores bkTab and opens Bookkeeping.
 NAV = {"tab": "operate", "sub": "bookkeeping", "bkTab": "housing"}
 CARE = ("Figures follow the IRS housing allowance rules (§107); confirm them with your tax "
-        "preparer. The allowance is still counted for self-employment tax.")
+        "preparer. The allowance is still counted for self-employment tax, unless the minister "
+        "has an approved Form 4361.")
 
 
 class Unavailable(Exception):
@@ -153,7 +154,7 @@ class Unavailable(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("HOUSING_ALLOWANCE") or "owner").strip().lower()
+    m = (os.environ.get("HOUSING_ALLOWANCE") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

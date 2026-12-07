@@ -22,7 +22,7 @@ _FIELDS = ("id,created_at,status,submission,contact_id,prayed_at,status_changed_
 # APPLY-2026-10-17-church-role-library.sql): read with the rest when the
 # columns are there, and left out (the list still loads) when they aren't.
 _PRAYER_FIELDS = (",prayer_team,wants_call,needs_pastor,leader_contact_id,leader_role,leader_prayed_at,leader_noted_at,"
-                  "leader_assigned_at,leader_due_at,leader_late_level")
+                  "leader_assigned_at,leader_due_at,leader_told_at,leader_late_level")
 _LEGACY_FIELDS = "id,created_at,status,submission"
 # A hand-off to an office login: its heads-up and due time (care_handoff,
 # APPLY-2026-11-18-care-login-due.sql). Read first when they're there; the
@@ -323,9 +323,30 @@ def list_requests(business_id: str, caller: Optional[CareCaller] = None) -> Dict
     for ns in notes.values():
         for n in ns:
             n["author_name"] = names.get(str(n.get("author_id") or ""), "")
+    # Who prayed, the note sent, the answer (care_respond): read on their
+    # own, so the list loads the same before their columns are there.
+    try:
+        import care_respond
+        responds = bool(care_respond.attach(rows, biz, names))
+    except Exception:
+        responds = False
+    if prayer:
+        # Where each went on the prayer team: its history (handed, told,
+        # reminded, escalated, prayed, a note, passed on) and where it
+        # stands (Kevin, 2026-12-04). Without History, the list loads as
+        # before.
+        try:
+            import church_prayer
+            steps = church_prayer.history(biz, [str(r.get("id") or "") for r in rows])
+            if steps is not None:
+                for r in rows:
+                    r["leader_history"] = steps.get(str(r.get("id") or ""), [])
+                    r["prayer_status"] = church_prayer.status_of(r, r["leader_history"])
+        except Exception:
+            pass
     out: Dict[str, Any] = {
         "requests": [dict(r, notes=notes.get(str(r.get("id")), [])) for r in rows],
-        "actions": True, "scope": scope, "team": [],
+        "actions": True, "scope": scope, "team": [], "responds": responds,
     }
     if not mine:
         waiting: Dict[str, int] = {}
@@ -335,6 +356,14 @@ def list_requests(business_id: str, caller: Optional[CareCaller] = None) -> Dict
         out["team"] = [dict(t, waiting=waiting.get(t["user_id"], 0)) for t in team]
         # Who prays with the prayer team (members, in the member app), so
         # the office can hand a shared prayer to a different one.
+        try:
+            import church_prayer
+            out["prayer_team"] = church_prayer.office_people(biz) or []
+        except Exception:
+            out["prayer_team"] = []
+    elif scope == "shared":
+        # A People & care login hands a shared prayer to someone else on
+        # the prayer team too (Kevin, 2026-12-04), never a login.
         try:
             import church_prayer
             out["prayer_team"] = church_prayer.office_people(biz) or []
@@ -448,7 +477,10 @@ def update_request(business_id: str, request_id: str, *, status: Optional[str] =
                     if caller is not None and who == caller.user_id:
                         patch["assigned_told_at"] = now
     if leader_contact_id is not _UNSET:
-        if caller is not None and not caller.owner:
+        # The pastor, or a login that works People & care (Kevin, 2026-12-04:
+        # the office can hand it to another intercessor too). office_hand
+        # refuses anything the person didn't share, or that needs a pastor.
+        if caller is not None and not caller.owner and not caller.shared:
             raise HTTPException(403, "Only the church's owner hands a request to someone")
         import church_prayer
         patch.update(church_prayer.office_hand(biz, current, leader_contact_id))
@@ -460,6 +492,12 @@ def update_request(business_id: str, request_id: str, *, status: Optional[str] =
     if not isinstance(rows, list) or not rows:
         raise HTTPException(503, "That didn't save. Nothing was changed — try again.")
     row = rows[0]
+    if prayed is not None and caller is not None and bool(prayed) != bool(current.get("prayed_at")):
+        # Who marked it (care_respond). On its own and best-effort: before
+        # APPLY-2026-12-02-care-respond.sql there's no column, and marking
+        # it prayed stands either way.
+        sb_clients.sb_patch_as_service(f"/ministry_care_requests?id=eq.{rid}&business_id=eq.{biz}",
+                                       {"prayed_by": caller.user_id if prayed else None})
     if prayed and not current.get("prayed_at"):
         # The person who asked can hear that the church prayed (their
         # "Prayer" notification, if the church and they have it on).
@@ -472,12 +510,31 @@ def update_request(business_id: str, request_id: str, *, status: Optional[str] =
     if "leader_contact_id" in patch:
         out.update({k: row.get(k) for k in ("leader_contact_id", "leader_role", "leader_assigned_at",
                                             "leader_due_at", "leader_late_level")})
+        import church_prayer
         try:
-            import church_prayer
             out["leader"] = (church_prayer.office_fields([row], biz)[0] or {}).get("leader")
+            _note_reassigned(biz, rid, caller, (out.get("leader") or {}).get("name") or "someone on the prayer team")
         except Exception:
             pass
+        # They hear at once, as a request handed out on its own does
+        # (church_prayer.tell_soon; the sweep tells them if this can't).
+        # After the "handed" line, so the history reads handed, then told.
+        church_prayer.tell_soon(biz, rid)
     return {"ok": True, "request": out}
+
+
+def _note_reassigned(biz: str, rid: str, caller: Optional[CareCaller], to_name: str) -> None:
+    """History: who handed a shared prayer on, and to whom. Names only."""
+    who = ""
+    if caller is not None:
+        try:
+            import care_respond
+            who = care_respond.sender_name(biz, caller)
+        except Exception:
+            who = ""
+    import church_history
+    church_history.note(biz, "church:prayer_reassigned", f"{who or 'The office'} handed a shared prayer request to {to_name}",
+                        target_type="care_request", target_id=rid)
 
 
 def add_note(business_id: str, request_id: str, body: str, author_id: str,

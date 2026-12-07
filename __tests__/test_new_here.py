@@ -28,6 +28,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # settings_merge_fake, run alone
 
 import new_here as nh  # noqa: E402
 
@@ -447,7 +448,7 @@ def test_a_duty_that_cant_be_read_hides_the_buttons_and_never_saves(room, db, mo
     assert not [p for p, _ in db["posts"] if p.startswith("/worship_announcements")]
 
 
-# "Put it on Sunday's screen" (Kevin 2026-11-17: Tiara makes sure the QR code
+# "Put it on Sunday's screen" (Kevin 2026-11-17: Tilda makes sure the QR code
 # and the rest are made for guests): whoever plans Sunday puts it straight on;
 # the guests' login (and the weekly text's) sends it waiting for Media &
 # Communications, who put it on from the board.
@@ -462,10 +463,10 @@ def screen(room, db, monkeypatch):
     c, who = room
     state = {"open": True, "parts": set(), "board": []}
     monkeypatch.setattr(worship_router, "open_to", lambda user: state["open"])
-    monkeypatch.setattr(worship_team, "roles_of", lambda biz, user, part="screens": set(state["parts"]))
+    monkeypatch.setattr(worship_team, "roles_of", lambda biz, user, part="screens", wall=True: set(state["parts"]))
     monkeypatch.setattr(war, "_read", lambda path, what: list(state["board"]))
     monkeypatch.setattr(war, "church_today", lambda biz: date(2026, 11, 15))
-    monkeypatch.setattr(business_users_router, "seat_person", lambda biz, uid: {"name": "Tiara Jones"})
+    monkeypatch.setattr(business_users_router, "seat_person", lambda biz, uid: {"name": "Tilda Jones"})
     # Who it's from and who hears (pinned with the duties in test_sms_announcements).
     monkeypatch.setattr(nh, "_from_lane", lambda biz, user: "People & Care")
     state["told"] = []
@@ -500,7 +501,7 @@ def test_the_guests_login_sends_it_waiting_for_media(screen, db):
     assert out["said"] == "Sent to Media & Communications to put on Sunday’s screen. It shows once they put it on."
     (row,) = _slides(db)
     assert row["status"] == "waiting" and row["title"] == nh.SCREEN_TITLE and row["source"] == "typed"
-    assert row["sent_by"]["ministry"] == "New here" and row["sent_by"]["name"] == "Tiara Jones"
+    assert row["sent_by"]["ministry"] == "New here" and row["sent_by"]["name"] == "Tilda Jones"
     assert row["sent_by"]["from"] == "People & Care"
     # Whoever puts it on is told, once, after the answer.
     assert state["told"] == [(BIZ, row["sent_by"], "u1")]
@@ -558,6 +559,77 @@ def test_the_wiring():
     sched = _src("chief_scheduler.py")
     assert 'new_here_text = atype == "new_here_text"' in sched and "new_here.run_scheduled(biz, action)" in sched
     site = _src("public_site.py")
-    assert site.index("manual_page = (secondary_pages") < site.index("new_here.is_card_path(normalized_path)")
+    assert "new_here.is_card_path(norm)" in site                         # public_site._serve_name_pages
+    for entry in ("async def _serve_site_by_slug", "async def _serve_site_by_custom_domain"):
+        body = site[site.index(entry):]                                  # both addresses, after a hand-built page
+        assert body.index("manual_page = (secondary_pages") < body.index("await _serve_name_pages(")
     assert "from new_here import router as new_here_router" in _src("kmj_intake_automation.py")
     assert '"new_here_card"' in _src("rate_limit.py")
+
+
+# ── Marked inactive: off the Welcome Path (M-5, 2026-11-27) ───────────
+
+@pytest.mark.parametrize("status", ["inactive", "churned"])
+def test_a_guest_marked_inactive_gets_no_more_texts(sender, db, status, monkeypatch):
+    monkeypatch.setattr(nh, "path_on", lambda bid: True)
+    db["contacts"][0]["status"] = status
+    ok, what = run(nh.run_scheduled(CHURCH, action("monday")))
+    assert ok is True and "inactive" in what and sender["texts"] == []
+    ok, what = run(nh.run_scheduled(CHURCH, dict(action(nh.WELCOME), door="web")))
+    assert ok is True and "inactive" in what and sender["texts"] == []
+
+
+def test_leaving_the_path_cancels_only_their_queued_texts(db, monkeypatch):
+    seen = []
+    real = nh._rows
+
+    def rows(path):
+        if path.startswith("/chief_scheduled_actions"):
+            seen.append(path)
+            return [{"id": "s1"}, {"id": "s2"}]
+        return real(path)
+    monkeypatch.setattr(nh, "_rows", rows)
+    assert nh.leave_path(BIZ, GUEST) == 2
+    [path] = seen
+    assert f"business_id=eq.{BIZ}" in path and "status=eq.queued" in path
+    assert f"action->>type=eq.{nh.KIND}" in path and f"action->>contact_id=eq.{GUEST}" in path
+    cancelled = [(p, r) for p, r in db["patches"] if p.startswith("/chief_scheduled_actions")]
+    assert [p.split("id=eq.")[1].split("&")[0] for p, _ in cancelled] == ["s1", "s2"]
+    assert all(f"business_id=eq.{BIZ}" in p and "status=eq.queued" in p for p, _ in cancelled)
+    assert all(r["status"] == "cancelled" and r["last_error"] == nh.INACTIVE_TEXT for _, r in cancelled)
+
+
+def test_leaving_the_path_says_so_when_it_cannot_read(db, monkeypatch):
+    monkeypatch.setattr(nh, "_rows", lambda path: None)
+    assert nh.leave_path(BIZ, GUEST) is None and db["patches"] == []
+
+
+
+def test_put_back_their_texts_still_ahead_are_queued_again(db, monkeypatch):
+    """rejoin_path: only leave_path's own cancels, only those still ahead."""
+    real = nh._rows
+    seen = []
+
+    def rows(path):
+        if path.startswith("/chief_scheduled_actions"):
+            seen.append(path)
+            return [{"id": "s1", "last_error": nh.INACTIVE_TEXT}, {"id": "s2", "last_error": "Someone else's"}]
+        return real(path)
+    monkeypatch.setattr(nh, "_rows", rows)
+    assert nh.rejoin_path(BIZ, GUEST) == 1
+    [path] = seen
+    assert "status=eq.cancelled" in path and f"action->>contact_id=eq.{GUEST}" in path and "run_at=gt." in path
+    [(p, r)] = [(p, r) for p, r in db["patches"] if p.startswith("/chief_scheduled_actions")]
+    assert "id=eq.s1" in p and "status=eq.cancelled" in p and r == {"status": "queued", "last_error": None}
+    monkeypatch.setattr(nh, "_rows", lambda path: None)
+    assert nh.rejoin_path(BIZ, GUEST) is None
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # The Welcome Path is on for every church (Kevin 2026-11-22) and its texts
+    # need New here: the code default since 2026-12-01. A church still turns it
+    # on itself and needs its own number.
+    monkeypatch.delenv("NEW_HERE", raising=False)
+    assert nh.mode() == "on" and nh.switched_on("any-church")
+    monkeypatch.setenv("NEW_HERE", "off")
+    assert not nh.switched_on("any-church")

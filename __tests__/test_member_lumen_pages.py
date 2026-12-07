@@ -217,8 +217,8 @@ def test_home_leads_with_the_next_gathering(church, fake, monkeypatch):  # noqa:
     assert 'action="/my/rsvp"' in up and "I&#x27;m coming" in up
     assert "<b>40</b> going" in up
     assert "Prayer Night" in up                                              # this week: a card, not a row
-    assert 'class="lm-page"' in html and "Verse of the day" in html          # the ivory verse card
-    assert "How can we pray for you?" in html
+    assert 'class="lm-page lf-vod"' in html and "Verse of the day" in html  # the ivory verse card, in the feed
+    assert '<b>Prayer</b>' in html and 'href="/my/connect#lm-pray-h"' in html  # prayer is a door
     assert 'class="lm-ck"' not in html and 'action="/my/here"' not in html  # check-in is off
 
 
@@ -232,7 +232,7 @@ def test_home_on_the_day_says_today_and_shows_check_in(church, fake, monkeypatch
     up = _week(html)
     # The check-in window opened "now", so after 5 PM in the church's zone the
     # card says "Tonight ·" (member_lumen_home.when): either is on the day.
-    assert ('<p class="lm-wkk">Today · ' in up or '<p class="lm-wkk">Tonight · ' in up) and "Sunday Worship" in up
+    assert ('<p class="lm-wkk is-soon">Today · ' in up or '<p class="lm-wkk is-soon">Tonight · ' in up) and "Sunday Worship" in up
     assert 'action="/my/here"' in up and 'name="where" value="in"' in up and 'name="where" value="online"' in up
     assert f'name="people" value="{tct.ANA}"' in up
 

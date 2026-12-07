@@ -144,10 +144,15 @@ def test_a_repair_render_and_the_planning_calls_cost_no_credits(monkeypatch):
             await render(client, row, 'first draft', [])
             await render(client, row, 'repair', [], charge=False)
     run(exercise())
-    units = [b.get('units') for b in billed]
-    assert units == [0, images.image_units('high'), 0]
+    # The planning call is metered on a background thread (llm_call._meter), so
+    # its row can land before or after the first render's. Held here: what each
+    # call cost, never the order the rows were written in. (It read billed by
+    # position until 2026-11-30, and failed on a busy runner with [30, 0, 0].)
     # A business's render shows under its own name in Costs, not Mission Control's.
-    assert billed[1]['endpoint'] == '/ai/images/director/render'
+    renders = [b for b in billed if b.get('endpoint') == '/ai/images/director/render']
+    planning = [b for b in billed if b.get('endpoint') != '/ai/images/director/render']
+    assert [b.get('units') for b in renders] == [images.image_units('high'), 0]   # the first draft, then the free repair
+    assert [b.get('units') for b in planning] == [0]
 
 
 # ── Chief's action ───────────────────────────────────────────────────────
@@ -219,15 +224,15 @@ def test_flyer_wording_and_reference_roles_are_validated():
 
 def test_a_workshop_flyer_prints_only_the_saved_workshop_facts():
     f = {'title': 'Embrace the Shift Workshop', 'starts_at': '2026-10-13T19:00:00-04:00', 'timezone': 'America/Detroit',
-         'location': '1084 Allen Avenue, Muskegon, MI', 'price': 0}
+         'location': '2210 Cedar Avenue, Muskegon, MI', 'price': 0}
     assert runtime.event_flyer_copy(f) == ['Embrace the Shift Workshop', 'Tuesday, October 13, 2026 at 7:00 PM EDT',
-                                           '1084 Allen Avenue, Muskegon, MI', 'Free']
+                                           '2210 Cedar Avenue, Muskegon, MI', 'Free']
     assert 'Free' not in runtime.event_flyer_copy({**f, 'price': None})
 
 
 def test_designed_flyer_step_parameters_and_hold_wording(monkeypatch):
     o = WorkOrder.create({'kind': 'event_setup', 'facts': {'title': 'Embrace the Shift Workshop',
-        'starts_at': '2026-10-13T19:00:00-04:00', 'timezone': 'America/Detroit', 'location': '1084 Allen Avenue',
+        'starts_at': '2026-10-13T19:00:00-04:00', 'timezone': 'America/Detroit', 'location': '2210 Cedar Avenue',
         'price': 0, 'wants_flyer': True}}, business_id=BIZ, user_id=USER, turn_id='t', surface='desktop', words='Set up my workshop')
     adapter = runtime.Adapter(None, {'id': o.order_id, 'business_id': BIZ, 'user_id': USER}, 'lease', o)
     step = Step('flyer', 'design_flyer', 'Ready', sensitive=True)

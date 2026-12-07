@@ -292,6 +292,26 @@ INVERSES: Dict[str, Inverse] = {
                       if r.get("created_ids") else None)),
     # A church duty moved (chief_duties): its undo is the duties page's own,
     # and only while that move is still the last change to the duty.
+    # The Sunday hub (chief_sunday_hub): a part given comes back off, a part taken goes back on, and a
+    # Sunday opened for live changes closes again (or the other way), each only when the write changed it.
+    "give_sunday_role": Inverse(
+        "take_back_sunday_role",
+        "take that Sunday part back off",
+        lambda a, r: ({"type": "take_back_sunday_role", "member_id": r["member_id"], "part": r["part"]}
+                      if r.get("changed") and isinstance(r.get("member_id"), str) and r["member_id"]
+                      and isinstance(r.get("part"), str) and r["part"] else None)),
+    "take_back_sunday_role": Inverse(
+        "give_sunday_role",
+        "give that Sunday part back",
+        lambda a, r: ({"type": "give_sunday_role", "member_id": r["member_id"], "part": r["part"]}
+                      if r.get("changed") and isinstance(r.get("member_id"), str) and r["member_id"]
+                      and isinstance(r.get("part"), str) and r["part"] else None)),
+    "open_sunday_live_changes": Inverse(
+        "open_sunday_live_changes",
+        "put that Sunday's live changes back the way they were",
+        lambda a, r: ({"type": "open_sunday_live_changes", "service_id": r["service_id"], "on": not r["on"]}
+                      if r.get("changed") and isinstance(r.get("service_id"), str) and r["service_id"]
+                      and isinstance(r.get("on"), bool) else None)),
     # A draft Chief saved into a move-in item (chief_move_in): the item's
     # lines as they were before it. A draft either way; nothing is handed in.
     "fill_move_in": Inverse(
@@ -300,6 +320,28 @@ INVERSES: Dict[str, Inverse] = {
         lambda a, r: ({"type": "undo_move_in_fill", "item": r["item"], "answers": r["before"]}
                       if r.get("changed") and isinstance(r.get("item"), str)
                       and isinstance(r.get("before"), dict) else None)),
+    # Who a group answers to (chief_group_leads): the leaders page's own save, back to the person it
+    # answered to before (the result carries them), or to nobody named when it had nobody.
+    "set_group_answers_to": Inverse(
+        "set_group_answers_to",
+        "put back who that group answered to",
+        lambda a, r: (({"type": "set_group_answers_to", "group_id": r["group_id"], "contact_id": r["before"]}
+                       if r.get("before") else
+                       {"type": "set_group_answers_to", "group_id": r["group_id"], "clear": True})
+                      if isinstance(r.get("group_id"), str) and r["group_id"] and "before" in r
+                      and not r.get("failed") else None)),
+    # A church's answer to a guided question (chief_guide_answer, M-15): back to the answer before, or taken
+    # back when there was none.
+    "guide_answer": Inverse(
+        "guide_answer",
+        "put back the church's answer before",
+        lambda a, r: (({"type": "guide_answer", "chapter": r["chapter"], "question": r["question"],
+                        "for": r.get("for_id") or "", "answer": r["before"]}
+                       if r.get("before") is not None else
+                       {"type": "guide_answer", "chapter": r["chapter"], "question": r["question"],
+                        "for": r.get("for_id") or "", "clear": True})
+                      if isinstance(r.get("chapter"), str) and isinstance(r.get("question"), str) and "before" in r
+                      and not r.get("failed") else None)),
     # A person's job description (chief_church_jobs): its undo is the log's
     # own, and only while that change is still the person's last.
     "set_job_description": Inverse(
@@ -316,6 +358,12 @@ INVERSES: Dict[str, Inverse] = {
         "take that job back off the list",
         lambda a, r: ({"type": "remove_church_job", "job": r["job"]}
                       if r.get("created") and isinstance(r.get("job"), str) and r["job"] else None)),
+    # Needs a look (chief_inbound): either decision is put back from its own
+    # record (inbound_decisions), and the person waits for a look again.
+    **{verb: Inverse("undo_inbound_decision", "put that back so their card waits for a look again",
+                     lambda a, r: ({"type": "undo_inbound_decision", "decision_id": r["decision_id"]}
+                                   if isinstance(r.get("decision_id"), str) and r["decision_id"] else None))
+       for verb in ("mark_real_person", "mark_not_a_guest")},
     "move_duty": Inverse(
         "undo_duty",
         "put that duty back the way it was",

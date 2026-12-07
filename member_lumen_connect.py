@@ -10,8 +10,9 @@ left out.
 CONNECT (/my/connect, member_portal_lumen.render_connect), in the mock's
 order:
 
-  1. "Connect" and "Your people at <church>" (the message bubble with its
-     count is the top bar's, which the shell draws).
+  1. "Connect" and the message bubble with its count in the bar at the top,
+     in place of the church's bar (top(): the count the bar reads already),
+     then "Your people at <church>".
   2. Your groups: a row per group with its picture (the church's own for the
      group, else its initials), when it meets next on the church's clock
      ("Tonight at 7 PM"), and the chat's real unread count
@@ -111,10 +112,22 @@ def _and(names: List[str]) -> str:
 # ─── Connect ─────────────────────────────────────────────────────────
 
 
-def title(church: str) -> str:
-    """The tab's title and who it's about."""
-    return (f'<header class="lm-ctop"><h1 class="lm-ctt">Connect</h1>'
-            f'<p class="lm-ctsub">Your people at {_e(church)}</p></header>')
+def top(biz: Dict[str, Any]) -> str:
+    """The tab's own top bar (Look 5.1), in place of the church's: the large
+    title and, where Messages is on, the message bubble with its unread
+    count (the count the bar reads already: member_portal_threads.BADGE,
+    from member_portal_threads.counts, kept 15 s; nothing more is read)."""
+    import member_lumen_ui as lm
+    import member_portal_messaging as mpm
+    import member_portal_threads as mpt
+    chat = lm.bubble(mpt.BADGE.get()) if mpm.inbox_on(biz) else ""
+    right = f'<span class="mb-top-right">{chat}</span>' if chat else ""
+    return f'<h1 class="lm-ctt">Connect</h1>{right}'
+
+
+def sub(church: str) -> str:
+    """Who the tab is about, under the title in the bar."""
+    return f'<p class="lm-ctsub">Your people at {_e(church)}</p>'
 
 
 def _thumb(biz: Dict[str, Any], g: Dict[str, Any], pool: List[str], used: set, cls: str = "lm-gth") -> str:
@@ -349,8 +362,9 @@ def _lrow(href: str, lead: str, title_: str, sub: str) -> str:
 
 
 def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_events: Optional[int],
-              directory: bool) -> str:
-    """More: Your pastor, Events, the Church directory, each only where it's on."""
+              directory: bool, documents: Optional[Dict[str, int]] = None) -> str:
+    """More: Your pastor, Events, the Church directory, Church documents
+    (member_portal_documents.entry), each only where it's on."""
     rows = []
     if pastor and pastor.get("id"):
         import member_pastor
@@ -363,6 +377,10 @@ def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_eve
     if directory:
         rows.append(_lrow("/my/directory", f'<span class="lm-lic">{ic("directory", 19)}</span>', "Church directory",
                           "Members who chose to be listed"))
+    if documents:
+        from member_portal import _documents_sub
+        rows.append(_lrow("/my/documents", f'<span class="lm-lic">{ic("doc", 19)}</span>', "Church documents",
+                          _documents_sub(documents)))
     if not rows:
         return ""
     import member_lumen_ui as lm
@@ -533,6 +551,7 @@ CSS = Template("""
 .lm .lm-ctop{margin:14px 0 0;}
 .lm .lm-ctt{margin:0;font:800 30px/1.05 var(--mb-ui);letter-spacing:-.028em;color:var(--fg);}
 .lm .lm-ctsub{margin:6px 0 0;font:400 14.5px/1.4 var(--mb-ui);color:var(--fg2);}
+.lm .lm-cx>.lm-ctsub:first-child{margin-top:-4px;}
 .lm .lm-cx .lm-sec{margin:32px 0 10px;}
 .lm .lm-cx .lm-h2{font-size:19px;}
 .lm .lm-cxmore{display:inline-block;margin-top:6px;padding:6px 0;color:var(--acc);font:650 14px/1 var(--mb-ui);text-decoration:none;}
@@ -725,6 +744,9 @@ CSS = Template("""
 .lm .lm-pswitch>span{flex:1;min-width:0;}
 .lm .lm-pswitch b{display:block;font:650 14.5px/1.25 var(--mb-ui);}
 .lm .lm-pswitch small{display:block;margin-top:2px;font:400 12.5px/1.3 var(--mb-ui);color:var(--fg2);}
+/* their birthday, asked once above Post (member_posts): the Bible's field, close under its heading */
+.lm .lm-pbday .lm-field{margin-top:0;}
+.lm .lm-pbday .lm-pguard{margin-top:10px;}
 .lm .lm-mpform.js:not(.is-church) .lm-pkinds,.lm .lm-mpform.js.is-church .lm-pcomments,
 .lm .lm-mpform.js.is-prayer .lm-pphoto,.lm .lm-mpform.js.is-prayer .lm-pcomments,.lm .lm-mpform.js.is-prayer .lm-pkinds{display:none;}
 .lm .lm-gheld{display:flex;gap:8px;align-items:flex-start;margin:12px 20px 0;}

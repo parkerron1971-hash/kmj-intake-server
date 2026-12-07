@@ -69,15 +69,14 @@ THE METER (church_storage.stored_bytes)
   copy's room for its first 14 days). bytes_per_sunday stays the full size.
 
 CLIPS
-  "Find my best clips" makes clips from recordings uploaded to the media
-  library (clip_finder), not from these service recordings: today nothing
-  turns a relay recording into a clip source. When something does, it must
-  read the full-quality recording while it exists (full_removed_at null)
-  and the copy after.
+  "Find clips in this service" (service_clips.py, 2026-11-24) makes these
+  recordings clip sources: a run reads the full-quality segments while they
+  are kept (not within a day of the trim) and this copy after, or when the
+  stretch asked for is too big at full quality.
 
 THE SWITCH
-  CHURCH_STORAGE_SMALL_COPY: off (the default) | owner (the platform owner's
-  churches, member_asks.platform_church) | on, and only where CHURCH_STORAGE
+  CHURCH_STORAGE_SMALL_COPY: off | owner (the platform owner's
+  churches, member_asks.platform_church) | on (the default since 2026-12-01), and only where CHURCH_STORAGE
   is on too. Making copies also needs the write key, the clip service
   (CLIPPER_URL, CLIPPER_TOKEN) and, on the clip service, CLIPPER_COPY_HOSTS
   (the bucket's host). Off: nothing is made or removed, can_download is
@@ -176,7 +175,7 @@ def _say_once(what: str, text: str) -> None:
 # ─── The switch, and what it needs ───────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_STORAGE_SMALL_COPY") or "off").strip().lower()
+    m = (os.environ.get("CHURCH_STORAGE_SMALL_COPY") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

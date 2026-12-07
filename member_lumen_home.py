@@ -13,6 +13,16 @@ sizes and "Thursday · November 19"), then:
     nothing to say a door has a quiet line. Serve shows where the church
     schedules volunteers (sunday_serving.on), Kids only to a parent or a
     kids leader (the Kids space: a phone never checks a child in);
+  - (Kevin's Home plan, 2026-11-21) the doors' words: Prayer "3 new" else
+    "Ask or pray"; Events "2 coming up" (the calendar's upcoming occasions
+    and the service when it isn't on the calendar); Serve the next time,
+    else what waits, else "3 teams" the member can see; and Give ("Give
+    online", while the church takes gifts) as the fourth door, unless Kids
+    already is (Give is in the tab bar too). The service is This week's
+    first card as a pass (pass_card): a chip on the picture, I'll be there,
+    Watch live, Calendar. The sentence names the service's time tomorrow
+    and, with no gathering this week to lead with, what's ready to watch
+    and the next event a few weeks out (line, _later);
   - This week (week_card, week): horizontal cards, a picture with a date
     leaf, a grey kicker, the title, where, how many are going (a number:
     the new look shows no faces) and the record's own action, in place of
@@ -20,7 +30,9 @@ sizes and "Thursday · November 19"), then:
   - the composer (composer): Share a praise or a prayer (contract 2:
     /my/post, the members' composer, member_posts), and the band before
     the feed.
-Also for you moved below the feed. What follows is Look 4.1 as first built.
+Also for you moved below the feed, then (Kevin's Home plan, 2026-11-21) left
+Home: the feed ends with the church's own cards (member_lumen_feed
+.church_cards). What follows is Look 4.1 as first built.
 
 Kevin approved the Look 4.1 Home mock on 2026-11-19 ("build this app"): calm
 and confident, warm, with pictures. Restraint is the point (he turned down a
@@ -42,8 +54,7 @@ From the top:
     label, the serif title, where, how many are going (a number, never names
     or faces: the new look's rule everywhere), the main button and a quiet
     second one (featured());
-  - "Also for you": two picture tiles, each with a round icon badge, a label,
-    a title and one line (tiles()).
+  - "Also for you": two picture tiles (since gone from Home).
 
 Which card is featured (pick()): the church live > Sunday's service while
 check-in is open > for someone brand new, their first Sunday > the sooner of
@@ -78,25 +89,12 @@ MOON = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
 SUN = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3.6"/>'
        '<path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6'
        'M7.2 16.8l-1.6 1.6"/></svg>')
-# The tiles' badge icons the look doesn't have yet (member_lumen_ui.ICONS has the rest).
-WAVE = ('<path d="M7 11V6a1.5 1.5 0 0 1 3 0v4M10 10V4.5a1.5 1.5 0 0 1 3 0V10M13 10V5.5a1.5 1.5 0 0 1 3 0V12'
-        'M16 9.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L4.3 15a1.5 1.5 0 0 1 2.5-1.7L7 13.6"/>')
-
 # Words in an occasion's name that make it the church's service.
 SERVICE_WORDS = ("worship", "service", "sunday", "mass")
 
 
 def _e(s: Any) -> str:
     return escape(str(s if s is not None else ""), quote=True)
-
-
-def icon(name: str, size: int = 15) -> str:
-    import member_lumen_ui as lm
-    if name == "wave":
-        return (f'<svg class="lm-ic" width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-                f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">'
-                f'{WAVE}</svg>')
-    return lm.ic(name, size)
 
 
 # ─── clocks and words ────────────────────────────────────────────────
@@ -261,10 +259,17 @@ def pick(*, live: Optional[Dict[str, Any]], ck: Optional[Dict[str, Any]], gnext:
 
 
 def line(choice: Dict[str, Any], *, service: Optional[Dict[str, Any]], serving: Optional[Dict[str, Any]],
-         new: bool, first: Optional[Dict[str, Any]], now: datetime) -> List[Tuple[str, bool]]:
+         new: bool, first: Optional[Dict[str, Any]], now: datetime, message: Optional[Dict[str, Any]] = None,
+         occasions: Optional[List[Dict[str, Any]]] = None) -> List[Tuple[str, bool]]:
     """The greeting's sentence, as (words, heavier ink) parts. Only what the
     records say: the gathering it features and when, the church's next
-    service, where the member serves and when to be there."""
+    service (and its time, tomorrow), where the member serves and when to be
+    there. With no gathering this week to lead with (Kevin's Home plan,
+    2026-11-21: "Sunday is tomorrow at 11:00. Last week's message is ready to
+    watch, and Oh Give Thanks is two weeks out."), what's ready to watch
+    (`message`: the newest message while it's new, member_feed_more
+    .message_of) and the church's next event a week to three weeks out
+    (`occasions`, never a service)."""
     today = now.date()
     if new:
         parts: List[Tuple[str, bool]] = [("We're so glad you found us.", False)]
@@ -306,21 +311,64 @@ def line(choice: Dict[str, Any], *, service: Optional[Dict[str, Any]], serving: 
     if service and 0 < (service["day"] - today).days < 7 and service["day"] != lead:
         n = (service["day"] - today).days
         name = "Sunday" if service["day"].weekday() == 6 else f"{service['day']:%A}'s service"
-        soon = "tomorrow" if n == 1 else f"in {n} days"
+        st = service.get("time")
+        soon = ("tomorrow" + (f" at {hm(st)}" if st else "")) if n == 1 else f"in {n} days"
         c = serving_on(serving, service["day"])
         gap = " " if parts else ""
         if c:
-            parts += [(f"{gap}{name} is {soon}, and you're ", False), (serve_words(c), True), (".", False)]
+            parts += [(f"{gap}{name} is ", False), (soon, True), (", and you're ", False), (serve_words(c), True),
+                      (".", False)]
             said_serving = True
         else:
-            parts += [(f"{gap}{name} is {soon}.", False)]
+            parts += [(f"{gap}{name} is ", False), (soon, True), (".", False)]
     if not said_serving:
         for c in (serving or {}).get("coming") or []:
             d = _day((c.get("service") or {}).get("day"))
             if d and 0 < (d - today).days < 7 and (not service or d != service["day"]):
                 parts += [(f"{' ' if parts else ''}On {d:%A} you're ", False), (serve_words(c), True), (".", False)]
                 break
+    if lead is None:
+        parts += _later(today, message, occasions, service, gap=bool(parts))
     return parts
+
+
+def _later(today: date, message: Optional[Dict[str, Any]], occasions: Optional[List[Dict[str, Any]]],
+           service: Optional[Dict[str, Any]], *, gap: bool) -> List[Tuple[str, bool]]:
+    """"Last week's message is ready to watch, and Oh Give Thanks is two
+    weeks out.": the newest message while it's new, the next event a week to
+    three weeks out (not a service, not the service's own entry)."""
+    bits: List[List[Tuple[str, bool]]] = []
+    d = _day((message or {}).get("preached_on"))
+    if message and d and 0 <= (today - d).days <= 7:
+        k = (today - d).days
+        whose = ("Today's" if k == 0 else "Yesterday's" if k == 1 else "Last week's" if d.weekday() == 6
+                 else f"{d:%A}'s")
+        bits.append([(f"{whose} message is ", False), ("ready to watch", True)])
+    skip = str((service or {}).get("entry_id") or "")
+    for o in occasions or []:
+        od, title = _day(o.get("date")), " ".join(str(o.get("title") or "").split())
+        if not od or not title or (skip and str(o.get("entry_id") or "") == skip):
+            continue
+        if any(x in title.lower() for x in SERVICE_WORDS):
+            continue
+        n = (od - today).days
+        if n < 7:
+            continue
+        if n <= 24:
+            out_words = {1: "a week out", 2: "two weeks out"}.get(round(n / 7), "three weeks out")
+            bits.append([(f"{title} is ", False), (out_words, True)])
+        break
+    out: List[Tuple[str, bool]] = []
+    for i, b in enumerate(bits):
+        words, bold = b[0]
+        if i == 0:
+            words = (" " if gap else "") + words
+        else:
+            out.append((", and ", False))
+        out += [(words, bold)] + b[1:]
+    if out:
+        out.append((".", False))
+    return out
 
 
 # ─── the featured card ───────────────────────────────────────────────
@@ -379,6 +427,17 @@ def doors(items: List[str]) -> str:
     return f'<nav class="lm-doors" aria-label="Shortcuts" style="--n:{len(items)}">{"".join(items)}</nav>'
 
 
+SOON = ("Today", "Tonight", "Tomorrow")
+
+
+def _kicker(kicker: str) -> str:
+    """A This week card's kicker. "Today", "Tonight" and "Tomorrow" wear the
+    highlight (the app's gold, or the church's pick: --lm-gold); every
+    other day stays quiet."""
+    soon = any(kicker == w or kicker.startswith(w + " ") for w in SOON)
+    return f'<p class="lm-wkk{" is-soon" if soon else ""}">{kicker}</p>'
+
+
 def week_card(pic: str, *, href: str, day: date, kicker: str, title: str, place: str = "", count: str = "",
               action: str = "", note: str = "", pin: str = "") -> str:
     """One card of This week: the picture with the date leaf, the kicker,
@@ -387,10 +446,41 @@ def week_card(pic: str, *, href: str, day: date, kicker: str, title: str, place:
     `pin` are trusted markup; the title and place are escaped."""
     return (f'<article class="lm-wk"><span class="lm-wkp"><span class="lm-wka">{pic}</span>'
             f'<span class="lm-wkl" aria-hidden="true"><small>{day:%a}</small><b>{day.day}</b></span>{pin}</span>'
-            f'<div class="lm-wkbd"><p class="lm-wkk">{kicker}</p><h3 class="lm-wkt"><a href="{_e(href)}">{_e(title)}</a></h3>'
+            f'<div class="lm-wkbd">{_kicker(kicker)}<h3 class="lm-wkt"><a href="{_e(href)}">{_e(title)}</a></h3>'
             f'{f"<p class=lm-wkm>{_e(place)}</p>" if place else ""}'
             f'{f"<div class=lm-wkf>{count}{action}</div>" if count or action else ""}'
             f'{f"<p class=lm-wknote>{note}</p>" if note else ""}</div></article>')
+
+
+def icon_link(href: str, icon_name: str, label: str, cls: str = "lm-wkb o", *, download: bool = False,
+              aria: str = "") -> str:
+    """A quiet outlined button that is a link, its icon before the words
+    (the pass's Watch live and Calendar)."""
+    import member_lumen_ui as lm
+    extra = (" download" if download else "") + (f' aria-label="{_e(aria)}"' if aria else "")
+    return f'<a class="{_e(cls)}" href="{_e(href)}"{extra}>{lm.ic(icon_name, 15)}{_e(label)}</a>'
+
+
+def pass_card(pic: str, *, href: str, day: date, chip: str, kicker: str, title: str, place: str = "",
+              count: str = "", buttons: Tuple[str, ...] = (), note: str = "", pin: str = "") -> str:
+    """The service as This week's first card, a pass (Kevin's Home plan,
+    2026-11-21): week_card's picture and date leaf with a chip on the
+    picture ("Today", "Tomorrow", the weekday), the kicker, the title, where
+    (or that it can be watched live), how many are going, and its buttons in
+    a row that wraps: the record's own answer (I'll be there, check-in on
+    the day), Watch live, Calendar. `pic`, `kicker`, `count`, `buttons`,
+    `note` and `pin` are trusted markup; the chip, title and place are
+    escaped."""
+    btns = "".join(b for b in buttons if b)
+    chip_html = f'<span class="lm-chip" aria-hidden="true">{_e(chip)}</span>' if chip else ""
+    place_html = f'<p class="lm-wkm">{_e(place)}</p>' if place else ""
+    count_html = f'<div class="lm-wkg">{count}</div>' if count else ""
+    btn_html = f'<div class="lm-wkf lm-wkf3">{btns}</div>' if btns else ""
+    note_html = f'<p class="lm-wknote">{note}</p>' if note else ""
+    return (f'<article class="lm-wk lm-pass"><span class="lm-wkp"><span class="lm-wka">{pic}</span>'
+            f'<span class="lm-wkl" aria-hidden="true"><small>{day:%a}</small><b>{day.day}</b></span>{chip_html}{pin}</span>'
+            f'<div class="lm-wkbd">{_kicker(kicker)}<h3 class="lm-wkt"><a href="{_e(href)}">{_e(title)}</a></h3>'
+            f'{place_html}{count_html}{btn_html}{note_html}</div></article>')
 
 
 def week(cards: List[str]) -> str:
@@ -413,34 +503,75 @@ def composer(face: str) -> str:
             f'<div class="lm-band" aria-hidden="true"></div>')
 
 
+def _came(iso: str, now: datetime) -> str:
+    """'today', 'yesterday', 'on Thursday', 'on November 12': when it came in."""
+    try:
+        at = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    d = at.astimezone(now.tzinfo).date() if at.tzinfo and now.tzinfo else at.date()
+    n = (now.date() - d).days
+    if n <= 0:
+        return "today"
+    if n == 1:
+        return "yesterday"
+    return f"on {d:%A}" if n < 7 else f"on {d:%B} {d.day}"
+
+
+def desk(counts: Optional[Dict[str, Any]], *, church: str, short: str, office: str, now: datetime,
+         first_news: bool = False, quiet: bool = False, approve: str = "") -> str:
+    """The owner's desk strip (Kevin's Home plan, 2026-11-21), after This week:
+    good news members shared that waits to be posted, members' group posts
+    and comments the check held (Review, in the office's News room:
+    `office`), and, at a church with no news yet, Post the church's first
+    news (/my/news/write). `counts` from member_portal_lumen.desk_counts
+    (None when it couldn't be read: no rows at all, not even the first news,
+    which the feed keeps then); `quiet` no news reaches Home yet. A count
+    that reached the read's window says "60+". '' with nothing waiting.
+    `approve`: where the good news is approved in the app (My serving's To
+    approve, news_approvers); the office's News room when not given."""
+    if counts is None:
+        return ""
+    rows = []
+    c = counts
+    good = int(c.get("good") or 0)
+    if good:
+        came = _came(c.get("good_at") or "", now)
+        when = ((f"It came in {came}." if good == 1 else f"The newest came in {came}.") if came else "")
+        it = "it" if good == 1 else "them"
+        if approve:
+            nudge = (f"Approve {it} in Serve and {short}'s feed begins." if quiet else f"Approve {it} in Serve.")
+        else:
+            nudge = (f"Approve {it} and {short}'s feed begins." if quiet else f"Approve {it} to post {it}.")
+        title = (f"{good}+ good news posts are waiting" if c.get("good_more") else
+                 f"{good} good news post{' is' if good == 1 else 's are'} waiting")
+        rows.append((title, " ".join(x for x in (when, nudge) if x), approve or office,
+                     "Approve" if approve else "Review"))
+    hc, hp = int(c.get("held_comments") or 0), int(c.get("held_posts") or 0)
+    if hc or hp:
+        bits = [f"{n} {word}{'' if n == 1 else 's'}" for n, word in ((hc, "comment"), (hp, "post")) if n]
+        title = (" and ".join(bits) + (" is held" if hc + hp == 1 else " are held") if not c.get("held_more")
+                 else f"{hc + hp}+ comments and posts are held")
+        rows.append((title, "The check held " + ("it" if hc + hp == 1 else "them") + " for a safety officer to read.",
+                     office, "Review"))
+    if first_news and not good:
+        rows.append(("Post the church's first news", f"Everyone at {church} sees it here, on Home.", "/my/news/write",
+                     "Post"))
+    if not rows:
+        return ""
+    out = []
+    for i, (title, line, href, btn) in enumerate(rows):
+        line = line + (" Only you see this." if i == 0 else "")
+        out.append(f'<div class="lm-dk"><div class="lm-dkt"><b>{_e(title)}</b><p>{_e(line.strip())}</p></div>'
+                   f'<a class="lm-dkb" href="{_e(href)}">{_e(btn)}</a></div>')
+    return (f'<section class="lm-desk" aria-labelledby="lm-desk-h"><h2 class="mp-sr" id="lm-desk-h">Waiting for you</h2>'
+            f'{"".join(out)}</section>')
+
+
 def live_bar(live: Dict[str, Any]) -> str:
     title = (live or {}).get("title") or ""
     return (f'<a class="lm-lv4" href="/my/live"><i aria-hidden="true"></i>'
             f'<span>Live now{f" · {_e(title)}" if title else ""}</span><b>Join</b></a>')
-
-
-# ─── Also for you ────────────────────────────────────────────────────
-
-
-def tile(href: str, pic: str, badge: str, kicker: str, title: str, meta: str = "", *, day_leaf: Optional[int] = None,
-         progress: Optional[int] = None, pin: bool = False, tag: str = "") -> str:
-    """One picture tile. `href`, `pic` and `tag` (a Sample mark) are trusted
-    markup; the words are escaped."""
-    import member_app_ui as ui
-    dl = f'<span class="lm-dl4" aria-hidden="true"><small>DAY</small><b>{int(day_leaf)}</b></span>' if day_leaf else ""
-    bar = (f'<span class="lm-t4bar" aria-hidden="true"><i style="width:{max(0, min(100, int(progress)))}%"></i></span>'
-           if progress is not None else "")
-    return (f'<a class="lm-t4" href="{href}"><span class="lm-t4p"><span class="lm-t4a">{pic}</span>'
-            f'<span class="lm-bdg" aria-hidden="true">{icon(badge)}</span>{dl}{ui.pin("", link=False) if pin else ""}</span>'
-            f'<span class="lm-t4k">{_e(kicker)}{tag}</span><b class="lm-t4t">{_e(title)}</b>'
-            f'{f"<span class=lm-t4m>{_e(meta)}</span>" if meta else ""}{bar}</a>')
-
-
-def also(tiles_html: List[str]) -> str:
-    if not tiles_html:
-        return ""
-    return (f'<section class="lm-also" aria-labelledby="lm-also-h"><h2 class="lm-also4" id="lm-also-h">Also for you</h2>'
-            f'<div class="lm-g4{" one" if len(tiles_html) == 1 else ""}">{"".join(tiles_html)}</div></section>')
 
 
 # ─── the sheet ───────────────────────────────────────────────────────
@@ -449,9 +580,9 @@ def also(tiles_html: List[str]) -> str:
 # church-colour surface. The card's 4% church tint is a color-mix over the
 # page; a browser without it gets the plain page colour.
 CSS = Template("""
-/* Home, Look 5.1 (member_lumen_home): the greeting, the doors, This week, the composer; Also for you (lower down) */
+/* Home, Look 5.1 (member_lumen_home): the greeting, the doors, This week, the composer */
 .lm-brief{margin:18px 0 0;}
-.lm-ey4{margin:0;display:flex;align-items:center;gap:6px;font:700 11px/1.2 var(--mb-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--fg3);}
+.lm-ey4{margin:0;display:flex;align-items:center;gap:6px;font:700 11px/1.2 var(--mb-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--lm-gold);}
 .lm-ey4 svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
 body.lm .lm-brief .lm-hi4{margin-top:10px;font-size:30px;line-height:1.12;letter-spacing:-.02em;}
 .lm-line4{margin:8px 0 0;max-width:350px;font:400 15px/1.45 var(--mb-ui);color:var(--fg2);text-wrap:pretty;}
@@ -485,7 +616,7 @@ body.lm .lm-brief .lm-hi4{margin-top:10px;font-size:30px;line-height:1.12;letter
 .lm-wks>.lm-wk:only-child{width:100%;}
 .lm-wkp{position:relative;display:block;height:124px;background:var(--s2);}
 .lm-wka{position:absolute;inset:0;overflow:hidden;}
-.lm-wka>*,.lm-t4a>*{position:absolute;inset:0;width:100%;height:100%;border-radius:0;aspect-ratio:auto;}
+.lm-wka>*{position:absolute;inset:0;width:100%;height:100%;border-radius:0;aspect-ratio:auto;}
 .lm-wka img{display:block;width:100%;height:100%;object-fit:cover;}
 .lm-wkl{position:absolute;left:12px;top:12px;z-index:2;width:46px;padding:6px 0 7px;border-radius:12px;background:var(--bg);text-align:center;
   box-shadow:0 2px 10px rgba(0,0,0,.14);}
@@ -493,6 +624,7 @@ body.lm .lm-brief .lm-hi4{margin-top:10px;font-size:30px;line-height:1.12;letter
 .lm-wkl b{display:block;margin-top:3px;font:500 21px/1.05 var(--mb-serif);color:var(--fg);}
 .lm-wkbd{flex:1;display:flex;flex-direction:column;padding:12px 14px 14px;}
 .lm-wkk{margin:0;font:750 11px/1.2 var(--mb-ui);letter-spacing:.12em;text-transform:uppercase;color:var(--fg2);}
+.lm-wkk.is-soon{color:var(--lm-gold);}
 .lm-wkt{margin:7px 0 2px;font:650 17px/1.25 var(--mb-ui);letter-spacing:-.01em;}
 .lm-wkt a{color:var(--fg);text-decoration:none;}
 .lm-wkt a::after{content:"";position:absolute;inset:0;z-index:1;}
@@ -513,6 +645,24 @@ body.lm .lm-brief .lm-hi4{margin-top:10px;font-size:30px;line-height:1.12;letter
 .lm-wkp .mb-pin{z-index:3;top:auto;bottom:10px;right:10px;height:28px;padding:0 11px;font-size:12px;background:rgba(20,18,16,.55);box-shadow:none;}
 .lm-wkp .mb-pin svg{display:none;}
 .lm-wk5+.lm-ck{margin-top:16px;}
+/* the service as a pass (Kevin's Home plan): a chip on the picture, its buttons in a row that wraps */
+.lm-chip{position:absolute;right:12px;top:12px;z-index:2;height:26px;padding:0 11px;border-radius:13px;display:inline-flex;
+  align-items:center;background:rgba(20,18,16,.62);color:#fff;font:650 12px/1 var(--mb-ui);letter-spacing:.01em;}
+.lm-wkg{position:relative;z-index:2;margin-top:10px;}
+.lm-wkf3{flex-wrap:wrap;gap:8px;}
+.lm-wkf3>.lm-wkb:not(.q),.lm-wkf3>form:not(.q){margin-left:0;}
+.lm-wkb.o{background:none;color:var(--fg);box-shadow:inset 0 0 0 1px var(--lm-line);}
+.lm-wkb.o svg{color:var(--fg2);}
+/* the owner's desk strip (Kevin's Home plan): what waits in the office's News room, the church's first news */
+.lm-desk{margin:22px 0 0;border-radius:18px;background:var(--lm-tint-12);overflow:hidden;}
+.lm-dk{display:flex;align-items:center;gap:12px;padding:14px 14px 14px 16px;}
+.lm-dk+.lm-dk{border-top:1px solid var(--lm-line);}
+.lm-dkt{flex:1;min-width:0;}
+.lm-dkt b{display:block;font:700 14.5px/1.3 var(--mb-ui);color:var(--fg);}
+.lm-dkt p{margin:3px 0 0;font:400 13px/1.4 var(--mb-ui);color:var(--fg2);text-wrap:pretty;}
+.lm-dkb{flex:none;height:34px;padding:0 16px;border-radius:17px;display:inline-flex;align-items:center;background:var(--bg);
+  color:var(--fg);font:650 13.5px/1 var(--mb-ui);text-decoration:none;white-space:nowrap;}
+.lm-dkb:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
 /* the composer, then the band before the feed */
 .lm-hcp{display:flex;align-items:center;gap:10px;margin:22px -10px 0 0;padding:0 0 16px;}
 .lm-hcpav{position:relative;width:40px;height:40px;flex:none;border-radius:50%;overflow:hidden;display:grid;place-items:center;
@@ -521,41 +671,17 @@ body.lm .lm-brief .lm-hi4{margin-top:10px;font-size:30px;line-height:1.12;letter
 .lm-hcpin{flex:1;min-width:0;height:44px;display:flex;align-items:center;padding:0 16px;overflow:hidden;border-radius:22px;background:var(--s1);
   color:var(--fg3);font:400 15px/1 var(--mb-ui);text-decoration:none;white-space:nowrap;text-overflow:ellipsis;}
 .lm-band{height:8px;margin:0 -20px;background:var(--s1);}
-/* Also for you: two picture tiles (lower on Home since Look 5.1) */
-.lm-t4a .mb-ph.is-colour img{filter:saturate(.9) sepia(.05);}
-.lm-t4p .mb-pin{top:auto;bottom:8px;right:8px;height:26px;padding:0 10px;font-size:11px;background:rgba(20,18,16,.55);box-shadow:none;}
-.lm-t4p .mb-pin svg{display:none;}
-.lm-also{margin-top:34px;}
-.lm-also4{margin:0 0 12px;font:650 11px/1 var(--mb-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--fg3);}
-.lm-g4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
-.lm-g4.one{grid-template-columns:minmax(0,1fr);}
-.lm-t4{display:flex;flex-direction:column;align-items:flex-start;min-width:0;color:var(--fg);text-decoration:none;}
-.lm-t4p{position:relative;display:block;width:100%;height:112px;margin-bottom:10px;border-radius:16px;overflow:hidden;background:var(--s2);}
-.lm-t4a{position:absolute;inset:0;}
-.lm-bdg{position:absolute;right:8px;top:8px;z-index:2;width:28px;height:28px;border-radius:50%;background:var(--acc-fill);color:var(--on-acc);
-  display:grid;place-items:center;box-shadow:0 0 0 2px rgba(255,255,255,.85);}
-.lm-bdg svg{width:15px;height:15px;stroke-width:2;}
-.lm-dl4{position:absolute;left:8px;bottom:8px;z-index:2;width:38px;height:42px;border-radius:10px;background:rgba(255,255,255,.94);color:#1D3A2A;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;}
-.lm-dl4 small{font:700 8px/1 var(--mb-ui);letter-spacing:.14em;}
-.lm-dl4 b{margin-top:1px;font-family:var(--lm-num);font-weight:var(--lm-nw);font-size:19px;line-height:1;}
-.lm-t4k{display:block;font:650 10.5px/1.1 var(--mb-ui);letter-spacing:.14em;text-transform:uppercase;color:var(--acc);}
-.lm-t4t{display:block;margin-top:6px;font:600 15px/1.25 var(--mb-ui);}
-.lm-t4m{display:block;max-width:100%;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 12.5px/1.35 var(--mb-ui);color:var(--fg2);}
-.lm-t4bar{display:block;width:100%;height:2px;margin-top:9px;border-radius:1px;background:var(--lm-line);overflow:hidden;}
-.lm-t4bar i{display:block;height:100%;background:var(--fg);}
 @media (prefers-reduced-motion:no-preference){
-  .lm-t4,.lm-lv4,.lm-wk,.lm-door{transition:transform .2s ease-out;}
-  .lm-t4:active,.lm-lv4:active,.lm-wk:active,.lm-door:active{transform:scale(.98);}
+  .lm-lv4,.lm-wk,.lm-door{transition:transform .2s ease-out;}
+  .lm-lv4:active,.lm-wk:active,.lm-door:active{transform:scale(.98);}
 }
-.lm-t4:focus-visible,.lm-lv4:focus-visible,.lm-hcpin:focus-visible,.lm-sh5 a:focus-visible,.lm-wkb:focus-visible
+.lm-lv4:focus-visible,.lm-hcpin:focus-visible,.lm-sh5 a:focus-visible,.lm-wkb:focus-visible
 {outline:2px solid var(--acc);outline-offset:3px;border-radius:12px;}
 .lm-door:focus-visible{outline:2px solid var(--acc);outline-offset:-3px;border-radius:18px;}
 .lm-wkt a:focus-visible{outline:none;}
 .lm-wkt a:focus-visible::after{outline:2px solid var(--acc);outline-offset:-2px;border-radius:18px;}
-/* the dark look (member_lumen_look; its colours are member_lumen_ui.DARK_TOKENS): the badges' ring in the page's black,
-   the date leaf on a raised surface */
+/* the dark look (member_lumen_look; its colours are member_lumen_ui.DARK_TOKENS): the date leaf on a raised surface */
 """ + _dark("""
-body.lm.lm-dark .lm-bdg{box-shadow:0 0 0 2px rgba(10,10,11,.85);}
 body.lm.lm-dark .lm-wkl{background:var(--s2);box-shadow:0 2px 10px rgba(0,0,0,.4);}
+body.lm.lm-dark .lm-dkb{background:var(--fg);color:var(--bg);}
 """))

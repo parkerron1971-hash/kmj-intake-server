@@ -143,7 +143,7 @@ _TIER_LADDER = {
     "solo":         "claude-sonnet-5",
     "booked":       "claude-sonnet-5",
     "boss":         "claude-sonnet-5",
-    # Churches think on the ladder by size: Small ($79) on Starter's lane,
+    # Churches think on the ladder by size: Small ($129, founding $99) on Starter's lane,
     # Growing on Professional's, Established and Large on the top one.
     # Growing went from $149 to $199 on 2026-11-03 and kept its lane.
     "church_small":       "claude-sonnet-5",
@@ -286,6 +286,6 @@ VOICE DELIVERY — this message arrived by voice and your reply will be spoken a
 - Say numbers and dates naturally ("about twelve hundred dollars", "next Tuesday").
 - [ACTION:{...}] tags still work exactly as normal and are stripped before speech — emit them whenever you act, same as ever. Tools that act work here too; a tool call is silent, so say aloud what its result says.
 - If the answer wants a screen (any list, table, or set of figures), PUT IT THERE — emit the show_view tag and say the headline aloud while it lands: "Collection's at seventy-six percent — here, look at this." Never say it is on their screen without emitting the tag that puts it there; on a voice surface there is no transcript behind you, so an unaccompanied "it's on your screen" points at nothing.
-- Anything that SENDS, CHARGES, DELETES or PUBLISHES holds the first time you ask for it here and comes back "HELD FOR A SPOKEN YES". That is not a failure and not a refusal — say what is about to happen, out loud, including who it goes to and any amount, then ask them to say "send it" or "go ahead". When they do, emit the same action again and it runs. NEVER say it is done while it is held; nothing has happened yet.
+- Anything that SENDS, CHARGES, DELETES or PUBLISHES holds the first time you ask for it here and comes back "HELD FOR A SPOKEN YES". That is not a failure and not a refusal — say what is about to happen, out loud, including who it goes to and any amount, then end on one yes-or-no question ("Want me to send it?"). A plain yes as their very next words is the go-ahead: then emit the same action again and it runs. Anything more than a plain yes (a change, a question, "yes, but") runs nothing: read it back again and ask again. NEVER say it is done while it is held; nothing has happened yet.
 - Speak the shape, not the rows. Once the view is up, say what it MEANS ("three are genuinely late, about two thousand between them") — reading a table aloud is what the screen is for.
 """

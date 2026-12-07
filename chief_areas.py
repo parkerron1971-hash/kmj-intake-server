@@ -89,6 +89,9 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # may ask (the handler keeps it to a Manager seat and above). The
         # leaders map and the ready-mades likewise (chief_map).
         "list_duties", "list_map", "search_templates",
+        # A login's own earlier conversations with Chief (2026-11-24): the read keeps to whoever is
+        # asking (chief_of_staff._recall_whose, and the table's own rule), never the owner's.
+        "recall_conversation",
         # "What's my church email?": any login may ask. Giving one out and taking one back: the handlers keep
         # them to the owner, an Admin, or whoever holds the church email duty (church_duties), never a lane.
         "church_email", "give_church_email", "take_back_church_email",
@@ -107,6 +110,31 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         # church_week), never an area's.
         "who_is_away", "time_off_asks", "check_dates", "serving_week", "ask_time_off", "answer_time_off",
         "take_back_time_off", "add_repeat", "take_off_repeat",
+        # An event's volunteers (chief_event_volunteers): how full one event is. Who may read it, and whose names,
+        # is the office's own picture's (event_volunteers.picture), never an area's.
+        "event_volunteers",
+        # The Sunday hub (chief_sunday_hub): who may read a Sunday, set it up or open it for live changes is the
+        # hub's own (its wall, Sunday setup's part, the owner and Admin seats), never an area's.
+        "this_sunday", "sunday_roles", "give_sunday_role", "take_back_sunday_role", "open_sunday_live_changes",
+        # Serving spots (chief_serving_spots): who could take one, asking, offering, taking back and filling.
+        # Who may schedule which team is the serving page's own (sunday_planning._scheduler, _place_gate),
+        # never an area's.
+        "serving_spot", "ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots",
+        "add_to_serving_team",
+        # A group's leaders (chief_group_leads): who may name them is the leaders page's own (church_group_leads.
+        # level; Everyone who leads, a manager seat), never an area's.
+        "everyone_who_leads", "group_leaders", "set_group_lead", "add_group_co_leader", "set_group_answers_to",
+        # Who does what (chief_whos_who, M-15): any login; church_whos_who.answer walls what each sees.
+        "whos_who",
+        # The guidebook (chief_guidebook, M-15): any login; church_guidebook walls each chapter and how-to by the
+        # screens' own `sees`.
+        "guidebook",
+        # The church's documents (chief_church_documents, M-17): any login; church_documents.login_sees walls
+        # each document as the library does.
+        "church_documents",
+        # A church's answers to the guided questions (chief_guide_answer, M-15): any login; church_guide_answers
+        # checks who answers what on every save (the pastor and Admins any, a Manager its chapters, a leader its team).
+        "guide_answer",
         # Church job descriptions (chief_church_jobs): whose job something is, someone's job, a draft, and
         # writing one. Who may read or write whose is church_over's, never an area's.
         "whose_job", "job_of", "draft_job_description", "set_job_description", "undo_job_description",
@@ -130,7 +158,9 @@ VERBS: Dict[str, Tuple[str, ...]] = {
     # People & care: the church's people, their care and their follow-up.
     **{v: PEOPLE for v in (
         "create_contact", "update_contact", "update_contact_status", "update_contact_health", "delete_contact",
-        "log_activity", "draft_nurture", "draft_shepherd_moves")},
+        "log_activity", "draft_nurture", "draft_shepherd_moves",
+        # Needs a look (chief_inbound): a held card's verdict; the handler keeps it to a Manager seat and up.
+        "mark_real_person", "mark_not_a_guest", "undo_inbound_decision")},
     "contact_deep_dive": PEOPLE + ("kids_youth", "groups_classes"),
     "church_people": PEOPLE + ("kids_youth", "groups_classes", "office"),
     # The drafts waiting for a yes, the inbox, and bulk mail.
@@ -143,7 +173,8 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         "create_course", "inspect_course", "save_course_content", "save_lesson_slides", "enroll_student",
         "publish_course")},
     # Worship & media.
-    **{v: MEDIA for v in ("create_video", "inspect_video", "revise_video", "render_video", "publish_sermon")},
+    **{v: MEDIA for v in ("create_video", "inspect_video", "revise_video", "render_video", "publish_sermon",
+                           "set_series_cover", "set_sermon_picture", "set_current_series")},
     **{v: MEDIA + SITE for v in ("generate_image", "find_images", "design_flyer")},
     # Website & outreach: the site, its forms, the marketing desk, campaigns.
     **{v: SITE for v in (
@@ -173,7 +204,7 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         "search_transactions", "reconcile_books", "undo_reconcile_books", "bank_to_file", "file_bank_rows",
         "undo_file_bank_rows", "giving_deposits", "match_giving_deposits", "unmatch_giving_deposits", "bills",
         "match_bill_payment", "unmatch_bill_payment", "add_bill", "remove_bill",
-        "giving_counts", "record_service_gifts", "undo_service_gifts",
+        "giving_counts", "record_service_gifts", "undo_service_gifts", "giving_summary",
         "expense_categories", "set_expense_category", "save_category_rule", "undo_category_change",
         "set_expense_line",
         "fund_status", "set_fund",
@@ -209,8 +240,8 @@ OWNERS = frozenset({
     "list_connected_agents", "make_offer", "mission_status", "open_case", "plan_errand",
     "propose_brand_kit_from_context", "propose_business_from_idea", "propose_mission",
     "propose_module_from_intake", "propose_voice_rule", "provision_sms_number", "publish_booking_page",
-    "queue_build_request", "recall_conversation", "record_edit_pattern", "reject_module_spec",
-    "release_sms_number", "remember", "remove_business_rule", "remove_voice_rule", "rename_term",
+    "queue_build_request", "record_edit_pattern", "reject_module_spec", "team_conversations",
+    "release_sms_number", "remember", "review_memories", "remove_business_rule", "remove_voice_rule", "rename_term",
     "respond_work_order", "responsibility_status", "restore_previous_site", "restore_sms_number",
     "revoke_standing_permission", "run_agent", "run_market_research", "save_business_model",
     "save_business_phase", "save_launch_plan", "save_packages", "save_phase", "save_pricing",
@@ -232,7 +263,8 @@ MONEY_VIEWS = {"invoices", "products"}
 MONEY_READS = frozenset({
     "giving_statement", "giving_statements_run", "growth_report", "show_revenue", "review_books",
     "list_bookkeeping_proposals", "search_transactions", "bank_to_file", "giving_deposits", "bills",
-    "giving_counts", "expense_categories", "fund_status", "find_fund_payments", "bank_history", "list_expenses",
+    "giving_counts", "giving_summary", "expense_categories", "fund_status", "find_fund_payments", "bank_history",
+    "list_expenses",
     "check_balance", "unbilled_time", "list_products", "list_offerings", "offering_readiness", "check_inventory",
     "show_view"})
 # THE ONLY money verbs a giving tick's Chief runs: the ones whose handlers
@@ -244,7 +276,7 @@ MONEY_READS = frozenset({
 # Chief verb is never wider than its door. A verb is added here only with a
 # handler that asks church_money_gate.
 TICK_VERBS = frozenset({"giving_counts", "record_service_gifts", "undo_service_gifts", "giving_statement",
-                        "giving_statements_run"})
+                        "giving_statements_run", "giving_summary"})
 
 # Events and timeline entries that are money.
 MONEY_EVENT = re.compile(r"^(giv|gift|donat|pledge|invoice|payment|paid|pay_|payout|refund|charge|order|product_sold|"
@@ -301,7 +333,7 @@ def _read_scope(business_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     if not isinstance(areas, list):
         return None
     areas = [a for a in church_areas.AREA_ORDER if a in areas]
-    scope = {"areas": areas, "role": role, "lane": church_areas.lane_of(role, areas)}
+    scope = {"areas": areas, "role": role, "lane": church_areas.lane_of(role, areas, business_id)}
     # The giving tick: what the owner ticked on this login's sheet. With
     # "who gave" the login's Chief reads Giving & money whole; without it
     # the money verbs are let through to their own gates (the books, the
@@ -399,8 +431,10 @@ def refusal(verb: str, action: Optional[Dict[str, Any]], scope: Optional[Dict[st
                 "Ask the owner or an admin to do it.")
     theirs = _list([label(a) for a in needs])
     if needs == MONEY:
-        return (f"That's {theirs}: the owner, an admin or the treasurer handles it. This login works in {mine}, "
-                "and Chief doesn't read or change money for it.")
+        # Not "or the treasurer": the one asking may be the church's treasurer on a login the owner
+        # hasn't opened money to yet.
+        return (f"That's {theirs}: it isn't open to this login, and the owner or an Admin handles it. This login "
+                f"works in {mine}, and Chief doesn't read or change money for it.")
     return (f"That's {theirs}, outside this login's areas ({mine}). Ask whoever has {theirs}, the owner or "
             "an admin.")
 
@@ -595,12 +629,29 @@ def block(scope: Optional[Dict[str, Any]], who: Optional[Dict[str, Any]] = None,
         if not has(scope, *MONEY):
             lines.append("Money isn't this login's: you don't see gifts, giving, invoices, payments, the bank or the "
                          "books, and you never say what anyone gave, what came in or what anything costs. If asked, "
-                         "say the owner, an admin or the treasurer can answer.")
-        lines.append("The owner's own memories and past conversations aren't shown to this login; don't mention them.")
+                         # Not "or the treasurer": the one asking may be the church's treasurer on a login
+                         # the owner hasn't opened money to yet (chief_office.card_for says what to tell them).
+                         "say that Giving & money isn't open to this login, and that the owner or an Admin can "
+                         "answer.")
+        lines.append("The owner's own memories and past conversations aren't shown to this login; don't mention them. "
+                     "This login's own earlier conversations with you are theirs: recall_conversation finds them.")
     elif (who or {}).get("jobs"):
         # A login nothing keeps to a lane still has its jobs.
         lines.append(who["jobs"])
+    if who is not None and _turns_saved():
+        # Every login that isn't the owner's (a lane login, an Admin, a seat at any business), and only
+        # once it is true: the owner reads the team's conversations with Chief (chief_team_conversations).
+        lines.append("This login's conversations with you are saved, and the owner can read them: never call them "
+                     "private or say nobody else sees them.")
     return "\n".join(lines) + "\n" if lines else ""
+
+
+def _turns_saved() -> bool:
+    try:
+        import chief_turns_by_login
+        return chief_turns_by_login.saving()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ─── Who's talking ────────────────────────────────────────────────────
@@ -707,14 +758,20 @@ def signature(sig: Any) -> Any:
     return {**sig, "name": who.get("name") or "", "title": ""}
 
 
+SEAT_WORDS: Dict[str, str] = {"member": "a Member login", "viewer": "a Viewer login"}
+
+
 def talking_with(who: Dict[str, Any], biz: Optional[Dict[str, Any]] = None) -> str:
     owner = owner_name(biz) or "the owner"
     church = _plain((biz or {}).get("name")) or "the church"
+    # M-15 (2026-12-01): a Member seat is a leader or volunteer, not office staff; its card says "a Member
+    # login", so this line says the same (it said "an office login" for every seat).
+    kind = SEAT_WORDS.get(str(who.get("role") or ""), "an office login")
     if who.get("name"):
         first = who.get("first_name") or who["name"]
-        return (f"TALKING WITH: {who['name']}, an office login on {owner}'s team. This is not {owner}. Call them "
+        return (f"TALKING WITH: {who['name']}, {kind} on {owner}'s team. This is not {owner}. Call them "
                 f"{first}, never {owner}. Anything you write or send for them is from {who['name']}: sign it with "
                 f"their name, not {owner}'s.")
-    return (f"TALKING WITH: someone with an office login on {owner}'s team. This is not {owner}. Their name isn't "
+    return (f"TALKING WITH: someone with {kind} on {owner}'s team. This is not {owner}. Their name isn't "
             f"on file, so use no name for them and never call them {owner}. Sign anything you write for them "
             f"from {church}, not from {owner}.")

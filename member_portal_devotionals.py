@@ -127,6 +127,24 @@ def start(business_id: str, contact_id: str, plan: str, on: date) -> bool:
     return isinstance(rows, list)
 
 
+def restart(business_id: str, contact_id: str, plan: str, on: date) -> bool:
+    """Start a plan the member started again, from `on` (a new run)."""
+    rows = sb_clients.sb_post_as_service(
+        "/member_plan_starts?on_conflict=business_id,contact_id,plan",
+        {"business_id": business_id, "contact_id": contact_id, "plan": plan, "started_on": on.isoformat()},
+        prefer="return=representation,resolution=merge-duplicates")
+    return isinstance(rows, list) and bool(rows)
+
+
+def clear_done(business_id: str, contact_id: str, devotional_id: str) -> bool:
+    """The member's days of one devotional, not done any more (their
+    practices ticked and their journal stay)."""
+    got = sb_clients.sb_patch_as_service(
+        f"/devotional_progress?{_who(business_id, contact_id)}&devotional_id=eq.{_q(devotional_id)}&done_at=not.is.null",
+        {"done_at": None, "updated_at": datetime.now(timezone.utc).isoformat()})
+    return got is not None
+
+
 def stop(business_id: str, contact_id: str, plan: str) -> bool:
     return bool(sb_clients.sb_delete_as_service(f"/member_plan_starts?{_who(business_id, contact_id)}&plan=eq.{_q(plan)}"))
 
@@ -528,15 +546,18 @@ if(sh)sh.addEventListener('click',function(){var t=sh.getAttribute('data-text');
 
 
 def render_day(biz, site, me, dev: Dict[str, Any], n: int, st: Dict[str, Any],
-               mine: Optional[Dict[str, Any]], *, tr: str = "kjv", listen: bool = False, night: bool = False) -> str:
+               mine: Optional[Dict[str, Any]], *, tr: str = "kjv", listen: bool = False, night: bool = False,
+               step: str = "", flash: str = "", with_g: Optional[Dict[str, Any]] = None) -> str:
     """A devotional's day (approved board 11). `mine` is the member's own
     day (done, ticks, journal); None = it couldn't load, so nothing on the
     page can save. `night` (the member's night reading, the Bible reader's
     cookie) is the new look's dark day; today's day ignores it."""
     import member_lumen
     if member_lumen.page():
-        import member_lumen_devotional as mld
-        return mld.render_day(biz, site, me, dev, n, st, mine, tr=tr, listen=listen, night=night)
+        # The new look's day, one step at a time (member_lumen_plan_day: Plans, screen 3).
+        import member_lumen_plan_day as mlpd
+        return mlpd.render_day(biz, site, me, dev, n, st, mine, tr=tr, listen=listen, night=night, step=step,
+                               flash=flash, with_g=with_g)
     import member_app_photos as photos
     import member_app_ui as ui
     import member_portal_church as mpc
@@ -757,6 +778,11 @@ async def serve(request: Request, biz, site, me, parts: List[str], *, tr: str, p
     from member_portal import _SECURE_HEADERS
     bid, cid = biz["id"], str(me["id"])
     if not parts:
+        import member_lumen
+        if member_lumen.page() and str(request.query_params.get("show") or "all") in ("all", "reading"):
+            # The new look's Plans tab (member_lumen_plans) has every plan; this page stays for
+            # the church's whole list (?show=church, the tab's See all) and a member's own (?show=yours).
+            return RedirectResponse("/my/bible?tab=plans", status_code=303, headers=_SECURE_HEADERS)
         devs, mine, done = await asyncio.gather(
             asyncio.to_thread(dv.catalog, bid), asyncio.to_thread(_or_empty, starts, preview, bid, cid),
             asyncio.to_thread(_or_empty, done_days, preview, bid, cid))
@@ -773,6 +799,16 @@ async def serve(request: Request, biz, site, me, parts: List[str], *, tr: str, p
                             show=str(request.query_params.get("show") or "all"), preview=preview, tr=tr,
                             flash=mpc._flash(request)), (503 if devs is None else 200)
     key = parts[0]
+    import member_lumen
+    import topic_plans as tp
+    if len(parts) == 1 and (key in rp.PLANS or tp.is_topic(key)) and member_lumen.page():
+        # The new look's plan page (member_lumen_plans), started or not.
+        import member_lumen_plans as mlp
+        return await mlp.plan_page(request, biz, site, me, key, tr=tr, preview=preview)
+    if len(parts) == 2 and (key in rp.PLANS or tp.is_topic(key)) and member_lumen.page():
+        # A day of a plan of the member's own (member_lumen_plan_day).
+        import member_lumen_plans as mlp
+        return await mlp.day_page(request, biz, site, me, key, parts[1], tr=tr, preview=preview)
     if key in rp.PLANS and len(parts) == 1:
         mine = await asyncio.to_thread(_or_empty, starts, preview, bid, cid)
         plan = own_plan(key, (mine or {}).get(f"reading:{key}"))
@@ -795,13 +831,36 @@ async def serve(request: Request, biz, site, me, parts: List[str], *, tr: str, p
     st = state(dev, started, done, preview=preview)
     if len(parts) == 1:
         import member_portal_church as mpc
+        if member_lumen.page():
+            # The new look's plan page (member_lumen_plans), on the same reads,
+            # and the member's own choices (member_plan_prefs, kept).
+            import member_lumen_plans as mlp
+            prefs = await asyncio.to_thread(_choices, biz, me, request, f"devotional:{dev['id']}", preview)
+            return mlp.render_devotional(biz, site, request, me, dev, st, prefs=prefs), 200
         return render_devotional(biz, site, me, dev, st, flash=mpc._flash(request)), 200
     if not parts[1].isdigit() or not 1 <= int(parts[1]) <= st["count"] or int(parts[1]) > st["upto"]:
         return RedirectResponse(_href(dev), status_code=303, headers=_SECURE_HEADERS)
     n = int(parts[1])
     import devotional_voice as dvv
+    import member_portal_reading as mpr
+    with_g = None
+    if member_lumen.page() and not preview:
+        got = await asyncio.to_thread(_choices, biz, me, request, f"devotional:{dev['id']}", preview)
+        with_g = got[2] if got else None
     return render_day(biz, site, me, dev, n, st, None if days is None and not preview else (days or {}).get(n, {}),
-                      tr=tr, listen=dvv.can_speak(), night=_reader_night()), 200
+                      tr=tr, listen=dvv.can_speak(), night=_reader_night(),
+                      step=str(request.query_params.get("step") or ""), flash=mpr._flash(request), with_g=with_g), 200
+
+
+def _choices(biz, me, request, plan: str, preview: bool):
+    """The member's read-with and reminder for a plan (member_plan_prefs),
+    or None (its table isn't there yet, or a read failed): never stops a page."""
+    try:
+        import member_plan_prefs as mpp
+        return mpp.choices(biz, me, request, plan, preview=preview)
+    except Exception:  # noqa: BLE001
+        logger.warning("plans: the member's choices skipped", exc_info=True)
+        return None
 
 
 def _reader_night():
@@ -912,12 +971,15 @@ async def start_plan(request: Request):
         qs = "&".join(f"{k}={v}" for k, v in q.items())
         return RedirectResponse(to + (f"?{qs}" if qs else ""), status_code=303, headers=_SECURE_HEADERS)
     back = "/my/bible/plans" + (f"/{plan[11:]}" if plan.startswith("devotional:") and _UUID.fullmatch(plan[11:]) else "")
+    import topic_plans as tp
+    if plan.startswith("reading:") and tp.is_topic(plan[8:]):
+        back = f"/my/bible/plans/{plan[8:]}"        # a topic plan's page (the new look's only)
     if unavailable:
         return go(back, err="preview" if unavailable == "preview" else "error")
     if not me:
         return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
     bid = church["business"]["id"]
-    if plan.startswith("reading:") and plan[8:] in rp.PLANS:
+    if plan.startswith("reading:") and (plan[8:] in rp.PLANS or tp.is_topic(plan[8:])):
         to = f"/my/bible/plans/{plan[8:]}"
     elif plan.startswith("devotional:") and _UUID.fullmatch(plan[11:]):
         dev, ok = await asyncio.to_thread(dv.one, bid, plan[11:])
@@ -932,7 +994,7 @@ async def start_plan(request: Request):
         return go(back, err="slow")
     if not await asyncio.to_thread(start, bid, str(me["id"]), plan, date.today()):
         return go(back, err="error")
-    return go(to)
+    return _wrote(go(to), bid, me["id"])
 
 
 @router.post("/my/bible/plans/stop", include_in_schema=False)
@@ -941,14 +1003,79 @@ async def stop_plan(request: Request):
     import asyncio
     import member_portal_church as mpc
     from member_portal import _SECURE_HEADERS
+    import topic_plans as tp
     church, me, unavailable = await mpc._signed_in(request)
     form = await request.form()
     plan = str(form.get("plan") or "")
-    if unavailable or not me or not (plan.startswith("reading:") and plan[8:] in rp.PLANS):
-        return RedirectResponse("/my/bible/plans?show=reading", status_code=303, headers=_SECURE_HEADERS)
+    # The new look's plan page sends back=tab: back to the Bible tab's Plans.
+    done_to = "/my/bible?tab=plans" if str(form.get("back") or "") == "tab" else "/my/bible/plans?show=reading"
+    if unavailable or not me or not (plan.startswith("reading:") and (plan[8:] in rp.PLANS or tp.is_topic(plan[8:]))):
+        return RedirectResponse(done_to, status_code=303, headers=_SECURE_HEADERS)
     ok = await asyncio.to_thread(stop, church["business"]["id"], str(me["id"]), plan)
-    return RedirectResponse("/my/bible/plans?show=reading" if ok else f"/my/bible/plans/{plan[8:]}?err=error",
+    resp = RedirectResponse(done_to if ok else f"/my/bible/plans/{plan[8:]}?err=error",
                             status_code=303, headers=_SECURE_HEADERS)
+    return _wrote(resp, church["business"]["id"], me["id"]) if ok else resp
+
+
+@router.post("/my/bible/plans/over", include_in_schema=False)
+async def start_over(request: Request):
+    """Start over (the new look's plan page): a reading or topic plan the
+    member started runs again from today; a devotional's days marked read are
+    cleared (and one started on the member's own day starts again today).
+    Only the member's own rows; the journal stays."""
+    import asyncio
+    import member_portal as mp
+    import member_portal_church as mpc
+    import topic_plans as tp
+    from member_portal import _SECURE_HEADERS
+    form = await request.form()
+    plan = str(form.get("plan") or "")
+    if plan.startswith("reading:") and (plan[8:] in rp.PLANS or tp.is_topic(plan[8:])):
+        back = f"/my/bible/plans/{plan[8:]}"
+    elif plan.startswith("devotional:") and _UUID.fullmatch(plan[11:]):
+        back = f"/my/bible/plans/{plan[11:]}"
+    else:
+        back = "/my/bible?tab=plans"
+
+    def go(**q: str) -> RedirectResponse:
+        qs = "&".join(f"{k}={v}" for k, v in q.items())
+        return RedirectResponse(back + (f"?{qs}" if qs else ""), status_code=303, headers=_SECURE_HEADERS)
+    if not mp._same_origin(request):
+        return go(err="error")
+    church, me, unavailable = await mpc._signed_in(request)
+    if unavailable:
+        return go(err="preview" if unavailable == "preview" else "error")
+    if not me:
+        return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
+    if back == "/my/bible?tab=plans":
+        return go()
+    bid, cid = church["business"]["id"], str(me["id"])
+    mine = await asyncio.to_thread(starts, bid, cid)
+    if mine is None:
+        return go(err="error")
+    if plan.startswith("reading:"):
+        if plan not in mine:
+            return go()
+        if not mpc._allowed(church, me):
+            return go(err="slow")
+        ok = await asyncio.to_thread(restart, bid, cid, plan, date.today())
+    else:
+        dev, found = await asyncio.to_thread(dv.one, bid, plan[11:])
+        if not found:
+            return go(err="error")
+        if not dev:
+            return RedirectResponse("/my/bible?tab=plans", status_code=303, headers=_SECURE_HEADERS)
+        if not mpc._allowed(church, me):
+            return go(err="slow")
+        # The start moves first: if clearing then fails, the marks are still there (a retry does both).
+        ok = True
+        if not dev.get("starts_on") and plan in mine:
+            ok = await asyncio.to_thread(restart, bid, cid, plan, date.today())
+        if ok:
+            ok = await asyncio.to_thread(clear_done, bid, cid, str(dev["id"]))
+    if not ok:
+        return go(err="error")
+    return _wrote(go(done="over"), bid, cid)
 
 
 def clean_change(body: Dict[str, Any], dev: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -996,6 +1123,9 @@ async def save_my_day(request: Request):
         return no("signin", 401)
     bid, cid = church["business"]["id"], str(me["id"])
     # The same budget as Bible marks: a checklist is many taps.
+    as_form = (request.headers.get("content-type") or "").startswith("application/x-www-form-urlencoded")
+    if as_form:
+        return await _save_day_form(request, bid, cid)
     if not rate_limit.allow("bible_mark", f"{bid}|{cid}"):
         return no("slow", 429)
     try:
@@ -1024,5 +1154,70 @@ async def save_my_day(request: Request):
     days = await asyncio.to_thread(progress, bid, cid, dev_id) or {}
     done = {d for d, r in days.items() if r.get("done_at")}
     upto = dv.open_upto(dv.run_start(dev, started), count)
-    return JSONResponse({"ok": True, "done": bool(row.get("done_at")), "checks": row.get("checks") or [],
-                         "streak": dv.streak(done, upto)}, headers=h)
+    return _wrote(JSONResponse({"ok": True, "done": bool(row.get("done_at")), "checks": row.get("checks") or [],
+                                "streak": dv.streak(done, upto)}, headers=h), bid, cid)
+
+
+async def _save_day_form(request: Request, bid: str, cid: str):
+    """The day's form (the new look's day without script): Mark done or Not
+    done yet, with the journal and the checklist as they stand; or just
+    save them. Back to the day's last step, saying how it went."""
+    import asyncio
+    import rate_limit
+    from member_portal import _SECURE_HEADERS
+    form = await request.form()
+    dev_id = str(form.get("devotional") or "")
+    step = str(form.get("step") or "")
+    step = step if step in ("read", "scripture", "act", "pray", "journal") else ""
+    try:
+        n = int(str(form.get("day") or ""))
+    except ValueError:
+        n = 0
+    if not _UUID.fullmatch(dev_id) or not n:
+        return RedirectResponse("/my/bible?tab=plans", status_code=303, headers=_SECURE_HEADERS)
+    here = f"/my/bible/plans/{dev_id}/{n}"
+
+    def go(**q: str) -> RedirectResponse:
+        qs = "&".join(f"{k}={v}" for k, v in ({"step": step, **q} if step else q).items())
+        return RedirectResponse(here + (f"?{qs}" if qs else ""), status_code=303, headers=_SECURE_HEADERS)
+    if not rate_limit.allow("bible_mark", f"{bid}|{cid}"):
+        return go(err="slow")
+    dev, ok = await asyncio.to_thread(dv.one, bid, dev_id)
+    if not ok:
+        return go(err="error")
+    if not dev:
+        return RedirectResponse("/my/bible?tab=plans", status_code=303, headers=_SECURE_HEADERS)
+    started = await asyncio.to_thread(started_on, bid, cid, dev)
+    if started is False:
+        return go(err="error")
+    if not 1 <= n <= dv.open_upto(dv.run_start(dev, started), int(dev.get("day_count") or 0)):
+        # a day not open yet has no page of its own: the devotional says so
+        return RedirectResponse(f"/my/bible/plans/{dev_id}?err=day", status_code=303, headers=_SECURE_HEADERS)
+    body: Dict[str, Any] = {}
+    if "journal" in form:
+        body["journal"] = str(form.get("journal") or "")
+    if form.get("checks_in"):
+        body["checks"] = [str(x) for x in form.getlist("checks")]
+    if str(form.get("done") or "") in ("0", "1"):
+        body["done"] = form.get("done") == "1"
+    change = clean_change(body, dev)
+    if not change:
+        return go()
+    row = await asyncio.to_thread(save_day, bid, cid, dev_id, n, change)
+    if row is None:
+        return go(err="error")
+    words = {True: "done", False: "undone"}.get(change.get("done"), "saved")
+    return _wrote(go(done=words), bid, cid)
+
+
+def _wrote(resp, business_id, contact_id):
+    """A member's plans changed: the new look's Plans (member_lumen_plans)
+    forgets what it kept for them, and while the new look can be on, gives
+    their phone a new plans version so every server copy reads afresh."""
+    import member_lumen
+    import member_lumen_plans as mlp
+    try:
+        mlp.forget(business_id, contact_id)
+    except Exception:  # noqa: BLE001  (the write went through: never a 500 for it)
+        logger.warning("plans: forget failed", exc_info=True)
+    return mlp.stamp(resp) if member_lumen.mode() != "off" else resp

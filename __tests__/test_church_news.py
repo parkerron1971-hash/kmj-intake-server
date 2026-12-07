@@ -352,6 +352,39 @@ def test_a_back_field_cannot_leave_the_news_pages(fake, monkeypatch):
     assert r.headers["location"] == f"/my#p-{P_CHURCH}"
 
 
+def test_react_answers_json_for_homes_feed(fake, monkeypatch):
+    # Home's feed (member_lumen_feed) asks for JSON: {ok, on, kind}, the same checks and toggle as the form post.
+    fake.t["church_posts"].append(_post(P_CHURCH))
+    JSON = {"accept": "application/json"}
+    c = _client(monkeypatch, _me(MONIQUE))
+    r = c.post("/my/news/react", data={"id": P_CHURCH, "kind": "love", "back": "/my"}, headers=JSON)
+    assert r.status_code == 200 and r.json() == {"ok": True, "on": True, "kind": "love"}
+    assert r.headers["cache-control"] == "no-store" and "location" not in r.headers
+    assert [(x["contact_id"], x["kind"]) for x in fake.t["church_post_reactions"]] == [(MONIQUE, "love")]
+    assert c.post("/my/news/react", data={"id": P_CHURCH, "kind": "love"}, headers=JSON).json() == {
+        "ok": True, "on": False, "kind": "love"}
+    assert fake.t["church_post_reactions"] == []
+    # Refusals say why, write nothing, and never redirect.
+    r = _client(monkeypatch, None, "preview").post("/my/news/react", data={"id": P_CHURCH, "kind": "love"}, headers=JSON)
+    assert r.status_code == 403 and r.json()["code"] == "preview" and fake.t["church_post_reactions"] == []
+    r = _client(monkeypatch, None).post("/my/news/react", data={"id": P_CHURCH, "kind": "love"}, headers=JSON)
+    assert r.status_code == 401 and r.json()["code"] == "signed_out"
+    c = _client(monkeypatch, _me(MONIQUE))
+    r = c.post("/my/news/react", data={"id": P_GROUP, "kind": "love"}, headers=JSON)        # not hers to see
+    assert r.status_code == 404 and r.json()["ok"] is False and fake.t["church_post_reactions"] == []
+    r = c.post("/my/news/react", data={"id": P_CHURCH, "kind": "shout"}, headers=JSON)
+    assert r.json()["ok"] is False and fake.t["church_post_reactions"] == []
+    monkeypatch.setattr(mpc, "_allowed", lambda church, who: False)
+    r = c.post("/my/news/react", data={"id": P_CHURCH, "kind": "love"}, headers=JSON)
+    assert r.status_code == 429 and r.json()["code"] == "slow" and fake.t["church_post_reactions"] == []
+    # Without JSON, the form post is as it was: back where it came from.
+    monkeypatch.setattr(mpc, "_allowed", lambda church, who: True)
+    r = c.post("/my/news/react", data={"id": P_CHURCH, "kind": "love", "back": "/my"})
+    assert r.status_code == 303 and r.headers["location"] == f"/my#p-{P_CHURCH}"
+    state = {}
+    assert cn.react(BIZ, MONIQUE, P_CHURCH, "love", state) == (True, "", P_CHURCH) and state == {"on": False}
+
+
 def test_a_comment_route_lands_on_the_comments(fake, monkeypatch):
     _screen(monkeypatch, "ok")
     fake.t["church_posts"].append(_post(P_CHURCH))
@@ -375,6 +408,37 @@ def _office(monkeypatch, role):
     app.include_router(cn.router)
     app.dependency_overrides[require_user] = lambda: _User()
     return TestClient(app)
+
+
+def test_the_office_turns_members_posting_off_and_on(fake, monkeypatch):
+    import member_cache
+    import member_posts as mpo
+    forgot = []
+    monkeypatch.setattr(member_cache, "forget_church", lambda b: forgot.append(str(b)))
+    fake.t["businesses"] = [{"id": BIZ, "name": "Love City Church", "owner_id": "o1",
+                             "settings": {"news": {"comments": False}, "member_portal": {"notifications": {"live": True}}}}]
+    body = {"business_id": BIZ, "member_posts": False, "alerts": True}
+    assert _office(monkeypatch, "member").post("/church/news/settings", json=body).status_code == 403
+    assert _office(monkeypatch, "admin").post("/church/news/settings", json=body).status_code == 200
+    s = fake.t["businesses"][0]["settings"]
+    assert s["member_portal"] == {"notifications": {"live": True, "news": True}, "member_posts": False}
+    assert s["news"] == {"comments": False} and not mpo.on(fake.t["businesses"][0]) and forgot == [BIZ]
+    on = {"business_id": BIZ, "member_posts": True}
+    assert _office(monkeypatch, "admin").post("/church/news/settings", json=on).status_code == 200
+    row = fake.t["businesses"][0]
+    assert row["settings"]["member_portal"] == {"notifications": {"live": True, "news": True}} and mpo.on(row)
+    # Another setting leaves the switch, and the member app's kept rows, alone.
+    other = {"business_id": BIZ, "comments": True}
+    assert _office(monkeypatch, "admin").post("/church/news/settings", json=other).status_code == 200
+    assert "member_posts" not in fake.t["businesses"][0]["settings"]["member_portal"] and len(forgot) == 2
+
+
+def test_the_switch_shows_only_where_the_new_look_is(monkeypatch):
+    import member_lumen
+    monkeypatch.setattr(member_lumen, "_platform_church", lambda b: b == BIZ)
+    for mode, here, elsewhere in (("off", False, False), ("preview", True, False), ("owner", True, False), ("on", True, True)):
+        monkeypatch.setenv("MEMBER_LUMEN", mode)
+        assert (member_lumen.at_church(BIZ), member_lumen.at_church("another")) == (here, elsewhere), mode
 
 
 def test_posting_needs_a_seat_that_edits(fake, monkeypatch):
@@ -401,10 +465,12 @@ def test_the_office_page_counts_and_never_shows_a_comments_words(fake, monkeypat
     _say(_me(MONIQUE), "We'll be there")
     _screen(monkeypatch, "harm")
     _say(_me(TEEN), "something unkind")
+    monkeypatch.setenv("MEMBER_LUMEN", "off")
     v = _office(monkeypatch, "viewer").get(f"/church/news?business_id={BIZ}").json()
     row = v["posts"][0]
     assert (row["seen"], row["reactions"], row["comment_n"], row["for"]) == (1, 1, 1, "Sisters in the City")
     assert v["app_people"] == 2 and v["safety"]["held_week"] == 1 and v["held"][0]["post_title"]
+    assert v["settings"] == {"comments": True, "member_posts": True, "member_posts_here": False}
     assert "something unkind" not in str(v) and "We'll be there" not in str(v)
     # The leaders the church can pick: whoever leads a group, not yet picked.
     assert [c["contact_id"] for c in v["candidates"]] == [TASHA]

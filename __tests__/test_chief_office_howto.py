@@ -4,7 +4,7 @@
 Kevin, 2026-11-18: "make sure that chief is aware of how to do each thing
 with each person and help them per the list you gave about what chief can do
 now. I just asked and chief said yes but then said no to certain parts so
-check that to make sure." Asked to share with Laquesha how to get to an
+check that to make sure." Asked to share with Laurette how to get to an
 event's volunteer list and put its volunteer spots in Services & Events,
 Chief said "yes to both", then "no to the first", said it had no confirmed
 path, and that the roles might go in the notes.
@@ -14,9 +14,9 @@ Pins:
     door and the map the frontend exports (or is done through Chief only);
     each button named beside a place is one a Help Center answer on that page
     names; the events duty's door is Services & Events, not the events page
-  * THE OFFICE says each person's places: Laquesha's volunteer list and room
-    request, Naiya's text alert and leaders note, Tiara's New here, Shapretta's
-    waiting slide, Jessica's one-on-one and monthly report; past the cap the
+  * THE OFFICE says each person's places: Laurette's volunteer list and room
+    request, Nayla's text alert and leaders note, Tilda's New here, Shoshanna's
+    waiting slide, Jenessa's one-on-one and monthly report; past the cap the
     places go before the labels shorten; list_duties says them too
   * My week opens the events duty in the church's own events room
   * the map: pages a duty opens are a duty holder's (the menu's tag, the
@@ -46,11 +46,11 @@ import chief_office as co_  # noqa: E402
 import church_duties as cd  # noqa: E402
 import church_findway as way  # noqa: E402
 import church_my_week as mw  # noqa: E402
-from test_chief_office import LOVE_CITY, NAIYA_JOB, db, line_of, ok, roster, run  # noqa: E402,F401
+from test_chief_office import LOVE_CITY, NAYLA_JOB, db, line_of, ok, roster, run  # noqa: E402,F401
 
 CHURCH = {"id": "c1", "type": "church", "name": "Love City Church"}
-LAQUESHA = {"areas": ["worship_media"], "role": "manager", "lane": "sunday_serving"}
-KEVINS_QUESTION = ("Could you share with Laquesha exactly how to get to the event volunteer list, and add it to "
+LAURETTE = {"areas": ["worship_media"], "role": "manager", "lane": "sunday_serving"}
+KEVINS_QUESTION = ("Could you share with Laurette exactly how to get to the event volunteer list, and add it to "
                    "Services & Events with volunteer spots, giving her the ability to get in there?")
 
 
@@ -92,27 +92,29 @@ def test_the_events_duty_is_done_in_services_and_events_not_on_the_events_page()
 
 # ─── THE OFFICE says each person's places ─────────────────────────────
 
-def test_the_office_says_where_each_person_does_each_thing(db):
-    ok(run(db, LOVE_CITY, "owner", "set_job_description", who="Naiya Clark", title="Church Administrator",
-           description=NAIYA_JOB, source="drafted"))
+def test_the_office_says_where_each_person_does_each_thing(db, monkeypatch):
+    import guest_path
+    monkeypatch.setattr(guest_path, "switched_on", lambda b: False)      # the Welcome Path off: the board
+    ok(run(db, LOVE_CITY, "owner", "set_job_description", who="Nayla Clark", title="Church Administrator",
+           description=NAYLA_JOB, source="drafted"))
     text = roster(db)
-    laq = line_of(text, "Laquesha Bailey-Smith")
+    laq = line_of(text, "Laurette Baird-Weston")
     assert ("Events and sign-ups (Sunday › Plan and look back › Services & Events → Roles; also Office › "
             "Building › Rooms & spaces → Ask for a room)") in laq
     assert "Who serves when (Sunday › This week › Who serves when → Ask)" in laq
-    naiya = line_of(text, "Naiya Clark")
+    nayla = line_of(text, "Nayla Clark")
     for said in ("The weekly text and email (Messages › Texts → Announcement)",
                  "The Monday leaders note (Office › Leaders › Leaders note → Text it too)",
                  "Rooms (Office › Building › Rooms & spaces → Waiting for a yes)"):
-        assert said in naiya, said
+        assert said in nayla, said
     assert ("First-time guests and welcome calls (People › New and in need › Follow-up board → Hand to; "
-            "also Messages › Texts → New here)") in line_of(text, "Tiara Adams")
+            "also Messages › Texts → New here)") in line_of(text, "Tilda Adams")
     assert "Sunday announcements (Sunday › This week › Announcements → Waiting for you)" in line_of(
-        text, "Shapretta McClain")
-    jess = line_of(text, "Jessica McCloud")
-    assert "The monthly report (Office › Leaders › Monthly report → Send to the pastor)" in jess
-    assert "Over the lanes (Home › Office team → One-on-one)" in jess
-    assert "Bills and pay-backs (Office › Money out › Check requests)" in line_of(text, "Minnie Tatum")
+        text, "Shoshanna McClary")
+    jena = line_of(text, "Jenessa McCloud")
+    assert "The monthly report (Office › Leaders › Monthly report → Send to the pastor)" in jena
+    assert "Over the lanes (Home › Office team → One-on-one)" in jena
+    assert "Bills and pay-backs (Office › Money out › Check requests)" in line_of(text, "Mirela Tabor")
     rule = text.strip().split("\n")[-1]
     assert rule.startswith("Beside each duty is where it is done") and "confirmed" in rule
     assert len(text) <= co_.ROSTER_MAX_CHARS
@@ -162,9 +164,9 @@ def test_a_page_a_duty_opens_is_the_duty_holders():
     spaces = way.page("operate:spaces")
     assert spaces["duties"] == ["rooms", "events", "outreach_nights"]
     assert way.page("operate", "@roster")["duties"] == ["events"]
-    assert not way.shown_to(spaces, LAQUESHA), "her areas alone don't have it"
-    assert way.shown_to(spaces, LAQUESHA, {"events"}), "her events duty does"
-    assert not way.shown_to(way.page("operate:checks"), LAQUESHA, set(cd.ALL)), "money is never a lane's"
+    assert not way.shown_to(spaces, LAURETTE), "her areas alone don't have it"
+    assert way.shown_to(spaces, LAURETTE, {"events"}), "her events duty does"
+    assert not way.shown_to(way.page("operate:checks"), LAURETTE, set(cd.ALL)), "money is never a lane's"
     menu = way.menu_block(CHURCH)
     assert "Rooms & spaces (operate/spaces) [office; +Rooms / Events and sign-ups / Outreach nights]" in menu
     assert "Monthly report (operate/monthly-report) [owner; +The monthly report]" in menu
@@ -173,21 +175,21 @@ def test_a_page_a_duty_opens_is_the_duty_holders():
 
 def test_her_room_request_answer_reaches_her_turn_by_her_duty():
     asked = "how do I ask for a room for the fall fest"
-    assert "Ask for a room for an event" not in way.turn_block(CHURCH, asked, LAQUESHA, frozenset())
-    block = way.turn_block(CHURCH, asked, LAQUESHA, frozenset({"events"}))
+    assert "Ask for a room for an event" not in way.turn_block(CHURCH, asked, LAURETTE, frozenset())
+    block = way.turn_block(CHURCH, asked, LAURETTE, frozenset({"events"}))
     assert "Ask for a room for an event — Office › Building › Rooms & spaces (open with navigate operate/spaces)" in block
     assert "Your asks" in block
 
 
 def test_kevins_question_gets_the_volunteer_list_steps():
-    block = way.turn_block(CHURCH, KEVINS_QUESTION, LAQUESHA, frozenset({"events"}))
+    block = way.turn_block(CHURCH, KEVINS_QUESTION, LAURETTE, frozenset({"events"}))
     assert "Make an event’s volunteer list — Sunday › Plan and look back › Services & Events" in block
     assert "Set up serving, or Roles" in block and "Save roles" in block
 
 
 ASKED = [
     ("how do I make a volunteer list for an event", "make-an-events-volunteer-list"),
-    ("how does Laquesha make the event volunteer list", "make-an-events-volunteer-list"),
+    ("how does Laurette make the event volunteer list", "make-an-events-volunteer-list"),
     ("ask for a room for an event", "ask-for-a-room-for-an-event"),
     ("send a text alert", "send-a-text-alert-to-one-group"),
     ("text the leaders note", "text-the-monday-leaders-note-too"),

@@ -54,8 +54,9 @@ WHO
   (church_move_setup.py).
 
 SWITCH
-  CHURCH_MOVE_IN = off | owner | on. Unset is "owner": the platform's own
-  church only. Tables: supabase/APPLY-2026-11-11-church-move-in.sql;
+  CHURCH_MOVE_IN = off | owner | on. Unset is "on": every church (the code
+  default since 2026-12-01; Railway had it on). "owner" is the platform's
+  own church only. Tables: supabase/APPLY-2026-11-11-church-move-in.sql;
   until they are there the room says it is closed.
 """
 from __future__ import annotations
@@ -290,7 +291,7 @@ MOVED_IN = "_moved_in"
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -441,7 +442,7 @@ def _texting_live(biz_id: str) -> Dict[str, Any]:
     """Where the church's texting registration stands. Never raises: a
     registration that couldn't be read is status None (not known)."""
     import texting_registration as tr
-    open_ = tr.is_open(biz_id)
+    open_ = tr.is_open(biz_id, church=True)
     try:
         row = tr.registration(biz_id)
     except Exception:  # noqa: BLE001
@@ -1056,7 +1057,7 @@ def platform_move_ins(owner: AuthedUser = Depends(require_owner)):
 
     def total(bid: str) -> int:
         # Texting is on a church's list only where it shows there (_shows).
-        return len(ITEMS) - (0 if tr.is_open(bid) or bid in begun else 1)
+        return len(ITEMS) - (0 if tr.is_open(bid, church=True) or bid in begun else 1)
 
     return {"churches": [{"name": "A church", **b, "total": total(b["business_id"])} for b in by.values()]}
 

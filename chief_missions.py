@@ -85,6 +85,9 @@ _FORBIDDEN_VERBS = {
     # No recursion — a plan may not plan.
     "propose_mission", "start_mission", "advance_mission",
     "abandon_mission", "mission_status",
+    # The owner's read of the team's conversations: asked for in the moment, never a step whose
+    # names and counts would sit in a plan's row.
+    "team_conversations",
     # Window dressing — meaningless as plan steps.
     "set_chat_window", "navigate", "close_view",
     # The leaders schedule's writes (chief_church_schedule): each is the
@@ -92,6 +95,17 @@ _FORBIDDEN_VERBS = {
     # for an exception, their yes to what was put to them. Never a step that
     # runs later while nobody is looking.
     "ask_time_off", "answer_time_off", "take_back_time_off", "add_repeat", "take_off_repeat",
+    # The Sunday hub's writes (chief_sunday_hub): a part or a live-changes mark is the person's own word in the
+    # turn they say it, never a step that runs later.
+    "give_sunday_role", "take_back_sunday_role", "open_sunday_live_changes",
+    # Asking people to serve (chief_serving_spots): the person's own yes to who and which spot, in the
+    # turn they give it. Never a step that asks a volunteer later while nobody is looking.
+    "ask_to_serve", "offer_serving_spot", "take_back_serving_ask", "fill_serving_spots", "add_to_serving_team",
+    # Naming a group's leaders (chief_group_leads): the person's own word on who leads which group, in the turn
+    # they say it; a lead and a co-leader get a note at once.
+    "set_group_lead", "add_group_co_leader", "set_group_answers_to",
+    # A church's answers to the guided questions (chief_guide_answer): only on the person's own word.
+    "guide_answer",
 }
 
 _TERMINAL = ("completed", "abandoned")

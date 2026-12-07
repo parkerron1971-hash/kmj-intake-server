@@ -45,6 +45,13 @@ signed in to the member app, and it lands in the same places.
   THE STAFF    the New here room (new_here.guests_of) lists them with this
                week's guests who texted, and Follow-up has their card ("New
                here (member app) card").
+  THE PATH     since 2026-11-20, with the Welcome Path on (guest_path), a
+               member who's new joins the same path as a guest who texts the
+               word (new_here.enroll, door "app"): the welcome texts when
+               they tick "Text me" (shown only where the church's texts would
+               go, kept as an sms_consents row, source member_app_new), and
+               the call either way (join_path). Someone already handed on by
+               another door gets a note there, never a second follow-up.
 
 WHO. Both switches must say yes:
   MEMBER_LUMEN  member_lumen.visible: the redesign's own (preview by default:
@@ -103,6 +110,13 @@ WANT_WORDS: Dict[str, str] = {
 # The boxes two by two on a phone, the long one last across the row.
 SHOWN_ORDER = ("group", "serve", "baptism", "pastor", "class")
 ANSWERS = ("first_time", "heard", "kids", "ages", "wants")
+# The Welcome Path's two more (asked only while it's on; guest_brief reads
+# them for the caller's brief): who invited them, and the best way to reach
+# them. Kept beside ANSWERS, so a member whose church doesn't ask them saves
+# exactly what they saved before.
+PATH_ANSWERS = ("invited", "reach")
+REACH = {"call": "A call is fine", "text": "Text me instead"}
+INVITED_MAX = 120
 
 _TOLD = member_cache.Kept("im_new_told", TOLD_SECONDS)
 _NOT_YET = member_cache.Kept("im_new_not_yet", NOT_YET_SECONDS)
@@ -227,15 +241,17 @@ def told_state(business_id: str, contact_id: str) -> Optional[Dict[str, Any]]:
 # ─── the form ─────────────────────────────────────────────────────────
 
 
-def clean(form: Mapping[str, Any], wants: Optional[List[str]] = None) -> Dict[str, Any]:
+def clean(form: Mapping[str, Any], wants: Optional[List[str]] = None, *, path: bool = False) -> Dict[str, Any]:
     """The answers, tidied: anything that isn't one of the choices is dropped.
-    `wants` is the form's checked boxes (a form posts one value per box)."""
+    `wants` is the form's checked boxes (a form posts one value per box).
+    `path`: the Welcome Path is on, so who invited them and the best way to
+    reach them are read too."""
     import new_here
     first = str(form.get("first") or "yes") != "no"
     heard = str(form.get("heard") or "")
     kids = "yes" if str(form.get("kids") or "") == "yes" else "no"
     picked = set(str(w) for w in (wants or []))
-    return {
+    out = {
         "first_time": first,
         "heard": heard if heard in new_here.HEARD else "",
         "kids": kids,
@@ -243,6 +259,10 @@ def clean(form: Mapping[str, Any], wants: Optional[List[str]] = None) -> Dict[st
         "wants": [k for k in WANTS if k in picked],
         "prayer": _words(form.get("prayer"), PRAYER_MAX),
     }
+    if path:
+        reach = str(form.get("reach") or "")
+        out.update(invited=_plain(form.get("invited"), INVITED_MAX), reach=reach if reach in REACH else "")
+    return out
 
 
 def answers_for(a: Mapping[str, Any]) -> List[Dict[str, str]]:
@@ -258,6 +278,10 @@ def answers_for(a: Mapping[str, Any]) -> List[Dict[str, str]]:
     if wants:
         said = ", ".join(wants[:-1]) + (" and " if len(wants) > 1 else "") + wants[-1]
         out.append({"q": "They'd like to", "a": said[0].upper() + said[1:]})
+    if a.get("invited"):
+        out.append({"q": "Who invited them", "a": str(a["invited"])})
+    if a.get("reach") in REACH:
+        out.append({"q": "Best way to reach them", "a": REACH[str(a["reach"])]})
     out.append({"q": "Where", "a": "Told the church in the member app"})
     return out
 
@@ -307,6 +331,10 @@ def hand_on(business_id: str, contact_id: str, a: Mapping[str, Any]) -> bool:
         if texted:
             return cfu._note(biz, str(texted["id"]), "chief", "note",
                              f"Also told the church in the member app. {said}") is not None
+        # The Welcome Path: handed on by another door (the kids desk, the
+        # website's card): a note there, never a second follow-up.
+        if new_here.second_door(biz, cid, CARD_KEY, answers, "Also told the church in the member app."):
+            return True
         row = cfu.start(biz, cid, card_key=CARD_KEY, card_name=CARD_NAME, kind="connect", answers=answers,
                         source_event=source_event(cid), what="New here cards", route_answers=[])
         if row:
@@ -365,7 +393,8 @@ def save(business: Mapping[str, Any], me: Mapping[str, Any], a: Dict[str, Any]) 
         meta = dict(person.get("metadata") or {}) if isinstance(person.get("metadata"), dict) else {}
         mine = dict(meta.get("new_here") or {}) if isinstance(meta.get("new_here"), dict) else {}
         before = _clean_app(mine.get("app"))
-        changed = not before or any(before.get(k) != a.get(k) for k in ANSWERS)
+        changed = not before or any(before.get(k) != a.get(k) for k in ANSWERS) or any(
+            (before.get(k) or "") != (a.get(k) or "") for k in PATH_ANSWERS if k in a)
         tags = [t for t in (person.get("tags") or []) if isinstance(t, str)]
         tag = FIRST_TAG if a["first_time"] else NEW_TAG
         was_handed = bool(before.get("follow_up"))
@@ -381,7 +410,9 @@ def save(business: Mapping[str, Any], me: Mapping[str, Any], a: Dict[str, Any]) 
             app = before
         else:
             now = _iso(_now())
-            app = {**{k: a.get(k) for k in ANSWERS}, "at": before.get("at") or now,
+            app = {**{k: a.get(k) for k in ANSWERS},
+                   **{k: a[k] if k in a else before.get(k) for k in PATH_ANSWERS if k in a or k in before},
+                   "at": before.get("at") or now,
                    "changed_at": now if changed else (before.get("changed_at") or before.get("at") or now),
                    "prayer": bool(before.get("prayer") or prayer), "follow_up": handed}
             mine["app"] = app
@@ -612,6 +643,7 @@ PAGE_CSS = """
 .imn .ln-ta:focus{box-shadow:inset 0 0 0 1.5px var(--ln-fill);}
 .imn .ln-ta::placeholder{color:var(--fg3);}
 .imn .ln-send{margin-top:28px;}
+.imn .ln-texts{margin-top:18px;}
 .imn .ln-fine{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font:400 12.5px/1.45 var(--mb-ui);color:var(--fg3);}
 .imn .ln-fine .ln-ico{margin-top:1px;}
 .imn .ln-err{margin:18px 0 0;padding:12px 14px;border-radius:14px;background:var(--s1);color:var(--error);font:600 14px/1.4 var(--mb-ui);}
@@ -665,6 +697,28 @@ def _radio(name: str, value: str, title: str, sub: str, checked: bool) -> str:
             f'<span><b>{_e(title)}</b>{sub_html}</span></label>')
 
 
+TEXTS_NAME = "texts"         # the "Text me" box's field
+
+
+def text_me(business: Mapping[str, Any], me: Mapping[str, Any]) -> Tuple[str, str]:
+    """(the "Text me" box's words, the mobile it texts) for this member, or
+    ("", "") for no box: the Welcome Path on, the church's texts would go
+    (new_here.text_me_words), and a mobile on their record (a member who
+    signed in by email has it read once). Never raises."""
+    try:
+        import new_here
+        words = new_here.text_me_words(dict(business))
+        if not words:
+            return "", ""
+        phone = new_here.mobile((me or {}).get("phone"))
+        if not phone and (me or {}).get("id"):
+            rows = _rows(f"/contacts?id=eq.{_q(me['id'])}&business_id=eq.{_q(business['id'])}&select=phone&limit=1")
+            phone = new_here.mobile((rows or [{}])[0].get("phone"))
+        return (words, phone) if phone else ("", "")
+    except Exception:  # noqa: BLE001
+        return "", ""
+
+
 def render_form(business: Mapping[str, Any], site: Any, request: Request, me: Mapping[str, Any],
                 app: Optional[Dict[str, Any]], *, preview: bool = False) -> str:
     """GET /my/new: the one screen."""
@@ -684,6 +738,26 @@ def render_form(business: Mapping[str, Any], site: Any, request: Request, me: Ma
     shown = f'<p class="ln-err" role="alert">{_e(ERRORS[err])}</p>' if err in ERRORS else ""
     if preview and not shown:
         shown = f'<p class="ln-err" role="note">{_e(ERRORS["preview"])}</p>'
+    words, phone = text_me(business, me)
+    # The Welcome Path's two more questions, while it's on.
+    path = new_here.path_on(business.get("id"))
+    ages_label = "Their names and ages (optional)" if path else "Their ages (optional)"
+    more = ""
+    if path:
+        reach = app.get("reach") if app.get("reach") in REACH else "call"
+        more = (f'<label class="ln-q" for="imn-invited">Who invited you? <span class="ln-hint">Optional</span></label>'
+                f'<input class="ln-field" id="imn-invited" name="invited" maxlength="{INVITED_MAX}" autocomplete="off" '
+                f'value="{_e(app.get("invited") or "")}">'
+                f'<fieldset><legend class="ln-q">Best way to reach you</legend><div class="ln-choice">'
+                f'{_radio("reach", "call", REACH["call"], "", reach == "call")}'
+                f'{_radio("reach", "text", REACH["text"], "", reach == "text")}</div></fieldset>')
+    texts = (f'<label class="ln-ch ln-texts"><input type="checkbox" name="{TEXTS_NAME}" value="yes">'
+             f'<span><b>Text me</b><span>{_e(words)} We\u2019ll text {_e(new_here.pretty_phone(phone))}.'
+             '</span></span></label>') if words else ""
+    fine = ("Only your church sees this, and your prayer goes only to the pastors. Nothing is posted, and texts "
+            "come only if you tick Text me." if words else
+            "Only your church sees this, and your prayer goes only to the pastors. Nothing is posted, and "
+            "nothing is sent to you from it.")
     body = f"""<header class="ln-mast"><p class="ln-eb">I'm new here</p><h1 class="ln-disp">Tell us about <em>you</em></h1>
 <p class="ln-sub">Tell {church} you're new, and get a simple path to find your place. It takes a minute.</p></header>{shown}
 <form method="post" action="{PATH}">
@@ -696,15 +770,15 @@ def render_form(business: Mapping[str, Any], site: Any, request: Request, me: Ma
 <fieldset class="ln-kidsq"><legend class="ln-q">Do you have kids?</legend><div class="ln-kids">
 <label class="ln-chip"><input type="radio" name="kids" value="no"{"" if kids else " checked"}>No</label>
 <label class="ln-chip"><input type="radio" name="kids" value="yes"{" checked" if kids else ""}>Yes</label></div>
-<div class="ln-ages"><label for="imn-ages">Their ages (optional)</label>
+<div class="ln-ages"><label for="imn-ages">{ages_label}</label>
 <input class="ln-field" id="imn-ages" name="ages" maxlength="{AGES_MAX}" autocomplete="off" placeholder="Like 4 and 7" value="{_e(app.get("ages") or "")}"></div>
 </fieldset>
 <fieldset class="ln-wants"><legend class="ln-q">I'd like to…</legend><p class="ln-hint">Pick any. You can change these later.</p>
-<div class="ln-choice">{boxes}</div></fieldset>
+<div class="ln-choice">{boxes}</div></fieldset>{more}
 <label class="ln-q" for="imn-prayer">Anything we can pray for?</label>
 <textarea class="ln-ta" id="imn-prayer" name="prayer" rows="4" maxlength="{PRAYER_MAX}" placeholder="Only our pastors see this."></textarea>
-<div class="ln-send"><button class="ln-btn block" type="submit">Tell the church</button></div>
-<p class="ln-fine">{icon("lock", 15)}<span>Only your church sees this, and your prayer goes only to the pastors. Nothing is posted, and nothing is sent to you from it.</span></p>
+{texts}<div class="ln-send"><button class="ln-btn block" type="submit">Tell the church</button></div>
+<p class="ln-fine">{icon("lock", 15)}<span>{_e(fine)}</span></p>
 </form>"""
     return _shell(dict(business), site, "I'm new here", _wrap(body, page=True), tab="connect", who=dict(me), back=BACK)
 
@@ -831,11 +905,51 @@ async def post_new(request: Request):
         return _go("/my")
     if not await asyncio.to_thread(_allowed, biz, me):
         return _go(PATH, err="slow", edit="1")
-    answers = clean(form, form.getlist("wants") if hasattr(form, "getlist") else form.get("wants") or [])
+    import new_here
+    answers = clean(form, form.getlist("wants") if hasattr(form, "getlist") else form.get("wants") or [],
+                    path=await asyncio.to_thread(new_here.path_on, biz.get("id")))
     ok, code = await asyncio.to_thread(save, biz, me, answers)
     if not ok:
         return _go(PATH, err=code, edit="1")
+    import rate_limit
+    await asyncio.to_thread(join_path, biz, me, answers, texts_ok=str(form.get(TEXTS_NAME) or "") == "yes",
+                            ip=rate_limit.trusted_client_ip(request) or "",
+                            user_agent=request.headers.get("user-agent") or "")
     return _go(PATH, done=code)
+
+
+def join_path(business: Mapping[str, Any], me: Mapping[str, Any], a: Mapping[str, Any], *, texts_ok: bool,
+              ip: str = "", user_agent: str = "") -> Optional[Dict[str, Any]]:
+    """The Welcome Path (2026-11-20): a member's "Text me" yes is kept
+    (sms_consents, source member_app_new) for the mobile on their record,
+    and a member who's new ("I'm new") joins the path, door "app": the
+    welcome texts with that yes, the call either way. One guest, one path:
+    someone already on one this week starts nothing new. New here's
+    metadata as it stands, or None (the path is off, they've been coming a
+    while, a read failed). Sync; never raises: what they told the church is
+    already saved."""
+    import new_here
+    biz = str(business["id"])
+    try:
+        if not new_here.path_on(biz):
+            return None
+        rows = _rows(f"/contacts?id=eq.{_q(me['id'])}&business_id=eq.{_q(biz)}"
+                     "&select=id,name,phone,metadata&limit=1")
+        if not rows:
+            return None
+        person = rows[0]
+        church = new_here._business(biz)
+        # The box shows only where the church's texts would go: a yes from
+        # anywhere else (an old page, a hand-made post) isn't one.
+        texts_ok = bool(texts_ok and church and new_here.can_text(church)
+                        and new_here.keep_yes(biz, person.get("phone"), source=new_here.YES_SOURCES["app"],
+                                              name=person.get("name") or "", ip=ip, user_agent=user_agent))
+        if not a.get("first_time") or not church:
+            return None
+        return new_here.enroll(church, person, door="app", texts_ok=texts_ok)
+    except Exception:  # noqa: BLE001
+        logger.warning("im new: the Welcome Path wasn't joined (business %s)", biz[:8], exc_info=True)
+        return None
 
 
 # ─── Connect's card ───────────────────────────────────────────────────

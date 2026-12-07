@@ -1,14 +1,15 @@
 """Event dates on Who serves when (serve_dates.py, sunday_planning.py,
 supabase/APPLY-2026-11-17-event-volunteer-dates.sql). Kevin, 2026-11-17:
-"build that", about Laquesha (the Sunday & Serving lane) being unable to
+"build that", about Laurette (the Sunday & Serving lane) being unable to
 schedule greeters, ushers, parking, kids workers or hospitality for a
 Thursday outreach night, a Saturday event or a Wednesday Bible study.
 
 Pins:
-  * the switch (CHURCH_EVENT_VOLUNTEERS, owner when unset: the platform
-    owner's own church) and the migration: before either, nothing is offered
+  * the switch (CHURCH_EVENT_VOLUNTEERS, on when unset since 2026-11-21;
+    owner is the platform owner's own church) and the migration: before
+    either, nothing is offered
     and every route is a 404, never a 500; the schedule reads as before
-  * who adds one: whoever changes the Volunteers' teams (Laquesha's
+  * who adds one: whoever changes the Volunteers' teams (Laurette's
     serve_schedule, the owner, an Admin); ChurchSavvy's scheduler and a
     Manager with neither hear whose job it is; a booth volunteer and a viewer
     are refused as before
@@ -150,30 +151,30 @@ def seen(html):
     return re.sub(r"<style>.*?</style>", "", html, flags=re.S)
 
 
-def add(c, who="laquesha", **body):
+def add(c, who="laurette", **body):
     fields = {"title": "Outreach night", "day": "2026-10-22", "time": "19:00", "place": "Fellowship hall"}
     return c.as_(who).post("/planning/dates", json={"business_id": BIZ, **(body or fields)})
 
 
-def event(c, who="laquesha", **body):
+def event(c, who="laurette", **body):
     r = add(c, who, **body)
     assert r.status_code == 200, r.text
     return r.json()["date"]
 
 
-def status(c, who="laquesha"):
+def status(c, who="laurette"):
     r = c.as_(who).get(f"/planning/status?business_id={BIZ}")
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def schedule(c, owner=None, who="laquesha"):
+def schedule(c, owner=None, who="laurette"):
     r = c.as_(who).get(f"/planning/schedule?business_id={BIZ}&weeks=2" + (f"&owner={owner}" if owner else ""))
     assert r.status_code == 200, r.text
     return r.json()
 
 
-def ask(c, sid, pid, cid, who="laquesha"):
+def ask(c, sid, pid, cid, who="laurette"):
     return c.as_(who).post("/planning/ask", json={"business_id": BIZ, "service_id": sid, "position_id": pid,
                                                    "contact_id": cid})
 
@@ -187,18 +188,36 @@ def test_the_switch(church, monkeypatch):
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "off")
     assert status(c)["event_dates"] is False and status(c, "owner")["event_dates"] is False
     assert add(c).status_code == 404
-    assert c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").status_code == 404
-    # owner (the default): the platform owner's own church.
-    monkeypatch.delenv("CHURCH_EVENT_VOLUNTEERS")
+    assert c.as_("laurette").get(f"/planning/events?business_id={BIZ}").status_code == 404
+    # owner (the default until 2026-11-21): the platform owner's own church.
+    monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "owner")
     assert sd.mode() == "owner"
     assert status(c, "owner")["event_dates"] is True, "the platform owner signed in is known at once"
     assert status(c)["event_dates"] is False and add(c).status_code == 404
     monkeypatch.setattr(member_asks, "platform_church", lambda biz: biz == BIZ)
-    assert status(c)["event_dates"] is True, "Laquesha, at the platform owner's church"
+    assert status(c)["event_dates"] is True, "Laurette, at the platform owner's church"
     assert add(c).status_code == 200
     # A word the switch doesn't know is off, never on.
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "yes please")
     assert sd.mode() == "off" and status(c, "owner")["event_dates"] is False
+
+
+def test_unset_is_on_for_every_church_and_off_still_rolls_it_back(church, monkeypatch):
+    """On for every church since 2026-11-21, with EVENT_VOLUNTEERS (Kevin:
+    "switch on today"). Unset, whoever schedules the teams at a church that
+    isn't the platform owner's adds an event date, with nobody asking whose
+    church it is. off, the rollback, closes it again."""
+    c = church
+    monkeypatch.delenv("CHURCH_EVENT_VOLUNTEERS", raising=False)
+    looked = []
+    monkeypatch.setattr(member_asks, "platform_church", lambda biz: looked.append(biz) or False)
+    assert sd.mode() == "on" and sd.open_for(BIZ) is True
+    assert status(c)["event_dates"] is True, "Laurette, at a church that isn't the platform owner's"
+    assert add(c).status_code == 200
+    assert looked == [], "an unset switch is on: it never looks up the platform owner's church"
+    monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "off")
+    assert status(c)["event_dates"] is False and status(c, "owner")["event_dates"] is False
+    assert c.as_("laurette").get(f"/planning/events?business_id={BIZ}").status_code == 404
 
 
 def test_before_the_migration_nothing_is_offered_and_nothing_breaks(church, monkeypatch):
@@ -254,7 +273,7 @@ def test_whoever_schedules_the_volunteers_adds_one(church):
     assert event(c, "owner", title="Bible study", day="2026-10-28", time="18:30")["weekday"] == "Wednesday"
     assert event(c, "admin", title="Fall festival", day="2026-10-31", time="16:00")["weekday"] == "Saturday"
     refused = cd.refusal(BIZ, "serve_schedule")
-    for who in ("shapretta", "tiara"):
+    for who in ("shoshanna", "tilda"):
         r = add(c, who, title="Not mine", day="2026-10-29", time="19:00")
         assert r.status_code == 403 and r.json()["detail"] == refused, who
         assert status(c, who)["event_dates"] is False
@@ -262,7 +281,7 @@ def test_whoever_schedules_the_volunteers_adds_one(church):
     for who in ("booth", "viewer"):
         r = add(c, who, title="Not mine", day="2026-10-29", time="19:00")
         assert r.status_code == 403 and r.json()["detail"] == wt.REFUSED["serve"], who
-    assert status(c, "laquesha")["event_dates"] is True and status(c, "admin")["event_dates"] is True
+    assert status(c, "laurette")["event_dates"] is True and status(c, "admin")["event_dates"] is True
     assert c.db.t["business_users"] == []
 
 
@@ -290,7 +309,7 @@ def test_never_a_sunday_never_past_never_twice(church):
 
 def test_picked_from_services_and_events(church):
     c = church
-    got = c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").json()["events"]
+    got = c.as_("laurette").get(f"/planning/events?business_id={BIZ}").json()["events"]
     # Not the Sunday one, not the past one, not one months away, not another church's.
     assert [(e["title"], e["day"], e["weekday"], e["time"], e["place"]) for e in got] == [
         ("Outreach night", "2026-10-22", "Thursday", "19:00", "Fellowship hall"),
@@ -304,7 +323,7 @@ def test_picked_from_services_and_events(church):
     assert (thu["time"], thu["weekday"], thu["event_entry_id"]) == ("19:00", "Thursday", E_THU)
     r = add(c, entry_id=E_THU)
     assert r.status_code == 409 and "already on Who serves when" in r.json()["detail"]
-    assert c.as_("laquesha").get(f"/planning/events?business_id={BIZ}").json()["events"] == []
+    assert c.as_("laurette").get(f"/planning/events?business_id={BIZ}").json()["events"] == []
     for other in (E_SUN, E_PAST, E_FAR, E_THEIRS, "nope"):
         assert add(c, entry_id=other).status_code in (400, 404), other
 
@@ -320,10 +339,10 @@ def test_only_the_volunteer_teams_serve_it(church):
     assert [(s["day"], s["kind"]) for s in vol["services"]] == [
         ("2026-10-22", "event"), ("2026-10-25", "service"), ("2026-11-01", "service")]
     assert [t["name"] for t in vol["teams"]] == ["Welcome"]
-    assert [s["kind"] for s in schedule(c, "churchsavvy", who="shapretta")["services"]] == ["service", "service"]
+    assert [s["kind"] for s in schedule(c, "churchsavvy", who="shoshanna")["services"]] == ["service", "service"]
     assert [s["kind"] for s in schedule(c, who="viewer")["services"]] == ["event", "service", "service"]
     # ChurchSavvy's teams are never asked, offered or filled for it, by anyone.
-    for who in ("owner", "shapretta"):
+    for who in ("owner", "shoshanna"):
         r = ask(c, d["id"], c.sound, KENDRA, who)
         assert r.status_code == 409 and "Only the volunteer teams serve at Outreach night" in r.json()["detail"], who
         r = c.as_(who).post("/planning/offer", json={"business_id": BIZ, "service_id": d["id"], "position_id": c.sound})
@@ -364,7 +383,7 @@ def test_the_worship_plan_never_sees_it(church):
     sid = d["id"]
     listed = [s["id"] for s in c.as_("owner").get(f"/worship/services?business_id={BIZ}").json()["services"]]
     assert sid not in listed and {c.s1, c.s2} <= set(listed)
-    for who in ("owner", "shapretta"):
+    for who in ("owner", "shoshanna"):
         u = c.as_(who)
         assert u.get(f"/worship/services/{sid}?business_id={BIZ}").status_code == 404
         assert u.get(f"/worship/services/{sid}/show?business_id={BIZ}").status_code == 404
@@ -385,13 +404,13 @@ def test_it_comes_off_only_while_nobody_was_asked(church, monkeypatch):
     c = church
     d = event(c)
     aid = ask(c, d["id"], c.greeter, JO).json()["assignment"]["id"]
-    r = c.as_("laquesha").delete(f"/planning/dates/{d['id']}?business_id={BIZ}")
+    r = c.as_("laurette").delete(f"/planning/dates/{d['id']}?business_id={BIZ}")
     assert r.status_code == 409 and "Take back its asks first" in r.json()["detail"]
-    assert c.as_("shapretta").delete(f"/planning/dates/{d['id']}?business_id={BIZ}").status_code == 403
-    assert c.as_("laquesha").delete(f"/planning/assignments/{aid}?business_id={BIZ}").status_code == 200
+    assert c.as_("shoshanna").delete(f"/planning/dates/{d['id']}?business_id={BIZ}").status_code == 403
+    assert c.as_("laurette").delete(f"/planning/assignments/{aid}?business_id={BIZ}").status_code == 200
     # The switch off doesn't trap a date made while it was on.
     monkeypatch.setenv("CHURCH_EVENT_VOLUNTEERS", "off")
-    assert c.as_("laquesha").delete(f"/planning/dates/{d['id']}?business_id={BIZ}").json() == {"ok": True}
+    assert c.as_("laurette").delete(f"/planning/dates/{d['id']}?business_id={BIZ}").json() == {"ok": True}
     assert d["id"] not in [s["id"] for s in schedule(c, "volunteers")["services"]]
     # A Sunday never comes off here.
     assert c.as_("owner").delete(f"/planning/dates/{c.s1}?business_id={BIZ}").status_code == 404
@@ -455,11 +474,11 @@ def test_the_alerts_and_the_email_link_say_the_day(church, monkeypatch):
     sunday = datetime(2026, 10, 25, 10, 30, tzinfo=ZONE)
     assert ssa._day(at) == "Thursday, Oct 22" and ssa._day(sunday) == "Oct 25"
     ctx = {"id": aid, "at": at, "place": "Greeter", "team": "Welcome", "title": "Outreach night",
-           "day": ssa._day(at), "call": "", "time": "7:00", "asker": "Laquesha", "from": "Lee",
+           "day": ssa._day(at), "call": "", "time": "7:00", "asker": "Laurette", "from": "Lee",
            "weekday": "Thursday", "for": ssa._for("Outreach night", at)}
     w = ssa.words("ask", ctx)
     assert w == {"title": "Can you serve on Greeter, Thursday, Oct 22?",
-                 "body": "Laquesha asked for Outreach night. Tap Yes or Can't."}
+                 "body": "Laurette asked for Outreach night. Tap Yes or Can't."}
     assert ssa.words("week", ctx)["title"] == "Next Thursday you're on Greeter"
     assert ssa.words("cover", ctx)["body"].startswith("Lee asked you to cover for them for Outreach night.")
     assert ssa._for("Sunday service", sunday) == "" and ssa._for("Easter", sunday) == ""
@@ -488,12 +507,12 @@ def test_my_week_judges_sunday_and_says_the_event_beside_it(church, monkeypatch)
     d = event(c)
     assert job()["text"] == "0 of 1 places on Sunday's volunteer teams have a yes, and 0 of 1 for Thursday's Outreach night"
     aid = ask(c, d["id"], c.greeter, JO).json()["assignment"]["id"]
-    c.as_("laquesha").post(f"/planning/assignments/{aid}/answer", json={"business_id": BIZ, "status": "yes"})
+    c.as_("laurette").post(f"/planning/assignments/{aid}/answer", json={"business_id": BIZ, "status": "yes"})
     got = job()
     assert got["done"] is False, "a full Thursday never makes Sunday look done"
     assert got["text"].endswith(", and 1 of 1 for Thursday's Outreach night")
     sun = ask(c, c.s1, c.greeter, LEE).json()["assignment"]["id"]
-    c.as_("laquesha").post(f"/planning/assignments/{sun}/answer", json={"business_id": BIZ, "status": "yes"})
+    c.as_("laurette").post(f"/planning/assignments/{sun}/answer", json={"business_id": BIZ, "status": "yes"})
     assert job() == {"done": True, "text": "1 of 1 places on Sunday's volunteer teams have a yes, "
                                            "and 1 of 1 for Thursday's Outreach night"}
     # Before the migration it reads as it always has.

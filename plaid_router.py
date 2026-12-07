@@ -1124,6 +1124,12 @@ def _sync_transactions_for_item(
 ) -> int:
     """Cursor-paged /transactions/sync. Upserts added/modified + removes
     removed. Returns count of new transactions persisted this pass."""
+    # A paused church's bank feed waits (plan_pause.py). The cursor isn't
+    # moved, so the first sync after it resumes brings everything it missed.
+    import plan_pause
+    if plan_pause.skip(business_id):
+        print(f"[plaid] sync skipped for {str(business_id)[:8]}: the plan is paused", flush=True)
+        return 0
     from plaid.model.transactions_sync_request import TransactionsSyncRequest
     client = plaid_helpers.get_plaid_client()
 

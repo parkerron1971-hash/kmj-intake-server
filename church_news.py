@@ -487,9 +487,11 @@ def home_view(business_id: str, me_id: str, previews: bool = False,
         count["n"] = None if len(rows) >= 40 else sum(
             1 for r in rows if is_live(r, now) and reaches(r, mine, me_id) and not is_person_celebration(r))
     # A birthday, anniversary or milestone is Home's "Celebrating today", not
-    # "From the church" (News keeps them all).
+    # "From the church" (News keeps them all). Good news a pastor approved is
+    # the church's news like any post, so it shows on Home (Kevin, 2026-11-24:
+    # members' and leaders' posts are seen on Home, where announcements are).
     rows = [r for r in rows if is_live(r, now) and reaches(r, mine, me_id)
-            and not is_person_celebration(r) and not (r.get("person_id") and r.get("kind") in ("milestone", "good_news"))]
+            and not is_person_celebration(r) and not (r.get("person_id") and r.get("kind") == "milestone")]
     if not rows:
         return [], 0
     since = (now - timedelta(days=14)).isoformat()
@@ -649,8 +651,11 @@ def _live_post(business_id: str, me_id: str, post_id: str) -> Optional[Dict[str,
     return p
 
 
-def react(business_id: str, me_id: str, post_id: str, kind: str) -> Tuple[bool, str, str]:
-    """Toggle one reaction. (ok, code, post_id)."""
+def react(business_id: str, me_id: str, post_id: str, kind: str,
+          state: Optional[Dict[str, Any]] = None) -> Tuple[bool, str, str]:
+    """Toggle one reaction. (ok, code, post_id). `state`, when given, gets
+    "on": whether the member's reaction is there now (Home's feed redraws
+    "Loved by" from it: member_portal_news' JSON answer; no read more)."""
     if kind not in REACTIONS:
         return False, "error", ""
     p = _live_post(business_id, me_id, post_id)
@@ -666,12 +671,16 @@ def react(business_id: str, me_id: str, post_id: str, kind: str) -> Tuple[bool, 
     if have:
         ok = sb_clients.sb_delete_as_service(
             f"/church_post_reactions?post_id=eq.{_q(pid)}&contact_id=eq.{_q(me_id)}&kind=eq.{kind}&business_id=eq.{_q(business_id)}")
+        if ok and state is not None:
+            state["on"] = False
         return (True, "", pid) if ok else (False, "error", pid)
     # return=representation: a minimal write hands back None even when it worked.
     ok = sb_clients.sb_post_as_service(
         "/church_post_reactions?on_conflict=post_id,contact_id,kind",
         {"post_id": pid, "contact_id": str(me_id), "business_id": str(business_id), "kind": kind},
         prefer="resolution=ignore-duplicates,return=representation")
+    if ok is not None and state is not None:
+        state["on"] = True                   # a duplicate (another tab got there first) is on all the same
     return (True, "", pid) if ok is not None else (False, "error", pid)
 
 
@@ -946,8 +955,13 @@ def office_view(business: Dict[str, Any]) -> Dict[str, Any]:
     held = _get(f"/church_post_comments?business_id=eq.{b}&status=eq.held&select=id,post_id,contact_id,body,created_at"
                 f"&order=created_at.desc&limit=50")
     # Members' group posts the check held (member_posts), beside the comments.
+    import member_lumen
     import member_posts
     held_posts = member_posts.held_posts(biz_id)
+    # ...and leaders' moments the check held (member_moments). None: the
+    # read failed, so the room says the list may be missing some (held_partial).
+    import member_moments
+    held_moments = member_moments.held(biz_id)
     reports = _get(f"/church_post_reports?business_id=eq.{b}&status=eq.open&select=comment_id&limit=500")
     titles = {p["id"]: p["title"] for p in posts}
     posters = _get(f"/church_news_posters?business_id=eq.{b}&select=contact_id,added_at&limit=200")
@@ -969,7 +983,14 @@ def office_view(business: Dict[str, Any]) -> Dict[str, Any]:
     roles = _get(f"/church_leader_roles?business_id=eq.{b}&status=eq.active&select=contact_id&limit=2000")
     chosen = {str(p["contact_id"]) for p in posters}
     pool = sorted({str(r["contact_id"]) for r in led + roles} - chosen)
-    pool_people = _people(biz_id, pool) or {}
+    # Who approves good news (news_approvers): the pastors always, and the
+    # leaders the office picks from the same leaders and group leaders.
+    import news_approvers as nap
+    picked = nap.picked(business)
+    pastor_ids = nap.pastors(business) or []
+    leaders = {str(r["contact_id"]).lower() for r in led + roles}
+    pool_people = _people(biz_id, set(pool) | set(picked) | set(pastor_ids) | leaders) or {}
+    pool_people = {**pool_people, **{k.lower(): v for k, v in pool_people.items()}}
     import news_share
     return {
         "posts": posts,
@@ -980,14 +1001,23 @@ def office_view(business: Dict[str, Any]) -> Dict[str, Any]:
         "held": [{"id": h["id"], "post_id": h["post_id"], "post_title": titles.get(str(h["post_id"]), ""),
                   "created_at": h["created_at"]} for h in held]
         + [{"id": h["id"], "post_id": h["post_id"], "post_title": h["post_title"], "created_at": h["created_at"],
-            "kind": "post"} for h in held_posts],
+            "kind": "post"} for h in held_posts]
+        + [{"id": h["id"], "post_id": h["post_id"], "post_title": h["post_title"], "created_at": h["created_at"],
+            "kind": "moment"} for h in (held_moments or [])],
         "safety": {"comments_open": comments_open(business), "officers": mr.officer_count(biz_id),
                    "min_officers": mr.MIN_OFFICERS,
-                   "held_week": sum(1 for h in held + held_posts if str(h["created_at"]) >= week),
+                   "held_week": sum(1 for h in held + held_posts + (held_moments or []) if str(h["created_at"]) >= week),
+                   "held_partial": held_moments is None,
                    "reports_open": len(reports)},
         "posters": [{"contact_id": str(p["contact_id"]), "name": (poster_people.get(str(p["contact_id"])) or {}).get("name") or ""}
                     for p in posters],
-        "settings": {"comments": (((business.get("settings") or {}).get("news") or {}).get("comments")) is not False},
+        "settings": {"comments": (((business.get("settings") or {}).get("news") or {}).get("comments")) is not False,
+                     # Members posting in their groups (member_posts): on
+                     # unless the church turned it off; only the new look
+                     # has the composer, so the room shows the switch only
+                     # where it's on (member_lumen.at_church).
+                     "member_posts": member_posts.on(business),
+                     "member_posts_here": member_lumen.at_church(biz_id)},
         # Phone alerts (news_alerts): the church's switch, today's count of
         # the day's most, how celebrations ring.
         "alerts": _alerts_view(business),
@@ -996,6 +1026,16 @@ def office_view(business: Dict[str, Any]) -> Dict[str, Any]:
         "sermons": [{"id": str(s["id"]), "title": s.get("title") or "", "date": s.get("preached_on")} for s in sermons],
         "candidates": sorted(({"contact_id": c, "name": (pool_people.get(c) or {}).get("name") or ""} for c in pool
                               if (pool_people.get(c) or {}).get("name")), key=lambda x: x["name"].lower()),
+        "approvers": {
+            "alerts": nap.alerts_on(business),
+            "pastors": [{"contact_id": c, "name": (pool_people.get(c) or {}).get("name") or ""} for c in pastor_ids
+                        if (pool_people.get(c) or {}).get("name")],
+            "picked": [{"contact_id": c, "name": (pool_people.get(c) or {}).get("name") or ""} for c in picked],
+            "candidates": sorted(({"contact_id": c, "name": (pool_people.get(c) or {}).get("name") or ""}
+                                  for c in leaders - set(picked) - set(pastor_ids)
+                                  if (pool_people.get(c) or {}).get("name")), key=lambda x: x["name"].lower()),
+            "max": nap.PICKED_MAX,
+        },
     }
 
 
@@ -1044,6 +1084,53 @@ class PostIn(BaseModel):
     # too, not only those who chose Everything (news_alerts).
     important: bool = False
     attach: Dict[str, Any] = Field(default_factory=dict)
+    # "Also show on the screens" (the one Sunday hub, M-7): with SUNDAY_HUB
+    # on, the post goes on Sunday's announcements board too, by the board's
+    # own route and its rule (the Plan part).
+    also_screens: bool = False
+
+
+SCREENS_REFUSED = "Only the people who plan Sunday put announcements on the screens."
+SCREENS_UNAVAILABLE = "It didn't go on the screens just now. Try again from Announcements."
+
+
+def also_screens(biz_id: str, user: AuthedUser, post_id: str, title: str, text: str) -> Dict[str, Any]:
+    """Put a News post on Sunday's announcements board too: {announcement_id},
+    {refused} or {unavailable}. Never fails the post's own answer: it is
+    posted (and its alert on its way) already, so a retry must not post it
+    twice; whatever the board says comes back as words, never an error."""
+    try:
+        return _also_screens(biz_id, user, post_id, title, text)
+    except HTTPException as e:
+        if e.status_code in (402, 403, 404):
+            return {"refused": SCREENS_REFUSED}
+        if e.status_code < 500:
+            return {"refused": e.detail if isinstance(e.detail, str) and e.detail else SCREENS_REFUSED}
+        logger.warning("church news: the board didn't take post %s: %s", post_id, e.detail)
+    except Exception:  # noqa: BLE001 — the post is out; the screens are the second side
+        logger.warning("church news: the board didn't take post %s", post_id, exc_info=True)
+    return {"unavailable": SCREENS_UNAVAILABLE}
+
+
+def _also_screens(biz_id: str, user: AuthedUser, post_id: str, title: str, text: str) -> Dict[str, Any]:
+    """The board's own create route decides who may."""
+    import worship_announce_router as war
+    try:
+        made = war.create_announcement({"business_id": biz_id, "title": (title or text.split("\n")[0] or "News")[:80],
+                                        "body": text[:400],
+                                        # The screens in the building and online; phones have it from News.
+                                        "shows": {"room": True, "lobby": True, "online": True, "phones": False}},
+                                       user)
+    except HTTPException as e:
+        if e.status_code in (402, 403, 404):
+            return {"refused": SCREENS_REFUSED}
+        raise
+    aid = str(made["announcement"]["id"])
+    linked = sb_clients.sb_patch_as_service(f"/worship_announcements?id=eq.{_q(aid)}&business_id=eq.{_q(biz_id)}&select=id",
+                                            {"source": "news", "source_ref": post_id})
+    if not isinstance(linked, list) or not linked:
+        logger.warning("church news: announcement %s isn't linked to its post %s", aid, post_id)
+    return {"announcement_id": aid}
 
 
 @router.post("/church/news")
@@ -1083,7 +1170,12 @@ def create(body: PostIn, user: AuthedUser = Depends(require_user)):
         # It rings now (news_alerts); a scheduled one rings when its time comes.
         import news_alerts
         news_alerts.alert_later(business, row)
-    return {"ok": True, "post_id": row["id"], "scheduled": bool(when), "comments_open": comments_open(business)}
+    out = {"ok": True, "post_id": row["id"], "scheduled": bool(when), "comments_open": comments_open(business)}
+    if body.also_screens:
+        import sunday_hub
+        if sunday_hub.open_to(user):
+            out["screens"] = also_screens(biz_id, user, str(row["id"]), title, text)
+    return out
 
 
 @router.post("/church/news/photo")
@@ -1185,10 +1277,18 @@ def held_words(business_id: str = Query(...), user: AuthedUser = Depends(require
     # Members' group posts the check held (member_posts), with their words.
     import member_posts
     posts = member_posts.held_posts(biz)
+    # Leaders' own moments the check held (member_moments), with their line.
+    # A failed read is "we couldn't look", never "nothing is held".
+    import member_moments
+    moments = member_moments.held(biz)
+    if moments is None:
+        raise _unavailable()
+    posts += moments
     people = _people(biz, [r["contact_id"] for r in rows] + [p["contact_id"] for p in posts]) or {}
     return {"held": [{"id": r["id"], "post_id": r["post_id"], "body": r.get("body") or "", "created_at": r["created_at"],
                       "name": (people.get(str(r["contact_id"])) or {}).get("name") or "Someone"} for r in rows]
-            + [{"id": p["id"], "post_id": p["post_id"], "body": p["body"], "created_at": p["created_at"], "kind": "post",
+            + [{"id": p["id"], "post_id": p["post_id"], "body": p["body"], "created_at": p["created_at"],
+                "kind": p.get("kind") or "post",
                 "name": (people.get(str(p["contact_id"] or "")) or {}).get("name") or "Someone"} for p in posts]}
 
 
@@ -1211,6 +1311,10 @@ def decide_held(comment_id: str, body: HeldIn, user: AuthedUser = Depends(requir
         # A member's group post the check held (member_posts) is decided the same way.
         import member_posts
         done = member_posts.decide_held(biz_id, cid, body.show)
+        if done is False:
+            # ...and so is a leader's moment the check held (member_moments).
+            import member_moments
+            done = member_moments.decide_held(biz_id, cid, body.show)
         if done is None:
             raise _unavailable()
         if done:
@@ -1254,6 +1358,41 @@ def posters(body: PostersIn, user: AuthedUser = Depends(require_user)):
     return {"ok": True}
 
 
+class ApproversIn(BaseModel):
+    business_id: str
+    add: List[str] = Field(default_factory=list)
+    remove: List[str] = Field(default_factory=list)
+
+
+@router.post("/church/news/approvers")
+def approvers(body: ApproversIn, user: AuthedUser = Depends(require_user)):
+    """The leaders who approve good news with the pastors
+    (settings.news.approvers, news_approvers). The owner and admins pick."""
+    import kids_router
+    import news_approvers as nap
+    biz_id = kids_router._uuid(body.business_id, "business_id")
+    _need(biz_id, user, "admin")
+    add = [kids_router._uuid(c, "person").lower() for c in body.add[:50]]
+    drop = {kids_router._uuid(c, "person").lower() for c in body.remove[:50]}
+    if add:
+        found = _get(f"/contacts?business_id=eq.{_q(biz_id)}&id=in.({_ids(add)})&select=id")
+        if len(found) != len(set(add)):
+            raise HTTPException(404, "Someone on that list isn't one of your people.")
+    business = _business(biz_id)
+    now = [c for c in nap.picked(business) if c not in drop]
+    now += [c for c in add if c not in now]
+    if len(now) > nap.PICKED_MAX:
+        raise HTTPException(422, f"Pick up to {nap.PICKED_MAX} leaders.")
+    settings = business.get("settings") if isinstance(business.get("settings"), dict) else {}
+    news = dict(settings.get("news") if isinstance(settings.get("news"), dict) else {})
+    news[nap.PICKED_KEY] = now
+    if sb_clients.sb_patch_as_service(f"/businesses?id=eq.{_q(biz_id)}", {"settings": {**settings, "news": news}}) is None:
+        raise _unavailable()
+    import member_cache
+    member_cache.forget_church(biz_id)
+    return {"ok": True, "picked": now}
+
+
 class NewsSettingsIn(BaseModel):
     business_id: str
     comments: Optional[bool] = None
@@ -1263,14 +1402,21 @@ class NewsSettingsIn(BaseModel):
     celebration_alerts: Optional[Literal["morning", "none"]] = None
     # An important post reaches the people without the app (news_reach).
     reach_rest: Optional[bool] = None
+    # Members posting in their groups (member_posts.SWITCH; the owner's
+    # preview has the same switch at /my/post/switch).
+    member_posts: Optional[bool] = None
+    # A note to the people who approve good news when one comes in
+    # (news_approvers.ALERTS_KEY: False when off, gone when on).
+    approver_alerts: Optional[bool] = None
 
 
 @router.post("/church/news/settings")
 def news_settings(body: NewsSettingsIn, user: AuthedUser = Depends(require_user)):
     """Comments on News (settings.news.comments), phone alerts for News
     (settings.member_portal.notifications.news), celebration alerts
-    (settings.news.celebration_alerts) and reaching the people without the
-    app (settings.news.reach_rest)."""
+    (settings.news.celebration_alerts), reaching the people without the
+    app (settings.news.reach_rest) and members posting in their groups
+    (settings.member_portal.member_posts: False when off, gone when on)."""
     import kids_router
     biz_id = kids_router._uuid(body.business_id, "business_id")
     _need(biz_id, user, "admin")
@@ -1283,13 +1429,31 @@ def news_settings(body: NewsSettingsIn, user: AuthedUser = Depends(require_user)
         news["celebration_alerts"] = body.celebration_alerts
     if body.reach_rest is not None:
         news["reach_rest"] = bool(body.reach_rest)
+    if body.approver_alerts is True:
+        news.pop("approver_alerts", None)
+    elif body.approver_alerts is False:
+        news["approver_alerts"] = False
     new = {**settings, "news": news}
-    if body.alerts is not None:
+    if body.alerts is not None or body.member_posts is not None:
+        import member_posts
         portal = dict(settings.get("member_portal") if isinstance(settings.get("member_portal"), dict) else {})
-        kinds = dict(portal.get("notifications") if isinstance(portal.get("notifications"), dict) else {})
-        kinds["news"] = bool(body.alerts)
-        new["member_portal"] = {**portal, "notifications": kinds}
+        if body.alerts is not None:
+            kinds = dict(portal.get("notifications") if isinstance(portal.get("notifications"), dict) else {})
+            kinds["news"] = bool(body.alerts)
+            portal["notifications"] = kinds
+        if body.member_posts is True:
+            portal.pop(member_posts.SWITCH, None)
+        elif body.member_posts is False:
+            portal[member_posts.SWITCH] = False
+        new["member_portal"] = portal
     ok = sb_clients.sb_patch_as_service(f"/businesses?id=eq.{_q(biz_id)}", {"settings": new})
     if ok is None:
         raise _unavailable()
+    if body.member_posts is not None:
+        # The member app keeps the church's row a little while; this server
+        # drops its copy so the switch shows here at once.
+        import member_cache
+        member_cache.forget_church(biz_id)
+        logger.info("member posting switched", extra={"business_id": biz_id, "on": body.member_posts,
+                                                      "by": f"office:{user.id}"})
     return {"ok": True}

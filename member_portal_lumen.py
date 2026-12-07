@@ -8,23 +8,29 @@ never says "nothing yet").
 
 HOME (/my), "Look 5.1" (Kevin, 2026-11-20; the pieces are member_lumen_home
 and member_lumen_stories): the moments (the pastor's word, Sunday, the
-member's groups, the church's events, each opening a full-screen viewer);
+church's newest message while it's new, the member's groups, the class
+they're in (my_class, kept), the church's events, each opening a
+full-screen viewer);
 the greeting by the church's clock and one sentence from the records (Look
-4.1's, unchanged); the four doors (Prayer · Events · Serve · Kids, each with a
-line from the records); This week, horizontal cards for the service, each of
+4.1's, with the service's time and, at a quiet church, what's ready to
+watch and what's coming); the four doors (Prayer · Events · Serve · Kids or
+Give, each with a line from the records); This week, horizontal cards for
+the service (a pass: I'll be there, Watch live where the church streams,
+streams() kept, Calendar where the office set the time), each of
 the member's groups' next gathering and the church's events this week, each
 with its own action (check-in on the day, someone new's Your path, the group
-RSVP, I'm coming, Sign up); the composer (Share a praise or a prayer); then
-the feed (the news block, member_portal_news.home_block) and the rest of Home
-below it: the asks to serve and the celebrations, Also for you (two picture
-tiles: the devotional, prayer, serving, the latest message, groups to join,
-and Meet the pastor for someone new: member_pastor), Coming up after this
-week, Today (the verse of the day on the ivory card, the reading plan or
-where they left off), the latest message, the church's own tiles, the groups
-not in This week, prayer, and installing the app, phone alerts and Ask the
-church at the foot. What's a tile isn't repeated. The Messages card is gone:
-the bubble at the top carries the count. (Look 4.1's Up next card became
-This week.)
+RSVP, I'm coming, Sign up); the asks to serve and the celebrations (each
+wants an answer); the composer (Share a praise or a prayer); then the feed
+(the news block, member_portal_news.home_block: the church's and the groups'
+posts) and, after it, the church's own cards (Kevin's Home plan, 2026-11-21:
+its newest message with Meet the pastor for someone new, Pick up where you
+left off and the member's class under it, its events after this week, the
+verse of the day: member_lumen_feed.church_cards), the church's own tiles,
+and "You're all caught up". Nothing below it: Also for you, Coming up,
+Today, the message tile, Your group, prayer and the foot cards are gone
+(installing the app is on Me, as are notifications and Ask the church). The
+Messages card is gone too: the bubble at the top carries the count. (Look
+4.1's Up next card became This week.)
 
 CONNECT (/my/connect), the people hub, "Look 5.1" (Kevin, 2026-11-20; the
 pieces are member_lumen_connect): your groups (each with its next gathering
@@ -70,28 +76,6 @@ def _answer(o: Dict[str, Any]) -> str:
 # ─── Home ────────────────────────────────────────────────────────────
 
 
-def coming_rows(occasions: Optional[List[Dict[str, Any]]], skip: Any = "", top: int = 3) -> str:
-    """What's next after This week, as rows: the date, what, where or their
-    answer. `skip`: an entry id, or a set of them, already shown above."""
-    import member_lumen_ui as lm
-    if isinstance(skip, str):
-        skips = {skip} if skip else set()
-    else:
-        skips = {str(s) for s in skip or ()}
-    rows = []
-    for o in occasions or []:
-        d = _day(o.get("date") or "")
-        if not d or str(o.get("entry_id")) in skips:
-            continue
-        answer = _answer(o)
-        sub = o.get("location") or o.get("date_label") or ""
-        tag = f'<span class="lm-wtag">{_e(answer)}</span>' if answer else ""
-        rows.append(lm.row("/my/events", lm.date_box(d), o.get("title") or "", sub, extra=tag))
-        if len(rows) == top:
-            break
-    return "".join(rows)
-
-
 def verse_page(bible: str) -> str:
     """The verse of the day on the ivory card; '' when none can be read."""
     import bible_text as bt
@@ -102,51 +86,6 @@ def verse_page(bible: str) -> str:
     return (f'<a class="lm-page" href="{_e(v["href"])}"><span class="lbl">Verse of the day</span><q>{v["html"]}</q>'
             f'<span class="ref"><span>{_e(v["label"])} · {_e(bt.TRANSLATIONS[bible]["short"])}</span>'
             f'<span>Read the chapter ›</span></span></a>')
-
-
-def reading_row(today: Optional[Dict[str, Any]], done: Optional[set]) -> str:
-    """Today's reading under the verse: the plan's ring, the chapters, and the
-    round button that marks it read (member_portal_reading's form)."""
-    import member_app_samples as samples
-    import member_app_ui as ui
-    import member_portal_reading as mpr
-    import reading_plans as rp
-    if not today:
-        return ""
-    day, of = int(today["day"]), max(1, int(today["of"]))
-    read = bool(done) and today["day"] in done
-    arc = round(119.4 * min(day, of) / of, 1)
-    ring = (f'<span class="lm-ring" aria-hidden="true"><svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" fill="none" '
-            f'stroke="var(--s2)" stroke-width="3.5"/><circle cx="23" cy="23" r="19" fill="none" stroke="var(--gold)" '
-            f'stroke-width="3.5" stroke-linecap="round" stroke-dasharray="{arc} 120"/></svg><b>{day}</b></span>')
-    tag = ui.sample_tag() if samples.is_sample(today) else ""
-    own = mpr._own_key(today)
-    if read:
-        tick = f'<span class="lm-circle done" role="img" aria-label="Read today">{ui.icon("check", 18)}</span>'
-    else:
-        tick = (f'<form method="post" action="/my/reading"><input type="hidden" name="day" value="{day}">'
-                f'<input type="hidden" name="read" value="yes"><input type="hidden" name="back" value="/my">'
-                + (f'<input type="hidden" name="plan" value="{_e(own)}">' if own in rp.PLANS else "")
-                + f'<button class="lm-circle" type="submit" aria-label="Mark today&#x27;s reading as read">'
-                f'{ui.icon("check", 18)}</button></form>')
-    return (f'<div class="lm-prow"><a href="{_e(today["href"])}">{ring}<span style="flex:1;min-width:0">'
-            f'<span class="lm-kicker" style="color:var(--lm-gold)">Reading plan · day {day} of {of}{tag}</span>'
-            f'<b>{_e(today["label"])}</b><span class="m">{_e(today["title"])}</span></span></a>{tick}</div>')
-
-
-def continue_row(where: Optional[Tuple[str, int]], bible: str) -> str:
-    """With no plan running: keep reading where they stopped, or John 1."""
-    import bible_text as bt
-    import member_lumen_ui as lm
-    import member_portal_bible as mpb
-    code, ch = where if where else ("JOH", 1)
-    title = f"Keep reading {mpb.where_label(code, ch)}" if where else "Start with John 1"
-    sub = (f"Pick up where you stopped · {bt.TRANSLATIONS[bible]['short']}" if where
-           else "A good first book. About five minutes a chapter.")
-    kick = "Keep reading" if where else "Start here"
-    return (f'<a class="lm-prow" href="/my/bible/{bt.slug(code)}/{ch}">{lm.round_icon("book", "var(--lm-gold)")}'
-            f'<span style="flex:1;min-width:0"><span class="lm-kicker" style="color:var(--lm-gold)">{kick}</span>'
-            f'<b>{_e(title)}</b><span class="m">{_e(sub)}</span></span>{lm.ic("chevron", 18)}</a>')
 
 
 def message_tile(lib: Optional[Dict[str, Any]], pal: Dict[str, str], *, site=None, pool=None, used=None,
@@ -170,27 +109,9 @@ def message_tile(lib: Optional[Dict[str, Any]], pal: Dict[str, str], *, site=Non
     sample = samples.is_sample(s)
     hint = ui.sample_hint(samples.WHERE["sermons"]) if sample else ""
     return (f'<section aria-labelledby="lm-msg-h">{lm.section("Last Sunday" if recent else "Latest message", "/my/sermons", "All messages")}'
-            f'{hint}<a class="lm-tile" href="/my/sermons/{_e(s["id"])}"><span class="img">{mps._art(lib, s, pal, site, pool, used)}'
+            f'{hint}<a class="lm-tile" href="/my/sermons/{_e(s["id"])}"><span class="img">{mps._art(lib, s, pal, site, pool, used, yt="wide")}'
             f'<span class="lm-playdot">{lm.ic("playfill", 18)}</span>{ui.sample_tag() if sample else ""}</span>'
             f'<span class="tt" id="lm-msg-h">{_e(s.get("title"))}</span><span class="tm">{_e(sub)}</span></a></section>')
-
-
-def group_rows(groups: Optional[Dict[str, List[Dict[str, Any]]]], top: int = 2) -> str:
-    """Your group: the groups you're in, when they meet next."""
-    import member_app_ui as ui
-    import member_lumen_ui as lm
-    rows = []
-    for g in (groups or {}).get("mine", [])[:top]:
-        href = f"/my/groups/live/{g['live']['id']}" if g.get("live") else f"/my/groups/{g['id']}"
-        sub = ("Meeting now" if g.get("live") else
-               " · ".join(x for x in (g.get("meets") or "", g.get("location") or "") if x))
-        if g.get("role") == "leader" and not g.get("live"):
-            sub = " · ".join(x for x in ("You lead", sub) if x)
-        mini = f'<span class="lm-gmini" aria-hidden="true">{_e(ui.initials(g.get("name")))}</span>'
-        rows.append(lm.row(href, mini, g.get("name") or "", sub, cls="lm-pray" if not rows else "lm-wrow"))
-    if not rows:
-        return ""
-    return f'<section aria-labelledby="lm-grp-h">{lm.section("Your group" if len(rows) == 1 else "Your groups", hid="lm-grp-h")}{"".join(rows)}</section>'
 
 
 def prayer_row(title: str = "How can we pray for you?") -> str:
@@ -278,6 +199,160 @@ def may_write(biz: Dict[str, Any], me: Dict[str, Any], other_id: str) -> bool:
     return ok
 
 
+# The class the member is in and hasn't finished (Home's moments), kept
+# CLASS_SECONDS per (church, member): member_cache, as may_write.
+CLASS_SECONDS = 120.0
+_CLASS = None
+
+
+def my_class(biz: Dict[str, Any], me: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The first class the member is in and hasn't finished, as Connect's
+    Classes row picks it (academy_member_classes' "mine", not completed):
+    {course_id, title, program, total, done, lesson}; {} when there's none (or the
+    church has no class anyone can see: member_portal_classes.classes_on,
+    kept a minute, so a church without classes asks nothing more; that no is
+    not kept here, as classes_on says no for a failed read too); None when a
+    read failed (the moment is left out, nothing is kept). Kept
+    CLASS_SECONDS per (church, member)."""
+    global _CLASS
+    import member_cache
+    import member_portal_classes as mcl
+    if _CLASS is None:
+        _CLASS = member_cache.Kept("home_class", CLASS_SECONDS)
+    key = (str(biz.get("id")), str(me.get("id")))
+    hit, got = _CLASS.get(key)
+    if hit:
+        return got
+    out: Dict[str, Any] = {}
+    try:
+        # classes_on is False for "no class anyone can see" and for a failed
+        # read alike, so its no is never kept here (it keeps its own yes or no
+        # a minute when its read worked: no read again either way).
+        on = mcl.classes_on(key[0])
+        raw = mcl.member_classes(key[0], me) if on else {}
+    except Exception:  # noqa: BLE001 — the moment is left out
+        logger.warning("home: the class skipped", exc_info=True)
+        raw = None
+    if raw is None:
+        return None
+    if raw:
+        for c in raw.get("mine") or []:
+            total, done = int(c.get("total") or 0), int(c.get("done") or 0)
+            if c.get("status") == "completed" or (total and done >= total) or not c.get("course_id"):
+                continue
+            n = c.get("next") if isinstance(c.get("next"), dict) else {}
+            out = {"course_id": str(c["course_id"]), "title": str(c.get("title") or c.get("program") or "").strip(),
+                   "program": str(c.get("program") or "").strip(), "total": total, "done": done,
+                   "lesson": str(n.get("lesson") or n.get("title") or "").strip()}
+            break
+    if on:
+        _CLASS.put(key, out, tag=key[0])
+    return out
+
+
+# Whether the church streams (Sunday's Watch live), kept STREAMS_SECONDS per
+# church: member_cache, as may_write.
+STREAMS_SECONDS = 600.0
+_STREAMS = None
+
+
+def streams(biz: Dict[str, Any]) -> Optional[bool]:
+    """Whether the church has gone live in the app (live_sessions: the
+    office's Go live and the stream relay both open one), the sign that its
+    services can be watched live there: one row asked for, kept
+    STREAMS_SECONDS per church. None when the read failed (Watch live is left
+    out, nothing is kept). Home adds the church being live right now (its
+    own live read) to this."""
+    global _STREAMS
+    import member_cache
+    import sb_clients
+    if _STREAMS is None:
+        _STREAMS = member_cache.Kept("home_streams", STREAMS_SECONDS)
+    bid = str(biz.get("id") or "")
+    if not bid:
+        return None
+    hit, got = _STREAMS.get(bid)
+    if hit:
+        return bool(got)
+    try:
+        rows = sb_clients.sb_get_as_service(f"/live_sessions?business_id=eq.{quote(bid, safe='')}&select=id&limit=1")
+    except Exception:  # noqa: BLE001 — Watch live is left out
+        logger.warning("home: whether the church streams skipped", exc_info=True)
+        return None
+    if not isinstance(rows, list):
+        return None
+    ok = bool(rows)
+    _STREAMS.put(bid, ok, tag=bid)
+    return ok
+
+
+# What waits for the church's owner (Home's desk strip), kept DESK_SECONDS
+# per church: member_cache, as may_write.
+DESK_SECONDS = 60.0
+_DESK = None
+GOOD_DAYS = 30           # news_share's office list shows waiting good news this long
+DESK_MOST = 60           # each count is read up to this; at it, the strip says "60+"
+
+
+def is_owner(biz: Dict[str, Any], me: Dict[str, Any], preview_owner: bool = False) -> bool:
+    """The church's owner on Home: their preview, or their own member record
+    (settings.church_owner_contact_id, as member_moments.may_take_down). No
+    read."""
+    if preview_owner:
+        return True
+    pick = str(((biz or {}).get("settings") or {}).get("church_owner_contact_id") or "")
+    return bool(pick) and pick == str((me or {}).get("id") or "")
+
+
+def desk_counts(biz: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What waits for the owner (Kevin's Home plan, 2026-11-21: "1 good news
+    post is waiting"), the counts the office's News room lists as Waiting for
+    you: good news members shared for the whole church, waiting to be posted
+    (news_share, the last GOOD_DAYS days as its list shows them), members'
+    group posts the check held (member_posts.held_posts), and comments the
+    check held (church_news). Three small reads, each filtered in the query
+    with its own window of DESK_MOST (a count that reaches it is "60+": the
+    `*_more` flags), kept DESK_SECONDS per church; None when any failed (the
+    counts are left out)."""
+    global _DESK
+    import member_cache
+    import sb_clients
+    from datetime import timedelta, timezone
+    if _DESK is None:
+        _DESK = member_cache.Kept("home_desk", DESK_SECONDS)
+    bid = str((biz or {}).get("id") or "")
+    if not bid:
+        return None
+    hit, got = _DESK.get(bid)
+    if hit:
+        return got
+    b = quote(bid, safe="")
+    # A UTC "Z" time: a "+00:00" in the address would read as a space.
+    since = (datetime.now(timezone.utc) - timedelta(days=GOOD_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    member = f"/church_posts?business_id=eq.{b}&source=eq.member&status=eq.waiting&removed_at=is.null"
+    try:
+        good = sb_clients.sb_get_as_service(
+            f"{member}&group_id=is.null&created_at=gte.{since}&select=id,created_at&order=created_at.desc"
+            f"&limit={DESK_MOST}")
+        group = sb_clients.sb_get_as_service(
+            f"{member}&group_id=not.is.null&select=id,attach&order=created_at.desc&limit={DESK_MOST}")
+        held = sb_clients.sb_get_as_service(
+            f"/church_post_comments?business_id=eq.{b}&status=eq.held&select=id&limit={DESK_MOST}")
+    except Exception:  # noqa: BLE001 — the counts are left out
+        logger.warning("home: the desk's counts skipped", exc_info=True)
+        return None
+    if not isinstance(good, list) or not isinstance(group, list) or not isinstance(held, list):
+        return None
+    # A member's group post waits only while the check holds it (member_posts).
+    held_posts = [r for r in group if isinstance(r.get("attach"), dict) and r["attach"].get("held")]
+    out = {"good": len(good), "good_more": len(good) >= DESK_MOST,
+           "good_at": str(good[0].get("created_at") or "") if good else "",
+           "held_posts": len(held_posts), "held_comments": len(held),
+           "held_more": len(group) >= DESK_MOST or len(held) >= DESK_MOST}
+    _DESK.put(bid, out, tag=bid)
+    return out
+
+
 async def news_and_reply(biz: Dict[str, Any], me: Dict[str, Any], feed_kw: Dict[str, Any], *, preview: bool = False):
     """Home's news read (church_news.home_view) and, for the new Home's
     pastor's moment, whether the member may write to the pastor who posted
@@ -332,35 +407,51 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
                 devo: Optional[Dict[str, Any]] = None, gnext: Optional[Dict[str, Any]] = None,
                 told_us: Optional[Dict[str, Any]] = None, now: Optional[datetime] = None, dark: bool = False,
                 pastor: Optional[Dict[str, Any]] = None, posts: Optional[List[Dict[str, Any]]] = None,
-                gatherings: Optional[List[Dict[str, Any]]] = None, write: Optional[Dict[str, bool]] = None) -> str:
+                gatherings: Optional[List[Dict[str, Any]]] = None, write: Optional[Dict[str, bool]] = None,
+                leaders: Optional[Dict[str, Any]] = None, leaders_owner: bool = False,
+                klass: Optional[Dict[str, Any]] = None, streams: bool = False,
+                desk: Optional[Dict[str, Any]] = None, desk_post: bool = False, owner: bool = False,
+                approver: bool = False) -> str:
     """Home in the new look (Look 5.1: member_lumen_home, member_lumen_stories):
     the moments, the greeting and its sentence, the four doors, This week,
-    the composer, then `news` (the feed, member_portal_news.home_block) and
-    the rest of Home below it.
+    the composer, then `news` (the feed, member_portal_news.home_block), the
+    church's own cards (member_lumen_feed.church_cards) and the end.
 
     `checkin` is the check-in card (member_portal_checkin.lumen_card) and
     `ck` what it was drawn from (church_checkin.card); `ck_err` a check-in
     that didn't go through (?ck=): the full card follows This week then.
     `serving` and `celebrate` are the asks to serve and the celebrations,
-    under the feed; `serving_info` My serving (sunday_serving.home); `devo`
+    above the composer; `serving_info` My serving (sunday_serving.home); `devo`
     today's devotional (member_portal_devotionals.home_extras' info);
     `gatherings` each of the member's groups' next gathering this week
     (next_gatherings; `gnext`, the first, when only it is given); `told_us`
     what a brand-new person told the church (told()); `pastor` the church's
-    pastor (member_pastor.who, for someone new: Meet the pastor); `posts`
+    pastor (member_pastor.who, for someone new: Meet the pastor, a row
+    among the church's cards); `klass` the class the member is in
+    (my_class); `streams` whether the church streams (streams()); `owner`
+    the church's owner (is_owner), who alone gets the desk strip: `desk` what
+    waits (desk_counts; None when it couldn't be read) and `desk_post`
+    whether they may post the church's first news (church_news.can_post,
+    read only when no news reaches them); `approver` a leader the office
+    picked to approve good news (news_approvers), whose strip has only that
+    row (news_approvers.leader_desk); both approve in My serving, and its
+    door says how many wait; `posts`
     Home's posts (church_news.home_view: a pastor's word for the moments)
     and `write` whether the member may write to its author
-    (news_and_reply). `cards` are the small cards at the foot (installing
-    the app, phone alerts, Ask the church), each '' to leave it out. `dark`
+    (news_and_reply). `leaders` is what leaders' own moments are drawn
+    from (member_moments.home_data; None before its tables are there, and
+    then Home is as it was), `leaders_owner` the church owner's preview
+    (Take it down on anyone's moment). `cards`, `devotional`, `plan_today`,
+    `plan_done` and `where` are no longer drawn (the older look's sections
+    left Home). `dark`
     draws it dark whatever the member's look (member_lumen_look decides it
     for every page; nothing in the app passes it)."""
     import member_app_photos as photos
-    import member_app_pictures as mapic
     import member_app_samples as samples
     import member_app_ui as ui
     import member_lumen_home as lh
+    import member_lumen_share as msh
     import member_lumen_stories as mls
-    import member_lumen_ui as lm
     import member_photos as ph
     import member_portal_church as mpc
     import member_portal_messaging as mpm
@@ -369,10 +460,8 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     import member_spaces as msp
     import sunday_serving as ssv
     from datetime import time as _time, timedelta
-    from member_portal import _shell, first_name, palette_for, portal_settings
+    from member_portal import _shell, first_name, portal_settings
     from public_form_theme import resolve_theme
-    from sermons_public import day_label
-    pal = palette_for(biz, site)
     pool = photos.photos(biz, site)
     used: set = set()
     now = now or church_now(biz)
@@ -417,7 +506,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
                                   "I'll be there", cls)
         return main, (lh.said_no() if mine == "no" else lh.going(n_going, mine == "going"))
 
-    def event_act(o: Dict[str, Any], cls: str) -> Tuple[str, str]:
+    def event_act(o: Dict[str, Any], cls: str, coming: str = "I'm coming") -> Tuple[str, str]:
         answer, count, mine = _answer(o), int(o.get("attending") or 0), o.get("mine") or {}
         if answer:
             return lh.done(answer, cls), lh.going(count, True)
@@ -429,7 +518,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         if o.get("full"):
             return f'<span class="{cls} q">Full</span>', ""
         main = lh.post_button("/my/rsvp", {"entry_id": str(o.get("entry_id") or ""), "back": "/my", "action": "coming"},
-                              "I'm coming", cls)
+                              coming, cls)
         return main, (lh.said_no() if mine.get("status") == "no" else lh.going(count, False))
 
     # The church's next service this week: its calendar entry (for its name,
@@ -443,8 +532,9 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             (x for x in occ if _day(x["date"]) == service["day"] and title and (x.get("title") or "") == title), None)
         svc = dict(service, title=title)
 
-    def service_act(cls: str) -> Tuple[str, str, str]:
-        """(the button, the count, a note) for the service."""
+    def service_act(cls: str, coming: str = "I'm coming") -> Tuple[str, str, str]:
+        """(the button, the count, a note) for the service. `coming`: the
+        calendar entry's RSVP button's words."""
         d = svc["day"]
         if ck_open and ((ck or {}).get("w") or {}).get("day") == d:
             marks, fam = ck.get("marks") or {}, ck.get("family") or []
@@ -465,25 +555,40 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         if new and first and first["day"] == d:
             return lh.link_button("/my/new", "Your path", cls), "", ""
         if svc_o:
-            main, cnt = event_act(svc_o, cls)
+            main, cnt = event_act(svc_o, cls, coming)
             return main, cnt, ""
         return "", "", ""
 
     # ── This week: the service, each group's next gathering, the church's events ──
     items: List[Tuple[Tuple[Any, ...], str]] = []
     week_eids: set = set()
-    week_gids: set = set()
     if svc:
         d, t = svc["day"], svc.get("time")
         firsts = new and first and first["day"] == d
         kicker = ("Your first Sunday" + (f" · {lh.clock(t)}" if t else "")) if firsts else lh.when(d, t, now)[0]
         art, pin = spot("home", "welcome", fallback=photos.hero(pool))
-        main, cnt, note = service_act("lm-wkb")
+        # Sunday as a pass (Kevin's Home plan, 2026-11-21): the record's own
+        # answer (the calendar entry's RSVP as I'll be there, check-in on the
+        # day), Watch live where the church streams (the live page), and
+        # Calendar where the office set the service's day and time (Watch's
+        # own .ics: member_lumen_watch.service_ics), each only where its
+        # route is there.
+        main, cnt, note = service_act("lm-wkb", "I'll be there")
+        on_day = d == day0
+        watch = (lh.icon_link("/my/live", "live", "Watch live") if streams and (live or not (ck_open and on_day))
+                 else "")
+        cal = (lh.icon_link("/my/sermons/live.ics", "calendar", "Calendar", download=True, aria="Add to calendar")
+               if svc.get("from") == "checkin" and ((ck or {}).get("settings") or {}).get("saved") and not on_day
+               else "")
         place = (svc_o or {}).get("location") or svc.get("where") or ""
+        if streams:
+            place = f"{place} · or watch live in the app" if place else "In person, or watch live in the app"
+        n_days = (d - day0).days
+        chip = "Today" if n_days == 0 else "Tomorrow" if n_days == 1 else f"{d:%A}"
         href = "/my/here?from=home" if ck_open and not ck_err and not (ck or {}).get("marks") else "/my/events"
-        items.append(((d, t or _time(23, 59), 0), lh.week_card(
-            art, href=href, day=d, kicker=_e(kicker), title=svc["title"] or church, place=place, count=cnt,
-            action=main, note=note, pin=pin)))
+        items.append(((d, t or _time(23, 59), 0), lh.pass_card(
+            art, href=href, day=d, chip=chip, kicker=_e(kicker), title=svc["title"] or church, place=place, count=cnt,
+            buttons=(main, watch, cal), note=note, pin=pin)))
         if svc_o:
             week_eids.add(str(svc_o.get("entry_id") or ""))
     for gx in week_g:
@@ -494,7 +599,6 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             art, href=f"/my/groups/{g['id']}", day=d, kicker=_e(lh.when(d, t, now)[0]), title=g.get("name") or "",
             place=g.get("location") or (g.get("sched") or {}).get("meet_address") or "", count=cnt, action=main,
             pin=pin)))
-        week_gids.add(str(g["id"]))
     week_occ = []
     for o in occ:
         d = _day(o["date"])
@@ -503,6 +607,9 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         week_occ.append(o)
         t = lh.parse_hm(o.get("time"))
         art, pin = spot(mpc.event_key(o.get("title")), "events", title=o.get("title") or "")
+        if not edit and isinstance(o.get("flyer"), dict) and o["flyer"].get("thumb"):
+            # The flyer the church gave the event (event_volunteers.flyer_of), in its colour.
+            art = ui.art(o["flyer"]["thumb"])
         main, cnt = event_act(o, "lm-wkb")
         tag = ui.sample_tag() if samples.is_sample(o) else ""
         items.append(((d, t or _time(23, 59), 2), lh.week_card(
@@ -516,9 +623,16 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     # ── the doors: Prayer · Events · Serve · Kids, each with its line ──
     pn, pgroups = mpt.prayer_new(counts)
     doors = [lh.door(f"/my/inbox/group/{pgroups[0]}", "hands", "Prayer", f"{pn} new", new=True) if pn else
-             lh.door("/my/connect#lm-pray-h", "hands", "Prayer", "Ask for prayer")]
-    n_events = sum(1 for o in occ if 0 <= (_day(o["date"]) - day0).days < 7)
-    doors.append(lh.door("/my/events", "calendar", "Events", f"{n_events} this week" if n_events else "Calendar"))
+             lh.door("/my/connect#lm-pray-h", "hands", "Prayer", "Ask or pray")]
+    # What's coming up: the calendar's upcoming occasions (the list Events
+    # shows) and this week's service when it isn't on the calendar. A failed
+    # calendar read says no number.
+    n_events = (sum(1 for o in occ if _day(o["date"]) >= day0) + (1 if svc and not svc_o else 0)
+                if occasions is not None else 0)
+    doors.append(lh.door("/my/events", "calendar", "Events", f"{n_events} coming up" if n_events else "Calendar"))
+    # Good news waiting for them to approve (desk_counts, or a picked
+    # leader's news_approvers.leader_desk): Serve's door says how many.
+    ap_n = int((desk or {}).get("good") or 0) if (owner or approver) else 0
     if ssv.on():
         si = serving_info or {}
         soon = None
@@ -528,20 +642,36 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
                 at = (c.get("service") or {}).get("at")
                 soon = (d, lh.parse_hm(c.get("call_time")) or (at.time() if isinstance(at, datetime) else None))
                 break
+        # The teams the member can see (theirs and those open to join),
+        # from Home's groups read; none when that read failed.
+        n_teams = sum(1 for g in ((groups or {}).get("mine") or []) + ((groups or {}).get("open") or [])
+                      if g.get("kind") == mpc.GROUP_KINDS["team"])
         if soon:
             line = f"{soon[0]:%a} {lh.leaf_time(soon[1])}".strip()
         elif si.get("asks"):
             line = f"{len(si['asks'])} to answer"
+        elif n_teams:
+            line = f"{n_teams} team{'' if n_teams == 1 else 's'}"
         else:
             line = "Your teams" if si.get("teams") else "Ways to serve"
         mine_sv = bool(si.get("coming") or si.get("asks") or si.get("teams"))
-        doors.append(lh.door("/my/connect#lm-sv-h" if mine_sv else "/my/serving", "hand", "Serve", line,
-                             new=bool(si.get("asks")) and not soon))
+        if ap_n:
+            line = f"{ap_n} to approve" + (f" · {line}" if soon else "")
+        doors.append(lh.door("/my/serving#approve" if ap_n else "/my/connect#lm-sv-h" if mine_sv else "/my/serving",
+                             "hand", "Serve", line, new=bool(ap_n) or (bool(si.get("asks")) and not soon)))
+    elif ap_n:
+        # No Sunday scheduling here: Serve is where the good news waits.
+        doors.append(lh.door("/my/serving#approve", "hand", "Serve", f"{ap_n} to approve", new=True))
     ctx = msp.CURRENT.get() or {}
     if "kids" in (ctx.get("options") or []):
         doors.append(lh.door("/my/space?to=kids", "smile", "Kids",
                              "Check-in open" if ck_open else ("Your kids" if ctx.get("kids_parent") else "Your rooms"),
                              new=ck_open))
+    # Give, while the church takes gifts in the app, as the fourth door; with
+    # Kids already the fourth, Give stays in the tab bar only.
+    from giving_router import giving_is_active
+    if len(doors) < 4 and giving_is_active(biz):
+        doors.append(lh.door("/my/give", "heart", "Give", "Give online"))
     doors_html = lh.doors(doors)
 
     # ── the moments: the pastor, Sunday, the groups, the events (member_lumen_stories) ──
@@ -550,6 +680,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     church_face = (f'<span class="lm-mvlogo"><img src="{_e(logo)}" alt=""></span>' if logo
                    else mls.ring_initials(church))
     moments: List[Dict[str, Any]] = []
+    derived_who: Dict[str, str] = {}
     st = (devo or {}).get("st") or {}
     p_post = None if st.get("now") else mls.pastor_post(posts, now)
     if st.get("now"):
@@ -560,6 +691,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         line = (day.get("pull") or day.get("title") or dv_.get("title") or "").strip()
         verse = (day.get("scripture") or "").strip()
         sub = " · ".join(x for x in (verse, f"{dv_.get('title') or 'Devotional'}, day {n} of {of}") if x)
+        derived_who = {"name": author}
         if line:
             moments.append(mls.moment(
                 mid=f"dv:{dv_['id']}:{n}", label=mls.short_name(author) or "Devotional",
@@ -574,6 +706,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         own = ph.src(a) if ph.shown_to_members(a) else ""
         title, body = (p_post.get("title") or "").strip(), (p_post.get("body") or "").strip()
         posted = mls._at(p_post.get("created_at"))
+        derived_who = {"id": aid}
         reply = ((f"/my/messages/to/{aid}", f"Send {name.split()[0]} a note…") if (write or {}).get(aid)
                  else to_church)
         moments.append(mls.moment(
@@ -585,12 +718,47 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             line=mls.clip(title or body, 140), sub=mls.clip(body, 170) if title and body else "",
             action=lh.link_button(f"/my/news/{p_post['id']}", "Read", "lm-mvb"), reply=reply,
             love=mls.love_form(str(p_post["id"]), "love" in (p_post.get("my_rx") or []))))
+    # Leaders' own moments (member_moments): the member's own circle and the
+    # pastors' first, then the word above (unless it joined its pastor's
+    # circle), then the other leaders'. A moment's button is drawn from This
+    # week's own records, for this member.
+    can_post, lead_love = "", False
+    if leaders:
+        import member_moments as mmo
+
+        def lead_button(kind: str, ref: str) -> str:
+            if kind in ("service", "event"):
+                if svc and svc_o and str(svc_o.get("entry_id") or "") == ref:
+                    return service_act("lm-mvb")[0]
+                o = next((x for x in occ if str(x.get("entry_id") or "") == ref
+                          and 0 <= (_day(x["date"]) - day0).days < 7), None)
+                return event_act(o, "lm-mvb")[0] if o else ""
+            if kind == "gathering":
+                gid, _, gday = ref.partition("@")
+                gx = next((x for x in week_g if str(x["group"]["id"]) == gid and x["day"].isoformat() == gday), None)
+                return group_act(gx, "lm-mvb")[0] if gx else ""
+            return ""
+        derived = moments.pop() if moments else None
+        first_c, after_c, took = mmo.circles(
+            leaders, me=me, groups=groups, now=now, church=church, button=lead_button, derived=derived,
+            derived_who=derived_who, owner=leaders_owner,
+            owner_contact=str((biz.get("settings") or {}).get("church_owner_contact_id") or ""))
+        moments.extend(first_c + ([derived] if derived and not took else []) + after_c)
+        can_post = "" if mmo.own_showing(leaders, me) else mmo.home_rights(leaders, me, groups)
+        lead_love = any(not c.get("mine") and c.get("slides") for c in first_c + after_c)
+    sun_msg = ""
     if svc and not samples.is_sample(svc_o or {}):
         d, t = svc["day"], svc.get("time")
         msg = next((s for s in (library or {}).get("sermons") or [] if str(s.get("preached_on") or "")[:10] == d.isoformat()
                     and not samples.is_sample(s)), None)
+        sun_msg = str((msg or {}).get("id") or "")
         series = mps._titles(library).get(str((msg or {}).get("series_id") or ""), "") if msg else ""
         pic, lk = photos.choose(biz, "home", pool, fallback=photos.hero(pool), look="colour")
+        if not pic and msg:
+            # No photo of the church's own: the day's message's video picture
+            # (member_yt_pictures) in place of the default picture.
+            import member_yt_pictures as myp
+            pic, lk = myp.picture_url(msg.get("video_url"), wide=True), "colour"
         main, _cnt, _note = service_act("lm-mvb")
         firsts = new and first and first["day"] == d
         kicker = ("Your first Sunday" + (f" · {lh.clock(t)}" if t else "")) if firsts else lh.when(d, t, now)[0]
@@ -598,11 +766,11 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
         place = (svc_o or {}).get("location") or svc.get("where") or ""
         # Shared only as what has a public page: its message, else the service on the public events page.
         if msg:
-            share = mls.share_link(mls.message_href(msg["id"]), "message", str(msg["id"]), line, kicker,
-                                   mls.message_art(library, msg, site, pool))
-        elif svc_o and mls.event_shareable(biz, svc_o):
-            share = mls.share_link(mls.EVENTS_HREF, "event", str(svc_o.get("entry_id") or ""), line, kicker,
-                                   mls.event_picture(biz, site, svc_o.get("title") or ""))
+            share = mls.share("message", msg["id"], msh.message_href(msg["id"]), line, kicker,
+                              msh.message_art(library, msg, site, pool))
+        elif svc_o and msh.event_shareable(biz, svc_o):
+            share = mls.share("event", svc_o.get("entry_id"), msh.EVENTS_HREF, line, kicker,
+                              msh.event_picture(biz, site, svc_o.get("title") or ""))
         else:
             share = ""
         moments.append(mls.moment(
@@ -610,6 +778,12 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             ring=ui.picture(pic, lk, "welcome"), bg=ui.picture(pic, lk, "welcome", night=True), face=church_face,
             name=church, href="/my/events", kicker=kicker, line=line, sub=" · ".join(x for x in (series, place) if x),
             action=main, reply=(to_church[0], "Ask the church…") if to_church else None, share=share))
+    # The church's newest message while it's new (member_feed_more.message_of:
+    # preached in the last week, never a sample), unless Sunday's moment is it.
+    import member_feed_more as mfm
+    new_msg = mfm.message_of(library, day0)
+    if new_msg and str(new_msg.get("id")) != sun_msg:
+        moments.append(mls.message_moment(biz, site, library, new_msg, pool, day0, face=church_face, church=church))
     for gx in week_g:
         if gx["start"] - now > timedelta(days=mls.GROUP_DAYS):
             continue
@@ -625,6 +799,11 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             sub=" · ".join(x for x in (place, f"{n_going} going" if n_going >= 2 else "") if x),
             action=group_act(gx, "lm-mvb")[0],
             reply=(f"/my/groups/{gid}/chat", "Message the group…") if chat_on and g.get("chat_on") is not False else None))
+    # The class the member is in and hasn't finished (my_class, kept).
+    if klass and klass.get("course_id") and klass.get("title"):
+        pic, lk = photos.choose(biz, f"class:{klass['course_id']}", pool, title=klass["title"], look="colour")
+        moments.append(mls.class_moment(klass, ui.picture(pic, lk, "classes"),
+                                        ui.picture(pic, lk, "classes", night=True), face=church_face, church=church))
     for o in week_occ:
         if samples.is_sample(o):
             continue
@@ -640,131 +819,63 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             kicker=kicker, line=o.get("title") or "",
             sub=" · ".join(x for x in (o.get("location") or "", f"{n_going} going" if n_going >= 2 else "") if x),
             action=event_act(o, "lm-mvb")[0], reply=(to_church[0], "Ask about this…") if to_church else None,
-            share=mls.share_link(mls.EVENTS_HREF, "event", str(o.get("entry_id") or ""), o.get("title") or "", kicker,
-                                 mls.event_picture(biz, site, o.get("title") or ""))
-            if mls.event_shareable(biz, o) else ""))
+            share=mls.share("event", o.get("entry_id"), msh.EVENTS_HREF, o.get("title") or "", kicker,
+                            msh.event_picture(biz, site, o.get("title") or ""))
+            if msh.event_shareable(biz, o) else ""))
     stories_html = mls.row(moments)
-
-    # Also for you: two picture tiles, by the day and the person.
-    shown: List[str] = []
-
-    def to_spot(key: str, href: str) -> str:
-        return f"/my/pictures/spot?key={quote(key, safe=':')}&amp;back=home" if edit else _e(href)
-
-    def t_devo() -> str:
-        if not devo or not (devo.get("st") or {}).get("now"):
-            return ""
-        d, st_, day = devo["dev"], devo["st"], devo.get("day") or {}
-        n, of = int(st_["now"]), max(1, int(st_["count"] or 1))
-        key = f"devotional:{d['id']}"
-        pic, lk = photos.choose(biz, key, pool, title=d.get("title") or "", look="church", used=used)
-        shown.append("devo")
-        return lh.tile(to_spot(key, devo["href"]), ui.picture(pic, lk, "word"), "book",
-                       f"Devotional · {devo.get('minutes') or 1} min", day.get("title") or d.get("title") or "",
-                       f"{d.get('title') or 'Devotional'} · day {n} of {of}" + (" · done" if n in st_.get("done", ()) else ""),
-                       day_leaf=n, progress=round(100 * n / of), pin=edit)
-
-    def t_prayer() -> str:
-        pic, lk = photos.choose(biz, "prayer", pool, words=mapic.PRAYER_WORDS, look="colour", used=used)
-        shown.append("prayer")
-        return lh.tile(to_spot("prayer", "/my/prayer"), ui.picture(pic, lk, "prayer"), "flame", "Prayer",
-                       "How can we pray for you?", "It goes privately to the pastors.", pin=edit)
-
-    def t_serving(today_only: bool) -> str:
-        for c in (serving_info or {}).get("coming") or []:
-            d = _day((c.get("service") or {}).get("day"))
-            if not d or (d != day0 if today_only else not 0 <= (d - day0).days < 7):
-                continue
-            import member_portal_serving as mpsv
-            at = (c.get("service") or {}).get("at")
-            t = lh.parse_hm(c.get("call_time")) or (at.time() if isinstance(at, datetime) else None)
-            key = f"group:{c['group_id']}" if c.get("group_id") else ""
-            pic, lk = (photos.choose(biz, key, pool, title=c.get("team") or "", look="colour", used=used) if key else ("", ""))
-            when_ = ("" if d == day0 else f"{d:%a} ") + (lh.hm(t) if t else "")
-            meta = ", ".join(x for x in (c.get("place") or "", f"with {mpsv._names(c['with'])}" if c.get("with") else "") if x)
-            return lh.tile(to_spot(key, "/my/serving") if key else "/my/serving", ui.picture(pic, lk, "serve"), "wave",
-                           f"Serving · {when_}".strip(" ·"), c.get("team") or "Serving", meta, pin=edit and bool(key))
-        return ""
-
-    def t_message() -> str:
-        if not library or not library.get("sermons"):
-            return ""
-        s = library["sermons"][0]
-        d = _day(s.get("preached_on") or "")
-        label = ("Today's message" if d == day0 else
-                 "Last Sunday" if d and 0 <= (day0 - d).days <= 7 and d.weekday() == 6 else "Latest message")
-        meta = " · ".join(x for x in (s.get("speaker") or "", s.get("scripture") or "") if x) or day_label(s.get("preached_on"))
-        shown.append("message")
-        return lh.tile(f"/my/sermons/{_e(s['id'])}", mps._art(library, s, pal, site, pool, used), "playfill", label,
-                       s.get("title") or "", meta, tag=ui.sample_tag() if samples.is_sample(s) else "")
-
-    def t_pastor() -> str:
-        # Meet the pastor (member_pastor): someone new, at a church with someone in the senior role.
-        if not pastor or not pastor.get("id"):
-            return ""
-        import member_pastor
-        return member_pastor.tile(biz, pastor, href=to_spot("pastor", "/my/pastor"), edit=edit)
-
-    def t_groups() -> str:
-        open_ = [g for g in (groups or {}).get("open") or [] if g.get("name")]
-        if not open_:
-            return ""
-        g = open_[0]
-        key = f"group:{g['id']}"
-        pic, lk = photos.choose(biz, key, pool, title=g.get("name") or "", look="colour", used=used)
-        return lh.tile(to_spot(key, "/my/groups"), ui.picture(pic, lk, "groups"), "people", "Find your people",
-                       "Groups to join", " · ".join(x["name"] for x in open_[:3]), pin=edit)
-
-    if new:
-        order = [t_groups, t_pastor, t_prayer, t_devo, t_message]
-    elif service and service["day"] == day0:
-        order = [lambda: t_serving(True), t_message, t_devo, t_prayer]
-    else:
-        order = [t_devo, t_prayer, lambda: t_serving(False), t_message]
-    tiles_html: List[str] = []
-    for fn in order:
-        if len(tiles_html) == 2:
-            break
-        got = fn()
-        if got:
-            tiles_html.append(got)
 
     # The greeting and its sentence (Look 4.1's, unchanged): it names the next
     # gathering, the church's next service, and where the member serves.
     name = first_name(me.get("name") or "")
     said = lh.pick(live=None, ck=None, gnext=gnext, occasions=occ, first=None, now=now)
-    hello = lh.greeting(name, now, lh.line(said, service=service, serving=serving_info, new=new, first=first, now=now),
+    import member_feed_more as mfm
+    hello = lh.greeting(name, now, lh.line(said, service=service, serving=serving_info, new=new, first=first, now=now,
+                                           message=mfm.message_of(library, day0), occasions=occ),
                         new=new)
     mine_pic = ph.src(me)
     face = f'<img src="{_e(mine_pic)}" alt="">' if mine_pic else _e(ui.initials(me.get("name")))
-    top = (f'{editbar}{flash}{stories_html}{lh.live_bar(live) if live else ""}{hello}{doors_html}{week_html}{after}'
-           f'{lh.composer(face)}')
-    # The rest of Home, below the feed: the asks to serve and the celebrations,
-    # Also for you, what's coming after this week, Today (the verse, the
-    # reading plan, the devotional unless it's a tile), the latest message
-    # unless it's a tile, the church's own tiles (when it saved some), the
-    # groups not in This week, prayer unless it's a tile, and the small cards
-    # at the foot.
+    tip = mmo.soft_card(can_post) if can_post else ""
+    # The asks to serve and the celebrations (each wants an answer) after
+    # This week, then the composer and the feed.
     under = "".join(x for x in (serving, celebrate) if x)
-    rows = coming_rows(occ, skip=week_eids)
-    coming = (f'<section aria-labelledby="lm-cu-h">{lm.section("Coming up", "/my/events", "All events", hid="lm-cu-h")}'
-              f'<div class="lm-list">{rows}</div></section>' if rows else "")
-    reading = reading_row(plan_today, plan_done) or continue_row(where, bible)
-    devo_row = devotional if "devo" not in shown else ""
-    today_html = (f'<section aria-labelledby="lm-today-h">{lm.section("Today", "/my/bible/plans", "Plans", hid="lm-today-h")}'
-                  f'{verse_page(bible)}{reading}{f"<div class=lm-today-more>{devo_row}</div>" if devo_row else ""}</section>')
-    message = "" if "message" in shown else message_tile(library, pal, site=site, pool=pool, used=used, today=day0)
+    # The owner's desk (Kevin's Home plan, 2026-11-21): what waits for them
+    # in the office's News room, and the church's first news.
+    desk_html = ""
+    if owner or approver:
+        import app_base
+        desk_html = lh.desk(desk, church=church, short=mpc._short_name(church) or church,
+                            office=f"{app_base.app_base_url()}/?nav=operate:news", now=now,
+                            first_news=owner and desk_post and posts == [], quiet=posts == [],
+                            approve="/my/serving#approve")
+    # Turn on notifications (the canvas "Posts and Alerts"): only on a phone
+    # that can take them and hasn't been asked (member_push.lumen_home_card).
+    import member_push
+    alerts_card = member_push.lumen_home_card(biz)
+    top = (f'{editbar}{flash}{stories_html}{lh.live_bar(live) if live else ""}{hello}{alerts_card}{tip}{doors_html}{week_html}{after}'
+           f'{f"<div class=lm-cards>{under}</div>" if under else ""}{desk_html}{lh.composer(face)}')
+    # The feed (`news`: the church's and the groups' posts), then the
+    # church's own cards (Kevin's Home plan, 2026-11-21: its newest message,
+    # Pick up where you left off and the class, its events after this week,
+    # the verse of the day: member_lumen_feed.church_cards), the church's own
+    # tiles when it saved some, and "You're all caught up". Nothing below it:
+    # the older look's sections are gone (Also for you, Coming up, Today,
+    # the message tile, Your group, prayer, and the foot cards: installing
+    # the app is on Me, as are notifications and Ask the church).
+    import member_lumen_feed as mlf
+    shown_msgs = {str((p_.get("sermon") or {}).get("id") or "") for p_ in posts or []}
+    church_cards = mlf.church_cards(biz, site, me=me, library=library, occasions=occ, klass=klass, bible=bible,
+                                    today=day0, shown=shown_msgs, pool=pool, used=used,
+                                    label="New message" if mfm.message_of(library, day0) else "Latest message",
+                                    pastor=pastor if new else None)
     saved = mpc.clean_tiles(portal_settings(biz.get("settings")).get("tiles"))
     own_tiles = mpc.home_tiles(biz, site, pool, used, edit=edit) if saved else ""
-    rest_groups = {"mine": [g for g in (groups or {}).get("mine") or [] if str(g.get("id")) not in week_gids]}
-    prayer = "" if "prayer" in shown else prayer_row()
-    foot = "".join(c for c in cards if c)
-    body = (f'{top}{news}{f"<div class=lm-cards>{under}</div>" if under else ""}{lh.also(tiles_html)}{coming}'
-            f'{today_html}{message}{own_tiles}{group_rows(rest_groups)}{prayer}'
-            f'{f"<div class=lm-cards>{foot}</div>" if foot else ""}')
+    # "You're all caught up" ends the feed, unless the feed already said it
+    # (between what's new and what's been seen), or the news couldn't be read.
+    ending = posts is not None and 'class="lf-done"' not in news
+    body = f'{top}{news}{mlf.church_block(biz, church_cards, tiles=own_tiles, ending=ending)}'
     import member_portal_news as mpn
     import member_portal_celebrations as mcl
-    script = (mpn.RX_JS if news else "") + (mcl.STRIP_JS if celebrate else "")
+    script = (mpn.RX_JS if news or lead_love else "") + (mcl.STRIP_JS if celebrate else "")
     style = ""
     if news or celebrate:
         style = f"<style>{mpn.NEWS_CSS}{mcl.CEL_CSS if celebrate else ''}</style>"
@@ -807,7 +918,8 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         pr = await asyncio.to_thread(_quiet, group_prayer.recent, bid, mine) if mine and not preview else []
         return got, pr
     import group_prayer
-    (groups, prayers), occ, classes, serving, asks, pastor, unread = await asyncio.gather(
+    import member_portal_documents as mpd
+    (groups, prayers), occ, classes, serving, asks, pastor, unread, documents = await asyncio.gather(
         groups_and_prayer(),
         asyncio.to_thread(mpc.upcoming_for, bid, me),
         asyncio.to_thread(_quiet, mcl.classes_for, bid, me) if tab else _nothing(),
@@ -817,7 +929,9 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
         asyncio.to_thread(member_pastor.who, biz),
         # Each group's unread count: the top bar's own count, read for this
         # page already (member_portal_threads.counts keeps it 15 s).
-        mpt.counts(biz, me))
+        mpt.counts(biz, me),
+        # Church documents' More row (member_portal_documents.entry: kept two minutes per member).
+        _nothing() if preview else asyncio.to_thread(mpd.entry, biz, me))
     per: Dict[str, int] = {}
     if unread:
         for gid, n in (unread.get("groups") or {}).items():
@@ -828,7 +942,7 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
                 per[gid] = per.get(gid, 0) + int(v["unread"])
     return {"groups": samples.fill(groups, "groups", preview), "occasions": samples.fill(occ, "occasions", preview),
             "classes": samples.fill(classes, "classes", preview) if tab else None, "serving": serving,
-            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per}
+            "asks": asks or [], "pastor": pastor, "prayers": prayers, "unread": per, "documents": documents}
 
 
 def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data: Dict[str, Any],
@@ -847,7 +961,7 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     used: set = set()
     groups = data.get("groups")
     now = church_now(biz)
-    parts = [lc.title(church), mpc._flash(request)]
+    parts = [lc.sub(church), mpc._flash(request, data.get("occasions"))]
     mine = (groups or {}).get("mine") or []
     if groups is None:
         parts.append('<p class="mp-err" role="alert" style="margin-top:24px">Your groups couldn\'t load just now. '
@@ -876,6 +990,6 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     directory = (member_directory.church_on(biz) and (ctx.get("space") or "church") == "church"
                  and not ctx.get("youth"))
     parts.append(lc.more_rows(biz, pastor=data.get("pastor"), week_events=lc.week_count(data.get("occasions"), now.date()),
-                              directory=directory))
+                              directory=directory, documents=data.get("documents")))
     body = f'<div class="lm-cx">{"".join(p for p in parts if p)}</div>'
-    return _shell(biz, site, "Connect", body, tab="connect", who=me)
+    return _shell(biz, site, "Connect", body, tab="connect", who=me, lumen_top=lc.top(biz))

@@ -928,6 +928,9 @@ async def send_gift_receipt(business_id: str, *, giver_email: str,
     per-gift receipt and the January statement can never disagree.
     Best-effort: errors log and return."""
     try:
+        # Giving is never broken by a paused plan (plan_pause.py).
+        import plan_pause
+        plan_pause.keep_for_this_task()
         import giving_statements as gs
         from email_sender import send_via_resend
         import os
@@ -1004,8 +1007,19 @@ def _ways_blocks(business: Dict[str, Any]) -> tuple:
         return "", "", ""
     cfg = giving_settings(business.get("settings"))
     pay = PAY_WITH_BLOCK if giving_ways.bank_ready(business, cfg) else ""
-    ways = giving_ways.ways_html(giving_ways.stored_ways(cfg))
+    ways = giving_ways.ways_html(giving_ways.stored_ways(cfg), text_number=_text_to_give_number(business))
     return pay, ways, giving_ways.WAYS_CSS
+
+
+def _text_to_give_number(business: Dict[str, Any]) -> str:
+    """The church's own active texting number, where a GIVE text is answered
+    with this page (sms_routing.give_link), or "" when it has none or the
+    read fails: the page then shows no "Text to give" row, never a wrong one."""
+    try:
+        import new_here
+        return new_here.own_number(str(business.get("id") or ""))
+    except Exception:
+        return ""
 
 
 def _give_body(preset_btns: str, fund_block: str, pay_note: str, name: str = "", email: str = "",
@@ -1312,6 +1326,10 @@ def render_give_page(
     logo_html = (f'<img class="gv-logo" src="{_esc(logo_url)}" alt="{_esc(name)} logo">'
                  if logo_url else "")
     message_html = (f'<p class="gv-msg">{_esc(message)}</p>' if message else "")
+    # "Pastor will never ask you to give by text": the church's own choice
+    # (member_warning, off by default), here and in the member app's Give.
+    import member_warning
+    message_html += member_warning.give_line_html(business)
     app = app or None
     header_html = (app["top"] + message_html if app else
                    f'<header class="gv-header">{logo_html}<h1 class="gv-name">{_esc(name)}</h1>'
@@ -1486,7 +1504,9 @@ def render_give_embed(business: Dict[str, Any], slug: str, *, api_origin: str) -
                       f'<select id="gv-fund" class="gv-input">{opts}</select>')
     brand_vars = _brand_css_vars(business).replace(":root{", ".gv-embed{", 1)
     pay_block, ways_block, ways_css = _ways_blocks(business)
+    import member_warning
     return (f'<div class="gv-embed">{stripe_js}<style>{brand_vars}{_GIVE_EMBED_CSS}{ways_css}</style>'
+            f'{member_warning.give_line_html(business)}'
             f'{_give_body(preset_btns, fund_block, pay_note, pay_block=pay_block, ways_block=ways_block)}'
             f'{_give_script(api_origin=api_origin, slug=slug, embed_json=embed_json, site=True)}</div>')
 
@@ -1622,6 +1642,22 @@ def giving_ways_menu(business_id: str, user: AuthedUser = Depends(require_user))
     if not giving_ways.switched_on(business_id):
         return {"on": False, "methods": giving_ways.BASE_METHODS + giving_ways.TAIL_METHODS, "funds": funds}
     return {"on": True, "methods": giving_ways.method_menu(giving_ways.stored_ways(cfg)), "funds": funds}
+
+
+@router.get("/giving/{business_id}/people")
+def giving_people_search(business_id: str, q: str = "", limit: int = 20, offset: int = 0, ids: str = "",
+                         user: AuthedUser = Depends(require_user)):
+    """The giver type-ahead (giving_people.py): this church's people whose
+    name or email has every typed word, a page at a time, with each one's
+    email and household. The gift ledger's doors: who may see the gifts,
+    behind the Giving keeper."""
+    from giving_records import require_finance
+    import giving_people
+    require_finance(business_id, user)
+    church_keys.wall(business_id, user, "giving_money")
+    if ids:
+        return giving_people.lookup(business_id, ids)
+    return giving_people.search(business_id, q, limit, offset)
 
 
 def _manual_gift_fields(business_id, body, latest=None):

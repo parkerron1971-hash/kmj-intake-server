@@ -66,7 +66,7 @@ NOTE = "33333333-3333-3333-3333-333333333333"
 SEATS = [
     {"user_id": PASTOR, "role": "admin", "invited_email": "lydia@church.test", "name": "Lydia Chen",
      "contact_id": PASTOR_P, "lane": ""},
-    {"user_id": CARE, "role": "manager", "invited_email": "jess@church.test", "name": "",
+    {"user_id": CARE, "role": "manager", "invited_email": "jena@church.test", "name": "",
      "contact_id": CARE_P, "lane": "people_care"},
     {"user_id": TREASURER, "role": "admin", "invited_email": "gloria@church.test", "name": "Gloria Banks",
      "contact_id": None, "lane": "treasurer"},
@@ -179,7 +179,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(church_areas, "my_areas",
                         lambda biz, uid, role: {"areas": ["people_care"] if uid == CARE else ["office"], "by": "picked"})
     monkeypatch.setattr(cfu, "_contacts", lambda biz, ids: {
-        PASTOR_P: {"id": PASTOR_P, "name": "Lydia Chen"}, CARE_P: {"id": CARE_P, "name": "Jessica Reed"}})
+        PASTOR_P: {"id": PASTOR_P, "name": "Lydia Chen"}, CARE_P: {"id": CARE_P, "name": "Jenessa Reed"}})
     monkeypatch.setattr(church_roles, "defs", lambda biz, **k: [dict(d) for d in DEFS])
     monkeypatch.setattr(church_prayer, "office_fields", lambda rows, biz: rows)
     monkeypatch.setattr(church_prayer, "office_people", lambda biz: [
@@ -218,7 +218,7 @@ def test_the_team_says_who_each_login_is_and_what_they_do(fake):
     assert team[PASTOR]["name"] == "Lydia Chen" and team[PASTOR]["titles"] == ["Associate Pastor"]
     assert team[PASTOR]["pastor"] is True and team[PASTOR]["treasurer"] is False
     # No name on the seat: the person behind it names it.
-    assert team[CARE]["name"] == "Jessica Reed" and team[CARE]["care"] is True and team[CARE]["pastor"] is False
+    assert team[CARE]["name"] == "Jenessa Reed" and team[CARE]["care"] is True and team[CARE]["pastor"] is False
     assert team[CARE]["lane_label"] == "People & Care"
     assert team[TREASURER]["treasurer"] is True and team[TREASURER]["pastor"] is False
     assert team[TREASURER]["care"] is False
@@ -315,8 +315,16 @@ def test_the_list_names_the_notes_and_counts_what_each_teammate_has(fake):
 
 def test_a_teammate_gets_no_team_and_no_prayer_team(fake):
     fake()
-    out = P.list_requests(BIZ, P.CareCaller(CARE, False, shared=True))
+    out = P.list_requests(BIZ, P.CareCaller(TREASURER, False))
     assert out["team"] == [] and "prayer_team" not in out
+
+
+def test_a_people_and_care_login_gets_the_prayer_team_never_the_logins(fake):
+    """Kevin, 2026-12-04: the office can hand a shared prayer to another
+    intercessor too. Never to a login: that is still the owner's."""
+    fake()
+    out = P.list_requests(BIZ, P.CareCaller(CARE, False, shared=True))
+    assert out["team"] == [] and "prayer_team" in out
 
 
 # ─── The prayer team, from the office ─────────────────────────────────
@@ -339,14 +347,18 @@ def test_never_a_request_kept_with_the_pastors_or_one_that_needs_one(fake, rid, 
     assert not any(m == "PATCH" for m, _, _ in f.calls)
 
 
-def test_only_someone_on_the_prayer_team_and_only_by_the_owner(fake):
+def test_only_someone_on_the_prayer_team_and_only_by_the_owner_or_people_and_care(fake):
     fake()
     with pytest.raises(HTTPException) as e:
         P.update_request(BIZ, SHARED, leader_contact_id=PASTOR_P, caller=P.CareCaller(OWNER, True))
     assert e.value.status_code == 400
+    # A People & care login may (Kevin, 2026-12-04); a login that only
+    # holds what was handed to it may not.
     with pytest.raises(HTTPException) as e:
-        P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(CARE, False, shared=True))
-    assert e.value.status_code == 403
+        P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(TREASURER, False))
+    assert e.value.status_code in (403, 404)
+    out = P.update_request(BIZ, SHARED, leader_contact_id=PRAYS_P, caller=P.CareCaller(CARE, False, shared=True))
+    assert out["request"]["leader_contact_id"] == PRAYS_P
 
 
 def test_a_prayer_already_prayed_over_stays_where_it_is(fake):
@@ -484,7 +496,7 @@ def _stub_step_up(monkeypatch, ok=True):
 def test_the_care_step_up_is_for_the_church_and_lasts_its_quiet_minutes(fake, monkeypatch):
     fake(settings={"lock_minutes": 15, "require_password": True})
     _stub_step_up(monkeypatch)
-    user = SimpleNamespace(id=CARE, email="jess@church.test")
+    user = SimpleNamespace(id=CARE, email="jena@church.test")
     out = asyncio.run(L.step_up(L._StepUpBody(business_id=BIZ, password="pw", scope="care"), user))
     assert out["expires_in"] == 15 * 60
     assert L.verify(out["token"], CARE, L.SCOPE_CARE, BIZ) and not L.verify(out["token"], CARE, L.SCOPE_CARE, OTHER_BIZ)

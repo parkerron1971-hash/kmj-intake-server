@@ -318,7 +318,7 @@ Other facts:
 
 - No per-church service weekday exists. The weekly service is assumed to be Sunday:
   - `sunday_planning._sunday_on_or_after` `:847`;
-  - `POST /planning/sundays` `:1033-1060` (adds `worship_services` rows on Sundays at a typed time, default 10:30);
+  - `POST /planning/sundays` `:1033-1060` (adds `worship_services` rows on Sundays at a typed time, default the church's own first Sunday service from Giving, Services, else 10:30: `first_sunday_time`, 2026-12-03);
   - `church_work_checks.py:213, :307` ("last Sunday");
   - `serve_dates.is_sunday` `:135`.
 - A dated occasion that isn't Sunday is a `worship_services` row with `kind='event'` (`serve_dates.py:1-33`); only the Volunteers' teams serve it (`sunday_planning.serves` `:902-905`).
@@ -1169,6 +1169,7 @@ Every POST answers 404 while the switch is closed for the church or its tables a
 
 - Unchanged addresses with new behaviour (**built**, S1-6): `POST /my/serving/away` and `/my/serving/away/remove` (3.2). For someone on the leaders schedule the first asks instead of saving and goes back with `done=asked` or `done=asked_short`; the second takes the ask back when the date came from one. For everyone else both do what they always did. `POST /my/serving/cant` ("Can't make it" on a place they agreed to) is unchanged for everyone.
 - Step 2 adds nothing new for volunteers: the same two routes; the team leader answers on `/my/lead/dates`. **Built** (S2-5): `POST /my/serving/away` for a volunteer whose day is full or who is on for it goes back with `done=vol_asked` (only the code rides in the address); `POST /my/serving/away/remove` with the id of their waiting ask takes it back (the chip's x). For every other Away both are what they always were.
+- My department (**built**, section 8.8): `GET /my/lead/sundays[?week=next]` opens on a department's week for its leader and overseer; the team leader's existing `POST /my/lead/sundays/*` routes now also take a Volunteers' team of a department they lead or oversee.
 
 ---
 
@@ -2512,15 +2513,15 @@ when. **Built**: `church_week.py` (the module and both routes), `church_serving.
 No migration, no new table, no env var set anywhere: `CHURCH_WEEK` is unset, which means
 `owner`, so the routes are live at the platform owner's own church (and to the platform owner's
 own login) as soon as this deploys, and closed everywhere else. The office page is the
-frontend's next PR, built from this section. A department leader's own view in the member app
-comes later.
+frontend's next PR, built from this section. A department leader's own view in the member app,
+My department, is built since (section 8.8).
 
 ### 8.1 Routes
 
 | Route | Answers |
 |---|---|
 | `GET /church/week/status?business_id=` | `{"enabled": bool, "hours": bool, "checks": bool}`: whether this login's menu shows The week, and what it will show. All three false (200) for a closed switch, a business that isn't a church (or a church on ChurchSavvy alone), a login that keeps neither door of Who serves when, or a read that failed. 404 for a login with no seat at that business; 400 for an id that isn't one. |
-| `GET /church/week?business_id=&start=YYYY-MM-DD` | The week `start` falls in (any day of it: Wednesday Nov 25 is the week of Sunday Nov 22). No `start`, or one that isn't a real date, is this week on the church's clock. A week more than 52 weeks back or 26 weeks ahead of this one is a 400 ("Pick a week from a year back to six months ahead."). 403 for a seat here that keeps neither door; 404 for no seat here, the switch closed for this church, Who serves when (`SUNDAY_PLANNING`) closed to them, or not a church; 503 when a read fails (never an empty or shorter week). |
+| `GET /church/week?business_id=&start=YYYY-MM-DD` | The week `start` falls in (any day of it: Wednesday Nov 25 is the week of Sunday Nov 22). No start: the week of the coming Sunday, today when it is Sunday (on the church's clock; read on Wednesday Nov 18 that is Nov 22 to 28, as the pastor's approved mock opened; changed with #2011, section 8.8); a `start` that isn't a real date is the same. A week more than 52 weeks back or 26 weeks ahead of that one is a 400 ("Pick a week from a year back to six months ahead."). 403 for a seat here that keeps neither door; 404 for no seat here, the switch closed for this church, Who serves when (`SUNDAY_PLANNING`) closed to them, or not a church; 503 when a read fails (never an empty or shorter week). |
 
 Both take the auth header like every office route (`require_user`). The frontend reads `status`
 once to decide whether Volunteers shows "The week", then `GET /church/week` with `start` set to
@@ -2579,7 +2580,7 @@ Nov 18):
 
 ```json
 {
-  "week": {"from": "2026-11-22", "to": "2026-11-28", "words": "Nov 22 to 28", "this_week": false,
+  "week": {"from": "2026-11-22", "to": "2026-11-28", "words": "Nov 22 to 28", "this_week": true,
            "prev": "2026-11-15", "next": "2026-11-29"},
   "counts": {"on": 6, "open": 7, "away": 2, "hours": 9.5},
   "look": [
@@ -2623,7 +2624,7 @@ Nov 18):
 |---|---|
 | `from`, `to` | The Sunday and the Saturday shown (`YYYY-MM-DD`, the church's clock). |
 | `words` | The heading: "Nov 22 to 28", or "Nov 29 to Dec 5" across a month. |
-| `this_week` | The week we're in, on the church's clock. |
+| `this_week` | The week of the coming Sunday (today's on a Sunday), on the church's clock: the one a call with no `start` gets. |
 | `prev`, `next` | The Sundays of the weeks either side, to pass back as `start`; `null` past the bounds (52 weeks back, 26 ahead), so the arrow hides. |
 
 **`counts`** (the four at the top; the whole week, every service in it, past or to come)
@@ -2642,8 +2643,8 @@ order. Only services still to come make a line.
 | Field | What it is |
 |---|---|
 | `kind` | `short`, `no_answer`, `cant_serve_kids`, or `clear` (the one line when nothing needs a look). For the frontend's icon or colour only; never show it. |
-| `title` | The line, in full. `short`: "{department} is short {one, two…} on {day}: {places}." (a place needing two reads "Nursery (2)"). `no_answer`: "{department}: {name} hasn't answered for {day}." `cant_serve_kids`: "{department}: {name} can't serve with kids yet." `clear`: "Everything is filled for Sunday." (every day still to come at which some team has a place: "for Sunday and Thursday"; a service no team has a place at, such as an event date with only ChurchSavvy's teams, is never named), "This week's services have passed." (every service with places has started), "Nothing is on the schedule this week." (no service this week at which a team has a place) or "No teams are on Who serves when yet." `{day}` is the weekday, with the time when the week has two services that weekday ("Sunday at 9 AM"). A team on no department's card says its own name where a department's would be ("Parking Team: …"). |
-| `details` | The smaller lines under it, in full, each its own line (may be empty). `short`: one per person on a place who is away ("{name} is away. Two people on the {team} team are free that morning.", "One person…", "Nobody else…"; morning, afternoon or evening by the service's time), and "The worship team fills this in ChurchSavvy." for ChurchSavvy's door. `no_answer`: "{first name} was asked on Monday." (today, yesterday, a weekday within the week, else "on Nov 9"; no line when the ask has no time). `cant_serve_kids`: "{first name}'s background check isn't on record. {first name} is on for Sunday." (or "was asked for Sunday"). |
+| `title` | The line, in full. `short`: "{department} is short {one, two…} on {day}: {places}." (a place needing two reads "Nursery (2)"). `no_answer`: "{department}: {name} hasn't answered for {day}." `cant_serve_kids`: "{department}: {name} can't serve with kids yet." (no check on record) or "{department}: {name}'s background check is overdue." (one that ran out; 2026-11-21). `clear`: "Everything is filled for Sunday." (every day still to come at which some team has a place: "for Sunday and Thursday"; a service no team has a place at, such as an event date with only ChurchSavvy's teams, is never named), "This week's services have passed." (every service with places has started), "Nothing is on the schedule this week." (no service this week at which a team has a place) or "No teams are on Who serves when yet." `{day}` is the weekday, with the time when the week has two services that weekday ("Sunday at 9 AM"). A team on no department's card says its own name where a department's would be ("Parking Team: …"). |
+| `details` | The smaller lines under it, in full, each its own line (may be empty). `short`: one per person on a place who is away ("{name} is away. Two people on the {team} team are free that morning.", "One person…", "Nobody else…"; morning, afternoon or evening by the service's time), and "The worship team fills this in ChurchSavvy." for ChurchSavvy's door. `no_answer`: "{first name} was asked on Monday." (today, yesterday, a weekday within the week, else "on Nov 9"; no line when the ask has no time). `cant_serve_kids`: "{first name}'s background check isn't on record. {first name} is on for Sunday." (or "was asked for Sunday"); for a check that ran out, "{first name}'s background check ran out on Mar 1, 2022. {first name} is on for Sunday." (the year only when it isn't this one). |
 | `service_id`, `day` | The service the line is about (`null` on `clear`). |
 | `find` | For a `short` line on the Volunteers' door: `{group_id, service_id, day}` of the first short team, for a "Find someone" button to Who serves when (see rows). `null` otherwise. |
 
@@ -2681,8 +2682,9 @@ when's team order). A department with no Sunday team has no card.
 | `place_id`, `place`, `slot` | The place and which of its spots. |
 | `person` | `{contact_id, name}` of whoever is on it, or `null` for an open place. |
 | `who` | The name to show, or "Open place". |
-| `state` | `on`, `no_answer`, `open`, `away`, `cant_serve_kids`; never shown. |
-| `state_words` | "On", "No answer yet", "Open", "Away", "Can't serve with kids yet": show this. |
+| `state` | `on`, `no_answer`, `open`, `away`, `cant_serve_kids`; never shown. `cant_serve_kids` covers no check on record and a check that ran out alike. |
+| `state_words` | "On", "No answer yet", "Open", "Away", "Can't serve with kids yet", "Check overdue": show this. |
+| `check_status` | On a `cant_serve_kids` row, why: `blocked` (no check on record) or `overdue` (it ran out); `null` on every other row. Never shown. |
 | `minutes`, `hours_words` | That person's serving this year (`0`, "No hours yet"; "45 minutes"; "1 hour"; "3 hours"; "1.5 hours"). Both `null` on an open place, and on every row for a login that doesn't read hours. |
 | `find` | `{group_id, service_id, day}` on an open or away place of a Volunteers' team at a service still to come: "Find someone", opening Who serves when's Volunteers door on that team and day. `null` otherwise. |
 | `note` | On an open or away place of a ChurchSavvy team: "The worship team fills this in ChurchSavvy." (show it where "Find someone" would be); `null` otherwise. |
@@ -2711,8 +2713,13 @@ The page needs none of them to draw itself; they say why a field is `null`.
 - **"Can't serve with kids yet" is church_serving's `blocked`** (`checks_of`, `check_state`): no
   check on record (the latest of the leader approval's and one recorded on Serving) and on the
   schedule with Kids & youth (a Sunday team `church_serving._kids_teams` places there), at a service
-  of this week still to come. Under 18 is never blocked. A check that ran out, or runs out within
-  the month, is not this state, and neither is any check on record (Serving's page shows those).
+  of this week still to come. Under 18 is never blocked.
+- **"Check overdue" is church_serving's `overdue`** (Kevin, 2026-11-21, "yes and yes";
+  docs/EVENT_VOLUNTEERS.md section 11): a check that ran out, for someone on the schedule the same
+  way. It is the same state, `cant_serve_kids` (counted on, the same chip, Look at first's same
+  place, My department's office line), with `check_status` `overdue` and its own words. A check
+  that runs out within the month is neither (Serving's page shows those), and neither is someone
+  under 18.
   Only worked out for a login that may read it: anyone else's request makes no check read at all
   (no leaders' dates, no Kids & youth teams; pinned on the reads).
 
@@ -2768,7 +2775,9 @@ Seen in review and left as they are:
 
 ### 8.6 Left out
 
-- The department leader's own view in the member app (later, as the brief says).
+- ~~The department leader's own view in the member app~~: built, section 8.8 (My department). Still
+  left out there: hours and check states (call 3), changing worship or production (call 4), and any
+  week but this one and the next.
 - A check that ran out, or runs out soon, is not a line here (Serving's page has it).
 - Who asked someone to cover their place (`swap_to`) is not shown; they read as On until the cover
   says yes, as Who serves when has it.
@@ -2800,6 +2809,162 @@ cleared by its areas without the checks duty sees it, and nobody else's request 
 the hours equal the Serving page's with a gathering, an away day, two places one Sunday and the
 office's hours, and read only this year's yeses; "Everything is filled" is said only of days with
 places.
+
+### 8.8 The department leader's week, in the member app (My department, #2011)
+
+The pastor approved the mock and four calls on 2026-11-20: the same week Laquesha sees in the
+office's Volunteers → The week, for one department, on the member app's Lead tab, for that
+department's leader and whoever oversees it. On a phone: "My department", This week / Next week,
+three counts (on the schedule, open places, away), Look at first, then one card per team in the
+department with each service's places and who is On / Asked, no answer yet / Open / Away, Find
+someone on an open place, and who is away. The Kids leader sees Kids; an overseer of Kids and Youth
+sees both, one after the other, with counts across both. **Built**: `church_week.department_week`,
+`department_team`, `entry` and `heads` (the person's door to the same read), the page in
+`member_portal_leading.py`, the widened rule in `sunday_leading.py`, a `wait` option on
+`member_push.send`, and `__tests__/test_member_portal_department_week.py`. No migration, no new
+table, no new switch.
+
+**The four calls, as built**
+
+1. **It lives on the Sundays page they already know** (`GET /my/lead/sundays`, `?week=next` for
+   next week), as My department. The Lead tab gets no new entry: its section switcher still says
+   Sundays. Who sees it comes from the leaders map: an active department's `leader_contact_id`
+   and `overseer_contact_id` (the two `church_schedule_limits._runs` reads; no role switch is
+   asked). A team leader who is over no department sees their own team, exactly as before. A
+   department's leader or overseer who leads no team reaches Sundays all the same: the switcher's
+   entry (`member_portal_lead._context`) and the Lead tab itself (`member_portal._read_leads`)
+   ask `church_week.entry`, which answers from who heads a department, kept a minute a replica
+   (one read of `church_departments` a church a minute; none on a page view). The page itself
+   reads fresh, and only for someone that kept answer says heads a department: a team leader over
+   no department never waits on a department read (once the minute's answer is kept, their page
+   makes exactly the reads it made before; with the departments failing to read, it still opens
+   on their team). Someone with no team of their own when the answer can't be read gets the
+   plain-words 503 below (`church_week.standing` tells "no" from "couldn't tell").
+2. **Find someone, on any team in their department.** An open place of a Volunteers' team at a
+   service still to come has Find someone, which opens that team's day on the same page
+   (`?team=&day=&spot=`): who could take it, free and not away first, then the most rested (the
+   board's own `candidates`, the very list the team's own leader gets), Ask, Offer it to the whole
+   team, Take back, Fill the next five Sundays and take that fill back. `sunday_leading`'s "their
+   team only" is now "their team, or a Volunteers' team that hangs from a department they lead or
+   oversee" (`_mine` asks `church_week.department_team` on every read and write, after its own
+   teams), and only that. When they ask, offer or fill on a team that has its own leaders, those
+   leaders are told (below), and that team's page says so ("Whoever leads it is told what you
+   ask, offer or fill here.") only when it is true: the church sends serving notes
+   (`member_push.church_kinds`) and the team has a leader besides them. A team outside their departments is refused in the page's plain words
+   ("You don't lead that team."); asked for by address, it opens My department instead.
+3. **Hours and background checks stay in the office.** No hours anywhere in the read or on the
+   page (`hours` is never asked). Someone on a kids place who isn't cleared (church_serving's
+   `blocked`, worked out only while `CHURCH_SERVING` is on for every church) reads **"The office
+   is handling this place"**, with their name, never why; no Look at first line points at it
+   (neither "can't serve with kids yet" nor "hasn't answered"), the place counts as on the
+   schedule (as the office's count has it), and it has no Find someone. On purpose this differs
+   from the office's own rule, where a Manager who may not read who's cleared sees that person as
+   On: the pastor approved this line for the phone as call 3.
+4. **Worship and production are read only.** ChurchSavvy's teams show who is on, with "Scheduled
+   in ChurchSavvy" on the card and "The worship team fills this in ChurchSavvy." on an open place;
+   no Find someone, and `department_team` never hands one to `sunday_leading`, so a write is
+   refused too. A worship or production team's own leader keeps their own team page, unchanged.
+
+**The read.** `department_week(biz, contact_id, which)` is `church_week.week()` with `person` set:
+`_cards` keeps only the departments this person leads or oversees (a team one of theirs names is
+on their card even when an earlier department names it too) and no team's own card; only those
+teams' places and people are read, and away dates only of their people and whoever holds one of
+their places (never another department's people). Every ask at the week's services is still read,
+whatever the team, so someone busy on another team that hour is never counted free. A member-app session is a person: it never passes
+`_reader`, carries no office standing and reads with `hours` off. Then a whitelist into the
+phone's shape:
+
+| Field | What it is |
+|---|---|
+| `week` | `{from, to, words, which}`: `which` is `this` or `next`, anything else is `this`. Sunday to Saturday, as the office's week: This week is the coming Sunday's (today's on a Sunday), Next week the one after. |
+| `counts` | `{on, open, away}` across all their departments; the office's counts, no hours. |
+| `look` | `[{title, details, find}]`: the office's short and no-answer lines for their departments (never a "can't serve with kids yet" line, nor a "hasn't answered" line for a place the office is handling), or its own all-clear line ("None of your department's teams is on the schedule yet." where the office's says "No teams are on Who serves when yet."); `find` `{team, day}` opens that team's day. |
+| `departments` | In the map's order: `{name, led_by, teams, elsewhere, away}`. `led_by` is the leader's name, `null` when it is the reader (or nobody). `teams`: `[{name, churchsavvy, services: [{words, past, rows}]}]`, one card a team; a row is `{place ("Nursery 2" when the place has two spots), who, state (on, no_answer, open, away, office), words, note, find}`, `find` `{team, day, spot}` on an open Volunteers' place still to come. `away`: `[{name, days}]` ("Nov 21 to 23", "Sunday, Nov 22"), the facts of people on its teams, never a waiting ask, never a note. A department with no Sunday team has `teams: []` and the page says so; one whose teams are all on an earlier department of theirs (a team two departments name) has `elsewhere: [{team, under}]` and the page says "Kids Check-in is shown under Youth above.", with no Away list of its own. |
+
+`None` (the page falls back to their own team, or "You don't lead a Sunday team right now"): the
+switch closed for the church, Who serves when off, not a church (or ChurchSavvy alone), the
+leaders map closed, or no department of theirs. A read that fails is a 503 with plain words
+("Your department's week couldn't load just now. Please try again in a moment."), never a 500.
+
+**Reads.** At the fixture church: 22 for one department's week, 23 for two (bounded and paged as
+the office's week, each the church's own and quoted; the away read now names only the department's
+people); about 49 for the whole Sundays page, the Lead tab's own reads (roles, groups, tasks,
+Dates) included. A team leader over no department: no more than before.
+
+**Telling the team's own leaders** (`sunday_leading.tell`). After a department's leader or
+overseer asks, offers or fills on a team they don't lead, each of that team's leaders (never the
+one who did it) gets one note of the `serving` kind: their phone (member_push) and a line in their
+conversation with the church (church_threads), reading like a text from the church. Handed on
+after the write (`member_push._later`, never able to fail it), claimed once (`member_push_sends`,
+`ref_id` `dept-{what}-{id}-{when}-{leader}`), and waiting out the church's quiet hours: the new
+`wait=True` holds this one note in `member_push_held` for whoever keeps quiet hours on (the
+morning sweep sends it), while every other `serving` note goes as it always did. Its words:
+"Nell Ashby was asked for Nursery" / "Kara Bell asked for Kids Check-in, Thursday, Nov 26. You'll
+see it on your team's Sundays."; "Check-in was offered to Kids Check-in" / "Kara Bell offered
+Check-in, Thursday, Nov 26, to the whole team. The first yes takes it."; "Kids Check-in: 3 places
+asked for" / "Kara Bell asked people for the next five Sundays. You'll see who on your team's
+Sundays." It opens the team's Sundays. Nobody is told of a take-back or a fill taken back, and a
+team leader on their own team tells nobody. Left as it is: several notes held overnight reach the
+phone in the morning as one ("While you were resting", member_push's own summary), while the
+church's conversation keeps every line. A church with serving notes off sends none (member_push's
+own switch), and the team's page doesn't say anyone is told.
+
+**The switch.** `CHURCH_WEEK`, the office week's own (off | owner | on, owner when unset), read as
+`church_open` (a person has no login, so the platform owner's own login opens nothing here), and
+`SUNDAY_PLANNING` not off. No new switch: it is the same week, read the same way, and turning the
+office's week on is the moment its department view should follow. Unset means owner: live at the
+platform owner's own church as soon as this deploys. The leaders map (`CHURCH_MAP`) closed means no
+departments, so no My department.
+
+**Decided in the build** (none is the pastor's call; any can be reopened with him):
+
+1. My department is where Sundays opens for a department's leader or overseer; their own teams sit
+   beside it as chips ("My department", "Kids Check-in").
+2. This week is the coming Sunday's week (today's when it is Sunday), for the office's page and
+   the phone alike, and Next week the one after: the pastor's approved mock, made on a weekday,
+   opened on the coming Sunday ("Nov 22 to 28" on Wednesday Nov 18). Before #2011's review the
+   office's no-start week was the one we're in, whose Sunday had passed by Monday. A `start` is
+   still the week it falls in. The office frontend needs no change: `TheWeek.tsx` asks
+   `readWeek(bizId, null)` for this week, its arrows pass the server's `prev`/`next`, and "Back to
+   this week" asks with no start again.
+3. Find someone is on an open place only, not on someone away: a yes stays until the office takes
+   them off, which a leader can't do (`sunday_leading.take_back`), so the button would only be
+   refused. The Look at first line still opens that team's day.
+4. The person on an office-handled place is named; only the reason is withheld.
+5. On a team they don't lead, a department's leader or overseer reads "Rory can't" without the
+   note left with a no (the team's own leader still reads it), as the office's week never shows
+   an answer's note.
+6. The team's leaders are told at once, not when the ask goes out on the next sweep: an ask taken
+   back within those minutes leaves the note as it was sent. No email copy: the phone and the
+   church's conversation.
+7. The widening is the whole of the team leader's tools on that team (ask, offer, take back an ask
+   nobody said yes to, fill the next five Sundays, take that fill back), as the brief's "only that"
+   reads.
+8. A department leader or overseer is whoever the map names, whether or not their role has its
+   leads or oversees switch on (the leaders schedule's own `_runs` reads it the same way).
+
+**Tests** (`__tests__/test_member_portal_department_week.py`, 31, at New Hope; every name made up):
+the Kids leader sees Kids only, word for word; an overseer of Youth and Kids sees both in the
+map's order with counts across both; a team leader over no department, and someone else, see
+nothing new; the switcher gets no new entry and a head with no team, role or group still reaches
+Sundays; who heads a department costs one read a minute; Find someone through the real
+`sunday_leading` path (the team leader's own candidate list) and the team's leader told once,
+in the conversation and on the phone; offer and fill tell, a take-back doesn't, a team leader on
+their own team doesn't; quiet hours hold the note; a team outside the department refused; no
+hours, no check states, the office's line, and nothing else changes when the check is recorded;
+nothing about checks read with Serving off; no note, reason or waiting ask; ChurchSavvy read only;
+the switch; the preview never writes; another site's POST refused; this week and next; reads
+bounded, the church's own and only the department's; a failed read in plain words; plain words
+and no title word deciding anything. From the review: a team leader over no department never
+waits on a department read (the same reads as before; their team with the departments failing);
+"Whoever leads it is told" only with serving notes on and a leader to tell; no "hasn't answered"
+line for a place the office is handling; a team two of their departments name says where it is;
+the phone's own all-clear words, never the office page's name; away dates read only for the
+department's people; This week is the coming Sunday's (and, in `test_church_week.py`, for the
+office's page too, Sunday on the church's clock included); take back, unfill and who could take it
+on a team outside the department refused; a team from another church refused; a former head
+refused a write while the minute's answer is still warm; a draft department gives nothing. Each
+rule was broken once on purpose and its test went red, then green again (the PR lists them).
 
 ---
 
@@ -2964,3 +3129,632 @@ The five writes are never steps of a mission or a plan (`chief_missions._FORBIDD
 church_schedule_fake's tables with step 2's file, through Chief's real handlers and the engine the
 pages use: the rows of section 6's Step 5 table. Each rule was broken once on purpose and its test
 went red, then green again (37 with the review's; the PR lists them).
+
+---
+
+## 10. Step 3: Meetings and one calendar (S3-1, #2001)
+
+The pastor approved the mock and its five calls on 2026-11-20, each as recommended. Four screens:
+the office's church calendar gains two kinds, **Meeting** and **Away** (who is away, by name and
+dates, never why); **Set a meeting** (a name; who comes: every leader on the leaders list, the
+office, or a board; when, how long, where; how often; and a date check across a few candidate
+days showing who can't come and whether the room is free); **the meeting page** (who said "I'll
+be there", who said "I can't", who hasn't answered, and "Remind the ones who haven't answered";
+attendance, agenda, minutes and decisions as Board & minutes has them today); and **a leader's
+phone** ("Coming up" at the top of Dates, with I'll be there / I can't on each meeting they are
+in, and one private link that puts it all on their phone's calendar).
+
+**Where it stands.** S3-1 holds the tables and nothing else:
+`supabase/APPLY-2026-11-21-church-meetings.sql` (**not applied**), its real-Postgres check
+(`__tests__/church_meetings_db.mjs`), the export decision for the four new tables, and this
+section. No Python reads or writes any of it yet. 10.9 is the PR split for the rest.
+
+### 10.1 The five calls (the pastor's)
+
+As they were put to him, and his answer to each was yes, as recommended:
+
+1. **One home for every meeting.** Board & minutes is renamed **Meetings & minutes**. The
+   huddle, the leaders meeting, check-ins and each board sit side by side, each with agenda,
+   attendance and minutes as boards have now.
+2. **"Every leader" keeps itself up to date.** A meeting for every leader follows the leaders
+   list (`church_schedule.roster`): add an elder to the list and they are invited to the next
+   meeting, with nobody touching the meeting. The same for the office.
+3. **"I can't" needs no yes.** It is an answer to one meeting, not time off. A short optional
+   note, read only by whoever set the meeting (the meetings' keepers), the owner and whoever
+   oversees the office.
+4. **A reminder the day before, in the app.** Everyone who hasn't said "I can't" gets an app
+   notice the day before, never in quiet hours; email only when there is no app on their phone;
+   no texts.
+5. **A private link for their phone's calendar** (an ICS feed). It stays up to date. Anyone
+   with the link can see those dates, so the person can make a new one at any time and the old
+   one stops working.
+
+Also in the build, from the mock: setting a meeting books the room in Rooms & spaces
+(`church_spaces.py`) when it is free.
+
+### 10.2 The data model: `supabase/APPLY-2026-11-21-church-meetings.sql` (S3-1; not applied)
+
+The file is the source; this is the map of it. **Board & minutes' six tables stay the one home of
+every meeting** (call 1): a group that meets is a `church_boards` row, a meeting is a
+`church_board_meetings` row, and its agenda, attendance, decisions and minutes are the rows they
+are today. Nothing about a board changes.
+
+| Object | What it holds |
+|---|---|
+| `church_boards.kind` | `board` (it governs: its people give the board's yes on money, and it is a board on the leaders map) or `meeting` (it only meets: the huddle, the leaders meeting, check-ins). Every group there is today is a `board` |
+| `church_boards.audience` | Who comes. `members`: the group's own people, as every board has them. `leaders`: everyone on the leaders list. `office`: the office on it. A group for the list is always a `meeting` (`church_boards_list_is_meeting`), keeps its audience for good (trigger `church_boards_audience_kept`), and is the one open group of its name and audience, whatever its case (`church_boards_one_list_name`) |
+| `church_board_members.from_list` | A row the server keeps in step with the leaders list. On a group for the list every row is one; on any other group none is (trigger `church_board_members_follow_list`). One a person a group (`church_board_members_one_from_list`), and that person's for good |
+| `church_meeting_series` | A meeting that repeats: its group, a `weekday` (1 Monday to 7 Sunday), `pattern` (`weekly`, `every_other` counted from `starts_on`, or `month_nth` with `nth` 1 to 5, 5 the last), `starts_on`, `until_on`, `at_time` on the church's clock, `length_minutes` (5 to 720, 60 by default), `title`, `place`, `video_url`, the room (`space_id`), `made_through` (meetings exist up to this day) and who set it |
+| `church_board_meetings.series_id`, `series_day` | The series a meeting was made from and the day of it that it stands for (one meeting a day of a series: `church_board_meetings_one_a_day`, a plain unique index PostgREST's `on_conflict` can name). A series deleted leaves its meetings, keeping their day |
+| `church_board_meetings.length_minutes` | How long (5 to 720). Null on every meeting set before step 3: an hour wherever a length is needed |
+| `church_board_meetings.space_id`, `booking_id` | The room, and the booking made for it in `church_space_bookings` (of that room; one meeting a booking). Rooms & spaces can't move a booking a meeting names to another room |
+| `church_board_meetings.cancelled_at`, `cancelled_by` | Called off (a one-off) or skipped (one of a series). Only a meeting still `planned`. The row stays, so a series never makes that day again and a phone's calendar drops it |
+| `church_board_meetings.changed_alone_at` | Changed by itself; changing the series from a day on leaves it alone. Only a meeting of a series |
+| `church_meeting_answers` | "I'll be there" (`yes`) or "I can't" (`cant`): one a person a meeting (`primary key (meeting_id, member_id)`), keyed by their member row as `church_board_attendance` is; `for_starts_at` (the start the answer was given for); a private `note` of 200 at most, with `cant` only; who gave it (`by_user_id` or `by_contact_id`, never both) |
+| `church_meeting_notices` | The reminders' ledger: `day_before`, `nudge` or `moved`, a person, a meeting, `for_day`; `claimed_at`, `sent_at`, `how` (`app`, `email` or `nobody`: never a text), `tries`, and `made_by` (a nudge only). One a person a meeting a kind a day (`church_meeting_notices_once`) |
+| `church_calendar_links` | A person's private link for their phone's calendar: `token_hash` (the sha256 of its key, 64 lower-case hex; the key itself is never kept), `made_by`, `revoked_at`, `last_read_at`. A key is one link's anywhere (`church_calendar_links_token`); one working link a person (`church_calendar_links_one_live`) |
+
+**Who comes: one member row a person, kept in step by the server.** A board's people are its
+member rows today, and everything else keys a person by that row: attendance
+(`church_board_attendance.member_id`), the quorum (`church_board.roster`), who moved and
+seconded a motion (foreign keys to the member row), a follow-up's person
+(`church_board_items.follow_up_member`), whom "Send minutes for approval" emails, and the member
+app's Board tab (`member_portal_board.boards_of`, by `contact_id`). So a meeting for every leader,
+or for the office, has member rows too: the server keeps them in step with the leaders list, and
+every one of those pieces works for the huddle as it does for the deacons, unchanged. Answers
+and reminders key a person the same way.
+
+The other way, a meeting's audience with answers and attendance keyed by `contact_id` and no
+member rows for the list, was turned down: it would need a second shape of attendance, of
+decisions (whose movers are member rows), of follow-ups, of the minutes email and of the meeting
+page, side by side with the first, for ever.
+
+**Keeping the list's rows in step** (S3-2, `church_meetings.keep_in_step`):
+
+- `leaders` is everyone on the leaders list: `church_schedule.roster(ch).people()`, its leaders
+  group and its office group both (an all-leaders meeting has the office staff in it). `office`
+  is the list's office group plus everyone counted among its leaders who has an office login
+  (decision 2 counts a leader with a login under leaders, and a pastor on staff who leads a
+  department still comes to the huddle): `roster.office | (roster.leaders & set(ch.person_login))`.
+  The list's own add and remove lists decide for both.
+- The rule, for one group: a person on the list with no row gets one (`from_list`, their
+  `contact_id`, `user_id` the login they are by `Church.person_login`, so an office person also
+  reads the group in the office app); a row whose person is back on the list is `active` again;
+  an active row whose person is off the list is `active = false`, as leaving a board is, so old
+  minutes keep the name.
+- **What the database holds, and what the server must.** The database refuses a seat added by
+  hand (not `from_list`) on a group for the list, a list seat on any other group, a list seat
+  with no person, a list seat moved to another person, and a second list seat for one person on
+  one group (`church_board_members_follow_list`, `church_board_members_one_from_list`). It can't
+  tell the keeping in step from a hand write that marks a seat `from_list`, or that seats someone
+  again. So on a group for the list only the keeping in step writes seats: S3-2's
+  `church_board.add_member` and `edit_member` refuse on a group whose `audience` isn't `members`
+  ("This meeting follows the leaders list. Add them to the list instead."), before any write,
+  and the board page offers neither there.
+- **How it writes, the way PostgREST can.** One person a request: a plain `POST
+  /church_board_members`, and a 409 (23505 on `church_board_members_one_from_list`) read as
+  "already seated", the way `sms_numbers_router` reads its own (the row first; the partial unique
+  index turns a second, concurrent one into a failed insert). Never `on_conflict=board_id,contact_id`:
+  PostgREST names columns and sends no index predicate, and Postgres refuses that for a partial
+  index (42P10; the check pins it). Seating someone again and letting one go are plain updates by
+  id. The same for an open group for the list of one name (`church_boards_one_list_name`, partial
+  and on `lower(name)`): insert it, read a 409 as "made just now", and read it again.
+- When: before anything reads who a group for the list is for (the meeting page, Set a meeting,
+  the date check, Coming up, the reminders), with the roster kept a minute a replica on the
+  member side (`roster_kept`, decision 17); and the hourly sweep keeps every open group for the
+  list at an open church in step, so the calendar feed (which has no session to read the list
+  with) is at most an hour behind. A closed (archived) group is skipped by all of it. Two
+  replicas at once seat a person once (the 409 above). That is call 2: nobody touches the
+  meeting.
+
+**`kind` and `audience`: a meeting is never a board, and S3-2 must say so everywhere a board is
+meant.** Today every `church_boards` row is a board, and the readers below treat every row as
+one. A huddle or a check-in read as a board would hand its people **the board's yes on money**.
+So, in the same pull request that first writes a `kind = 'meeting'` row (S3-2), each of these
+learns `kind` (and, where seats are written, `audience`):
+
+| Reader (at `c62547f7`) | What reading a meeting as a board would do | What S3-2 makes it do |
+|---|---|---|
+| `church_money_levels._open_boards` (`:253-258`), feeding `board` and `board_people` | every leader (the leaders meeting) or every office login (the huddle) could give the **board's yes on a check request**, in the office app and in the member app (`/my/board/approvals`) | `kind=eq.board` |
+| `church_map._THINGS["board"]` (`:555`, read at `:653` and `:1009`) | the leaders map offers the huddle as a board a department can hang from | `kind=eq.board` |
+| `member_portal_board.boards_of` (`:335-349`) | every leader gets the member app's Board tab, showing the leaders meeting as their board | `kind=eq.board` (meetings are under Coming up on Dates; S3-5 may also show them on the Board tab, by choice and by `kind`) |
+| `housing_allowance._check_links` (`:549-553`) | a decision recorded in the huddle could be picked as the board's vote on a minister's housing allowance | the decision's meeting's group must be a board |
+| `church_board`'s decisions log (`GET /church/board/decisions`, `decisions_log`) | the huddle's decisions enter the board's log, which is where that vote is picked from | the log reads boards' decisions; a meeting group's decisions are read on its own page (`board_id` named) |
+| `church_board.send_minutes` (`POST …/meetings/{id}/send`) | "for approval" emails go to every leader for the leaders meeting | for a meeting group, the minutes go to its active seats with an email, to read, not for approval; the keepers approve them with one press, no vote |
+| `church_board.quorum`, `board_view`, `meeting_page` | a quorum line on the huddle | no quorum line for a meeting group unless the keepers set a count |
+| `church_board.carry_forward` | open items carried into the newest meeting made, which for a series is the one the sweep made 13 weeks out | the sweep never carries; open items carry into the group's next meeting still to come and not called off, when the earlier one is ended or by Carry |
+| `church_board._access`, `_boards`, `_board`, `may_write`, `boards_of_login` | a seat the list gave would make every leader with a writer login a writer of the leaders meeting | `_boards` and `_board` read `kind` and `audience`; `may_write` on a group whose `audience` isn't `members` is the keepers' only (the owner, an Admin, the Manager holding `meetings`); a list seat reads and answers, never writes |
+| `church_board.add_member`, `edit_member` | a hand seat on a group for the list (the database refuses it, which the route would show as a 503) | refused in plain words before the write: the keeping in step owns those seats |
+| `church_monthly_report.py:316` (tasks from meetings) | counts tasks made from every group's items | stays as it is, on purpose: the "Decisions to done" duty is the huddle's and the leaders meeting's (`church_duties.py:134`); on the lint's pinned list with that reason |
+| The frontend's Board & minutes page | draws a meeting group as a board (a quorum, "board" words) | until S3-4 nothing makes a meeting group but Set a meeting, which S3-4 brings to the page (or the API, or Chief, by hand); S3-2 adds `kind` and `audience` to the page's groups so the old page can be told apart |
+
+The lint: S3-2's `test_board_readers_name_kind` scans every read of `church_boards`,
+`church_board_members` and `church_board_meetings` everywhere, `church_board.py` included, and
+fails unless it names `kind` (or `audience`; or, for a read that lists or counts meetings,
+`cancelled_at`) or is on a short pinned list with a reason. Beside it,
+`test_church_board_meeting_groups.py` is `church_board.py`'s checklist: each function in the table
+above, and each in "What the old code must learn" below, has a test with a meeting group and with
+a called-off meeting. The database backs one half of it: a group for the list can never be a
+board (`church_boards_list_is_meeting`). A check-in (a meeting of its own people) is held to
+`meeting` by the server alone; making one a board is the keepers' choice, on purpose.
+
+**A meeting that repeats.** The rule is `church_away_commitments`' own, column for column, so
+`church_schedule_repeats.days_of` works out a series' days as it does a commitment's: every
+Tuesday (the huddle), every other week from its first day, or the first to fourth or the last
+such day of the month (the leaders meeting on the third Saturday). In S3-3:
+
+- **How far ahead.** Every meeting of a series through 91 days ahead (13 weeks, the calendar's
+  window) exists as a row, so answers, the room and the phone's calendar all have something to
+  hold; the next is made as the window moves (the hourly sweep, which writes `made_through`).
+  They are made the way PostgREST writes it: one `POST` of the days with
+  `on_conflict=series_id,series_day` and `resolution=ignore-duplicates`, which
+  `church_board_meetings_one_a_day` lets PostgREST name because it is a plain unique index (a
+  one-off meeting has no series and never clashes); so two replicas make one. A meeting the
+  sweep makes carries the series' `created_by` as its own, so "the login that set this meeting"
+  is the same for every meeting of a series. `starts_at` is the day at `at_time` on the
+  church's clock (`ch.tz`), worked out for each day, so a meeting stays at 7 PM across the clock
+  change.
+- **Editing one.** That meeting changes (its time, length, place, room) and is marked
+  `changed_alone_at`; it keeps its `series_day`, so the series never makes that day again.
+- **Editing all, from a day on.** The same rule (a new time, length, place or room): the series
+  row changes, and so does each of its meetings from that day on that is still `planned`, not
+  called off and not changed by itself. A new rule (another weekday, how often): from a day
+  after the series' first day, the old series ends the day before (`until_on`) and a new one
+  starts that day; from a day on or before its first day, the old series is rewritten in place
+  (or removed, when nothing of it is kept), since ending it the day before would put `until_on`
+  before `starts_on`, which `church_meeting_series_until` refuses. A meeting of the old series
+  after the change that falls on a day of the new rule is re-pointed to the new series (its
+  `series_id` and `series_day`; it keeps its answers, agenda and booking); the rest are taken
+  out when nothing is recorded on them (no agenda item, attendance mark or decision) and called
+  off otherwise.
+- **Skipping one.** `cancelled_at`, and its booking is cancelled. Back on: `cancelled_at`
+  cleared, and the room booked again when it is still free.
+- **Ending a series.** `until_on`; its meetings after that day go as for a new rule.
+- **Deleting a series.** Its meetings stay, as one-off meetings with their day.
+- **A series stays with its group and its church** (the database refuses moving one, so no
+  meeting is left hanging off another group's series): a series for another group is a new one.
+- **Closing a group** (archived) calls off its meetings still to come and cancels their
+  bookings, and ends its series (or removes one that hadn't started). The sweep, the keeping in
+  step and the reminders skip a closed group. Reopening one doesn't restart its series. Reopening
+  a group for the list whose name an open group has taken since answers 409 in plain words
+  ("There's already a meeting called Leaders meeting."), from the 23505 on
+  `church_boards_one_list_name`, never a 503.
+
+**Answers** (call 3; S3-2):
+
+- `yes` or `cant`, and nothing else: no "maybe". "I can't" needs no yes and asks nobody.
+- `for_starts_at` is the meeting's start when the answer was given. Once the meeting moves, an
+  answer for the old time no longer counts as an answer: the person is listed with those who
+  haven't answered (with "said … for the old time" to whoever may read it) and is reminded as
+  they are. Nothing is deleted.
+- **The note**, 200 characters at most and with `cant` only (`church_meeting_answers_note`), is
+  read by the person who wrote it, the meetings' keepers (church_board's: the owner, an Admin,
+  the Manager holding the `meetings` duty), the login that set that meeting (`created_by`) and
+  whoever oversees the office (`church_schedule.office_overseers`), wherever they can open the
+  meeting. Never by anyone else on the meeting, never in a notice, a calendar feed, a log line or
+  the meeting's minutes. The sweep clears it 90 days after the meeting, as the schedule clears a
+  reason (decision 14): it can say why, and why can be medical.
+- A `cant` given before the meeting is ended reads as `excused` when "End the meeting" marks
+  everyone not yet marked (`church_board._mark_rest_absent` marks the rest absent today).
+- Answering is for a meeting still `planned`, not called off and not started; a seat that has
+  left (`active = false`) doesn't answer.
+
+**Reminders** (call 4; S3-6). The ledger is claim-before-send, as every notice here is:
+
+- `day_before`: on the hourly sweep, for each meeting whose day on the church's clock is
+  tomorrow, `planned` and not called off, each active seat that hasn't said `cant` **for the
+  current time** gets one: claimed by `insert … on conflict (meeting_id, member_id, kind, for_day)
+  do nothing returning id` with `claimed_at` set, sent, then `sent_at` and `how` written; let go
+  (the row deleted, or `claimed_at` cleared and `tries` counted) when nothing went, so the next
+  sweep tries. `for_day` is the meeting's own day, so a meeting moved to another day gets a fresh
+  one. Never in quiet hours (`member_push.quiet_hour`): the sweep waits; one that can't go on the
+  day before, outside quiet hours, isn't sent.
+- `nudge` ("Remind the ones who haven't answered", on the meeting page): each active seat with no
+  answer for the current time; once a day a person (`for_day` is the church's day it was
+  pressed); `made_by` is who pressed it. Outside quiet hours it is claimed and sent at once,
+  after the write; inside them it is saved unclaimed and the sweep sends it when they end.
+- How: a person, by `church_schedule_tell.to_person` (a push to their phone and a line in their
+  conversation with the church, and an email only when no phone was reached: "email only when
+  there is no app on their phone"); a seat with a login and no person, by
+  `church_schedule_tell.to_login`. `how` is `app`, `email` or `nobody`; there is no value for a
+  text, so nothing can record one. What it says: the meeting's name, the day and time, the place.
+  Never a note, never who else can't come.
+- `moved`: when a meeting's day or time changes after its day-before reminder went (a sent
+  `day_before` row for it), each seat that had that reminder gets one notice with the new day and
+  time, claimed the same way (`for_day` the new day), outside quiet hours.
+
+**The private link for a phone's calendar** (call 5; S3-6):
+
+- The key is `secrets.token_urlsafe(32)`; only its sha256 is kept (`token_hash`). The person is
+  shown the link once, when it is made; afterwards the page says when it was made and offers
+  "Make a new link" and "Stop this link".
+- One working link a person (`church_calendar_links_one_live`). A new link stops the old one
+  first (`revoked_at`), then goes in; two presses at once leave one working link, and the second
+  is told to try again. A stopped link stays stopped (the trigger refuses clearing or moving
+  `revoked_at`), and a link never changes church, person or key: a new one is a new row.
+- The feed, `GET /cal/{key}.ics`, needs no sign-in: it finds the link by `token_hash` with
+  `revoked_at` null (a stopped or unknown key is a 404, the same for both), then the meetings of
+  every group the person has an active seat on, from 30 days back to 180 ahead. Each event: the
+  meeting's name, its start and end (an hour when it has no length), the room or the place, and a
+  link to Coming up. A meeting called off is sent as cancelled for 30 days, so phones drop it.
+  Never an agenda, a note, an answer or who else is coming. That is what "anyone with the link
+  can see those dates" means, and the page says so beside the link.
+- `last_read_at` is written at most once an hour a link, so a phone's polling costs no writes.
+  The feed is rate-limited by the key's hash, never by the key.
+- **The key travels in the address** (`/cal/{key}.ics`), so the web host's request logs record
+  it, as they record any address, and a phone's calendar app keeps it too. That is why it is
+  long (43 characters, 256 bits of chance), shown to nobody but the person, and stoppable at
+  once; and why the feed carries no more than 10.2 says.
+- **A login with no person can't have a link** (as built: `contact_id` is required). Such a
+  login answers in the office app and has no Dates page.
+
+**The room.** Setting a meeting with a room checks it with `church_spaces.clashes` for the
+meeting's time. Free: a booking is made (its title the meeting's name, `booked_by` the login that
+set the meeting), `booked` when that login books straight away under Rooms & spaces' own rules
+(the owner, an Admin, the Manager who does the rooms) and `requested` otherwise, waiting for
+whoever does the rooms, as any room request does; `booking_id` names it. Taken: the meeting is
+saved without a booking and the page says the room is taken that day (by what, as Rooms &
+spaces would show this login). Two presses at once: the booking table's own exclusion
+constraint refuses the second booked one (23P01), read as taken. A meeting moved, by itself or
+with its series, moves its booking (re-checked; taken at the new time, the booking is cancelled
+and the page says so). Called off, skipped, deleted (`church_board.delete_meeting` included) or
+its group closed: its booking is cancelled. A series' meetings each book their own room as they
+are made.
+
+**Rooms & spaces and a booking a meeting names.** Whoever does the rooms may approve, decline or
+cancel it (a request has to be decidable there), and the meeting page reads where it stands
+("Booked", "Asked for, not booked yet", "Not booked"). They may not move it: the database refuses
+a change of its room (trigger `church_space_bookings_meeting_room`: "This booking is for a
+meeting: change its room from the meeting"), and S3-3 makes `church_spaces.edit` refuse a change
+of its times in the same words, before the write. The meeting is where its room and time change.
+
+**Guards**
+
+- `church_boards_kind`, `church_boards_audience`, `church_boards_list_is_meeting`, and
+  `church_boards_audience_kept` (before an update of `audience`: a group keeps who it is for; a
+  change of audience would leave a group for the list holding hand-added rows, or a board holding
+  the list's).
+- `church_boards_one_list_name` (unique on church, audience and `lower(name)`, where the audience
+  isn't `members` and the group isn't archived): Set a meeting pressed twice for "Leaders meeting"
+  finds or makes one. A closed group frees its name; boards may share a name, as they always could.
+  Partial and on an expression, so written by insert and a 409, never `on_conflict`.
+- `church_board_members_follow_list` (before insert, and before an update of `from_list`,
+  `board_id`, `business_id` or `contact_id`): a row is the list's exactly when its group follows
+  the list, a row the list adds names one of the church's people, and a list seat stays its
+  person's (moved to someone else: refused; set to nobody by that person's deletion, through the
+  board's own key: fine, and the row stays, for old minutes).
+  `church_board_members_one_from_list` (partial): one list seat a person a group, written by
+  insert and a 409.
+- `church_meetings_same_business`, one function on five tables, each check made only when a
+  write names what it checks, so a foreign key setting something null (a room, a booking, a
+  series, a person or a login deleted) checks nothing: a series' room is its church's, and a
+  series never moves to another group or church; a meeting's series is the same church's and the
+  same group's, its room its church's, and its booking its church's and of its room (checked when
+  the booking is written and again when the room changes to another, so whoever moves a meeting
+  to another room writes its booking, or none, in the same update); an answer's and a reminder's
+  seat is on the meeting's group; the person who answered is the church's; a calendar link's
+  person is the church's, and the link keeps its church, person and key and, once stopped, stays
+  stopped. A series' group is its church's by its foreign key, which carries the church.
+- `church_space_bookings_meeting_room`, on Rooms & spaces' own table (before an update of
+  `space_id`): a booking a meeting names keeps its room. Nothing else of that table changes.
+- `church_board_meetings_one_a_day` and `church_board_meetings_one_booking`: plain unique
+  indexes (nulls are distinct, so one-off meetings and meetings with no booking never clash).
+- The constraints: a series' `nth` with `month_nth` only, its end after its start, every other
+  week starting on its weekday, its length; a meeting of a series names its day, its length,
+  only a `planned` meeting called off and who called it off only with when, "changed by itself"
+  only in a series; an answer's note with `cant` only and 1 to 200 characters after trimming, by
+  a login or a person never both; a reminder is `day_before`, `nudge` or `moved`, sent only once
+  claimed and always with how, made by someone only as a nudge; a link's hash 64 lower-case hex
+  characters.
+
+**Server-only.** All four new tables: RLS on, no policies, `anon` and `authenticated` revoked,
+`service_role` granted. All four functions: execute revoked from `public`, `anon` and
+`authenticated`; none is `security definer`. The board's and the rooms' tables keep exactly the
+grants they had.
+
+**What goes with what.** A church deleted takes everything of its own. A group deleted takes its
+series, meetings, seats, answers and reminders. A meeting deleted takes its answers and
+reminders (its booking is Rooms & spaces' own; S3-2 cancels it first). A seat deleted takes its
+answers and reminders. A series deleted leaves its meetings as one-offs that keep their day. A
+room deleted leaves its meetings and series with no room, and its bookings go with it (leaving
+the meetings with no booking); a booking deleted leaves its meeting. A person deleted takes their
+calendar link; their seats stay with no person, as a board's always have, and so do answers given
+from them, with nobody named. A login deleted leaves everything it named, with nobody in its
+place. The check deletes a church both ways round (its groups before its rooms, and its rooms
+first, which sets its meetings' room and booking to nothing before the meetings go).
+
+**How it goes in.** One transaction, `lock_timeout` 5s, safe to run twice, ends with `NOTIFY
+pgrst`. Additive: no table, column, row or existing constraint is dropped or rewritten (the
+file's own triggers are dropped and made again, as every file here does). The new columns are
+null, `false`, `'board'` or `'members'` by a constant default on every existing row, so no row is
+rewritten. The three checks on `church_boards`, the four on `church_board_meetings` and its four
+foreign keys are validated as they go in, not `NOT VALID`: the tables are small (a church has a
+few boards and some dozens of meetings) and every row passes. The foreign keys take a short lock
+on `church_meeting_series`, `church_spaces`, `church_space_bookings` and `auth.users` and read
+none of them; the one trigger on `church_space_bookings` takes a short lock on it as it goes in,
+and reads nothing. The Check and Rollback blocks are at the end of the file.
+
+**The Rollback block** loses every series, answer, reminder and link, and keeps every board,
+member, item, attendance mark and decision, and every meeting with anything recorded on it. Run
+it only with the code that reads these columns rolled back first. Before the columns go it
+leaves nothing that would read wrong without them: it lets go the room of every meeting not yet
+held that won't happen (a meeting group's, a called-off one, and an empty one a series made
+ahead); it takes out the meetings that won't happen and have nothing recorded (called off, or not
+yet held and a series' or a meeting group's), so a board's empty series meetings 13 weeks ahead
+don't stay behind as one-offs nobody set; it closes (archives) every meeting group, since once
+`kind` is gone a huddle would read as a board, and the board's money yes reads open boards only;
+and it lets every list seat go (`active = false`). A board's own meetings ahead with an agenda,
+and its one-off meetings, keep their rooms; a meeting called off with an agenda, attendance or a
+decision stays, and reads as planned again (delete it by hand if it should go).
+
+**What the deployed code sees the moment it runs** (read in `church_board.py`,
+`member_portal_board.py`, `church_money_levels.py`, `church_map.py`, `sample_church_data.py` and
+`account_lifecycle.py` at `c62547f7`, and run for real in the check):
+
+- Every read of the board tables names its columns (`MEMBER_FIELDS`, `MEETING_FIELDS`,
+  `ITEM_FIELDS`, `DECISION_FIELDS`, the boards' own list); none is `select=*` except the export.
+  So no read returns anything new, and nothing reads `kind` or `audience` before S3-2.
+- No write sends a new column. A new board is a `board` for its own `members`; a new seat is not
+  the list's; a new meeting has no series, length, room or booking and is not called off.
+  `church_board.add_member`'s "seated again" update names `contact_id` with the person it already
+  has, which the list-seat rule lets through (and there is no list seat before S3-2). Every
+  write church_board.py makes (a board and its edit, a seat, its title, leaving and coming back,
+  a meeting through planned, in progress, minutes drafted and back, attendance by upsert, the
+  agenda carried forward by `on conflict (carried_from)`, a decision, a meeting deleted with its
+  agenda) passes every new constraint and trigger untouched (the check makes each of them).
+- Nothing writes a `kind = 'meeting'` row, so the readers above still see only boards.
+- Rooms & spaces' edits pass the new trigger untouched: it refuses only a change of room on a
+  booking a meeting names, and nothing names one before S3-3.
+- The export (`select=*`) carries the new columns of the three board tables: `kind`,
+  `audience`, `from_list`, and on a meeting a series id, a room id and a booking id the export
+  leaves out or doesn't re-import. None is private. A restored group for the list has its seats
+  made again by the next keeping in step (its seats aren't re-imported, as no board's are).
+
+**What the old code must learn about called-off and series meetings** (S3-2 for the first four,
+S3-3 for the rest; each before anything calls off a meeting or makes one from a series, and each
+on the checklist test):
+
+- `church_board.MEETING_FIELDS` gains `cancelled_at`, `series_id` and `series_day` (and
+  `length_minutes`, `space_id`, `booking_id` where the page shows them).
+- `church_board.page` and `meeting_summary`, and `member_portal_board`'s next meeting and past
+  meetings, label a called-off meeting "Called off", or leave it out of what is coming; it is
+  never "the next meeting".
+- `church_board.edit_meeting`: a status step on a called-off meeting is refused in plain words
+  ("This meeting was called off. Put it back on first."), never the check constraint's error. A
+  change of `starts_at`, place or room on a meeting of a series goes through the new logic (it
+  marks `changed_alone_at` and moves the booking), or is refused with a pointer to it: never a
+  bare `PATCH /church/board/meetings/{id}` that leaves the booking behind.
+- `church_board.approve(in_meeting_id)`: the meeting minutes are approved in can't be one called
+  off.
+- `church_board.delete_meeting` cancels the meeting's booking first; a meeting of a series
+  deleted stays deleted (`made_through`).
+- `church_board.carry_forward` and the sweep: as in the table above.
+- Every other list that shows or counts the next meeting (`church_my_week`, a briefing, Chief's
+  reads) reads `cancelled_at`.
+
+**Checked** on PGlite 0.5.8 (PostgreSQL 18.3; production may be an older Postgres, and nothing
+here is new behaviour): `__tests__/church_meetings_db.mjs`, 388 checks, in CI's database
+job. Each rule of the file was broken once in a scratch copy to see the check go red
+(103 rules, the review's 30 among them; the PR lists them).
+
+### 10.3 Who can't come: the date check's inputs (S3-3)
+
+`POST /church/meetings/check` and Set a meeting's own look before it saves. Its inputs: who comes
+(a board's or a meeting's own seats, or the leaders list's people for `leaders` or `office`, as
+keeping in step would seat them), one to eight candidate days (none in the past, three months at
+most), the time and length, and the room if one is named. For each day:
+
+| Can't come because | Read from | Shown |
+|---|---|---|
+| away that day | `serve_away` (the facts) | the name, "away" |
+| an ask to be away still waiting | `church_away_asks` (`state = 'asked'`), only those the reader may read (`church_schedule.calendar`'s `waiting` rule) | the name, "asked to be away" |
+| something that repeats falls on it | `church_away_commitments` (`church_schedule_repeats.days_of`) | the name, "something that repeats": what it is only where `sees_label` says |
+| another meeting they're in overlaps the time | `church_board_meetings` of their other groups, `planned` and not called off | the name, "in another meeting": which one only if the reader may open it |
+
+and the room: `free`, `taken` (a booked booking overlaps), or `asked for` (only a request
+overlaps; it isn't a block) for that time. Then the day with the fewest who can't come. Never a
+reason, a note or what a thing that repeats is. Chief's `check_dates` (#1995, step 5) reads the
+first three the same way; S3-3 makes one function both call.
+
+### 10.4 The rename
+
+Board & minutes becomes **Meetings & minutes** wherever `CHURCH_MEETINGS` is open for the
+church; with it closed, every word stays as it is today. What changes (S3-2 and the office PR):
+
+| Where | Today | With step 3 open |
+|---|---|---|
+| The office menu (the frontend; item id `board`) | Board & minutes | Meetings & minutes. `GET /church/board/status` gains `name` and `meetings: bool`, and the menu shows the name it is given |
+| The office page's title and empty state | Board & minutes, "Boards" | Meetings & minutes: the meetings and the boards side by side |
+| `church_my_week.py:84` (the `meetings` duty's link) | "Open Board & minutes" | "Open Meetings & minutes" |
+| `church_money_levels.py:398`, `housing_allowance.py:362` (advice that names the page) | "… in Board & minutes" | "… in Meetings & minutes" |
+| `church_board.NOT_CHURCH` | "Board & minutes are for churches" | "Meetings & minutes are for churches" |
+| `church_board.py`'s and `member_portal_board.py`'s docstrings, this doc, `docs/MIGRATIONS.md` | Board & minutes | Meetings & minutes (formerly Board & minutes), as each is next touched |
+
+What stays: every route (`/church/board/…`, `/my/board`), the menu item's id, the tables' names,
+the `meetings` duty (its label already reads "Meetings and minutes", `church_duties.py:129`), the
+office lane's words (`church_areas.py:385`), and the member app's **Board** tab, which is a
+board's. Chief's map (`chief_map.py`'s `board` units, the leaders map's) means boards and reads
+`kind=eq.board`; nothing of Chief's is renamed. Tests that assert the old words
+(`test_housing_allowance.py:300`) change with S3-2.
+
+### 10.5 Who may do what
+
+From church_board's rules (`_access`, `may_write`) and the schedule's (`office_overseers`):
+
+| What | Who |
+|---|---|
+| Open Meetings & minutes | as Board & minutes today: the meetings' keepers (the owner, an Admin, the Manager holding `meetings`) every group; anyone else the groups they have a seat on (a seat with their login, the list's included) |
+| Make a group for every leader or the office | the keepers |
+| Make a board, or a meeting of its own people (a check-in) | the keepers, as setting up a board is today |
+| Set, edit, skip or call off a meeting; set, edit or end a series | a board or a meeting of its own people: the keepers and its own writer seats (`may_write`, as today); a group for the list: **the keepers only** |
+| Agenda, attendance, minutes, decisions | as today on a board; on a group for the list, the keepers only: a seat the list gave reads and answers, and never writes (nobody granted it) |
+| Seats on a group for the list | the keeping in step only; `add_member` and `edit_member` refuse there in plain words |
+| Answer for yourself | the person, in the member app (their seat by `contact_id`); a login, in the office app (a seat with that login, or with the login's person) |
+| Mark someone's answer for them ("she called to say she can't") | whoever may write the meeting; `by_user_id` says who |
+| Read who said what (names) | whoever may open the meeting page. In the member app, a person reads their own answer and how many said they'll be there, never who can't |
+| Read an "I can't" note | the person, the keepers, the login that set the meeting, whoever oversees the office |
+| Remind the ones who haven't answered | whoever may write the meeting |
+| The date check | whoever may set a meeting for that audience; waiting asks only as `church_schedule.calendar` lets them |
+| Make or stop a calendar link | the person, in the member app; an office login for its own person, in the office app |
+| The church calendar's Meeting and Away | every office login that reads the church calendar: a meeting's name, time and room (as its room booking already shows there); Away, the names and dates of the people on the leaders list, from the facts only, never a kind, a reason or a waiting ask |
+
+### 10.6 Switches
+
+`CHURCH_MEETINGS`: `off` | `owner` | `on`, **unset means `owner`** (the platform owner's own
+church, and his own login), as `CHURCH_SCHEDULE` and `CHURCH_WEEK` do. It opens only where
+`CHURCH_BOARD` is open too. A group for the list, the date check's leaders and Coming up also
+need the leaders schedule (`church_schedule.on`); where it is closed, Set a meeting offers
+boards only. `church_meetings.ready()` asks `church_meeting_answers` (one transaction makes all
+four tables) by `church_schedule.ready`'s rule, with a `_FORCE` pin that `conftest` sets to False
+for every other suite. Until it says yes, Meetings & minutes is Board & minutes exactly: its
+name, its reads (no new column named), its writes. Read on **both** services: the routes on
+`kmj-intake-server`, the sweep (making meetings ahead, keeping the list in step, reminders,
+clearing notes) on `kmj-intake-worker`, as `.env.example` says for the schedule.
+
+### 10.7 The routes the next PRs add
+
+Office (`/church/meetings/…`, beside the board's unchanged `/church/board/…`; session and gate as
+`church_board`'s: `require_user`, `business_access.assert_access`, then the keepers' rules):
+
+| Route | Body / answers | PR |
+|---|---|---|
+| `GET /church/board/status` | gains `name` ("Meetings & minutes" or "Board & minutes") and `meetings: bool` | S3-2 |
+| `POST /church/meetings` | `{business_id, name, who: 'leaders'\|'office'\|'group:<id>', starts_at, length_minutes?, place?, video_url?, space_id?, repeat?: {pattern, weekday, nth?, until_on?}}`. For `leaders` or `office` the open group of that name and audience is found, or made (`church_boards_one_list_name`: two presses make one). `{meeting, series?, room: 'booked'\|'requested'\|'taken'\|null}` | S3-2 (one-off), S3-3 (`repeat`, the room) |
+| `POST /church/meetings/check` | the date check (10.3): `{business_id, who, days: [..], time, length_minutes, space_id?}` → `{days: [{day, cant: [{contact_id, name, why}], room}], best}` | S3-3 |
+| `GET /church/meetings/{id}/answers?business_id=` | `{coming: [seat], cant: [seat + note?], waiting: [seat], moved: bool}`; `note` only for its readers | S3-2 |
+| `PUT /church/meetings/{id}/answers` | `{business_id, member_id?, answer: 'yes'\|'cant'\|null, note?}`; no `member_id` is the login's own seat | S3-2 |
+| `POST /church/meetings/{id}/remind` | `{business_id}` → how many it went to now, and how many wait out quiet hours | S3-6 |
+| `PATCH /church/meetings/{id}` | `{business_id, starts_at?, length_minutes?, place?, space_id?}`: this one (`changed_alone_at` in a series) | S3-3 |
+| `POST /church/meetings/{id}/call-off`, `/back-on` | skip one or call off a one-off; and back | S3-3 |
+| `PATCH /church/meetings/series/{id}` | `{business_id, from, at_time?, length_minutes?, place?, space_id?, weekday?, pattern?, nth?, until_on?}`: all, from a day on | S3-3 |
+| `GET /church/meetings/calendar?business_id=&from=&to=` | the church calendar's two kinds: `{meetings: [{id, name, starts_at, ends_at, room, called_off}], away: [{contact_id, name, starts_on, ends_on}]}` (93 days at most) | S3-3 |
+
+Member app (`include_in_schema=False`, `_signed_in`, never the preview, `rate_limit.allow_strict(
+"member_action", …)`, a 303 back with a short code, as Dates' routes are):
+
+| Route | Form | PR |
+|---|---|---|
+| `GET /my/lead/dates` | "Coming up" at the top: the next 30 days of meetings of every group they have a seat on, soonest first, with their answer and how many are coming | S3-5 |
+| `POST /my/lead/dates/meetings/{id}/answer` | `ans (yes\|cant), note` | S3-5 |
+| `POST /my/lead/dates/calendar-link`, `/calendar-link/stop` | make a new link (shown once), or stop it | S3-6 |
+| `GET /cal/{key}.ics` | public, no session: the feed (10.2) | S3-6 |
+
+### 10.8 Lifecycle registration
+
+All four new tables are in `account_lifecycle.EXPORT_EXCLUDED`, each with its reason, as step 1's
+and step 2's are (built, S3-1):
+
+| Table | Reason, in short |
+|---|---|
+| `church_meeting_series` | cites its group, its room and the login that set it by ids an import mints anew; the meetings it made are exported with the board's tables; a restored church sets its repeating meetings again |
+| `church_meeting_answers` | keyed by seats and meetings that aren't re-imported, a private note, and who answered as a sign-in user id |
+| `church_meeting_notices` | the reminders' sent-once ledger: the server's own, nothing a church keeps |
+| `church_calendar_links` | a hash of a private key that must never come back to life in a restore; the person makes a new link |
+
+The three board tables stay where they are (`BUSINESS_CHILD_TABLES`; the meetings, seats,
+agenda, attendance and decisions not re-imported); their export now carries the new columns
+(10.2).
+
+### 10.9 PR split
+
+Each is safe alone: `CHURCH_MEETINGS` defaults to `owner`, `ready()` is false until the file is
+applied, and `conftest` pins it off for every other suite. The plan first split the rest in four
+(server, office, phone, reminders and the link); the server half is split in two here, because
+its first part changes who counts as a board and should be reviewed alone.
+
+| PR | Contains | Migration first? |
+|---|---|---|
+| **S3-1 Migration** (this) | `APPLY-2026-11-21-church-meetings.sql`; its `docs/MIGRATIONS.md` row; `EXPORT_EXCLUDED`; `__tests__/church_meetings_db.mjs` and its `ci.yml` line; this section; the work log. No Python | this is it |
+| **S3-2 Groups and answers** (server) | `church_meetings.py`: the switch, `ready`, keeping the list in step, `kind=eq.board` in the four readers of 10.2 **and the lint that pins them**, Set a meeting for a one-off (a group for the list found or made, by insert and a 409), the answers and the note's readers, the meeting page's who comes and answers, `cant` read as excused at the end, the rename's words; every reader in 10.2's table and the first four of "What the old code must learn", with the checklist test; `church_schedule_fake` taught the tables | yes |
+| **S3-3 Series, rooms and the date check** (server) | series made ahead (`on_conflict=series_id,series_day`), edit one, edit all from a day (on or before the first day: in place; a shared day re-pointed), skip, end, closing a group; the room booked, moved and let go, and Rooms & spaces refusing to move a meeting's booking; the rest of "What the old code must learn"; the date check (shared with Chief's `check_dates`); the church calendar's route; the sweep's making ahead and keeping in step; `TICKS` | yes |
+| **S3-4 The office** (frontend) | Meetings & minutes: the groups side by side, Set a meeting with the date check, the meeting page's answers and Remind, Meeting and Away on the church calendar | after S3-2 and S3-3 |
+| **S3-5 The phone** (member app, this repo) | Coming up on Dates, I'll be there / I can't with the note; whether the Board tab shows meetings | after S3-2 |
+| **S3-6 Reminders and the link** (server and member app) | the day-before sweep, Remind's sending, the one "moved" notice, quiet hours, email only without the app, notes cleared at 90 days; the calendar link (make, stop, show once) and the feed | after S3-2 and S3-3 |
+| S3-7 (optional) Chief | "Set the leaders meeting for the third Saturday", "who's coming Tuesday?": verbs over S3-2 and S3-3 in the shape of #1995, no rule of their own | after S3-3 |
+
+### 10.10 Decided while writing S3-1
+
+All decided in the build; none is the pastor's call, and any can be reopened with him.
+
+1. **A group that meets is a `church_boards` row**, and step 3 adds no table for groups. Call 1
+   is one home, and Board & minutes already is the home of agenda, attendance and minutes.
+2. **`kind` (board or meeting) beside `audience`.** Audience alone can't tell a board from a
+   check-in of two hand-picked people, and only a board may give the board's yes on money. Every
+   existing row is a board.
+3. **Seats for the list are member rows kept in step by the server** (`from_list`), not answers
+   and attendance keyed by `contact_id`: everything that keys a person on a board keeps working,
+   at the price of the four readers of 10.2 and a sync. The reason is in 10.2.
+4. **A group for the list is always a meeting and keeps its audience**, enforced in the
+   database, so no order of edits can leave a board holding the list's seats or a group for the
+   list holding hand-added ones.
+5. **`leaders` is both of the list's groups; `office` is its office group plus its leaders who
+   have an office login.** (Open question 1.)
+6. **A series is its own table**, not columns on the group: a board meets monthly and also holds
+   a called meeting, and editing one or all, skipping and ending need their own row. Its rule is
+   the commitments' rule, column for column, so the code that works out its days already exists.
+7. **One meeting a day of a series** (unique), and **a skipped meeting stays as a row**
+   (`cancelled_at`) rather than being deleted, so the series never makes it again, its answers
+   stay, and a phone's calendar is told it is off. `made_through` keeps a meeting deleted by hand
+   from being made again.
+8. **A new rule splits the series** (the old ends, a new starts) instead of moving meetings
+   already made to other days.
+9. **An answer records the start it was given for** (`for_starts_at`), so a meeting moved needs
+   no answers deleted and nobody's "I can't" is silently carried to a new time.
+10. **No "maybe".** The calls name two answers.
+11. **The note is 200 characters, with `cant` only, and cleared at 90 days**, as a schedule
+    reason is.
+12. **Reminders are one ledger with two kinds** (`day_before`, `nudge`), claimed by insert, one a
+    person a meeting a kind a day; `how` has no value for a text.
+13. **One working calendar link a person**, a stopped link stays stopped, only a hash is kept,
+    and a link never changes its key: making a new one is the only way to change it.
+14. **The room's booking follows Rooms & spaces' own rules** (booked straight away by those who
+    may, a request otherwise), and a taken room never blocks the meeting.
+15. **Same-church checks are triggers, checked only when a write names what they check**, as
+    step 1's and step 2's are, so a foreign key setting something null can never refuse a
+    delete. Composite foreign keys carry the church where a row cascades with its parent (an
+    answer, a reminder, a series).
+16. **The constraints and foreign keys on the board tables are validated as they go in**, not
+    `NOT VALID`: small tables, every row passes, and nothing to come back for.
+17. **The Rollback closes meeting groups and takes out empty called-off meetings** before it
+    drops `kind` and `cancelled_at`, so rolling back can't turn a huddle into a board or bring a
+    called-off meeting back onto someone's calendar.
+18. **One open group for the list a name** (unique, whatever its case), so two presses of Set a
+    meeting never make two leaders meetings, each inviting every leader. Boards keep sharing a
+    name if they do.
+19. **Its date is 2026-11-21**, and it needs no other step's file but Board & minutes' and Rooms &
+    spaces' (both applied in October).
+
+From the review of #2001:
+
+20. **The unique index PostgREST names is plain** (`church_board_meetings_one_a_day` on
+    `(series_id, series_day)`; `church_board_meetings_one_booking` too), and **the partial ones
+    are written by insert and a 409**, never `on_conflict`: PostgREST sends no index predicate,
+    and Postgres refuses `on conflict` on a partial index without one (42P10).
+21. **A list seat stays its person's**, and **a series stays with its group and church**,
+    enforced in the database, so neither can leave a row pointing at the wrong thing.
+22. **A meeting's booking is checked again when the room changes**, and **Rooms & spaces can't
+    move a meeting's booking to another room** (a trigger on its table: the reviewer's choice,
+    refuse), and S3-3 refuses a change of its times from there in plain words.
+23. **The Rollback lets rooms and list seats go** and takes out empty series meetings ahead,
+    before the columns go.
+24. **A `moved` reminder** joins the ledger now, while the file is unapplied, so S3-6 needs no
+    second migration.
+25. **The Check block reads writes as well as reads** for both browser roles, on the old tables
+    as well as the new, and **reads back the unique indexes and triggers** the guards rest on.
+26. **The old code's list** (10.2's table and "What the old code must learn") is written here, with
+    a lint over every board, seat and meeting read, `church_board.py` included, and a checklist
+    test for `church_board.py`.
+
+### 10.11 Open questions for the pastor
+
+1. **Does "every leader" include the office staff who lead nothing?** Built as yes: the leaders
+   list's two groups both come to a meeting for every leader. If not, `leaders` becomes the
+   list's leaders group alone.
+2. **Should an Admin read an "I can't" note?** Admins are keepers of the meetings in Board &
+   minutes today, and call 3 gives the note to the keepers, so built as yes. (The schedule keeps
+   a leader's reason from Admins, decision 7.)
+3. **Should the people at a meeting see who else can't come**, by name, in the member app? Built
+   as no: they see their own answer and how many are coming; the meeting page in the office
+   shows names to whoever may open it.
+4. **The calendar link: only meetings, or their own away dates and Sundays they serve too?**
+   Built as meetings only for now; the same link can carry more later without a new one.

@@ -94,7 +94,9 @@ router = APIRouter(prefix="/church", tags=["church"])
 # holds the role (Kevin, 2026-11-01: "Jessica will be over the admin team").
 EXEC = "executive_pastor"
 PSEUDO_LANES: Dict[str, Dict[str, Any]] = {
-    EXEC: {"label": "Executive Pastor", "role": "manager",
+    # M-15 (2026-12-01): the lane's words are every church's. Not every church has an executive pastor; the
+    # lane is whoever holds that role or whoever the owner names to oversee the office.
+    EXEC: {"label": "Over the office", "role": "manager",
            "does": "Over the office's lanes: covers any lane's work, gathers the monthly report and reads "
                    "the Monday roll-up. No money"},
 }
@@ -207,7 +209,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         ["Shepherding", "Groups who missed weeks"]),
     "groups": _duty(
         "Groups and classes", "groups_classes", ["people_care"], "Thu",
-        "Who missed three weeks, and the Next Step, Leaderschool and Bible study rosters.",
+        "Who missed three weeks, and each class's roster.",
         ["Groups", "Class rosters"]),
     "member_records": _duty(
         "Member records and the directory", "people_care", ["people_care"], "as needed",
@@ -220,8 +222,8 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "Kids check-in, pickup and the rooms open on Sunday, with the families' details right.",
         ["Kids check-in", "Kids rooms", "Approved adults"]),
     "youth": _duty(
-        "Youth and Teen Bible Study", "kids_youth", ["people_care"], "weekly",
-        "Youth and Teen Bible Study has its leaders, its room and its people.",
+        "The youth ministry", "kids_youth", ["people_care"], "weekly",
+        "The youth ministry has its leaders, its room and its people.",
         ["Groups"]),
     "devotionals": _duty(
         "Devotionals and the reading plan", "people_care", ["people_care"], "weekly",
@@ -231,11 +233,11 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     "serve_schedule": _duty(
         "Who serves when", "worship_media", ["sunday_serving"], "Wed",
         "Every spot on the volunteer teams has a yes: greeters, ushers, kids workers, parking, hospitality, "
-        "outreach. Worship and production are ChurchSavvy's.",
+        "outreach. Worship and production are the worship team's.",
         ["Who serves when: the volunteer teams"]),
     "serve_teams": _duty(
-        "Teams and team leaders", "worship_media", ["sunday_serving"], "monthly",
-        "Each volunteer team has a leader and its places.",
+        "Teams and their places", "worship_media", ["sunday_serving"], "monthly",
+        "Each volunteer team has its places, and a leader named on the team itself (the group's leader).",
         ["Teams"]),
     "new_volunteers": _duty(
         "New volunteers", "worship_media", ["sunday_serving"], "as needed",
@@ -257,7 +259,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         ["Event sign-ups", "A room request for the event"]),
     "outreach_nights": _duty(
         "Outreach nights", "website_outreach", ["sunday_serving"], "Thu",
-        "Love Works and City Serve nights have their volunteers and a room.",
+        "Each outreach night has its volunteers and a room.",
         ["Who serves when", "A room request for the night"]),
     "attendance": _duty(
         "Sunday attendance", "worship_media", ["sunday_serving"], "Sun",
@@ -266,11 +268,11 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     # Media & Communications: ChurchSavvy and production
     "sunday_plan": _duty(
         "The order of service", "worship_media", ["media_comms"], "Tue",
-        "Next Sunday's order is set with the worship pastor in ChurchSavvy.",
+        "Next Sunday's order is set with the worship leader in ChurchSavvy.",
         ["ChurchSavvy planning: the order of service"]),
     "production_schedule": _duty(
         "Worship and production teams", "worship_media", ["media_comms"], "Wed",
-        "The worship and production teams' Sunday spots have a yes, with the worship pastor.",
+        "The worship and production teams' Sunday spots have a yes, with the worship leader.",
         ["Who serves when: the worship and production teams"]),
     "churchsavvy_team": _duty(
         "ChurchSavvy's team", "worship_media", ["media_comms"], "as needed",
@@ -331,6 +333,39 @@ CATALOG: Dict[str, Dict[str, Any]] = {
         "Fill the store's orders, and refund one when it's asked for.",
         ["Store orders"], money=True),
 }
+
+# Ministry operations (the one Sunday hub, M-7, Kevin 2026-11-27): every
+# Sunday team's serving seen in one place. The volunteer teams are changed as
+# serve_schedule does; worship and production only where their leader or the
+# pastor has opened the team to ministry operations (serve_teams.open_to_ops).
+# It is in the catalog only while SUNDAY_HUB isn't off, decided as the server
+# starts (a Railway variable change restarts it): with the switch off it is
+# listed nowhere and held by nobody, so every duty list, job sheet, the map
+# and the week are exactly as before.
+MINISTRY_OPS = "ministry_ops"
+_MINISTRY_OPS_DUTY = _duty(
+    "Every team's serving", "worship_media", ["sunday_serving"], "as needed",
+    "Who serves on every Sunday team is seen in one place: the volunteer teams filled, and worship and "
+    "production's spots too once their leader opens them.",
+    ["Who serves when: every team"])
+
+
+def with_ministry_ops(catalog: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The catalog with ministry_ops in its place, after serve_schedule."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for k, d in catalog.items():
+        out[k] = d
+        if k == "serve_schedule":
+            out[MINISTRY_OPS] = _MINISTRY_OPS_DUTY
+    return out
+
+
+def _hub_lists_ministry_ops() -> bool:
+    return (os.environ.get("SUNDAY_HUB") or "on").strip().lower() in ("owner", "on")
+
+
+if _hub_lists_ministry_ops():
+    CATALOG = with_ministry_ops(CATALOG)
 
 # Each lane's default duties: the general structure a church starts from.
 STARTER: Dict[str, List[str]] = {ln: [k for k, d in CATALOG.items() if ln in d["lanes"]] for ln in LANE_KEYS}
@@ -610,6 +645,12 @@ def _manager_duties(lanes: Set[str], uid: str, moved: Dict[str, List[str]],
                 out.add(key)
         elif any(key in STARTER.get(ln, ()) for ln in lanes) or (by_area is not None and key in by_area):
             out.add(key)
+    # Ministry operations by a lane or the areas follows the lane's "Who serves
+    # when": where the church moved serve_schedule to someone else, the rest
+    # of the lane doesn't keep every team's serving. Moved to a person by name,
+    # it is theirs whatever else they hold.
+    if MINISTRY_OPS in out and MINISTRY_OPS not in moved and "serve_schedule" not in out:
+        out.discard(MINISTRY_OPS)
     return frozenset(out)
 
 
@@ -701,7 +742,7 @@ def refusal(business_id: str, duty: str) -> str:
     except HTTPException:
         return f"“{label}” is someone else's job here.{tail}"
     if d["lanes"] == [EXEC]:
-        return f"“{label}” is the Executive Pastor's job here.{tail}"
+        return f"“{label}” is the job of whoever is over the office here.{tail}"
     lanes = [lane_label(ln) for ln in d["lanes"]]
     whose = f"the {_join(lanes)} lane's" if len(lanes) == 1 else f"the {_join(lanes)} lanes'"
     return f"“{label}” is {whose} job here.{tail}"

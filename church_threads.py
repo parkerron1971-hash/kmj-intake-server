@@ -36,8 +36,8 @@ then what the caller wrote — and opens /my/inbox/church; a group note keeps
 the group's name and opens /my/inbox/group/<gid>. The words are the ones the
 callers already compose for a lock screen, never a member's message.
 
-THE SWITCH. CHURCH_THREADS = off | owner | on, owner when unset (the
-member_asks pattern): owner is the platform owner's churches only. Off, or
+THE SWITCH. CHURCH_THREADS = off | owner | on, on when unset since 2026-12-01
+(the member_asks pattern): owner is the platform owner's churches only. Off, or
 closed for a church, records nothing, the member pages go back to /my, and
 the office's status says open:false. A sample church records and sends
 nothing. Everything goes quiet while the tables are missing
@@ -130,7 +130,7 @@ def words(v: Any) -> str:
 
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_THREADS") or "owner").strip().lower()
+    m = (os.environ.get("CHURCH_THREADS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -160,7 +160,7 @@ def test_a_half_made_department_that_cant_be_taken_out_is_finished_by_the_retry(
     assert _dept(lc, LC, "Kids")["unfinished_at"] is None, "finished: the mark is cleared"
     assert [d["name"] for d in lc.t["church_departments"] if d["business_id"] == LC].count("Kids") == 1
     teens = _dept(lc, LC, "Teens")["id"]
-    assert cm.save_department(church(lc, LC), other, lc.who[LC]["minnie@"])["id"] == teens, \
+    assert cm.save_department(church(lc, LC), other, lc.who[LC]["mirela@"])["id"] == teens, \
         "the mark decides, not who saved or when (§1.3): another login's retry finishes it too"
 
 
@@ -247,7 +247,7 @@ def test_who_a_holder_answers_to(lc):
     w = lc.who[LC]
     holder = {h["contact_id"]: h for h in lc.t["church_leader_roles"] if h["business_id"] == LC}
     biz = church(lc, LC)
-    assert cm.set_answers_to(biz, holder[w["tanya"]]["id"], w["jessica"])["answers_to_contact_id"] == w["jessica"]
+    assert cm.set_answers_to(biz, holder[w["tanya"]]["id"], w["jenessa"])["answers_to_contact_id"] == w["jenessa"]
     assert cm.set_answers_to(biz, holder[w["marcus"]]["id"], None)["answers_to_contact_id"] is None
     assert "themselves" in _refused(cm.set_answers_to, biz, holder[w["tanya"]]["id"], w["tanya"])
     assert "Give them a role first" in _refused(cm.set_answers_to, biz, holder[w["tanya"]]["id"], w["gloria"])
@@ -315,10 +315,10 @@ def test_the_map_reads_back_by_name_and_each_gap_shows(lc):
     assert (youth["leader"]["name"], youth["overseer"]["name"]) == ("Yolanda Reed", "Andre Wallace")
     assert youth["support_duty"]["label"] == cd.CATALOG["youth"]["label"]
     assert youth["support_duty"]["holders"][:2] == [{"user_id": _owner(lc, LC), "name": "Pastor Kevin"},
-                                                   {"user_id": lc.who[LC]["minnie@"], "name": "Minnie Tatum"}]
+                                                   {"user_id": lc.who[LC]["mirela@"], "name": "Mirela Tabor"}]
     assert sorted((u["kind"], u["name"]) for u in youth["units"]) == [
         ("group", "Youth"), ("serve_option", "Youth Ministry (YWD)"), ("space", "youth")]
-    assert [(x["name"], x["answers_to"]["name"]) for x in v["answers_to"]] == [("Marcus Taylor", "Jessica McCloud")]
+    assert [(x["name"], x["answers_to"]["name"]) for x in v["answers_to"]] == [("Marcus Taylor", "Jenessa McCloud")]
     assert next(r for r in v["roles"] if r["key"] == "evangelists")["switches"]["oversee"] is True
     assert v["settings"]["platform"] == {"pastor_from_cents": 50_000, "board_over_cents": 250_000}
     # Now each gap.
@@ -433,9 +433,9 @@ def test_the_switch_the_seats_and_the_503s(monkeypatch):
     db = build(monkeypatch, filled=False)
     o, kitchen = Office(db), {"name": "Kitchen"}
     money = {"pastor_from_cents": 40_000}
-    assert o.as_(LC, "naiya").get(LC).status_code == 200, "a manager reads"
+    assert o.as_(LC, "nayla").get(LC).status_code == 200, "a manager reads"
     assert o.put(LC, "departments", kitchen).status_code == 404, "and writes nothing: the 404 a stranger gets"
-    o.as_(LC, "minnie")
+    o.as_(LC, "mirela")
     assert o.put(LC, "departments", kitchen).json()["department"]["name"] == "Kitchen", "an admin writes"
     assert o.put(LC, "settings", money).status_code == 403, "but not money"
     assert o.put(LC, "settings", {"office_overseer_roles": []}).json()["settings"]["office_overseer_roles"] == []
@@ -450,11 +450,11 @@ def test_the_switch_the_seats_and_the_503s(monkeypatch):
     assert o.get(LC).status_code == 200, "owner: the platform owner's login"
     # 11-04: Love City's admin got a 404 here while its asks opened by the church. Now the map opens by the
     # church too (church_map.office_open), and the seats still decide.
-    assert o.as_(LC, "minnie").get(LC).json()["you"] == {"role": "admin", "writes": True, "money": False}, \
+    assert o.as_(LC, "mirela").get(LC).json()["you"] == {"role": "admin", "writes": True, "money": False}, \
         "owner: the platform owner's church, its admin too"
     assert o.put(LC, "departments", {"name": "Pantry"}).json()["department"]["name"] == "Pantry", "who writes"
     assert o.put(LC, "settings", {"pastor_from_cents": 45_000}).status_code == 403, "but not money"
-    assert o.as_(LC, "naiya").get(LC).status_code == 200 and \
+    assert o.as_(LC, "nayla").get(LC).status_code == 200 and \
         o.put(LC, "departments", {"name": "Pantry 2"}).status_code == 404, "a Manager reads, and writes nothing"
     assert o.as_(GRACE).get(GRACE).status_code == 404, "owner: not even another church's own owner"
     monkeypatch.setenv("CHURCH_MAP", "off")

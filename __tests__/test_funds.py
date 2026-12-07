@@ -358,3 +358,9 @@ def test_a_fund_is_archived_before_its_placements_go(db, monkeypatch):
     assert next(f for f in db.t["business_funds"] if f["id"] == STAFF)["archived_at"]
     assert len(db.t["business_fund_items"]) == 1               # left behind...
     assert "tx_jul" in {r["transaction_id"] for r in funds.find_bank(BIZ, BUILDING)["rows"]}   # ...holding nothing
+
+
+def test_unset_is_on_for_every_church(monkeypatch):
+    # Pushed to every church on 2026-12-01; owner is the platform owner's only.
+    monkeypatch.delenv("FUNDS", raising=False)
+    assert funds.mode() == "on"

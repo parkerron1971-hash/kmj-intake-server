@@ -27,7 +27,7 @@ from test_church_roll import BIZ, CALVIN, _p, _roll, clock, db  # noqa: E402,F40
 # ─── a stored part of a name ──────────────────────────────────────────
 
 def test_a_stored_last_name_counts_only_while_it_is_still_in_the_name():
-    assert cr.last_name("Angela M Tatum", "Tatum") == "Tatum"
+    assert cr.last_name("Angela M Tabor", "Tabor") == "Tabor"
     assert cr.last_name("Troy Hunter Jr", "Hunter Jr") == "Hunter Jr"        # the import's split stands
     assert cr.last_name("Diane trigge", "trigge") == "trigge"
     # Renamed elsewhere: the stored part is stale and the name decides.

@@ -2,9 +2,10 @@
 import guest_path as gp
 
 
-def test_mode_unset_is_owner(monkeypatch):
+def test_mode_unset_is_on(monkeypatch):
+    # Every church (Kevin 2026-11-22); the code default since 2026-12-01.
     monkeypatch.delenv("GUEST_PATH", raising=False)
-    assert gp.mode() == "owner"
+    assert gp.mode() == "on"
 
 
 def test_mode_reads_the_switch(monkeypatch):

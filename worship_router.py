@@ -21,7 +21,7 @@
 # The Sunday tools (canvas 3pdndYa6gYJCPy4W9EHRyi; Kevin 2026-11-14: "build
 # and merge everything"): a countdown that runs for minutes or starts by
 # itself, sermon notes typed as an outline, and fonts and backgrounds made
-# for screens. CHURCHSAVVY_SUNDAY_TOOLS = off | owner | on (default owner)
+# for screens. CHURCHSAVVY_SUNDAY_TOOLS = off | owner | on (default on since 2026-12-01)
 # opens their editing; /status says `sunday_tools`. What they saved shows on
 # every screen whatever the switch, since only someone it let in made it.
 #
@@ -88,7 +88,7 @@ def open_to(user: AuthedUser) -> bool:
 
 
 def sunday_tools_mode() -> str:
-    m = (os.environ.get("CHURCHSAVVY_SUNDAY_TOOLS") or "owner").strip().lower()
+    m = (os.environ.get("CHURCHSAVVY_SUNDAY_TOOLS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -292,11 +292,26 @@ def status(business_id: str, user: AuthedUser = Depends(require_user)):
         return {"enabled": False, "can_write": False}
     # Every plan reads this (part=None): the app learns who they are here
     # first, and churchsavvy-billing/status says what the plan opens.
-    roles = roles_of(_uuid(business_id), user, part=None)
+    biz = _uuid(business_id)
+    roles = roles_of(biz, user, part=None, wall=False)
     allowed = can_all(roles)
     # can_write: the song library; `can` is each part of ChurchSavvy, `roles` the caller's parts.
-    return {"enabled": True, "can_write": allowed["songs"], "can": allowed, "roles": [r for r in ROLES if r in roles],
-            "sunday_tools": sunday_tools(user)}
+    out = {"enabled": True, "can_write": allowed["songs"], "can": allowed, "roles": [r for r in ROLES if r in roles],
+           "sunday_tools": sunday_tools(user)}
+    # The one Sunday hub (sunday_hub.py, M-7): the switch for this login, and
+    # with it on, this login's Sunday roles. Never walled: the app reads it
+    # to know whether to show the Sunday pages at all.
+    # With the switch off nothing new is said, so the app builds today's screens.
+    import sunday_hub
+    if sunday_hub.open_to(user):
+        out["sunday_hub"] = True
+        out["sunday"] = sunday_hub.status_block(biz, user)
+    # Sunday plans, Church Savvy runs (sunday_split.py, M-16): the app draws
+    # the split screens for this login. Off says nothing new.
+    import sunday_split
+    if sunday_split.open_to(user):
+        out["sunday_split"] = True
+    return out
 
 
 @router.post("/parse")

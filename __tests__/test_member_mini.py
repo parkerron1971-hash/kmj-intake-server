@@ -54,7 +54,7 @@ def _get(fake, monkeypatch, path, mini="on"):  # noqa: F811
 # ─── the switch ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("raw,want", [(None, "preview"), ("", "preview"), ("on", "on"), (" ON ", "on"),
+@pytest.mark.parametrize("raw,want", [(None, "on"), ("", "on"), ("on", "on"), (" ON ", "on"),
                                       ("off", "off"), ("preview", "preview"), ("owner", "off"), ("yes", "off")])
 def test_the_switch(monkeypatch, raw, want):
     if raw is None:
@@ -113,7 +113,7 @@ def test_preview_is_the_platform_owner_only(monkeypatch):
 
 
 def test_preview_on_a_real_page(church, fake, monkeypatch):  # noqa: F811
-    monkeypatch.delenv("MEMBER_MINI_PLAYER", raising=False)
+    monkeypatch.setenv("MEMBER_MINI_PLAYER", "preview")
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", "pastor@example.test")
     c = _client(fake, monkeypatch)
     assert "data-lm-media" not in c.get(MSG).text                       # Ana isn't the platform owner
@@ -163,7 +163,10 @@ def test_every_other_page_is_what_it_was(church, fake, monkeypatch, path):  # no
     message with something to play is byte for byte the page switched off."""
     on = _get(fake, monkeypatch, path, "on")
     off = _get(fake, monkeypatch, path, "off")
-    assert on == off
+    # Watch's state carries the server's clock in whole seconds ("now":
+    # member_lumen_watch), which can tick between the two loads.
+    stamp = re.compile(r'"now":\d+')
+    assert stamp.sub('"now":0', on) == stamp.sub('"now":0', off)
 
 
 def test_the_same_reads_on_and_off(church, fake, monkeypatch):  # noqa: F811

@@ -5,7 +5,9 @@ Per-business signing keys for the other two long-lived credentials
 The customer-token change proved the shape; these pin that the two
 surfaces took it faithfully — their own purpose string, their own root,
 containment across businesses, legacy tokens honoured until each
-sunset, and a v2 token never retried against the root.
+sunset, and a v2 token never retried against the root. The agent-key
+sunset passed on 2026-12-04 and its fallback is gone; auditor links
+keep theirs until 2027-03-04.
 """
 from __future__ import annotations
 
@@ -72,12 +74,37 @@ def test_one_businesss_agent_key_cannot_mint_for_another():
     assert mt.verify_mcp_token(tok) is None
 
 
-def test_legacy_agent_keys_in_config_files_still_work():
+def test_a_root_signed_agent_key_is_refused_after_the_sunset():
+    """The root fallback was removed on 2026-12-04, its sunset. Production
+    that day held three root-signed agent keys, all revoked or expired,
+    none used since 2026-09-04. An unexpired key in the old shape is
+    refused, whether the root or the business's own key signed it."""
+    now = int(time.time())
+    for key in (b"mcp-root", mt._signing_key("biz-a")):
+        tok = _forge({"biz": "biz-a", "jti": "j", "scp": ["read"], "iat": now,
+                      "exp": now + 600}, key, mt._b64url_encode)
+        assert mt.verify_mcp_token(tok) is None
+
+
+def test_an_old_agent_key_at_the_mcp_door_is_refused_not_passed_on():
+    """A refused key must not fall through to the owner-JWT path."""
+    import mcp_server
     now = int(time.time())
     tok = _forge({"biz": "biz-a", "jti": "j", "scp": ["read"], "iat": now,
                   "exp": now + 600}, b"mcp-root", mt._b64url_encode)
-    claims = mt.verify_mcp_token(tok)
-    assert claims and claims["jti"] == "j" and "v" not in claims
+
+    class _Req:
+        headers = {"authorization": f"Bearer {tok}"}
+    with pytest.raises(mcp_server._TokenRefused):
+        mcp_server._caller_from_token(_Req())
+
+
+def test_the_agent_key_root_fallback_is_gone_from_the_source():
+    import inspect
+    assert not hasattr(mt, "LEGACY_SUNSET")
+    src = inspect.getsource(mt.verify_mcp_token)
+    assert "_secret()" not in src
+    assert "version is None" not in src
 
 
 def test_agent_key_unknown_version_is_refused():
@@ -86,11 +113,6 @@ def test_agent_key_unknown_version_is_refused():
         tok = _forge({"biz": "biz-a", "jti": "j", "scp": ["read"], "iat": now,
                       "exp": now + 600, "v": 7}, key, mt._b64url_encode)
         assert mt.verify_mcp_token(tok) is None
-
-
-def test_agent_key_sunset_has_not_passed():
-    assert _dt.date.today().isoformat() < mt.LEGACY_SUNSET, (
-        "delete the `version is None` branch in mcp_tokens.verify_mcp_token and this test")
 
 
 # ─── auditor links ───────────────────────────────────────────────────

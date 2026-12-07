@@ -4,7 +4,8 @@ A church that signs up gets no working trial: it looks around a private copy
 of a made-up church (Grace Street Fellowship) where nothing is saved or sent,
 and choosing a plan starts the real church and deletes the sample. Kevin,
 2026-11-14: "top tier, no cut corners". This PR must change NOTHING for real
-users while CHURCH_SAMPLE sits at its shipped default (test, nobody listed).
+users while CHURCH_SAMPLE sat at its then default (test, nobody listed). The
+default is on since 2026-11-28.
 
 What is pinned here:
   · the switch (off / test / on, testers) and the column probe;
@@ -109,15 +110,18 @@ def db(monkeypatch):
 
 # ─── The switch ───────────────────────────────────────────────────────
 
-def test_the_shipped_default_is_test_with_nobody_listed(monkeypatch):
+def test_the_shipped_default_is_on_for_every_new_church(monkeypatch):
+    # Kevin, 2026-11-28: "do the try-before-you-buy mock church so people can
+    # get in and try it out." It was test (testers only) while it was built.
     monkeypatch.delenv("CHURCH_SAMPLE", raising=False)
     monkeypatch.delenv("CHURCH_SAMPLE_TESTERS", raising=False)
-    assert sc.mode() == "test"
+    assert sc.mode() == "on"
+    assert sc.anyone() is True
     assert sc.testers() == frozenset()
 
 
 @pytest.mark.parametrize("raw,mode", [("off", "off"), ("ON", "on"), (" test ", "test"),
-                                      ("yes", "off"), ("1", "off"), ("", "test")])
+                                      ("yes", "off"), ("1", "off"), ("", "on")])
 def test_the_switch_reads_three_words_and_anything_else_is_off(monkeypatch, raw, mode):
     monkeypatch.setenv("CHURCH_SAMPLE", raw)
     assert sc.mode() == mode
@@ -815,7 +819,7 @@ def deleted(monkeypatch):
     import account_lifecycle
     gone = []
 
-    async def fake_delete(client, biz):
+    async def fake_delete(client, biz, actor_id=None):
         gone.append(biz["id"])
         return {"businesses": 1}
 
@@ -983,7 +987,7 @@ def test_a_sample_that_wont_delete_never_stops_the_home(monkeypatch):
     import account_lifecycle as al
     gone = []
 
-    async def flaky(client, biz):
+    async def flaky(client, biz, actor_id=None):
         if biz["id"] == SAMPLE:
             raise HTTPException(502, "nope")
         gone.append(biz["id"])

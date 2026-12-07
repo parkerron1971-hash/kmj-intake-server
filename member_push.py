@@ -55,7 +55,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Set
 from urllib.parse import quote
 
@@ -78,7 +78,9 @@ KINDS = (
     # Class nights (academy_reminders.py): a few hours before a live class
     # the member is in; the evening before for a morning one.
     ("classes", "Class nights", "A few hours before a class you're in meets"),
-    ("prayer", "Prayer", "When the church has prayed for your request"),
+    # And, for the prayer team, when a request is handed to them to pray
+    # over (church_prayer, 2026-12-04).
+    ("prayer", "Prayer", "When the church prays for your request, and when one is handed to you"),
     # A group's own page (member_portal_groups, Kevin 2026-10-20: "recieve
     # announcements from group leader"): its Board, and asking to join.
     ("groups", "Your groups", "When a leader of your group posts, and news about joining a group"),
@@ -109,11 +111,37 @@ _TABLE = "member_push_subscriptions"
 
 # ─── the church's switch ─────────────────────────────────────────────
 
+# Every church starts with the main kinds on (Kevin, 2026-11-24: "make sure
+# every person has the ability to turn on notification in the app"); a
+# church turns one off by saving it False, and each member unchecks what they
+# don't want. Before DEFAULT_ON_FROM a kind was on only where the church
+# switched it on. Planned for Thursday 11-26; Kevin brought it forward the
+# same day ("make sure every church can have access now").
+DEFAULT_ON = ("announcements", "news", "messages", "prayer", "groups")
+DEFAULT_ON_FROM = date(2026, 11, 24)
+
+
+def _today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def defaults_live() -> bool:
+    """MEMBER_ALERTS_DEFAULTS: "on" always, "off" never (unit tests run off
+    unless a test turns it on: __tests__/conftest.py); unset, from
+    DEFAULT_ON_FROM."""
+    import os
+    mode = (os.environ.get("MEMBER_ALERTS_DEFAULTS") or "").strip().lower()
+    if mode in ("on", "off"):
+        return mode == "on"
+    return _today() >= DEFAULT_ON_FROM
+
+
 def church_kinds(settings: Optional[Dict[str, Any]]) -> Set[str]:
     cfg = ((settings or {}).get("member_portal") or {}).get("notifications") or {}
     if not isinstance(cfg, dict):
-        return set()
-    return {k for k in KIND_KEYS if cfg.get(k) is True}
+        cfg = {}
+    defaults = DEFAULT_ON if defaults_live() else ()
+    return {k for k in KIND_KEYS if cfg.get(k) is True or (k in defaults and cfg.get(k) is None)}
 
 
 def visible_kinds(ctx: Optional[Dict[str, Any]]) -> Set[str]:
@@ -277,23 +305,26 @@ def _safe_url(url: Optional[str]) -> str:
 def send(business: Dict[str, Any], kind: str, *, title: str, body: str = "", ring: bool = False,
          url: str = "/my", contact_ids: Optional[Iterable[str]] = None,
          ref_id: Optional[str] = None, sent_by: Optional[str] = None,
-         tag: Optional[str] = None) -> int:
+         tag: Optional[str] = None, wait: bool = False) -> int:
     """Send one note of `kind` to the church's members (or to
     `contact_ids`). Returns how many phones it reached. Quietly 0 when
     push isn't set up, the church hasn't switched this kind on, or `ref_id`
     was already sent. Never raises: a notification is never worth failing
     the thing it's about. In quiet hours a QUIET_KINDS note waits for the
     morning unless it's an after-hours alert (`ring`) and the member lets
-    those ring."""
+    those ring. `wait`: this one note waits out quiet hours the same way,
+    whatever its kind (a team's leader told of a department leader's asks,
+    sunday_leading); every other note of its kind goes as before."""
     try:
         return _send(business, kind, title=title, body=body, url=url,
-                     contact_ids=contact_ids, ref_id=ref_id, sent_by=sent_by, tag=tag, ring=ring)
+                     contact_ids=contact_ids, ref_id=ref_id, sent_by=sent_by, tag=tag, ring=ring, wait=wait)
     except Exception:
         logger.warning("member push send failed", exc_info=True)
         return 0
 
 
-def _send(business, kind, *, title, body, url, contact_ids, ref_id, sent_by, tag=None, ring=False) -> int:
+def _send(business, kind, *, title, body, url, contact_ids, ref_id, sent_by, tag=None, ring=False,
+          wait=False) -> int:
     import push_notifications as pn
     import sample_church
     biz_id = str(business.get("id") or "")
@@ -352,7 +383,7 @@ def _send(business, kind, *, title, body, url, contact_ids, ref_id, sent_by, tag
         # conversation (a group's keeps its name, and opens the group's).
         payload.update(church_threads.lock_screen(business, thread, title, body))
     held: Set[str] = set()
-    if kind in QUIET_KINDS and quiet_hour(business):
+    if (kind in QUIET_KINDS or wait) and quiet_hour(business):
         prefs = {str(r["contact_id"]): r for r in off_rows}
         for c in people:
             p = prefs.get(c) or {}
@@ -754,6 +785,29 @@ def home_card(biz: Dict[str, Any]) -> str:
   if(no||!('Notification' in window)||!('PushManager' in window)||Notification.permission!=='default') return;
   c.hidden=false;
   document.getElementById('np-card-no').addEventListener('click',function(){
+    c.hidden=true; try{localStorage.setItem('np-card-no','1');}catch(e){}
+  });
+})();</script>"""
+
+
+def lumen_home_card(biz: Dict[str, Any]) -> str:
+    """Home's Turn on notifications, in the new look (the canvas "Posts and
+    Alerts", board 1): a row like the desk strip's, shown only on a phone
+    that can take notifications and hasn't been asked yet, until Not now."""
+    if not ready() or not church_kinds(biz.get("settings")) - set(OWN_PAGE_KINDS):
+        return ""
+    return """<section class="lm-desk lm-npc" id="lm-npc" aria-labelledby="lm-npc-h" hidden>
+<div class="lm-dk"><div class="lm-dkt"><b id="lm-npc-h">Turn on notifications</b>
+<p>Hear about church news, messages and prayer on this phone.</p></div>
+<a class="lm-dkb" href="/my/notifications">Turn on</a></div>
+<button type="button" id="lm-npc-no" style="display:block;min-height:44px;padding:0 16px 6px;border:0;background:none;color:var(--fg2);font:inherit;font-size:14px;cursor:pointer">Not now</button>
+</section>
+<script>(function(){
+  var c=document.getElementById('lm-npc'); if(!c) return;
+  var no=false; try{no=localStorage.getItem('np-card-no')==='1';}catch(e){}
+  if(no||!('Notification' in window)||!('PushManager' in window)||Notification.permission!=='default') return;
+  c.hidden=false;
+  document.getElementById('lm-npc-no').addEventListener('click',function(){
     c.hidden=true; try{localStorage.setItem('np-card-no','1');}catch(e){}
   });
 })();</script>"""

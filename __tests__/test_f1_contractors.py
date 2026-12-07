@@ -43,11 +43,9 @@ def fake(monkeypatch):
         "id": "con1", "business_id": "biz1", "name": "Jane Dev", "email": "jane@x.com",
         "stripe_account_id": "acct_jane", "onboarding_status": "active",
         "is_1099_eligible": True, "default_category": "operating", "onboarded_at": "2026-01-01"})
-    # biz1 is the platform owner's own business; a test takes it out to
-    # play another business.
-    fb.platform = {"biz1"}
-    import member_asks
-    monkeypatch.setattr(member_asks, "platform_church", lambda biz: str(biz) in fb.platform)
+    # biz1 is named in CONTRACTOR_PAYOUT_BUSINESS_IDS (M-6); a test unsets
+    # it to play any other business.
+    monkeypatch.setenv(cr.PAYOUT_IDS_ENV, "biz1")
     return fb
 
 
@@ -141,10 +139,10 @@ def test_1099_summary_aggregates_and_thresholds(fake, stripe_ok):
 
 # ─── Locked to the platform owner's businesses (2026-10-31) ──────────
 
-def test_another_business_cannot_pay_from_the_platform_balance(fake, stripe_ok):
+def test_another_business_cannot_pay_from_the_platform_balance(fake, monkeypatch, stripe_ok):
     import asyncio
     from fastapi import HTTPException
-    fake.platform.clear()
+    monkeypatch.delenv(cr.PAYOUT_IDS_ENV, raising=False)
     with pytest.raises(HTTPException) as e:
         asyncio.run(cr.pay("con1", cr.PayBody(business_id="biz1", amount=300), request=_request(), user=_U()))
     assert e.value.status_code == 403
@@ -154,10 +152,10 @@ def test_another_business_cannot_pay_from_the_platform_balance(fake, stripe_ok):
     assert fake.rows("bills") == []
 
 
-def test_another_business_cannot_open_a_payout_account(fake, stripe_ok):
+def test_another_business_cannot_open_a_payout_account(fake, monkeypatch, stripe_ok):
     import asyncio
     from fastapi import HTTPException
-    fake.platform.clear()
+    monkeypatch.delenv(cr.PAYOUT_IDS_ENV, raising=False)
     fake.rows("contractors")[0].update(stripe_account_id=None, onboarding_status="none")
     with pytest.raises(HTTPException) as e:
         asyncio.run(cr.onboarding_link("con1", user=_U()))
@@ -184,7 +182,197 @@ def test_stripe_post_refuses_platform_money_for_another_business(fake, monkeypat
     assert e.value.status_code == 403
 
 
-def test_contractor_records_stay_open_to_every_business(fake):
-    fake.platform.clear()
+def test_contractor_records_stay_open_to_every_business(fake, monkeypatch):
+    monkeypatch.delenv(cr.PAYOUT_IDS_ENV, raising=False)
     out = cr.list_contractors("biz1", user=_U())
     assert out["ok"] and out["contractors"][0]["id"] == "con1"
+    assert out["payouts"] == {"stripe": False}          # the app offers no Pay button
+
+
+# ─── Locked to an explicit list, never a church (M-6, 2026-11-27) ─────
+
+def _refused(call, status=403):
+    import asyncio
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(call)
+    assert e.value.status_code == status
+    return e.value
+
+
+def test_the_owner_being_the_platform_owner_is_no_longer_enough(fake, monkeypatch, stripe_ok):
+    """The 10-31 lock asked member_asks.platform_church: any business whose
+    OWNER is the platform owner. That let Love City Church spend
+    Solutionist's balance. The owner's email no longer counts at all."""
+    import member_asks
+    monkeypatch.setattr(member_asks, "platform_church", lambda biz: True)
+    monkeypatch.delenv(cr.PAYOUT_IDS_ENV, raising=False)
+    _refused(cr.pay("con1", cr.PayBody(business_id="biz1", amount=300), request=_request(), user=_U()))
+    _refused(cr.onboarding_link("con1", user=_U()))
+    assert stripe_ok == [] and fake.rows("outbound_transfers") == [] and fake.rows("bills") == []
+    assert cr.list_contractors("biz1", user=_U())["payouts"] == {"stripe": False}
+
+
+@pytest.mark.parametrize("kind", ["church", "ministry", "nonprofit", "pastor"])
+def test_a_church_is_refused_even_when_named(fake, monkeypatch, kind):
+    """A church's or nonprofit's money is its own: named in the list by
+    mistake, it still never spends the platform balance, at every door."""
+    fake.rows("businesses")[0]["type"] = kind
+    monkeypatch.setenv(cr.PAYOUT_IDS_ENV, "biz1")
+
+    def _no_network(*a, **k):
+        pytest.fail("reached Stripe")
+    monkeypatch.setattr(cr.httpx, "AsyncClient", _no_network)
+    err = _refused(cr.pay("con1", cr.PayBody(business_id="biz1", amount=300), request=_request(), user=_U()))
+    assert "own bank" in err.detail
+    for path in ("/transfers", "/accounts"):
+        _refused(cr._stripe_post(path, {"metadata[business_id]": "biz1"}))
+    assert fake.rows("outbound_transfers") == [] and fake.rows("bills") == []
+    assert cr.payouts_open("biz1") is False
+
+
+def test_unset_or_empty_list_means_nobody(fake, monkeypatch):
+    for raw in (None, "", "  ,  "):
+        if raw is None:
+            monkeypatch.delenv(cr.PAYOUT_IDS_ENV, raising=False)
+        else:
+            monkeypatch.setenv(cr.PAYOUT_IDS_ENV, raw)
+        assert cr.payout_business_ids() == set()
+        assert cr.payouts_open("biz1") is False
+
+
+def test_the_list_takes_ids_in_any_case_and_separator(fake, monkeypatch):
+    bid = "7b1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    fake.rows("businesses").append({"id": bid, "type": "consultant", "owner_id": "owner"})
+    monkeypatch.setenv(cr.PAYOUT_IDS_ENV, f" other-id ,{bid.upper()}  ")
+    assert cr.payouts_open(bid) is True
+    assert cr.payouts_open(bid.upper()) is True
+    assert cr.payouts_open("biz1") is False             # not named
+
+
+def test_a_business_that_cannot_be_read_is_a_no(fake, monkeypatch, stripe_ok):
+    import sb_clients
+    real = sb_clients.sb_get_as_service
+
+    def _blip(path, *a, **k):
+        if path.startswith("/businesses?id=eq.biz1&select=id,type"):
+            raise RuntimeError("supabase down")
+        return real(path, *a, **k)
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", _blip)
+    err = _refused(cr.pay("con1", cr.PayBody(business_id="biz1", amount=300), request=_request(), user=_U()), 503)
+    assert "Nothing was sent" in err.detail
+    assert stripe_ok == [] and fake.rows("outbound_transfers") == []
+    assert cr.payouts_open("biz1") is False
+
+
+def test_a_named_business_still_pays(fake, stripe_ok):
+    """The one way through: named, readable, and not a church."""
+    assert cr.list_contractors("biz1", user=_U())["payouts"] == {"stripe": True}
+
+
+# ─── Bills linked to a 1099 person (M-6, 2026-11-27) ─────────────────
+
+SPEAKER = "5f0c2a1e-1b7d-4c3e-9a8b-2d4e6f8a0b1c"
+
+
+def _speaker(fake, biz="biz1"):
+    fake.rows("contractors").append({"id": SPEAKER, "business_id": biz, "name": "Rev. Ada Brooks",
+                                     "email": None, "stripe_account_id": None, "onboarding_status": "invited",
+                                     "is_1099_eligible": True, "default_category": "operating"})
+
+
+def _bill(fake, vendor, amount, *, is1099=True, contractor=None, biz="biz1"):
+    fake.rows("bills").append({"id": f"bill-{len(fake.rows('bills')) + 1:03d}", "business_id": biz,
+                               "vendor_name": vendor, "amount": amount, "paid_amount": amount, "status": "paid",
+                               "paid_at": "2026-05-03T12:00:00Z", "is_1099_eligible": is1099,
+                               "contractor_id": contractor})
+
+
+def test_typed_in_speaker_bills_link_to_the_contractor_and_count_for_their_1099(fake):
+    """The review's dead end: a guest speaker paid by check, entered as a
+    1099 bill, got 'Manual 1099 needed' and could never get a W-9 or draft."""
+    _speaker(fake)
+    _bill(fake, "Rev. Ada Brooks", 1500.0)
+    _bill(fake, "  rev. ada brooks ", 900.0)                 # same name, other case and spaces
+    _bill(fake, "Rev. Ada Brooks", 50.0, is1099=False)       # not a 1099 bill: left alone
+    _bill(fake, "Office Depot", 300.0)                       # someone else: left alone
+    _bill(fake, "Rev. Ada Brooks", 700.0, biz="biz2")        # another business: never touched
+    before = {r["name"]: r for r in _summary_1099("biz1", 2026)["rows"]}
+    assert before["Rev. Ada Brooks"]["contractor_id"] is None
+    out = cr.link_bills(SPEAKER, cr.LinkBillsBody(business_id="biz1", vendor_name="Rev. Ada Brooks"), user=_U())
+    assert out == {"ok": True, "linked": 2}
+    linked = {b["id"] for b in fake.rows("bills") if b.get("contractor_id") == SPEAKER}
+    assert len(linked) == 2 and all(b["business_id"] == "biz1" for b in fake.rows("bills") if b["id"] in linked)
+    row = {r["name"]: r for r in _summary_1099("biz1", 2026)["rows"]}["Rev. Ada Brooks"]
+    assert row["contractor_id"] == SPEAKER and row["total_paid"] == 2400.0 and row["reaches_threshold"] is True
+    assert row["stripe_managed"] is False                  # a manual 1099: the drafts can now be made
+    # Twice is harmless: nothing left to link.
+    again = cr.link_bills(SPEAKER, cr.LinkBillsBody(business_id="biz1", vendor_name="Rev. Ada Brooks"), user=_U())
+    assert again["linked"] == 0
+
+
+def test_link_bills_refuses_another_business_and_a_blank_name(fake):
+    from fastapi import HTTPException
+    _speaker(fake)
+    with pytest.raises(HTTPException) as e:
+        cr.link_bills(SPEAKER, cr.LinkBillsBody(business_id="biz2", vendor_name="Rev. Ada Brooks"), user=_U())
+    assert e.value.status_code == 403
+    with pytest.raises(HTTPException) as e:
+        cr.link_bills(SPEAKER, cr.LinkBillsBody(business_id="biz1", vendor_name="  "), user=_U())
+    assert e.value.status_code == 400
+
+
+def test_a_bill_names_its_contractor_only_if_it_is_this_business_s(fake):
+    from fastapi import HTTPException
+    import bills_router as br
+    _speaker(fake)
+    assert br._contractor_of("biz1", None) is None and br._contractor_of("biz1", "") is None
+    assert br._contractor_of("biz1", SPEAKER)["name"] == "Rev. Ada Brooks"
+    for bad, code in (("con1", 400), ("not-a-uuid&business_id=eq.x", 400),
+                      ("00000000-0000-4000-8000-000000000000", 400)):
+        with pytest.raises(HTTPException) as e:
+            br._contractor_of("biz1", bad)
+        assert e.value.status_code == code, bad
+    with pytest.raises(HTTPException) as e:
+        br._contractor_of("biz2", SPEAKER)                   # another business's contractor
+    assert e.value.status_code == 400
+
+
+def test_a_new_bill_for_a_contractor_is_linked_and_1099_and_can_be_unlinked(fake, monkeypatch):
+    import bills_router as br
+    import period_lock
+    monkeypatch.setattr(period_lock, "guard", lambda *a, **k: None)
+    _speaker(fake)
+    out = br.create_bill(br.BillBody(business_id="biz1", vendor_name="Rev. Ada Brooks", amount=400,
+                                     status="paid", contractor_id=SPEAKER), user=_U())
+    bill = out["bill"]
+    assert bill["contractor_id"] == SPEAKER and bill["is_1099_eligible"] is True
+    br.update_bill(bill["id"], br.BillPatchBody(business_id="biz1", contractor_id=""), user=_U())
+    row = next(b for b in fake.rows("bills") if b["id"] == bill["id"])
+    assert row["contractor_id"] is None
+    # A bill without one is as before.
+    plain = br.create_bill(br.BillBody(business_id="biz1", vendor_name="Office Depot", amount=30), user=_U())["bill"]
+    assert "contractor_id" not in plain and plain["is_1099_eligible"] is False
+
+
+def test_a_stripe_paid_contractor_takes_no_typed_in_bills(fake):
+    """Account-2 review S3: the 1099 summary marks a contractor with a Stripe
+    account as Stripe's whole, and Stripe's 1099 counts only Stripe transfers,
+    so a check-paid bill linked to them would be on no 1099. Refused, plainly."""
+    from fastapi import HTTPException
+    import bills_router as br
+    jane = "8a9b0c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d"
+    fake.rows("contractors").append({"id": jane, "business_id": "biz1", "name": "Jane Dev", "email": None,
+                                     "stripe_account_id": "acct_jane2", "onboarding_status": "active",
+                                     "is_1099_eligible": True, "default_category": "operating"})
+    _bill(fake, "Jane Dev", 500.0)
+    with pytest.raises(HTTPException) as e:
+        cr.link_bills(jane, cr.LinkBillsBody(business_id="biz1", vendor_name="Jane Dev"), user=_U())
+    assert e.value.status_code == 409 and "paid through Stripe" in e.value.detail
+    assert all(b.get("contractor_id") is None for b in fake.rows("bills"))
+    with pytest.raises(HTTPException) as e:
+        br._contractor_of("biz1", jane)
+    assert e.value.status_code == 409 and "stays typed in under their name" in e.value.detail
+    # The typed-in bill still reaches the report as a manual row.
+    row = {r["name"]: r for r in _summary_1099("biz1", 2026)["rows"]}["Jane Dev"]
+    assert row["contractor_id"] is None and row["stripe_managed"] is False

@@ -187,16 +187,16 @@ def test_late_is_after_the_jobs_day_and_the_picked_day_moves_it():
 def test_judged_jobs_carry_their_state_on_my_weeks_rhythm(app, db):
     db.t["church_follow_ups"].append({"id": "fu-1", "business_id": LOVE_CITY, "status": "open",
                                       "leader_contact_id": None, "created_at": at(MONDAY, 13)})
-    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "manager", NOW)
+    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "manager", NOW)
     items = {i["key"]: i for d in r["days"] for i in d["items"]}
     assert (items["first_guests"]["done"], items["first_guests"]["state"], items["first_guests"]["detail"]) == (
         False, "late", "1 person in follow-up by Monday has no one")
     assert (items["shepherding"]["state"], items["shepherding"]["state_text"]) == ("done", "Done")
     assert "state" not in items["care_visits"], "no check judges it"
-    as_(app, LOVE_CITY, "tiara")
+    as_(app, LOVE_CITY, "tilda")
     assert app.put("/church/duty-days", json={"business_id": LOVE_CITY, "duty": "first_guests",
                                               "day": "Fri"}).status_code == 200
-    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "manager", NOW)
+    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "manager", NOW)
     fg = next(i for d in r["days"] for i in d["items"] if i["key"] == "first_guests")
     assert fg["state"] == "not_yet" and fg["picked"] == "Fri", "judged by her day"
 
@@ -212,16 +212,16 @@ def test_the_team_page_says_done_not_yet_late_and_reads_each_table_once(db, monk
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **kw: (seen.append(path), real(path, **kw))[1])
     page = ctw.team(c3.church(db, LOVE_CITY), NOW)
     rows = {r["user_id"]: r for r in page["team"]}
-    tiara = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "tiara")]["this_week"]}
-    assert (tiara["first_guests"]["state"], tiara["first_guests"]["state_text"], tiara["first_guests"]["due"]) == (
+    tilda = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "tilda")]["this_week"]}
+    assert (tilda["first_guests"]["state"], tilda["first_guests"]["state_text"], tilda["first_guests"]["due"]) == (
         "late", "Late", "2026-11-09")
-    assert tiara["first_guests"]["detail"] == "1 person in follow-up by Monday has no one"
-    assert tiara["shepherding"]["state"] == "done" and "state" not in tiara["care_visits"]
-    shap = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "shapretta")]["this_week"]}
+    assert tilda["first_guests"]["detail"] == "1 person in follow-up by Monday has no one"
+    assert tilda["shepherding"]["state"] == "done" and "state" not in tilda["care_visits"]
+    shap = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "shoshanna")]["this_week"]}
     assert shap["sermons"]["state"] == "done"
-    naiya = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "naiya")]["this_week"]}
-    assert naiya["calendar"]["state"] == "not_yet" and naiya["leaders_note"]["state"] == "late"
-    assert rows[uid(db, LOVE_CITY, "tiara")]["this_week_counts"]["late"] == 1
+    nayla = {w["duty"]: w for w in rows[uid(db, LOVE_CITY, "nayla")]["this_week"]}
+    assert nayla["calendar"]["state"] == "not_yet" and nayla["leaders_note"]["state"] == "late"
+    assert rows[uid(db, LOVE_CITY, "tilda")]["this_week_counts"]["late"] == 1
     assert page["counts"]["late_jobs"] >= 2
     once = lambda t: sum(1 for p in seen if p.lstrip("/").startswith(t))  # noqa: E731
     # Each reader the jobs use, once for the church (a row's own counts read per login, as before).
@@ -230,15 +230,15 @@ def test_the_team_page_says_done_not_yet_late_and_reads_each_table_once(db, monk
                   "events?"):
         assert once(table) <= 1, (table, once(table))
     # The text a login's week says by day only stays as it was.
-    assert rows[uid(db, LOVE_CITY, "tiara")]["this_week_text"].startswith("Mon: First-time guests and welcome calls")
+    assert rows[uid(db, LOVE_CITY, "tilda")]["this_week_text"].startswith("Mon: First-time guests and welcome calls")
 
 
 def test_the_monday_roll_up_says_each_jobs_state(db):
     db.t["church_follow_ups"].append({"id": "fu-1", "business_id": LOVE_CITY, "status": "open",
                                       "leader_contact_id": None, "created_at": at(MONDAY, 13)})
     page = ctw.team(c3.church(db, LOVE_CITY), NOW)
-    tiara = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tiara"))
-    line = ctw._line(tiara)
+    tilda = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tilda"))
+    line = ctw._line(tilda)
     assert "Late on the week: First-time guests and welcome calls." in line
     assert "Mon: First-time guests and welcome calls (late)" in line and "Thu: Shepherding (done)" in line
     assert "Tue: Care and visits ·" in line or line.rstrip().endswith("Tue: Care and visits"), "no state: its day only"
@@ -263,30 +263,30 @@ def one_on_one(app, for_, biz=LOVE_CITY):
 
 
 def test_the_one_on_one_says_finished_stuck_late_next_and_the_weeks_jobs(app, db):
-    as_(app, LOVE_CITY, "jessica")
-    start(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"))
+    as_(app, LOVE_CITY, "jenessa")
+    start(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"))
     rooms = next(t for t in db.t["tasks"] if t.get("startup_key") == "rooms.listed")
     meet = next(t for t in db.t["tasks"] if t.get("startup_key") == "meetings.set_up")
-    late = give(app, LOVE_CITY, login(db, LOVE_CITY, "naiya"), title="Order the bulletins",
+    late = give(app, LOVE_CITY, login(db, LOVE_CITY, "nayla"), title="Order the bulletins",
                 due_date="2026-11-10").json()["saved"]["id"]
-    as_(app, LOVE_CITY, "naiya")
+    as_(app, LOVE_CITY, "nayla")
     patch(app, rooms["id"], LOVE_CITY, stuck="Waiting on the floor plan")
     patch(app, meet["id"], LOVE_CITY, done=True)
     task(db, rooms["id"])["stuck_at"] = at(date(2026, 11, 6))                    # stuck since last Friday
-    as_(app, LOVE_CITY, "jessica")
+    as_(app, LOVE_CITY, "jenessa")
     app.post(f"/church/assignments/{rooms['id']}/raise", json={"business_id": LOVE_CITY})
-    # Jessica's own view is People & care (the fixture's guess from her role):
-    # Naiya's jobs are the office's, so none of them crosses to her one-on-one.
-    mine = one_on_one(app, login(db, LOVE_CITY, "naiya")).json()
+    # Jenessa's own view is People & care (the fixture's guess from her role):
+    # Nayla's jobs are the office's, so none of them crosses to her one-on-one.
+    mine = one_on_one(app, login(db, LOVE_CITY, "nayla")).json()
     assert mine["jobs"] == [] and not [x for x in mine["lines"] if x.startswith("This week's jobs")]
     assert mine["stuck"] and mine["late"], "her assignments are her own, whatever area"
     as_(app, LOVE_CITY, "owner")                                  # the whole church
     writes = len(db.writes)
-    r = one_on_one(app, login(db, LOVE_CITY, "naiya"))
+    r = one_on_one(app, login(db, LOVE_CITY, "nayla"))
     assert r.status_code == 200, r.text
     o = r.json()
     assert len(db.writes) == writes, "nothing recorded"
-    assert (o["for"], o["kind"], o["name"], o["today"]) == (login(db, LOVE_CITY, "naiya"), "login", "Naiya Clark",
+    assert (o["for"], o["kind"], o["name"], o["today"]) == (login(db, LOVE_CITY, "nayla"), "login", "Nayla Clark",
                                                            "2026-11-12")
     # Nothing ticks here (nothing recorded): what she marked done is what's finished.
     assert [f["title"] for f in o["finished"]] == ["The staff huddle and the leaders meeting set up"]
@@ -319,15 +319,15 @@ def test_the_one_on_one_for_a_person_has_no_jobs(app, db):
 
 
 def test_the_one_on_one_is_gated_like_every_assignment_route(app, db, monkeypatch):
-    as_(app, LOVE_CITY, "naiya")
-    assert one_on_one(app, login(db, LOVE_CITY, "tiara")).status_code == 403
-    assert one_on_one(app, login(db, LOVE_CITY, "naiya")).status_code == 403, "not with yourself"
-    as_(app, LOVE_CITY, "jessica")
-    assert one_on_one(app, login(db, LOVE_CITY, "minnie")).status_code == 403
+    as_(app, LOVE_CITY, "nayla")
+    assert one_on_one(app, login(db, LOVE_CITY, "tilda")).status_code == 403
+    assert one_on_one(app, login(db, LOVE_CITY, "nayla")).status_code == 403, "not with yourself"
+    as_(app, LOVE_CITY, "jenessa")
+    assert one_on_one(app, login(db, LOVE_CITY, "mirela")).status_code == 403
     assert one_on_one(app, "nobody").status_code == 400
     assert app.get(f"/church/assignments/one-on-one?business_id={LOVE_CITY}").status_code == 422
     monkeypatch.setenv("CHURCH_ASSIGNMENTS", "off")
-    assert one_on_one(app, login(db, LOVE_CITY, "naiya")).status_code == 404
+    assert one_on_one(app, login(db, LOVE_CITY, "nayla")).status_code == 404
 
 
 # ─── The #1802 review ─────────────────────────────────────────────────
@@ -340,13 +340,13 @@ def _waiting(db, fid, created):
 def test_the_keeper_wall_keeps_a_walled_jobs_state_and_never_its_words(db):
     _waiting(db, "fu-1", at(MONDAY, 13))
     page = ctw.team(c3.church(db, LOVE_CITY), NOW, care=False)
-    tiara = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tiara"))
-    jobs = {w["duty"]: w for w in tiara["this_week"]}
+    tilda = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tilda"))
+    jobs = {w["duty"]: w for w in tilda["this_week"]}
     assert jobs["first_guests"]["state"] == "late" and "detail" not in jobs["first_guests"]
     assert jobs["shepherding"]["state"] == "done" and "detail" not in jobs["shepherding"]
-    assert "follow_ups" not in tiara and "in follow-up" not in str(page)
-    naiya = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "naiya"))
-    assert next(w for w in naiya["this_week"] if w["duty"] == "calendar").get("detail"), "the office's words stay"
+    assert "follow_ups" not in tilda and "in follow-up" not in str(page)
+    nayla = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "nayla"))
+    assert next(w for w in nayla["this_week"] if w["duty"] == "calendar").get("detail"), "the office's words stay"
     # The roll-up reads the team with People & care and cuts it per holder (without_care).
     full = ctw.team(c3.church(db, LOVE_CITY), NOW)
     cut = ctw.without_care(full["team"])
@@ -356,16 +356,16 @@ def test_the_keeper_wall_keeps_a_walled_jobs_state_and_never_its_words(db):
 
 def test_the_one_on_one_shows_only_the_jobs_in_the_askers_own_view(app, db):
     _waiting(db, "fu-1", at(MONDAY, 13))
-    as_(app, LOVE_CITY, "jessica")                                 # her view: People & care (Chief's guess)
-    tiara = one_on_one(app, login(db, LOVE_CITY, "tiara")).json()
-    jobs = {w["duty"]: w for w in tiara["jobs"]}
+    as_(app, LOVE_CITY, "jenessa")                                 # her view: People & care (Chief's guess)
+    tilda = one_on_one(app, login(db, LOVE_CITY, "tilda")).json()
+    jobs = {w["duty"]: w for w in tilda["jobs"]}
     assert jobs["first_guests"]["detail"] == "1 person in follow-up by Monday has no one", "she works it"
     assert "kids" not in jobs, "Kids & youth is outside her view"
-    seat = next(s for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "jessica"))
+    seat = next(s for s in db.t["business_users"] if s["user_id"] == uid(db, LOVE_CITY, "jenessa"))
     seat["areas"] = ["office"]                                      # the church picks her the office
     import church_areas
     church_areas._MY_CACHE.clear()
-    cut = one_on_one(app, login(db, LOVE_CITY, "tiara")).json()
+    cut = one_on_one(app, login(db, LOVE_CITY, "tilda")).json()
     assert cut["jobs"] == [] and "in follow-up" not in str(cut)
 
 
@@ -382,9 +382,9 @@ def test_my_week_and_the_team_page_read_one_clock(db, monkeypatch):
     _waiting(db, "fu-1", at(MONDAY, 13))
     mon_evening = datetime(2026, 11, 10, 2, 0, tzinfo=timezone.utc)             # Monday 9 PM in Detroit
     page = ctw.team(c3.church(db, LOVE_CITY), mon_evening)
-    team_job = next(w for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tiara")
+    team_job = next(w for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tilda")
                     for w in r["this_week"] if w["duty"] == "first_guests")
-    rh = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "manager", mon_evening)
+    rh = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "manager", mon_evening)
     mine = next(i for d in rh["days"] for i in d["items"] if i["key"] == "first_guests")
     assert page["today"] == rh["today"]["date"] == "2026-11-09"
     assert team_job["state"] == mine["state"] == "not_yet", "Monday isn't over in Detroit"
@@ -398,8 +398,8 @@ def test_a_clock_that_cant_be_read_is_a_503_on_the_team_page_and_the_one_on_one(
     with pytest.raises(HTTPException) as e:
         ctw.team(c3.church(db, LOVE_CITY), NOW)
     assert e.value.status_code == 503
-    as_(app, LOVE_CITY, "jessica")
-    assert one_on_one(app, login(db, LOVE_CITY, "naiya")).status_code == 503
+    as_(app, LOVE_CITY, "jenessa")
+    assert one_on_one(app, login(db, LOVE_CITY, "nayla")).status_code == 503
     assert app.get(f"/church/assignments/people?business_id={LOVE_CITY}").status_code == 503
 
 
@@ -410,17 +410,17 @@ def test_my_week_never_fails_on_the_clock_it_judges_nothing_instead(db, monkeypa
     _waiting(db, "fu-1", at(MONDAY, 13))
     monkeypatch.setattr(clt, "zone", lambda b: None)
     monkeypatch.setenv("PLATFORM_DEFAULT_TZ", "America/New_York")
-    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "manager", NOW)
+    r = mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "manager", NOW)
     assert r["judged"] is False and r["judged_text"] == "Done, not yet and late couldn't be checked just now."
     items = [i for d in r["days"] for i in d["items"]]
     assert items and not [i for i in items if "state" in i or "done" in i or "detail" in i]
     assert r["today"]["date"] == "2026-11-12"
     late_night = datetime(2026, 11, 13, 4, 30, tzinfo=timezone.utc)          # Thursday 11:30 PM in New York
     assert mw._today(c3.church(db, LOVE_CITY), late_night) == date(2026, 11, 12), "the platform's clock"
-    week = mw.build(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "tiara@lovecity.org", "manager")
+    week = mw.build(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "tilda@lovecity.org", "manager")
     assert "needs" in week, "the page stands"
     monkeypatch.setattr(clt, "zone", lambda b: c3.ZoneInfo("America/Detroit"))
-    assert mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tiara"), "manager", NOW)["judged"] is True
+    assert mw.rhythm(c3.church(db, LOVE_CITY), uid(db, LOVE_CITY, "tilda"), "manager", NOW)["judged"] is True
 
 
 def _service_entry(db, eid, day):
@@ -460,18 +460,18 @@ def test_shepherding_is_cut_at_the_jobs_day(db):
 
 def test_last_week_is_judged_at_the_end_of_each_jobs_day(db):
     _waiting(db, "fu-old", at(date(2026, 11, 1)))                        # in follow-up since last Sunday, no one
-    tiara = cw.Ctx(c3.church(db, LOVE_CITY), NOW)
+    tilda = cw.Ctx(c3.church(db, LOVE_CITY), NOW)
     got = mw.last_week(c3.church(db, LOVE_CITY), frozenset({"first_guests", "shepherding", "care_visits"}), TODAY,
-                       NOW, tiara.tz, ctx=tiara)
+                       NOW, tilda.tz, ctx=tilda)
     assert got == {"done": 1, "of": 2, "missed": ["First-time guests and welcome calls"], "unread": [],
                    "text": "Last week: 1 of 2 done; missed: First-time guests and welcome calls"}
     # Last week's text went out Thursday: after its Wednesday, so it's missed; on Tuesday it's done.
     db.t["events"] = [{"business_id": LOVE_CITY, "event_type": "sms_broadcast", "created_at": at(date(2026, 11, 5)),
                        "data": {"sent": 40}}]
-    assert mw.last_week(c3.church(db, LOVE_CITY), frozenset({"weekly_text"}), TODAY, NOW, tiara.tz)["missed"] == [
+    assert mw.last_week(c3.church(db, LOVE_CITY), frozenset({"weekly_text"}), TODAY, NOW, tilda.tz)["missed"] == [
         "The weekly text and email"]
     db.t["events"][0]["created_at"] = at(date(2026, 11, 3))
-    assert mw.last_week(c3.church(db, LOVE_CITY), frozenset({"weekly_text"}), TODAY, NOW, tiara.tz)["done"] == 1
+    assert mw.last_week(c3.church(db, LOVE_CITY), frozenset({"weekly_text"}), TODAY, NOW, tilda.tz)["done"] == 1
 
 
 def test_last_week_says_unread_never_missed(db, monkeypatch):
@@ -489,10 +489,10 @@ def test_last_week_says_unread_never_missed(db, monkeypatch):
 def test_the_roll_up_and_the_team_page_say_last_week(db):
     _waiting(db, "fu-old", at(date(2026, 11, 1)))
     page = ctw.team(c3.church(db, LOVE_CITY), NOW)
-    tiara = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tiara"))
-    assert tiara["last_week"]["text"].startswith("Last week: ") and "First-time guests" in tiara["last_week"]["text"]
-    assert tiara["last_week"]["text"] + "." in ctw._line(tiara)
-    assert "_duties" not in tiara, "nothing private leaves the page"
+    tilda = next(r for r in page["team"] if r["user_id"] == uid(db, LOVE_CITY, "tilda"))
+    assert tilda["last_week"]["text"].startswith("Last week: ") and "First-time guests" in tilda["last_week"]["text"]
+    assert tilda["last_week"]["text"] + "." in ctw._line(tilda)
+    assert "_duties" not in tilda, "nothing private leaves the page"
 
 
 def test_the_team_pages_reads_dont_grow_with_its_logins(db, monkeypatch):

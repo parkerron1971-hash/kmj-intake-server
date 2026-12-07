@@ -49,13 +49,14 @@ def _ctx(bid, sess):
     return {"business": {"id": bid, "name": "A church"}, "session": sess}
 
 
-def test_default_is_preview(monkeypatch):
+def test_default_is_on(monkeypatch):
+    # On for every church by default since 2026-12-01 (Railway had it on).
     monkeypatch.delenv("MEMBER_LUMEN", raising=False)
-    assert ml.mode() == "preview"
+    assert ml.mode() == "on"
 
 
 @pytest.mark.parametrize("raw,want", [("off", "off"), ("PREVIEW", "preview"), (" owner ", "owner"),
-                                      ("on", "on"), ("yes", "off"), ("", "preview")])
+                                      ("on", "on"), ("yes", "off"), ("", "on")])
 def test_mode_reads_the_env(monkeypatch, raw, want):
     monkeypatch.setenv("MEMBER_LUMEN", raw)
     assert ml.mode() == want

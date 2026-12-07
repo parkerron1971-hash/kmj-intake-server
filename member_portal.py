@@ -293,7 +293,8 @@ def contacts_for_email(business_id: str, email: str) -> Optional[List[Dict[str, 
     """Everyone at this church with exactly this address (a household can
     share one), each with their photo record, their Look in the new look
     (member_lumen_look), where they are in the church's messages
-    (member_lumen_watch) and their saved posts (member_feed_more): read here
+    (member_lumen_watch), their saved posts (member_feed_more) and the
+    birthday they gave for posting (member_posts, `bday`): read here
     so a page needs no read for them. An exact, case-insensitive match — wildcards escaped.
     None when the read FAILED: that is "try again", never "not on the
     list". Reads one past MAX_HOUSEHOLD so an over-shared address shows."""
@@ -305,7 +306,7 @@ def contacts_for_email(business_id: str, email: str) -> Optional[List[Dict[str, 
         f"/contacts?business_id=eq.{quote(str(business_id), safe='')}"
         f"&email=ilike.{quote(pattern, safe='')}"
         f"&select=id,name,email,birthdate,photo:metadata->member_photo,look:metadata->member_look,watch:metadata->member_watch,"
-        f"saved:metadata->member_saved"
+        f"saved:metadata->member_saved,bday:metadata->member_birthdate"
         f"&order=created_at.asc&limit={MAX_HOUSEHOLD + 1}")
     if not isinstance(rows, list):
         return None
@@ -324,7 +325,7 @@ def contacts_for_phone(business_id: str, phone: str) -> Optional[List[Dict[str, 
         f"/contacts?business_id=eq.{quote(str(business_id), safe='')}"
         f"&phone=like.{quote('*' + '*'.join(digits) + '*', safe='')}"
         f"&select=id,name,email,phone,birthdate,photo:metadata->member_photo,look:metadata->member_look,watch:metadata->member_watch,"
-        f"saved:metadata->member_saved"
+        f"saved:metadata->member_saved,bday:metadata->member_birthdate"
         f"&order=created_at.asc&limit=20")
     if not isinstance(rows, list):
         return None
@@ -659,7 +660,7 @@ def _shell(biz: Dict[str, Any], site: Optional[Dict[str, Any]], title: str,
            door: bool = False, back: Optional[Tuple[str, str]] = None, news_n: Optional[int] = None,
            wide: bool = False, inline_css: bool = False, lumen_bar: Tuple[str, str] = ("", ""),
            lumen_head: str = "", lumen_dark: bool = False, lumen_bar_colour: str = "",
-           lumen_reader: bool = False) -> str:
+           lumen_reader: bool = False, lumen_top: str = "") -> str:
     """Every member page. Signed-in pages pass `tab` (the page's place in
     the tab bar: home, watch, bible, give, connect — the older names map
     over) and `who` (their picture, top right, which opens Me); the
@@ -680,6 +681,9 @@ def _shell(biz: Dict[str, Any], site: Optional[Dict[str, Any]], title: str,
     new look (the reader's chapter and Aa); today's look ignores it.
     `lumen_head` (a conversation in the new look: member_lumen_people.thead)
     is its face and name in the bar at the top; today's look ignores it.
+    `lumen_top` is a main tab's own top under the new look, in place of the
+    church's bar (Look 5.1: Watch's and Connect's large title with its one
+    button, the Bible's segmented control); today's look ignores it.
     `lumen_dark` draws the page dark under the new look whatever the
     member's look; today's look ignores it. Every new-look page wears the
     member's look (member_lumen_look: Light, Dark or Same as my phone, the
@@ -767,7 +771,7 @@ def _shell(biz: Dict[str, Any], site: Optional[Dict[str, Any]], title: str,
         script = script + member_mini.page_script(body)
         top, body_cls, tabbar, scroll = _lumen_frame(
             biz, theme, title, tab=tab, who=who, back=back, bare=bare, bar=bar, ctx=ctx, name=name, logo=logo,
-            word=word, avatar=avatar, side=side, body_cls=body_cls, extra=lumen_bar, head=lumen_head)
+            word=word, avatar=avatar, side=side, body_cls=body_cls, extra=lumen_bar, head=lumen_head, own=lumen_top)
         # The member's look (member_lumen_look): lm-dark (Dark), lm-auto (Same
         # as my phone), nothing (Light), decided by the server so the page
         # arrives in it. Every page under Watch is a cinema
@@ -790,9 +794,10 @@ def _shell(biz: Dict[str, Any], site: Optional[Dict[str, Any]], title: str,
         if mll.here() != "light" or tab == "me":
             moves = mll.dark_tokens(biz, theme) + moves
         # Share (member_lumen_share): the sheet's script, on a page with a
-        # share control only.
+        # share control only; "Send to someone at church" on it while
+        # Messages' own count for the page says this member may chat.
         import member_lumen_share
-        script = script + member_lumen_share.page_js(body)
+        script = script + member_lumen_share.page_js(body, send=member_lumen_share.send_open())
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -800,7 +805,7 @@ def _shell(biz: Dict[str, Any], site: Optional[Dict[str, Any]], title: str,
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 {meta}
-{mai.head_tags(biz)}
+{mai.head_tags(biz, theme)}
 <title>{_e(title)} — {_e(name)}</title>
 {fonts}
 <style>{css_vars(theme)}</style>
@@ -891,7 +896,8 @@ def lumen_head_look(biz: Dict[str, Any], theme: Dict[str, Any]) -> str:
 def _lumen_frame(biz: Dict[str, Any], theme: Dict[str, Any], title: str, *, tab: Optional[str],
                  who: Optional[Dict[str, Any]], back: Optional[Tuple[str, str]], bare: bool, bar: bool,
                  ctx: Dict[str, Any], name: str, logo: str, word: str, avatar: str, side: Tuple[str, str],
-                 body_cls: str, extra: Tuple[str, str] = ("", ""), head: str = "") -> Tuple[str, str, str, str]:
+                 body_cls: str, extra: Tuple[str, str] = ("", ""), head: str = "",
+                 own: str = "") -> Tuple[str, str, str, str]:
     """The new look's frame for one page (member_lumen_ui): (top bar, body
     class attribute, tab bar, scroll script).
 
@@ -900,7 +906,11 @@ def _lumen_frame(biz: Dict[str, Any], theme: Dict[str, Any], title: str, *, tab:
     switcher for someone with more than one space); on the right, in Look
     5.1's order, the bell (its dot), the message bubble with the unread count
     (member_portal_threads' count, already read for this page) and the
-    profile picture. Every other page is
+    profile picture. A main tab that draws its own top (`own`, trusted
+    markup: Watch's and Connect's large title with its one button, the
+    Bible's segmented control, as Look 5.1 draws them) has that in the bar
+    instead, and no church bar: .mb-top.lm-own.lm-own-<tab>, still the
+    sticky bar with the phone's safe area. Every other page is
     pushed: a plain back bar, its own back link or, with none, Back to the
     tab it was opened over (the browser's history; Home without it).
     `extra` = (middle, right) puts more in a pushed page's bar: the reader's
@@ -944,6 +954,8 @@ def _lumen_frame(biz: Dict[str, Any], theme: Dict[str, Any], title: str, *, tab:
         f'<header class="mb-top{" lm-mid" if mid else ""}"><div class="mb-top-l">{left}</div>'
         + (f'<div class="lm-barmid">{mid}</div>' if mid else f'<span class="mb-top-t" aria-hidden="true">{_e(title)}</span>')
         + f'<span class="mb-top-right">{right}{more}</span></header>')
+    if main and own and not bare:
+        top = f'<header class="mb-top lm-own lm-own-{tab}">{own}</header>'
     names = re.findall(r'class="([^"]*)"', body_cls)
     cls = " ".join(["lm", "lm-tab" if main else "lm-push"] + lmf.body_class(biz) + (names[0].split() if names else []))
     import member_app_ui as ui
@@ -1055,16 +1067,27 @@ def render_signin(biz: Dict[str, Any], site=None, *, error: str = "", email: str
     """The front door (member_app_signin): the church's photo in an open
     doorway, "Welcome home.", and the form in a sheet below."""
     import member_app_signin as sg
+    import member_join as mj
     from public_form_theme import resolve_theme
-    return _shell(biz, site, "Sign in", sg.signin_body(biz, site, resolve_theme(biz, site), error=error, email=email),
+    return _shell(biz, site, "Sign in", sg.signin_body(biz, site, resolve_theme(biz, site), error=error, email=email,
+                                                       join=mj.join_open(biz)),
                   script=sg.SIGNIN_JS, door=True)
 
 
-def render_code(biz: Dict[str, Any], site=None, *, email: str, error: str = "") -> str:
+def render_code(biz: Dict[str, Any], site=None, *, email: str, error: str = "", join: str = "") -> str:
+    """`join`: member_join's signed pass, for someone joining."""
     import member_app_signin as sg
     return _shell(biz, site, "Enter your code",
-                  sg.code_body(biz, site, email=email, shown=show_ident(email), texted=is_phone(email), error=error),
+                  sg.code_body(biz, site, email=email, shown=show_ident(email), texted=is_phone(email), error=error,
+                               join=join),
                   script=sg.CODE_JS, door=True)
+
+
+def render_join(biz: Dict[str, Any], site=None, *, error: str = "",
+                vals: Optional[Dict[str, Any]] = None) -> str:
+    """New here? Join (member_join)."""
+    import member_app_signin as sg
+    return _shell(biz, site, "Join", sg.join_body(biz, site, error=error, vals=vals), door=True)
 
 
 def render_try_again(biz: Dict[str, Any], site=None) -> str:
@@ -1250,16 +1273,19 @@ def _month_bars(gifts: List[Dict[str, Any]], year: int, this_year: int) -> str:
 def render_me(biz: Dict[str, Any], site, *, me: Dict[str, Any], people: List[Dict[str, Any]],
               year: int, gifts: Optional[List[Dict[str, Any]]], give_url: str,
               this_year: int, flash: str = "", pictures: bool = False, serving: bool = False,
-              asks: Optional[List[str]] = None, inbox: bool = False) -> str:
+              asks: Optional[List[str]] = None, inbox: bool = False,
+              documents: Optional[Dict[str, int]] = None) -> str:
     """Me: who's signed in, their giving (a year's total, month by month,
     each gift and the statement), then the ways to look after their own
     record, and sign out. `pictures` (the owner in a preview, or someone
     the owner named) adds the app's pictures; `asks` (member_asks.entry)
-    adds Ask the church."""
+    adds Ask the church; `documents` (member_portal_documents.entry) adds
+    Church documents."""
     import member_lumen
     if member_lumen.page():
         return _lumen_me(biz, site, me=me, people=people, year=year, gifts=gifts, give_url=give_url,
-                         this_year=this_year, flash=flash, pictures=pictures, serving=serving, asks=asks, inbox=inbox)
+                         this_year=this_year, flash=flash, pictures=pictures, serving=serving, asks=asks, inbox=inbox,
+                         documents=documents)
     import member_asks
     import member_portal_messaging as mpm
     import member_push
@@ -1337,6 +1363,7 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
   {link('/my/messages', 'chat', 'Messages', 'Your church, your groups and your chats' if inbox else 'Your chats and group chats') if msgs_on or inbox else ''}
   {link('/my/prayer', 'pray', 'Prayer', 'A private request to the pastors')}
   {link('/my/ask', 'send', 'Ask the church', _e(member_asks.me_sub(asks))) if asks else ''}
+  {link('/my/documents', 'doc', 'Church documents', _documents_sub(documents)) if documents else ''}
   {recurring}
   {link('/my/notifications', 'bell', 'Notifications', 'What this app tells you about') if notes_on else ''}
   {link('/my/details', 'user', 'My details', 'Phone and mailing address')}
@@ -1349,10 +1376,19 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
     return _shell(biz, site, "Me", band(you, life), tab="me", who=me, back=("/my", "Home"), script=script, wide=True)
 
 
+def _documents_sub(documents: Optional[Dict[str, int]]) -> str:
+    """Church documents' line on Me and Connect: what's waiting on them, else what it is."""
+    w = int((documents or {}).get("waiting") or 0)
+    if w:
+        return f"{w} waiting on you"
+    return "Bylaws, policies and what your teams follow"
+
+
 def _lumen_me(biz: Dict[str, Any], site, *, me: Dict[str, Any], people: List[Dict[str, Any]],
               year: int, gifts: Optional[List[Dict[str, Any]]], give_url: str,
               this_year: int, flash: str = "", pictures: bool = False, serving: bool = False,
-              asks: Optional[List[str]] = None, inbox: bool = False) -> str:
+              asks: Optional[List[str]] = None, inbox: bool = False,
+              documents: Optional[Dict[str, int]] = None) -> str:
     """Me in the new look (member_lumen_people): your circle (tap it for a
     photo: the same form and script), your name in the serif, your giving
     on the church's soft band (the year's total and Give; the months, the
@@ -1427,6 +1463,8 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
         doors.append(door("/my/news/saved", "Saved posts"))
     if asks:
         doors.append(door("/my/ask", "Ask the church"))
+    if documents:
+        doors.append(door("/my/documents", "Church documents"))
     if give_url:
         doors.append(door("/my/gifts", "Recurring gifts"))
     if notes_on:
@@ -1444,7 +1482,15 @@ if(n){n.textContent='Saving your photo\u2026';}i.form.submit();});})();</script>
             f'<button class="lm-txtbtn" type="submit">Sign out</button></form></div>')
     import member_lumen_look as mll
     look = mll.control(mll.here(), palette_for(biz, site)["bg"])
-    return _shell(biz, site, "Me", you + giving + look + life, tab="me", who=me, script=script + mll.script())
+    # Putting the app on the home screen and turning on phone alerts: the
+    # cards that were at the foot of Home (Kevin's Home plan, 2026-11-21,
+    # moved them here). Each shows itself only where it can help
+    # (member_app_install, member_push).
+    import member_app_install as mai
+    install = (f'<div class="lm-cards">{mai.install_card((biz.get("name") or "").strip() or "Your church")}'
+               f'{member_push.home_card(biz)}</div>')
+    return _shell(biz, site, "Me", you + giving + look + install + life, tab="me", who=me,
+                  script=script + mll.script())
 
 
 def render_statement(biz: Dict[str, Any], site, stmt: Dict[str, Any],
@@ -1512,8 +1558,9 @@ async def serve(request: Request, path: str) -> HTMLResponse:
     # Installing the page as an app (member_app_install.py): the manifest,
     # icons, service worker and offline page need no sign-in.
     import member_app_install as mai
-    if sub in mai.ASSETS:
-        return mai.serve_asset(biz, site, sub)
+    if mai.is_asset(sub):
+        # Drawn off the event loop: an opening screen is a large picture.
+        return await asyncio.to_thread(mai.serve_asset, biz, site, sub)
     if sub == "/my/offline":
         return _page(mai.render_offline(biz, site))
     sess = await asyncio.to_thread(_session_for, request, church)
@@ -1542,7 +1589,8 @@ async def serve(request: Request, path: str) -> HTMLResponse:
         # What's unread in Messages, for the header's one count (church
         # threads; never for a chat's or the live page's poll).
         import member_portal_threads as mpt
-        counted = "/feed" not in sub and not sub.startswith("/my/photo/")
+        counted = "/feed" not in sub and not sub.startswith("/my/photo/") and not (
+            sub.startswith("/my/moment/") and sub.endswith("/photo"))
         # The new look's bell (member_lumen.bell_dot), read alongside the rest
         # and only for someone who sees the new look.
         lumen_bell = counted and member_lumen.here()
@@ -1601,7 +1649,9 @@ async def _read_leads(business_id: str, me_id: str, biz: Optional[Dict[str, Any]
     A task the office handed them (church_leader_tasks) gives it too, and so
     does a place on the leaders schedule (church_schedule.section: someone in
     the office who leads nothing else still reaches Dates). That one costs no
-    read here: it answers from what church_schedule keeps a minute."""
+    read here: it answers from what church_schedule keeps a minute. So does
+    leading or overseeing a department (church_week.entry: My department on
+    Sundays), from who heads one, kept a minute a church."""
     import church_follow_up as cfu
     import group_lead
     roles, led = await asyncio.gather(asyncio.to_thread(cfu.roles_for, business_id, me_id),
@@ -1622,6 +1672,14 @@ async def _read_leads(business_id: str, me_id: str, biz: Optional[Dict[str, Any]
         got, failed = await asyncio.to_thread(_counted, church_schedule.section, biz, me_id)
         known = known and not failed
         if got is not None:
+            return True, known
+        # A department's leader or overseer on the leaders map (My department,
+        # church_week.entry): one who holds no role and leads nothing else
+        # still reaches their department's week. Kept a minute a church.
+        import church_week
+        got, failed = await asyncio.to_thread(_counted, church_week.entry, biz, me_id)
+        known = known and not failed
+        if got:
             return True, known
     import member_app_ui
     if biz is None or not member_app_ui.serve_mode():
@@ -1662,11 +1720,20 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     if sess and sess.get("unavailable"):
         return _page(render_try_again(biz, site), 503)
     if not sess:
+        if sub == "/my/join":
+            # New here? Join (member_join): someone the church doesn't have yet.
+            import member_join as mj
+            if not sign_in_open(biz):
+                return _page(render_signin_paused(biz, site))
+            if mj.join_open(biz):
+                return _page(render_join(biz, site))
         if sub != "/my":
             return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
         if not sign_in_open(biz):
             return _page(render_signin_paused(biz, site))
         return _page(render_signin(biz, site))
+    if sub == "/my/join":
+        return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
     if not sess["me"]:
         return _page(render_choose(biz, site, sess["people"]))
     me, this_year = sess["me"], date.today().year
@@ -1700,6 +1767,10 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             return Response(status_code=404, headers=_SECURE_HEADERS)
         return RedirectResponse(link, status_code=302,
                                 headers={**_SECURE_HEADERS, "Cache-Control": "private, max-age=600"})
+    # A leader's moment's photo (member_moments): for whoever may see it.
+    if sub.startswith("/my/moment/") and sub.endswith("/photo"):
+        import member_moments as mmo
+        return await mmo.photo(biz, me, sub[len("/my/moment/"):-len("/photo")])
     if sub == "/my/statement":
         import giving_statements
         gs = (biz.get("settings") or {}).get("giving") or {}
@@ -1752,6 +1823,14 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     if sub == "/my/inbox" or sub.startswith("/my/inbox/"):
         import member_portal_threads as mpt
         out = await mpt.serve(request, biz, site, me, sub, preview=preview)
+        if isinstance(out, tuple):
+            return _page(out[0], out[1])
+        return out
+    # The church's documents (member_portal_documents, M-17): what the
+    # office wrote for everyone and for the teams they serve on.
+    if sub == "/my/documents" or sub.startswith("/my/documents/"):
+        import member_portal_documents as mpd
+        out = await mpd.serve(request, biz, site, me, sub, preview=preview)
         if isinstance(out, tuple):
             return _page(out[0], out[1])
         return out
@@ -1949,14 +2028,17 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             # (member_lumen_watch.service_slot: kept ten minutes).
             import live_router as lr
             import member_lumen_watch as mlw
+            # The new look's search (?q=, member_lumen_watch.search_page) filters
+            # this same library: no read of its own, and no service time.
+            q = request.query_params.get("q") if lumen else None
             lib, live, occ, service = await asyncio.gather(
                 asyncio.to_thread(mps.load_library, biz["id"]), asyncio.to_thread(lr.current, biz["id"]),
                 asyncio.to_thread(mpc.upcoming_for, biz["id"], me),
                 asyncio.to_thread(mlw.service_slot, biz)
-                if lumen and not series and request.query_params.get("view") != "series" else _nothing())
+                if lumen and not series and request.query_params.get("view") != "series" and q is None else _nothing())
             lib, occ = fill(lib, "library"), fill(occ, "occasions")
             extra = ({"view": str(request.query_params.get("view") or ""), "service": service,
-                      "show_all": request.query_params.get("all") == "1"} if lumen else {})
+                      "show_all": request.query_params.get("all") == "1", "q": q} if lumen else {})
             return _page(mps.render_library(biz, site, me, lib, series if UUID_RE.match(series) else "",
                                             bible=mpb.prefs(request)[0], live=live or None,
                                             next_occ=(occ or [None])[0], **extra),
@@ -1989,10 +2071,12 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             gifts = None
         import sunday_serving as ssv
         serving = await asyncio.to_thread(ssv.serves, biz, str(me["id"]))
+        import member_portal_documents as mpd
         return _page(render_me(biz, site, me=me, people=sess["people"], year=year, gifts=gifts,
                                give_url=give_url, this_year=this_year, flash=mpc._flash(request),
                                pictures=can_picture, serving=serving, asks=await _ask_entry(biz, me),
-                               inbox=await _inbox_entry(biz)))
+                               inbox=await _inbox_entry(biz),
+                               documents=await asyncio.to_thread(mpd.entry, biz, me)))
     # The church's reading plan (reading_plans.py, member_portal_reading.py).
     import reading_plans as rp
     import member_portal_reading as mpr
@@ -2047,6 +2131,17 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         return _page(mlp.render_connect(biz, site, request, me, data, new_card=new_card or ""))
     # A member's post (member_posts): the new look's composer. The owner's
     # preview shows it (nothing saves) with the church's posting switch.
+    # A pastor's or a leader's own moment (member_moments): the composer, in
+    # the new look, for someone who may post, once its tables are there.
+    if sub == "/my/moment/new":
+        import member_lumen
+        import member_moments as mmo
+        if not member_lumen.page():
+            return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
+        html, status = await mmo.serve(request, biz, site, me)
+        if status == 303:
+            return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
+        return _page(html, status)
     if sub == "/my/post":
         import member_lumen
         if not member_lumen.page():
@@ -2103,14 +2198,27 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     # their own "I prayed").
     import member_feed_more as mfm
     feed_fresh = str(request.query_params.get("done") or "") in mfm.FRESH_DONE
+    # Leaders' own moments (member_moments: the church's kept list, and this
+    # member's marks while someone else's shows; read fresh on the Home that
+    # follows their own post). Nothing before its tables are there.
+    import member_moments as mmo
+    moments_fresh = str(request.query_params.get("done") or "") in mmo.FRESH_DONE
+    # The church's owner (their preview or their own member record) gets
+    # the new look's desk strip on Home (member_portal_lumen.is_owner: no read).
+    home_owner = lumen_home and mlp.is_owner(biz, me, str(mapic.may_edit(sess, biz) or "").startswith("owner:"))
+    # A leader the office picked to approve good news (news_approvers, no
+    # read) gets the strip's good news row too.
+    import news_approvers
+    home_approver = (lumen_home and not home_owner and not preview
+                     and str(me.get("id") or "").lower() in news_approvers.picked(biz))
     (occ, groups, lib, live, done, extras, checkin, posts, news, open_, today_cel, asks, serve_asks, inbox,
-     told_us, feed_more) = await asyncio.gather(
+     told_us, feed_more, leaders, klass, streams, desk) = await asyncio.gather(
         asyncio.to_thread(mpc.upcoming_for, biz["id"], me),
         asyncio.to_thread(mlp.groups_and_next, biz, me, fresh=fresh) if lumen_home
         else asyncio.to_thread(mpc.groups_for, biz["id"], me),
         asyncio.to_thread(mps.load_library, biz["id"]),
         asyncio.to_thread(lr.current, biz["id"]),
-        asyncio.to_thread(rp.read_days, biz["id"], me["id"], rp.current(biz)) if today else _nothing(),
+        asyncio.to_thread(rp.read_days, biz["id"], me["id"], rp.current(biz)) if today and not lumen_home else _nothing(),
         # Today's devotional, and a reading plan of the member's own when
         # the church has none running (member_portal_devotionals).
         mpd.home_extras(biz, me, preview=preview, church_reading=bool(today), info=devo_info),
@@ -2131,7 +2239,19 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         # Messages, while something there is unread (member_portal_threads).
         _inbox_card(biz, me) if church_home else _nothing(),
         mlp.told_and_pastor(biz, me) if lumen_home and church_home else _nothing(),
-        mfm.gather(biz, me, fresh=feed_fresh) if lumen_home and church_home else _nothing())
+        mfm.gather(biz, me, fresh=feed_fresh) if lumen_home and church_home else _nothing(),
+        mmo.home_data(biz, me, preview=preview, fresh=moments_fresh) if lumen_home and church_home else _nothing(),
+        # The class the member is in and hasn't finished, for the new look's
+        # moments (member_portal_lumen.my_class: kept two minutes).
+        asyncio.to_thread(mlp.my_class, biz, me) if lumen_home and church_home and not preview else _nothing(),
+        # Whether the church streams, for Sunday's Watch live (member_portal_lumen
+        # .streams: kept ten minutes per church).
+        asyncio.to_thread(mlp.streams, biz) if lumen_home and church_home else _nothing(),
+        # What waits for the church's owner, for their desk strip
+        # (member_portal_lumen.desk_counts: kept a minute; the owner only).
+        asyncio.to_thread(mlp.desk_counts, biz) if home_owner and church_home
+        else asyncio.to_thread(news_approvers.leader_desk, biz, str(me["id"])) if home_approver and church_home
+        else _nothing())
     gnext, serving_info, ck, pastor, week_g, write = None, None, None, None, [], {}
     if lumen_home:
         told_us, pastor = told_us if isinstance(told_us, tuple) else (told_us, None)
@@ -2150,21 +2270,23 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     bible, where = mpb.prefs(request)
     if space == "kids":
         import member_spaces_kids as mk
-        return await mk.home(request, church, me, occ, mpc._flash(request) or mpr._flash(request))
+        return await mk.home(request, church, me, occ, mpc._flash(request, occ) or mpr._flash(request))
     if space == "youth":
         return _page(msp.render_youth_home(
             biz, site, me=me, occasions=occ, groups=groups, youth_posts=posts,
             reading=mpr.home_card(today, done), bible=bible, leader=(ctx.get("leader") or {}).get("youth"),
-            flash=mpc._flash(request) or mpr._flash(request)))
+            flash=mpc._flash(request, occ) or mpr._flash(request)))
     checkin = checkin or ""
     import member_portal_news as mpn
     news_posts, news_n = news if news else (None, 0)
     # No news reaches me yet: if I post, Home shows where it will go.
     rights = await asyncio.to_thread(cn.can_post, str(biz["id"]), str(me["id"])) if news_posts == [] else None
-    news_html = mpn.home_block(biz, news_posts, occ, bool(open_), rights,
+    # The owner's way to post the first news moves into their desk strip
+    # (the feed keeps it when the strip's counts couldn't be read).
+    news_html = mpn.home_block(biz, news_posts, occ, bool(open_), None if home_owner and desk is not None else rights,
                                **({"title": "What's happening", "more": "News", "me": me, "site": site,
                                    "new_n": news_n, "total": (feed_kw.get("count") or {}).get("n"),
-                                   "extras": feed_more, "library": lib}
+                                   "extras": feed_more, "library": lib, "newest": False}
                                   if lumen_home else {}))
     mine, waiting = asks if asks else (None, [])
     celebrate = mcl.ask_card(biz, me, mine, waiting) + mcl.home_strip(today_cel)
@@ -2175,11 +2297,8 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         # Home in the new look (member_portal_lumen): the same reads, laid out
         # as approved; the news block is titled What's happening.
         import member_portal_lumen as mlp
-        import member_app_install as mai
-        import member_push
         import member_app_ui as _ui
         edit = can_picture and request.query_params.get("edit") == "pictures"
-        church_name = (biz.get("name") or "").strip() or "Your church"
         editbar = ""
         if edit:
             editbar = (f'<div class="mb-editbar" role="status"><span class="mb-editbar-ic">{_ui.icon("camera", 18)}</span>'
@@ -2189,16 +2308,17 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         return _page(mlp.render_home(
             biz, site, me=me, occasions=occ, groups=groups, library=lib, live=live, bible=bible, where=where,
             plan_today=today, plan_done=done, devotional=devotional, checkin=checkin, serving=serving,
-            celebrate=celebrate, flash=mpc._flash(request) or mpr._flash(request),
+            celebrate=celebrate, flash=mpc._flash(request, occ) or mpr._flash(request) or mmo.flash(request),
             news=news_html,
             news_n=mpn.home_bell(news), edit=edit, editbar=editbar,
-            cards=(mai.install_card(church_name), member_push.home_card(biz),
-                   member_asks.home_row(await _ask_entry(biz, me))),
             ck=ck, ck_err=bool(mpk.ERRS.get(str(request.query_params.get("ck") or ""))), serving_info=serving_info,
             devo=devo_info, gnext=gnext, told_us=told_us, pastor=pastor, posts=news_posts, gatherings=week_g,
-            write=write))
+            write=write, leaders=leaders,
+            leaders_owner=bool(str(mapic.may_edit(sess, biz) or "").startswith("owner:")), klass=klass,
+            streams=bool(streams) or bool(live), owner=home_owner, desk=desk, approver=home_approver,
+            desk_post=bool((rights or {}).get("church"))))
     return _page(render_home(biz, site, me=me, occasions=occ, groups=groups, library=lib,
-                             give_url=give_url, flash=mpc._flash(request) or mpr._flash(request),
+                             give_url=give_url, flash=mpc._flash(request, occ) or mpr._flash(request),
                              live=live, reading=mpr.today_row(today, done), bible=bible, where=where,
                              checkin=checkin, serving=serving, devotional=devotional,
                              edit=can_picture and request.query_params.get("edit") == "pictures",
@@ -2327,17 +2447,32 @@ async def _send_code_text(biz: Dict[str, Any], phone: str, code: str) -> None:
         logger.warning("member code text failed (%s) for business %s", type(e).__name__, biz.get("id"))
 
 
-async def _issue_and_send(biz: Dict[str, Any], email: str) -> None:
+async def _issue_and_send(biz: Dict[str, Any], email: str,
+                          join: Optional[Dict[str, str]] = None) -> None:
     """Runs AFTER the response is sent, so a known address and an unknown
     one answer in the same time: the lookup, the stored code and the mail
-    are all out of the reply's path."""
+    are all out of the reply's path. `join` (member_join's checked pass):
+    someone joining, so an address the church doesn't have gets a code too
+    (their record is made only once that code comes back right)."""
     try:
         people = await asyncio.to_thread(contacts_for_ident, biz["id"], email)
-        if not people or len(people) > MAX_HOUSEHOLD:
-            if people:
-                logger.warning("member sign-in refused: an email or number is on more than %s record "
-                               "at business %s", MAX_HOUSEHOLD, biz.get("id"))
+        if people is None:
             return
+        if not people:
+            if not join:
+                return
+            import rate_limit
+            if not rate_limit.allow_strict("member_join_sent_day", str(biz["id"])):
+                logger.warning("member join: the day's codes to new addresses are spent (business %s)",
+                               str(biz.get("id"))[:8])
+                return
+            name = f"{join.get('first') or ''} {join.get('last') or ''}".strip()
+        elif len(people) > MAX_HOUSEHOLD:
+            logger.warning("member sign-in refused: an email or number is on more than %s record "
+                           "at business %s", MAX_HOUSEHOLD, biz.get("id"))
+            return
+        else:
+            name = people[0].get("name") or ""
         failed = await asyncio.to_thread(failures_today, biz["id"], email)
         if failed is None or failed >= MAX_FAILED_PER_DAY:
             return
@@ -2348,7 +2483,58 @@ async def _issue_and_send(biz: Dict[str, Any], email: str) -> None:
     if is_phone(email):
         await _send_code_text(biz, email, code)
     else:
-        await _send_code_email(biz, email, people[0].get("name") or "", code)
+        await _send_code_email(biz, email, name, code)
+
+
+def _join_pass(biz: Dict[str, Any], form: Any, email: str) -> Tuple[str, Optional[Dict[str, str]]]:
+    """(the raw pass, what it says) when the form carries member_join's pass
+    for this church and address and joining is open; ("", None) otherwise."""
+    raw = str(form.get("join") or "")
+    if not raw:
+        return "", None
+    import member_join as mj
+    if not mj.join_open(biz):
+        return "", None
+    who = mj.read_pass(raw, biz["id"], email)
+    return (raw, who) if who else ("", None)
+
+
+@router.post("/my/join", include_in_schema=False)
+async def join(request: Request):
+    """New here? Join (member_join): the code goes out to an address the
+    church may not have; the record waits for the code to come back."""
+    church = await _church_or_404(request)
+    biz, site = church["business"], church["site"]
+    if not sign_in_open(biz):
+        return _page(render_signin_paused(biz, site))
+    import member_join as mj
+    if not mj.join_open(biz):
+        return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
+    import rate_limit
+    form = await request.form()
+    vals, error = mj.clean(form)
+    if error:
+        return _page(render_join(biz, site, error=error, vals=vals), 400)
+    email = vals["ident"]
+    token = mj.mint_pass(biz["id"], vals)
+    if str(form.get(mj.HONEYPOT) or "").strip():
+        # A bot filled the field a person never sees: the same page, nothing sent.
+        return _page(render_code(biz, site, email=email, join=token))
+    if not rate_limit.allow_strict("member_join_ip", rate_limit.trusted_client_ip(request)):
+        return _page(render_join(biz, site, vals=vals,
+                                 error="Lots of people are joining from this network just now. "
+                                       "Wait a few minutes, then try again."), 429)
+    key = f"{biz['id']}|{email}"
+    if not rate_limit.allow_strict("member_code_email_minute", key) or \
+            not rate_limit.allow_strict("member_code_email_day", key):
+        return _page(render_code(biz, site, email=email, join=token,
+                                 error=("A code was just texted to this number. Give it a minute."
+                                        if is_phone(email) else
+                                        "A code was just sent to this address. Give it a minute, and check spam.")), 429)
+    from starlette.background import BackgroundTask
+    who = {"first": vals["first"], "last": vals["last"], "visit": vals["visit"]}
+    return HTMLResponse(content=render_code(biz, site, email=email, join=token), headers=_SECURE_HEADERS,
+                        background=BackgroundTask(_issue_and_send, biz, email, who))
 
 
 @router.post("/my/code", include_in_schema=False)
@@ -2369,18 +2555,20 @@ async def request_code(request: Request):
     # address is known, so none of them reveal it.
     ip = rate_limit.trusted_client_ip(request)
     key = f"{biz['id']}|{email}"
+    # "Send a new code" on a joiner's page carries their pass (member_join).
+    token, who = _join_pass(biz, form, email)
     if not rate_limit.allow_strict("member_code_ip", ip):
-        return _page(render_code(biz, site, email=email,
+        return _page(render_code(biz, site, email=email, join=token,
                                  error="Lots of sign-ins from this network just now. Wait a few minutes, then send a new code."), 429)
     if not rate_limit.allow_strict("member_code_email_minute", key) or \
             not rate_limit.allow_strict("member_code_email_day", key):
-        return _page(render_code(biz, site, email=email,
+        return _page(render_code(biz, site, email=email, join=token,
                                  error=("A code was just texted to this number. Give it a minute."
                                         if is_phone(email) else
                                         "A code was just sent to this address. Give it a minute, and check spam.")), 429)
     from starlette.background import BackgroundTask
-    return HTMLResponse(content=render_code(biz, site, email=email), headers=_SECURE_HEADERS,
-                        background=BackgroundTask(_issue_and_send, biz, email))
+    return HTMLResponse(content=render_code(biz, site, email=email, join=token), headers=_SECURE_HEADERS,
+                        background=BackgroundTask(_issue_and_send, biz, email, who))
 
 
 @router.post("/my/verify", include_in_schema=False)
@@ -2403,9 +2591,22 @@ async def verify_code(request: Request):
     people = await asyncio.to_thread(contacts_for_ident, biz["id"], email)
     if people is None:
         return _page(render_try_again(biz, site), 503)
+    # Someone joining (member_join) whose address the church doesn't have:
+    # the right code makes their record, then signs them in.
+    token, who = _join_pass(biz, form, email) if not people else ("", None)
     result = await asyncio.to_thread(check_code, biz["id"], email, str(form.get("code") or ""))
-    if result != "ok" or not people:
-        return _page(render_code(biz, site, email=email, error=GENERIC_CODE_ERROR), 400)
+    if result != "ok" or not (people or who):
+        return _page(render_code(biz, site, email=email, error=GENERIC_CODE_ERROR, join=token), 400)
+    if not people:
+        import member_join as mj
+        person = await asyncio.to_thread(mj.make_person, biz["id"], email, who)
+        if not person:
+            return _page(render_try_again(biz, site), 503)
+        from starlette.background import BackgroundTask
+        resp = RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS,
+                                background=BackgroundTask(mj.welcome, biz, person, who["visit"]))
+        _set_session(resp, mint_session(biz["id"], email, person["id"]))
+        return resp
     if len(people) > MAX_HOUSEHOLD:
         return _page(render_shared_address(biz, site), 403)
     cid = people[0]["id"] if len(people) == 1 else ""
@@ -2526,6 +2727,15 @@ def _config_payload(biz: Dict[str, Any], site: Dict[str, Any], user: Optional[Au
         # can change the app's pictures (member_app_pictures).
         "colours": "church" if portal_settings(biz.get("settings")).get("colours") == "church" else "family",
         "photo_editors": _editors_of(biz),
+        # The app's own colour (Settings → Member page → App colour,
+        # 2026-11-22): the church's pick for the member app alone, or None
+        # (it wears the brand's); the brand's colour it would wear, and every
+        # colour the brand kit has to pick from.
+        **_colour_payload(biz, site),
+        # The app's icon and opening screen (member_app_icon, 2026-11-22):
+        # the church's choice or None (its initials), the name under the
+        # icon, and what the office's previews are drawn from.
+        **_icon_payload(biz, site),
         "pictures": len(portal_settings(biz.get("settings")).get("pictures") or {}),
         # Tabs your members see (member_app_ui.church_tabs, 2026-10-27): the
         # church's bar in order, every tab it can pick, and how many fit.
@@ -2534,6 +2744,22 @@ def _config_payload(biz: Dict[str, Any], site: Dict[str, Any], user: Optional[Au
         # pairing, the three to pick from, and whether the pick shows yet.
         **_fonts_payload(biz, user),
     }
+
+
+def _colour_payload(biz: Dict[str, Any], site: Dict[str, Any]) -> Dict[str, Any]:
+    import member_app_ui as ui
+    from public_form_theme import resolve_theme
+    theme = resolve_theme(biz, site) or {}
+    return {"app_colour": ui.app_colour(biz), "brand_colour": ui.brand_colour(biz, theme, app=False),
+            "brand_colours": ui.brand_colours(biz, theme),
+            # The new look's highlight: the church's pick, or None (the app's gold).
+            "app_highlight": ui.app_highlight(biz), "highlight_default": ui.FAMILY["gold"]["fill"]}
+
+
+def _icon_payload(biz: Dict[str, Any], site: Dict[str, Any]) -> Dict[str, Any]:
+    import member_app_icon as mic
+    import member_app_pictures as mapic
+    return mic.office_payload(biz, mapic.library(biz, site))
 
 
 def _fonts_payload(biz: Dict[str, Any], user: Optional[AuthedUser]) -> Dict[str, Any]:
@@ -2609,6 +2835,62 @@ def get_member_portal_config(business_id: str, user: AuthedUser = Depends(requir
     return _config_payload(biz, site, user)
 
 
+@router.post("/member-portal/{business_id}/app-icon")
+async def upload_app_icon(business_id: str, request: Request, user: AuthedUser = Depends(require_user)):
+    """Owner only. multipart {photo}: the church's own square icon for the
+    member app (member_app_icon.prepare_icon: a JPG, PNG or WebP under
+    12 MB, square, at least 1024 on a side), checked by the same small model
+    as the app's pictures, kept in the public business-assets bucket, and
+    saved as settings.member_portal.app_icon_upload. Choosing it (app_icon
+    source "upload") is the PATCH's. Answers the page's payload."""
+    import member_app_icon as mic
+    import member_app_pictures as mapic
+    import member_cache
+    import member_photos as ph
+    from business_sites_helpers import ensure_business_site
+    import rate_limit
+    biz = await asyncio.to_thread(_require_owner, business_id, user)
+    # The model check costs money: the same per-caller limit as the app's pictures.
+    if not rate_limit.allow_strict("member_action", f"{biz['id']}|app-icon|{user.id}"):
+        raise HTTPException(429, mapic.ERRORS["slow"])
+    try:
+        form = await request.form()
+    except Exception:
+        raise HTTPException(400, "That file didn't arrive. Please try again.")
+    upload = form.get("photo")
+    raw = await upload.read(mapic.MAX_BYTES + 1) if hasattr(upload, "read") else b""
+    try:
+        png = await asyncio.to_thread(mic.prepare_icon, raw)
+    except ph.PhotoError:
+        raise HTTPException(400, "Choose a square PNG, JPG or WebP, at least 1024 × 1024 and under 12 MB.")
+    try:
+        verdict = await ph.screen(biz["id"], png, policy=mapic.POLICY, question="Is this picture ok for the church's app?",
+                                  task="member_app_picture_screen")
+    except ph.ScreenUnavailable:
+        raise HTTPException(503, mapic.ERRORS["busy"])
+    if verdict != "ok":
+        raise HTTPException(400, mapic.ERRORS["no"])
+    url = await asyncio.to_thread(mic.store_icon, biz["id"], png)
+    if not url:
+        raise HTTPException(503, "That didn't save. Please try again.")
+    fresh = await asyncio.to_thread(sb_clients.sb_get_as_service,
+                                    f"/businesses?id=eq.{quote(str(business_id), safe='')}&select=settings&limit=1")
+    if not isinstance(fresh, list) or not fresh:
+        raise HTTPException(503, "That didn't save. Please try again.")
+    settings = dict(fresh[0].get("settings") or {})
+    cfg = dict(portal_settings(settings))
+    cfg["app_icon_upload"] = url
+    settings["member_portal"] = cfg
+    saved = await asyncio.to_thread(sb_clients.sb_patch_as_service,
+                                    f"/businesses?id=eq.{quote(str(business_id), safe='')}", {"settings": settings})
+    if not saved:
+        raise HTTPException(503, "That didn't save. Please try again.")
+    member_cache.forget_church(business_id)
+    biz = {**biz, "settings": settings}
+    site, _ = await asyncio.to_thread(ensure_business_site, biz)
+    return await asyncio.to_thread(_config_payload, biz, site, user)
+
+
 @router.post("/member-portal/{business_id}/preview")
 def create_member_preview(business_id: str, body: Dict[str, Any], user: AuthedUser = Depends(require_user)):
     """Owner only. Body: { contact_id, next?: "pictures" }. A one-time,
@@ -2645,6 +2927,11 @@ def patch_member_portal_config(business_id: str, body: Dict[str, Any],
     notifications?: {kind: bool}, base?: "black"|"charcoal"|"gray"|"white",
     tiles?: [{title, sub, href, photo}], youth_color?: "#rrggbb" | "",
     colours?: "family"|"church", photo_editors?: [contact id],
+    app_colour?: "#rrggbb" | "" | null (the app's own colour; ""/null: the brand's),
+    app_highlight?: "#rrggbb" | "" | null (the new look's highlight; ""/null: the app's gold),
+    app_icon?: {source: "logo"|"upload", background: "colour"|"black"|"white"|"photo", photo?} | null
+               (member_app_icon; null: the initials icon again),
+    app_short_name?: str (the name under the icon, <= 12; "": the church's name, shortened),
     tabs?: [tab key] | null, fonts?: "a"|"b"|"c" }
     (the kinds are member_push.KINDS;
     tiles are checked by member_portal_church.clean_tiles; tabs by
@@ -2677,6 +2964,13 @@ def patch_member_portal_config(business_id: str, body: Dict[str, Any],
             raise HTTPException(400, "tiles must be a list")
     if "colours" in body and body.get("colours") not in ("family", "church"):
         raise HTTPException(400, "colours must be family or church")
+    for field in ("app_colour", "app_highlight"):
+        if body.get(field) not in ("", None):
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(body.get(field))):
+                raise HTTPException(400, f"{field} must be a colour like #d6336c")
+            if not ui.wears(body[field]):
+                raise HTTPException(400, "That colour is too close to black, white or grey for the app to wear. "
+                                         "Choose one with more colour in it.")
     editors_list = None
     if "photo_editors" in body:
         import member_app_pictures as mapic
@@ -2687,6 +2981,10 @@ def patch_member_portal_config(business_id: str, body: Dict[str, Any],
     if "notifications" in body:
         import member_push
         switches = member_push.clean_switches(body.get("notifications"))
+    if "app_short_name" in body and not isinstance(body.get("app_short_name"), (str, type(None))):
+        raise HTTPException(400, "app_short_name must be text")
+    if "app_icon" in body and not (body.get("app_icon") is None or isinstance(body.get("app_icon"), dict)):
+        raise HTTPException(400, "app_icon must be a choice or null")
     fonts_key = None
     if "fonts" in body:
         import member_lumen_fonts
@@ -2700,9 +2998,25 @@ def patch_member_portal_config(business_id: str, body: Dict[str, Any],
             raise HTTPException(400, "tabs must be a list of tabs")
     biz = _require_owner(business_id, user)
     site, _ = ensure_business_site(biz)
+    icon_choice = None
+    if isinstance(body.get("app_icon"), dict):
+        import member_app_icon as mic
+        import member_app_pictures as mapic
+        icon_choice = mic.clean_choice(body["app_icon"], biz, mapic.library(biz, site))
+        if icon_choice is None:
+            raise HTTPException(400, "That icon can't be used. Add a logo in Brand Studio or upload a square icon, "
+                                     "and choose a background.")
+        icon_choice["ground"] = ""
+        if icon_choice["background"] == "photo":
+            raw = mic._bytes(icon_choice["photo"], str(biz["id"]), "save")
+            if not raw:
+                raise HTTPException(503, "That photo couldn't be read just now. Please try again, or choose another.")
+            icon_choice["ground"] = mic.photo_ground(raw)
+        icon_choice["at"] = datetime.now(timezone.utc).isoformat()
     if ("enabled" in body or "sign_in" in body or sign_out_all or switches is not None or "base" in body
             or tiles is not None or "youth_color" in body or "colours" in body or editors_list is not None
-            or "tabs" in body or fonts_key is not None):
+            or "tabs" in body or fonts_key is not None or "app_colour" in body
+            or "app_highlight" in body or "app_icon" in body or "app_short_name" in body):
         import vertical_family
         import vertical_scope
         if want and not (vertical_family.is_nonprofit_like(biz.get("type"))
@@ -2739,8 +3053,26 @@ def patch_member_portal_config(business_id: str, body: Dict[str, Any],
             cfg["colours"] = body["colours"]
         if editors_list is not None:
             cfg["photo_editors"] = editors_list
+        for field in ("app_colour", "app_highlight"):
+            if field in body:
+                if body.get(field):
+                    cfg[field] = str(body[field]).lower()
+                else:
+                    cfg.pop(field, None)
         if fonts_key is not None:
             cfg["fonts"] = fonts_key
+        if "app_icon" in body:
+            if icon_choice is not None:
+                cfg["app_icon"] = icon_choice
+            else:
+                cfg.pop("app_icon", None)
+        if "app_short_name" in body:
+            import member_app_icon as mic
+            name = mic.clean_short(body.get("app_short_name"))
+            if name:
+                cfg["app_short_name"] = name
+            else:
+                cfg.pop("app_short_name", None)
         if "tabs" in body:
             # The directory is a tab only while the church has it on.
             if tab_keys is not None and "directory" in tab_keys:

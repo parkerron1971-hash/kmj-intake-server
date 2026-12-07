@@ -230,6 +230,10 @@ DONE = {
 }
 ERRS = {"preview": "This is a preview, so nothing was saved.", "slow": "One moment, then try that again.",
         "error": "That didn't save. Please try again in a moment."}
+# To approve (member_serving_approve): good news members shared, on top.
+import member_serving_approve as _msa  # noqa: E402
+DONE.update(_msa.DONE)
+ERRS.update(_msa.ERRS)
 # Away, for someone on the leaders schedule: it was asked for, not saved.
 # {to}: who it went to, by the name the church knows them by (worked out on
 # the page; only the short code rides in the address).
@@ -286,16 +290,21 @@ def _wd(at: datetime) -> str:
     return at.strftime("%A")
 
 
-def _starts(at: datetime, first: bool = False) -> str:
+def _starts(at: datetime, first: bool = False, event: bool = False) -> str:
     """"service at 10:30 AM" on a Sunday, "starts at 7:00 PM" on any other
-    day; `first` begins a sentence ("Service at", "Starts at")."""
-    word = "service" if at.weekday() == 6 else "starts"
+    day and for an event date on a Sunday afternoon (never Sunday's
+    service); `first` begins a sentence ("Service at", "Starts at")."""
+    word = "service" if at.weekday() == 6 and not event else "starts"
     return f'{word.capitalize() if first else word} at {_at_clock(at)}'
 
 
-def _occasion(at: datetime, title: str) -> str:
+def _occasion(at: datetime, title: str, event: bool = False) -> str:
     """What an ask is for: "Easter Sunday", "Nov 22" for a plain Sunday;
-    "Outreach night, Thursday" (or "Thursday, Nov 19") on another day."""
+    "Outreach night, Thursday" (or "Thursday, Nov 19") on another day; a
+    Sunday afternoon's event date by its title, "Sunday, Dec 13 · Fellowship
+    dinner"."""
+    if at.weekday() == 6 and event:
+        return f"{_wd(at)}, {_day(at)}" + (f" · {title}" if title not in ("", "Sunday service", "An event") else "")
     if at.weekday() == 6:
         return (title + ("" if "sunday" in title.lower() else " Sunday")) if title != "Sunday service" else _day(at)
     if title in ("", "Sunday service", "An event"):
@@ -441,12 +450,29 @@ def _ask_row(a: Dict[str, Any]) -> str:
     import member_app_ui as ui
     at = a["service"]["at"]
     t = a["service"]["title"]
-    what = f'{_e(a["place"])}, {_e(_occasion(at, t))}'
+    what = f'{_e(a["place"])}, {_e(_occasion(at, t, a["service"].get("event") is True))}'
     when = _weekday(a.get("asked_at"), at.tzinfo)
     who = (f'{_e(_first(a["from"]))} asked you to cover · tap to answer' if a.get("from")
            else f'{_e(a["asked_by"] or a["team"])} asked{" " + when if when else ""} · tap to answer')
     return (f'<a class="sv-ask" href="/my/serving/{_e(a["id"])}">{_date(at)}'
-            f'<span class="t"><b>{what}</b><small>{who}</small></span>{ui.icon("chevron", 18)}</a>')
+            f'<span class="t"><b>{what}</b><small>{who}</small></span>{_flyer(a["service"].get("flyer"))}'
+            f'{ui.icon("chevron", 18)}</a>')
+
+
+def _flyer(f: Any, cls: str = "sv-fly", wide: int = 56) -> str:
+    """An event date's flyer on its serving card: the thumb, small
+    (`wide` px). `f` came through event_volunteers.flyer_of."""
+    if not isinstance(f, dict) or not f.get("thumb"):
+        return ""
+    try:
+        h = max(1, round(wide * int(f["h"]) / int(f["w"])))
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return ""
+    # Styled inline: a page with no flyer is byte for byte what it was.
+    style = ("display:block;width:100%;max-width:480px;height:auto;margin:0 0 14px;border-radius:14px" if wide > 100
+             else "flex:none;width:56px;height:auto;max-height:72px;object-fit:cover;border-radius:8px")
+    return (f'<img class="{cls}" src="{_e(f["thumb"])}" alt="" width="{wide}" height="{h}" '
+            f'style="{style}" loading="lazy" decoding="async">')
 
 
 def _weekday(iso: Any, zone) -> str:
@@ -470,7 +496,7 @@ def _coming_row(c: Dict[str, Any], first_day: Optional[str], subs_html: str, soo
     label = f"this {_wd(at)}" if this else (title if title not in ("Sunday service", "An event") else _wd(at))
     if this and c["service"].get("event") and title not in ("", "An event"):
         label = f"{title} {label}"
-    be = f'Be there {_clock(c["call_time"])}' if c["call_time"] else _starts(at, True)
+    be = f'Be there {_clock(c["call_time"])}' if c["call_time"] else _starts(at, True, c["service"].get("event") is True)
     if c.get("with"):
         be += f' · with {_names(c["with"])}'
     if c.get("swap_name"):
@@ -482,7 +508,7 @@ def _coming_row(c: Dict[str, Any], first_day: Optional[str], subs_html: str, soo
                else '<span class="sv-st">You\'re on</span>' if subs_html
                else f'<a class="sv-btn" href="/my/serving?sub={_e(c["id"])}#sv-{_e(c["id"])}">Can\'t make it</a>')
     return (f'<div class="sv-row" id="sv-{_e(c["id"])}">{_date(at, soft=True)}<span class="t"><span class="ti">{_e(c["place"])} · {_e(label)}</span>'
-            f'<span class="su">{sub}</span></span>{act}</div>{subs_html}')
+            f'<span class="su">{sub}</span></span>{_flyer(c["service"].get("flyer"))}{act}</div>{subs_html}')
 
 
 def _subs_panel(c: Dict[str, Any], cands: List[Dict[str, Any]], leader: Optional[str]) -> str:
@@ -540,6 +566,9 @@ def _hours_html(h: Optional[Dict[str, Any]], me: Dict[str, Any]) -> str:
         parts.append("a group night" if h["gatherings"] == 1 else f'{h["gatherings"]} group nights')
     if h.get("extra"):
         parts.append("a day the office added" if h["extra"] == 1 else f'{h["extra"]} days the office added')
+    if h.get("events"):
+        # A role on an event (docs/EVENT_VOLUNTEERS.md 6.6): its helper hours.
+        parts.append("an event you helped at" if h["events"] == 1 else f'{h["events"]} events you helped at')
     how = f"{_and(parts)}." if parts else ""
     return ('<section class="sv-sec" style="margin-top:18px" aria-label="Hours this year"><div class="sv-hrs h-gold">'
             f'<p class="sv-eb">{h["year"]} so far</p>'
@@ -590,7 +619,8 @@ def _check_html(h: Optional[Dict[str, Any]]) -> str:
 def render_page(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], m: Dict[str, Any],
                 sub_for: Optional[Dict[str, Any]] = None, door: str = "") -> str:
     """`door`: ChurchSavvy's, for someone on its Sunday team (the Serve tab
-    opens here for someone whose only part is serving)."""
+    opens here for someone whose only part is serving). `m["approve"]`:
+    good news waiting for them to approve (member_serving_approve), on top."""
     import member_app_ui as ui
     from member_portal import _shell
     teams = "".join(
@@ -630,7 +660,7 @@ def render_page(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any],
 <div class="sv-lt h-teal"><p class="sv-eb">{_e(me.get("name") or "")}</p><h1 class="sv-h">My <em>serving</em></h1></div>
 {f'<div class="sv-teams h-teal">{teams}</div>' if teams else ''}
 {f'<style>{_door_css()}</style><div class="sv-door">{door}</div>' if door else ''}
-{_flash(request)}{_asked_flash(request, m)}{_vol_flash(request, m)}
+{_flash(request)}{_asked_flash(request, m)}{_vol_flash(request, m)}{_msa.section(m.get("approve"))}
 {_check_html(m.get("hours")) if check_first else ""}
 {_hours_html(m.get("hours"), me)}
 <section class="sv-sec" style="margin-top:{"10px" if m.get("hours") else "20px"}" aria-label="This year"><div class="sv-stats">
@@ -709,10 +739,13 @@ def render_ask(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], 
         kicker = f'{v["team"]} · {v["asked_by"]} asked' if v["asked_by"] else v["team"]
         head = f'Can you serve on <em>{_e(v["place"])}?</em>'
     title = _wd(at)
-    su = (f'Be there by {_clock(v["call_time"])} · {_starts(at)}' if v["call_time"] else _starts(at, True))
+    ev_ = v.get("event") is True
+    su = (f'Be there by {_clock(v["call_time"])} · {_starts(at, event=ev_)}' if v["call_time"]
+          else _starts(at, True, ev_))
     if v.get("where"):
         su += f' · {v["where"]}'
-    top = (f'<div class="sv-top">{_date(at)}<span class="t"><span class="ti">{_e(title)}'
+    top = (_flyer(v.get("flyer"), "sv-flyer", 480)
+           + f'<div class="sv-top">{_date(at)}<span class="t"><span class="ti">{_e(title)}'
            f'{" · " + _e(v["title"]) if v["title"] not in ("Sunday service", "An event") else ""}</span><span class="su">{_e(su)}</span></span></div>')
     vid = v["id"]
     if v["past"]:
@@ -793,7 +826,7 @@ def ics(biz: Dict[str, Any], v: Dict[str, Any]) -> str:
         f"DTSTART:{fmt(start)}", f"DTEND:{fmt(end)}",
         f"SUMMARY:{clean(v['place'])} · {clean(church)}" if not v.get("event")
         else f"SUMMARY:{clean(v['place'])} · {clean(v['title'])} · {clean(church)}",
-        f"DESCRIPTION:{clean(v['team'])}. {clean(_starts(at, True))}.",
+        f"DESCRIPTION:{clean(v['team'])}. {clean(_starts(at, True, v.get('event') is True))}.",
         *([f"LOCATION:{clean(v['where'])}"] if v.get("where") else []),
         "END:VEVENT", "END:VCALENDAR", ""])
 
@@ -843,7 +876,7 @@ def render_pack(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any],
                        for r in p["roles"])
         roles = f'<div class="sv-pk-as"><nav class="sv-seg" aria-label="See the pack as">{tabs}</nav></div>'
     due = (f'Be there by {_hm(role["call"])}' if role["call"] else f'The service is at {_hm(at.strftime("%H:%M"))}'
-           if at.weekday() == 6 else f'It starts at {_hm(at.strftime("%H:%M"))}')
+           if at.weekday() == 6 and not p.get("event") else f'It starts at {_hm(at.strftime("%H:%M"))}')
     where = f'{role["place"]} · {role["team"]}' + (f' · {p["where"]}' if p.get("where") else "")
     if role["here"]:
         here = (f'<div class="sv-pk-here done h-teal"><span class="sv-pk-disc" aria-hidden="true">{ui.icon("check", 20)}</span>'
@@ -966,14 +999,34 @@ def _vol(biz: Dict[str, Any], cid: str) -> Optional[Dict[str, Any]]:
 async def serve(request: Request, church: Dict[str, Any], me: Dict[str, Any], sub: str):
     from member_portal import _page, _SECURE_HEADERS
     biz, site = church["business"], church.get("site")
-    if not ss.on():
-        return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
     rest = sub[len("/my/serving"):].strip("/")
+    # Good news waiting for them to approve (news_approvers): on top of My
+    # serving, and the page itself for someone with no Sunday team here.
+    import news_approvers
+    try:
+        ap = await asyncio.to_thread(news_approvers.for_me, biz, str(me["id"])) if not rest or rest.startswith("approve/") else {}
+    except Exception:  # noqa: BLE001 — My serving still opens without it
+        logger.warning("my serving: to approve skipped", exc_info=True)
+        ap = None
+    if rest.startswith("approve/"):
+        pid = rest[len("approve/"):]
+        c = next((x for x in ((ap or {}).get("waiting") or []) if x["id"] == pid), None) if _ID.match(pid) else None
+        if not c:
+            return RedirectResponse("/my/serving?err=ap_gone#approve" if ap else "/my/serving",
+                                    status_code=303, headers=_SECURE_HEADERS)
+        return _page(_msa.edit_page(biz, site, request, me, c, _tab()))
+    if not ss.on():
+        if not rest and ap and ap.get("role"):
+            return _page(_msa.only_page(biz, site, request, me, ap, _tab()))
+        return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
     try:
         if not rest:
             m = await asyncio.to_thread(ss.mine, biz, str(me["id"]))
             if m is None:
+                if ap and ap.get("role"):
+                    return _page(_msa.only_page(biz, site, request, me, ap, _tab()))
                 return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
+            m["approve"] = ap
             sub_for = None
             want = str(request.query_params.get("sub") or "")
             hit = next((c for c in m["coming"] if c["id"] == want), None)
@@ -986,7 +1039,9 @@ async def serve(request: Request, church: Dict[str, Any], me: Dict[str, Any], su
             m["dates"] = await asyncio.to_thread(_dates, request, biz, str(me["id"]))
             m["vol"] = await asyncio.to_thread(_vol, biz, str(me["id"]))
             import member_portal_checks as mpck
-            return _page(render_page(biz, site, request, me, m, sub_for, door=await mpck.door_async(request, biz)))
+            import member_portal_playbook as mpp
+            door = await mpp.card_async(request, biz, me) + await mpck.door_async(request, biz)
+            return _page(render_page(biz, site, request, me, m, sub_for, door=door))
         if rest.endswith("/pack"):
             aid = rest[:-5]
             if not _ID.match(aid):
@@ -1054,6 +1109,12 @@ async def _act(request: Request, back_to_ask, fn, *fields: str):
             return None, _go("/my/serving")
         return None, _go(back, err="error")
     return back, None
+
+
+@router.post("/my/serving/approve", include_in_schema=False)
+async def approve(request: Request):
+    """Good news a member shared: Post it, or Not now (member_serving_approve)."""
+    return await _msa.decide(request)
 
 
 @router.post("/my/serving/answer", include_in_schema=False)

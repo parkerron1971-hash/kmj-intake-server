@@ -1,0 +1,1176 @@
+{
+ "_about": "Every write route a signed-in login can call, in exactly one of verbs (the Chief verb that does the same), not_for_chief (why Chief never should) or gaps (today's, seeded 2026-11-28; only shrinks). Checked by __tests__/test_chief_impact.py; read chief_impact.py. Report: python scripts/chief_impact_tool.py report",
+ "skip_prefixes": {
+  "_why": "Not a person's work in their business, so not Chief's to do. Each prefix says why.",
+  "/agents/chief/": "Chief's own endpoints: the turn, undo, activity, errands, prewarm, standing permission, reply reports",
+  "/chief/": "Chief's own endpoints: its bookkeeping reviews, its proposals, its overrides and its diagnostics",
+  "/chief-proposals/": "a person answering Chief's own proposals",
+  "/chief-suggestions/": "a person answering Chief's own suggestions",
+  "/ai/proxy": "the AI plumbing the app's own screens call",
+  "/ai/whisper/": "speech to text plumbing",
+  "/mcp/": "outside agents' tokens for Chief's own verbs",
+  "/connected-ai/": "pairing an outside AI app with this account: about Chief, not work Chief does",
+  "/agent-coordination": "outside agents' keys and assignments: about Chief, not work Chief does",
+  "/telemetry/": "the app reporting its own errors",
+  "/push/": "this device's notification subscription",
+  "/updates/seen": "What's New seen marks: the app's own record of what a login read",
+  "/auth/": "a sign-in step-up: only the person can prove it's them",
+  "/director/_diag/": "the site builder's own diagnostics, not a person's work"
+ },
+ "verbs": {
+  "_seeded": "2026-11-28 by scripts/chief_impact_tool.py seed (a write verb whose handler reaches the route's own function, its path, or a write function only that verb's module and the route share), then read by hand: 32 wrong links moved to gaps, 26 narrowed to the one verb. A wrong line hides a gap: move it to gaps.",
+  "DELETE /bookings/series/{series_id}": "cancel_recurring_booking",
+  "DELETE /brain/{business_id}/rules/{key}": "remove_business_rule",
+  "DELETE /church/assignments/{task_id}": "take_back_assignment",
+  "DELETE /church/jobs/{key}": "remove_church_job",
+  "DELETE /church/schedule/commitments/{commitment_id}": "take_off_repeat",
+  "DELETE /giving-deposits/{match_id}": "unmatch_giving_deposits",
+  "DELETE /housing-allowance/entries/{entry_id}": "delete_housing_entry",
+  "PATCH /church/assignments/{task_id}": "mark_assignment",
+  "PATCH /doctemplates/custom/{row_id}": "adjust_template",
+  "PATCH /housing-allowance/{allowance_id}": "set_housing_allowance",
+  "PATCH /offers/{business_id}/{offer_id}": "change_offer",
+  "PATCH /year-funds/{fund_id}": "set_fund",
+  "POST /accounting-periods/{period_id}/close": "approve_bookkeeping_proposal",
+  "POST /agentcard/wallet/{business_id}/ask": "agentcard_wallet",
+  "POST /agentcard/wallet/{business_id}/refresh": "agentcard_wallet",
+  "POST /agents/contract/preview": "run_agent",
+  "POST /agents/nurture/preview": "run_agent",
+  "POST /agents/session/prep": "run_agent",
+  "POST /ai/images/generate": "generate_image",
+  "POST /ai/images/studio/{business_id}/design": [
+   "design_flyer",
+   "generate_image"
+  ],
+  "POST /ai/images/{image_id}/publish": [
+   "publish_post",
+   "publish_to_site"
+  ],
+  "POST /approvals/{business_id}/{queue_id}/approve": "approve_draft",
+  "POST /approvals/{business_id}/{queue_id}/dismiss": "dismiss_draft",
+  "POST /balances/{business_id}/consume": "consume_balance",
+  "POST /balances/{business_id}/grant": "grant_balance",
+  "POST /bills/{bill_id}/bank-match": "match_bill_payment",
+  "POST /bills/{bill_id}/bank-unmatch": "unmatch_bill_payment",
+  "POST /bookings/series": "create_recurring_booking",
+  "POST /bookkeeping/close/lock": "approve_bookkeeping_proposal",
+  "POST /brain/{business_id}/rules": "adopt_business_rule",
+  "POST /business-learning/{business_id}/correct": "correct_business_knowledge",
+  "POST /campaigns/plan": "plan_campaign",
+  "POST /campaigns/{campaign_id}/launch": "launch_campaign",
+  "POST /campaigns/{campaign_id}/pause": "pause_campaign",
+  "POST /church-mail/addresses/give": "give_church_email",
+  "POST /church-mail/addresses/take-back": "take_back_church_email",
+  "POST /church/assignments": "give_assignment",
+  "POST /church/assignments/start": "start_first_assignment",
+  "POST /church/assignments/{task_id}/raise": "send_up_assignment",
+  "POST /church/handovers": "send_handover",
+  "POST /church/jobs": "save_church_job",
+  "POST /church/jobs/person/undo": "undo_job_description",
+  "POST /church/map/asks/{ask_id}/undo": "undo_ask",
+  "POST /church/map/asks/{ask_id}/{how}": "answer_ask",
+  "POST /church/map/changes/{change_id}/apply": "apply_map_change",
+  "POST /church/map/changes/{change_id}/discard": "discard_map_change",
+  "POST /church/map/changes/{change_id}/undo": "undo_map_change",
+  "POST /church/map/departments/{department_id}/archive": "apply_map_change",
+  "POST /church/map/templates/adopt": "adopt_template",
+  "POST /church/roles": "draft_church_role",
+  "POST /church/schedule/asks": "ask_time_off",
+  "POST /church/schedule/asks/{ask_id}/answer": "answer_time_off",
+  "POST /church/schedule/asks/{ask_id}/withdraw": "take_back_time_off",
+  "POST /church/schedule/commitments": "add_repeat",
+  "POST /composer/compose": "complete_strategy_track",
+  "POST /composer/discovery/reference": "study_website",
+  "POST /doctemplates/compose": "compose_template",
+  "POST /doctemplates/generate": "generate_document",
+  "POST /esign/send": "draft_and_send",
+  "POST /expense-categories": "set_expense_category",
+  "POST /expense-categories/change": "set_expense_category",
+  "POST /expense-categories/lines": "set_expense_line",
+  "POST /expense-categories/undo": "undo_category_change",
+  "POST /giving-deposits/match": "match_giving_deposits",
+  "POST /giving/{business_id}/counts/{count_id}/gifts": "record_service_gifts",
+  "POST /giving/{business_id}/records": "record_service_gifts",
+  "POST /gl/process-queue": "approve_bookkeeping_proposal",
+  "POST /growth-intelligence/{kind}": "save_growth_record",
+  "POST /growth-objectives/{business_id}": "create_growth_objective",
+  "POST /housing-allowance": "set_housing_allowance",
+  "POST /housing-allowance/bank/detach": "detach_housing_payments",
+  "POST /housing-allowance/{allowance_id}/bank": "attach_housing_payments",
+  "POST /housing-allowance/{allowance_id}/entries": "log_housing_entry",
+  "POST /inbound/{business_id}/decisions/{decision_id}/undo": "undo_inbound_decision",
+  "POST /link/wallet/{business_id}/pilot": "link_wallet_pilot",
+  "POST /marketing/{business_id}/approve": [
+   "marketing_new_post",
+   "marketing_post_now"
+  ],
+  "POST /marketing/{business_id}/engine/run": "marketing_replan",
+  "POST /marketing/{business_id}/ideas": [
+   "marketing_new_post",
+   "marketing_post_now"
+  ],
+  "POST /marketing/{business_id}/post-now": "marketing_post_now",
+  "POST /marketing/{business_id}/posts/{post_id}/not-sent": [
+   "marketing_edit_post",
+   "marketing_skip_post"
+  ],
+  "POST /marketing/{business_id}/posts/{post_id}/take-back": [
+   "marketing_edit_post",
+   "marketing_skip_post"
+  ],
+  "POST /marketing/{business_id}/slot/cancel": [
+   "marketing_edit_post",
+   "marketing_skip_post"
+  ],
+  "POST /marketing/{business_id}/slot/edit": "marketing_edit_post",
+  "POST /media-library/{business_id}/clips/{asset_id}/post": "post_clip",
+  "POST /module-specs/propose": [
+   "propose_module_from_intake",
+   "upgrade_module_archetype"
+  ],
+  "POST /module-specs/{spec_id}/accept": "accept_module_spec",
+  "POST /module-specs/{spec_id}/reject": "reject_module_spec",
+  "POST /offers/{business_id}": "make_offer",
+  "POST /payroll/runs/{run_id}/log-housing": "log_housing_entry",
+  "POST /planning/ask": "ask_to_serve",
+  "POST /planning/fill": "fill_serving_spots",
+  "POST /planning/offer": "offer_serving_spot",
+  "POST /planning/unfill": "take_back_serving_ask",
+  "POST /sermons/{business_id}/picture": "set_sermon_picture",
+  "POST /sermons/{business_id}/picture/remove": "set_sermon_picture",
+  "POST /sms/send": "send_sms",
+  "POST /sms/session-reminder": [
+   "send_invoice",
+   "send_sms"
+  ],
+  "POST /social/publish": [
+   "post_clip",
+   "post_image"
+  ],
+  "POST /store/inventory/{business_id}/count": "adjust_stock",
+  "POST /store/inventory/{business_id}/receive": "adjust_stock",
+  "POST /store/inventory/{business_id}/{offering_id}/adjust": "adjust_stock",
+  "POST /strategy/research": "run_market_research",
+  "POST /strategy/setup-plan/apply": "complete_strategy_track",
+  "POST /stripe/product-link": "generate_payment_link",
+  "POST /video-studio/{business_id}": "create_video",
+  "POST /video-studio/{business_id}/{project_id}/messages": "revise_video",
+  "POST /video-studio/{business_id}/{project_id}/renders": "render_video",
+  "POST /video-studio/{business_id}/{project_id}/revisions": "revise_video",
+  "POST /workflows/runs/{run_id}/confirm": "confirm_workflow_step",
+  "POST /year-funds": "set_fund",
+  "POST /year-funds/bank/detach": "unplace_fund_payments",
+  "POST /year-funds/{fund_id}/bank": "place_fund_payments",
+  "PUT /brain/{business_id}/rules/{key}": "adopt_business_rule",
+  "PUT /business-track/{business_id}/client-sources": "save_business_phase",
+  "PUT /church/duties/{duty}": "move_duty",
+  "PUT /church/duty-days": "set_my_day",
+  "PUT /church/groups/{group_id}/leads": [
+   "set_group_lead",
+   "add_group_co_leader",
+   "set_group_answers_to"
+  ],
+  "PUT /church/guide/{chapter}/answers": "guide_answer",
+  "PUT /church/jobs/person": "set_job_description",
+  "PUT /church/jobs/{key}": "save_church_job",
+  "PUT /church/map/answers-to": "apply_map_change",
+  "PUT /church/map/departments": "apply_map_change",
+  "PUT /church/map/settings": "apply_map_change",
+  "PUT /church/sheet": "move_duty",
+  "PUT /offers/{business_id}/referral": "set_refer_a_friend",
+  "PUT /planning/positions/{position_id}/people": "add_to_serving_team",
+  "PUT /sermons/{business_id}/series/{series_id}/current": "set_current_series",
+  "PUT /worship/services/{service_id}/live-ok": "open_sunday_live_changes",
+  "PUT /worship/team/{member_id}": [
+   "give_sunday_role",
+   "take_back_sunday_role"
+  ]
+ },
+ "not_for_chief": {
+  "_why": "Chief should never do these. A reason a reviewer can read: 'later' or 'todo' fails the check.",
+  "PUT /church/languages": "which languages a church speaks is the owner's or an Admin's setup choice in Settings (switched off until a Spanish-speaking test church, M-15 PR 8); Chief reads it and answers in the language it's spoken to",
+  "PUT /church/languages/person": "a person's language is their own choice (the member app, a connect card) or the office's on their record; Chief needs no record to answer in the language it's spoken to",
+  "DELETE /account": "closing the whole account is the owner's own act, in Settings, never Chief's",
+  "DELETE /account/business/{business_id}": "deleting a business is the owner's own act, in Settings, never Chief's",
+  "POST /account/import": "moving a whole account in is the owner's own act, with their file",
+  "POST /billing/cancel": "ending the plan is the owner's own decision on the Billing page, with the day and the price in front of them; Chief says where it is",
+  "POST /billing/cancel/keep": "taking a cancel or a pause back is the owner's own decision on the Billing page, with the day and the price in front of them; Chief says where it is",
+  "POST /billing/cancel/pause": "pausing payments is the owner's own decision on the Billing page, with the day and the price in front of them; Chief says where it is",
+  "POST /billing/cancel/smaller": "moving to a smaller plan is the owner's own decision on the Billing page, with the day and the price in front of them; Chief says where it is",
+  "POST /access/businesses/create": "sign-up: there is no business, and so no Chief, yet",
+  "POST /access/onboarding-started": "sign-up bookkeeping the app sends on its own",
+  "POST /access/redeem": "redeeming an access code is the person's own sign-up step",
+  "POST /access/referrals/redeem": "redeeming a referral is the person's own sign-up step",
+  "POST /billing/care/accept": "taking the care month is the owner's own decision on the Billing page, with the words in front of them; Chief says where it is",
+  "POST /billing/care/tell": "telling Solutionist's team what's happening is the owner's own words on the Billing page, never Chief's",
+  "POST /intake/private-care/{business_id}/{request_id}/reply": "a note to someone who asked for prayer is sent from Prayer & care, behind the pastor's own password (the care lock), which Chief never holds; Chief reads no private care and says where Respond is",
+  "POST /platform/billing/care/grant": "Solutionist's own support team granting a care month in Mission Control, not a practitioner's work in their business",
+  "POST /link/wallet/{business_id}/complete": "a wallet's passkey approval only the owner can give (Link's own page)",
+  "POST /lane/wallet/{business_id}/verify": "a wallet's passkey approval only the owner can give",
+  "POST /agentcard/wallet/{business_id}/verify": "a wallet's passkey approval only the owner can give (Agentcard's own page)",
+  "POST /agentcard/wallet/{business_id}/confirm": "confirming a purchase is the owner's own step; Chief only prepares the cart",
+  "POST /platform/support/tickets/{ticket_id}/reply": "Solutionist's own support team answering a ticket in the support queue, not a practitioner's work in their business",
+  "POST /platform/support/tickets/{ticket_id}/triage": "Solutionist's own support team sorting a ticket in the support queue, not a practitioner's work in their business",
+  "PUT /platform/support/team/{person_id}/hours": "a Solutionist support person setting their own call hours (Kevin sets everyone's), not a practitioner's work in their business",
+  "POST /stream-relay/end": "ending a church's stream ends it for everyone watching; it is one person's press in the Live room with a confirm, never a misheard word",
+  "POST /stream-relay/reopen": "it only undoes End stream, on the same screen, for the person who pressed it",
+  "POST /stream-relay/go-live": "putting a church's stream on air is one person's press in the Live room, looking at the picture; a misheard word must never do it",
+  "POST /church/documents": "a church document is the office's record of what the church governs by: the owner, an admin or an Office login adds it on the Church documents page and checks its words before anyone is asked to read it; Chief answers from the documents, it doesn't write them",
+  "POST /church/documents/from-sample": "a sample is drafted from common church practice and isn't legal advice: the office picks it and changes the words on the page, with the insurer's or denomination's word, before it goes in effect; Chief never starts a policy for a church",
+  "PATCH /church/documents/{doc_id}": "who sees a church document, what people are asked to do with it, and putting it in effect or retiring it are the office's decisions about the church's governing record, made on the document's page",
+  "DELETE /church/documents/{doc_id}": "only a draft nobody has read can be deleted, by the office on its page; anything that was in effect is retired, never deleted, so the record stays",
+  "POST /church/documents/{doc_id}/versions": "a new version is a PDF or Word file from the office's own computer (or typed words) that becomes what the church is held to on its effective day; it is uploaded and checked on the document's page",
+  "PATCH /church/documents/{doc_id}/versions/{n}": "tying a version to the board vote that adopted it, and the day it takes effect, is the office's record of what the board decided, set on the document's page",
+  "POST /church/documents/{doc_id}/read": "saying you've read a policy is a person's own acknowledgement, kept with their name, the version and the time; Chief pressing it for them would make the record untrue",
+  "POST /church/documents/{doc_id}/reviewed": "saying a policy was reviewed and needs no change is the reviewers' judgement (the elders, the trustees), recorded by the office on the document's page",
+  "POST /church/documents/{doc_id}/send-for-signature": "sending a church paper for e-signature asks people outside the conversation to sign their name to it: the office sends it from the document's page, choosing who; Chief answers from the documents, it doesn't ask anyone to sign",
+  "POST /church/documents/{doc_id}/send-to-renter": "a rental agreement goes to someone outside the church to sign: the office sends it from the rental booking, after checking the booking and the agreement; Chief doesn't send contracts"
+ },
+ "gaps": {
+  "_next": [
+   "Step 4, M-8 (every group has a leader): PUT /church/groups/{group_id}/leads is Chief's (set_group_lead, add_group_co_leader, set_group_answers_to; #2140). Still the page's: POST /church/leaders + DELETE /church/leaders/{role_id} (ask a member to take a role, take it back), POST /church/leaders/team-moves/apply, POST /worship/ministries/leader-matches/apply. Also check PUT /church/map/answers-to: the scan maps it to apply_map_change; confirm that verb can set who a group answers to.",
+   "Step 4, M-7 (one Sunday hub): PUT /worship/team/{member_id} and PUT /worship/services/{service_id}/live-ok are Chief's (give_sunday_role, take_back_sunday_role, open_sunday_live_changes; #2141). Still the hub's: POST /worship/team/invite, PUT /worship/team-areas (whose each kind of plan item is), PUT /worship/service-word ('This Sunday' or 'Next service')."
+  ],
+  "_why": "Routes Chief can't do yet, seeded 2026-11-28. Only shrinks: a new route gets a verb or a not_for_chief reason, never a place here.",
+  "/academy-slides": [
+   "POST /academy-slides/art"
+  ],
+  "/accounting-periods": [
+   "POST /accounting-periods/generate",
+   "POST /accounting-periods/{period_id}/reopen"
+  ],
+  "/agentcard": [
+   "POST /agentcard/wallet/{business_id}/close",
+   "POST /agentcard/wallet/{business_id}/connect",
+   "POST /agentcard/wallet/{business_id}/enroll"
+  ],
+  "/agents": [
+   "POST /agents/contract/generate",
+   "POST /agents/contract/pdf",
+   "POST /agents/growth/briefing",
+   "POST /agents/growth/health-report",
+   "POST /agents/growth/insights",
+   "POST /agents/health-decay/run",
+   "POST /agents/module/check",
+   "POST /agents/notifications/check-urgent",
+   "POST /agents/notifications/evening-summary",
+   "POST /agents/notifications/midday-ping",
+   "POST /agents/notifications/morning-brief",
+   "POST /agents/notifications/{notification_id}/act",
+   "POST /agents/nurture/run",
+   "POST /agents/payment/check",
+   "POST /agents/session/follow-up",
+   "POST /agents/session/no-show"
+  ],
+  "/ai": [
+   "DELETE /ai/images/director/{business_id}/style",
+   "POST /ai/images/director/{business_id}/{image_id}/remember",
+   "POST /ai/images/studio/{business_id}/read",
+   "POST /ai/images/upload/{business_id}",
+   "PUT /ai/images/studio/{business_id}/people"
+  ],
+  "/audit": [
+   "DELETE /audit/links/{jti}",
+   "POST /audit/anchor",
+   "POST /audit/links",
+   "POST /audit/navigate",
+   "POST /audit/redact",
+   "POST /audit/unlock"
+  ],
+  "/availability": [
+   "DELETE /availability/{business_id}/calendar-feeds/{feed_id}",
+   "PATCH /availability/{business_id}",
+   "POST /availability/{business_id}/calendar-feeds",
+   "POST /availability/{business_id}/calendar-feeds/{feed_id}/sync"
+  ],
+  "/bank-statements": [
+   "DELETE /bank-statements/{import_id}",
+   "POST /bank-statements",
+   "POST /bank-statements/check",
+   "POST /bank-statements/read"
+  ],
+  "/billing": [
+   "POST /billing/checkout",
+   "POST /billing/church/extra-logins",
+   "POST /billing/church/extra-storage",
+   "POST /billing/church/move",
+   "POST /billing/credits/checkout",
+   "POST /billing/portal",
+   "POST /billing/trial/phone/send",
+   "POST /billing/trial/phone/verify"
+  ],
+  "/bills": [
+   "DELETE /bills/{bill_id}",
+   "PATCH /bills/{bill_id}",
+   "POST /bills",
+   "POST /bills/{bill_id}/mark-paid"
+  ],
+  "/booking-page": [
+   "PATCH /booking-page/{business_id}"
+  ],
+  "/bookkeeping": [
+   "POST /bookkeeping/close/reviewed",
+   "POST /bookkeeping/close/statement",
+   "POST /bookkeeping/linked-twice/resolve",
+   "POST /bookkeeping/transfer-pairs/confirm"
+  ],
+  "/brand": [
+   "DELETE /brand/draft/{business_id}",
+   "POST /brand/asset/remove/{business_id}",
+   "POST /brand/asset/upload",
+   "POST /brand/directions/{business_id}",
+   "POST /brand/draft/{business_id}/publish",
+   "POST /brand/generate-from-context/{business_id}",
+   "POST /brand/learn-from-url/{business_id}",
+   "POST /brand/refresh-site/{business_id}",
+   "POST /brand/save/{business_id}",
+   "POST /brand/snapshot/restore/{business_id}",
+   "PUT /brand/draft/{business_id}"
+  ],
+  "/business-learning": [
+   "POST /business-learning/{business_id}/discover"
+  ],
+  "/business-profile": [
+   "POST /business-profile/profile/seed-from-onboarding",
+   "POST /business-profile/profile/{business_id}",
+   "POST /business-profile/profile/{business_id}/proactive-mode",
+   "POST /business-profile/profile/{business_id}/seed-from-archetype"
+  ],
+  "/campaigns": [
+   "DELETE /campaigns/{campaign_id}",
+   "PATCH /campaigns/{campaign_id}",
+   "POST /campaigns/{campaign_id}/audience-preview"
+  ],
+  "/church-mail": [
+   "POST /church-mail/archive",
+   "POST /church-mail/delete",
+   "POST /church-mail/draft",
+   "POST /church-mail/held/delete",
+   "POST /church-mail/held/release",
+   "POST /church-mail/read",
+   "POST /church-mail/restore",
+   "POST /church-mail/send",
+   "POST /church-mail/setup/switch-on",
+   "POST /church-mail/trash/empty",
+   "PUT /church-mail/alerts",
+   "PUT /church-mail/copies",
+   "PUT /church-mail/signature"
+  ],
+  "/church-threads": [
+   "POST /church-threads/{business_id}/{contact_id}/reply"
+  ],
+  "/church/alerts": [
+   "POST /church/alerts/read"
+  ],
+  "/church/areas": [
+   "PUT /church/areas/login",
+   "PUT /church/areas/place"
+  ],
+  "/church/board": [
+   "DELETE /church/board/decisions/{decision_id}",
+   "DELETE /church/board/items/{item_id}",
+   "DELETE /church/board/meetings/{meeting_id}",
+   "PATCH /church/board/boards/{board_id}",
+   "PATCH /church/board/decisions/{decision_id}",
+   "PATCH /church/board/items/{item_id}",
+   "PATCH /church/board/meetings/{meeting_id}",
+   "PATCH /church/board/members/{member_id}",
+   "POST /church/board/boards",
+   "POST /church/board/boards/{board_id}/members",
+   "POST /church/board/items/{item_id}/decisions",
+   "POST /church/board/meetings",
+   "POST /church/board/meetings/{meeting_id}/approve",
+   "POST /church/board/meetings/{meeting_id}/carry",
+   "POST /church/board/meetings/{meeting_id}/items",
+   "POST /church/board/meetings/{meeting_id}/send",
+   "POST /church/board/meetings/{meeting_id}/tasks",
+   "PUT /church/board/meetings/{meeting_id}/attendance"
+  ],
+  "/church/checkin": [
+   "PUT /church/checkin"
+  ],
+  "/church/checks": [
+   "DELETE /church/checks/requests/{rid}/paid",
+   "PATCH /church/checks/requests/{rid}",
+   "POST /church/checks/key-code",
+   "POST /church/checks/requests",
+   "POST /church/checks/requests/{rid}/decide",
+   "POST /church/checks/requests/{rid}/keeper",
+   "POST /church/checks/requests/{rid}/paid",
+   "POST /church/checks/requests/{rid}/receipt",
+   "PUT /church/checks/settings"
+  ],
+  "/church/covenant": [
+   "POST /church/covenant/send"
+  ],
+  "/church/devotionals": [
+   "DELETE /church/devotionals/{devotional_id}",
+   "POST /church/devotionals",
+   "POST /church/devotionals/read-paste",
+   "POST /church/devotionals/{devotional_id}/publish",
+   "PUT /church/devotionals/{devotional_id}"
+  ],
+  "/church/duties": [
+   "POST /church/duties/{duty}/undo"
+  ],
+  "/church/event-links": [
+   "DELETE /church/event-links/{entry_id}/signups/{sid}",
+   "POST /church/event-links/{entry_id}/new",
+   "POST /church/event-links/{entry_id}/signups/{sid}/add",
+   "POST /church/event-links/{entry_id}/signups/{sid}/confirm"
+  ],
+  "/church/event-volunteers": [
+   "DELETE /church/event-volunteers/{entry_id}/flyer",
+   "DELETE /church/event-volunteers/{entry_id}/request",
+   "PATCH /church/event-volunteers/{entry_id}/request",
+   "POST /church/event-volunteers/{entry_id}/changed",
+   "POST /church/event-volunteers/{entry_id}/request",
+   "PUT /church/event-volunteers/{entry_id}/flyer"
+  ],
+  "/church/events": [
+   "POST /church/events/signups/{reg_id}/cancel",
+   "PUT /church/events/signups/setup"
+  ],
+  "/church/families": [
+   "POST /church/families/accept",
+   "POST /church/families/accept-sure",
+   "POST /church/families/dismiss"
+  ],
+  "/church/follow-ups": [
+   "POST /church/follow-ups/{follow_up_id}/close",
+   "POST /church/follow-ups/{follow_up_id}/note",
+   "POST /church/follow-ups/{follow_up_id}/reassign",
+   "POST /church/follow-ups/{follow_up_id}/step"
+  ],
+  "/church/giving": [
+   "DELETE /church/giving/pledges/{pledge_id}",
+   "PATCH /church/giving/campaigns/{campaign_id}",
+   "POST /church/giving/campaigns",
+   "POST /church/giving/pledges"
+  ],
+  "/church/groups": [
+   "POST /church/groups/remind",
+   "POST /church/groups/word"
+  ],
+  "/church/guest-calls": [
+   "PUT /church/guest-calls/{business_id}"
+  ],
+  "/church/guest-card": [
+   "PUT /church/guest-card/{business_id}"
+  ],
+  "/church/handovers": [
+   "POST /church/handovers/{handover_id}/seen"
+  ],
+  "/church/help": [
+   "DELETE /church/help/given/{given_id}",
+   "DELETE /church/help/requests/{ref}/send-to-pay",
+   "PATCH /church/help/requests/{ref}",
+   "POST /church/help/key-code",
+   "POST /church/help/requests",
+   "POST /church/help/requests/{ref}/decide",
+   "POST /church/help/requests/{ref}/given",
+   "POST /church/help/requests/{ref}/keeper",
+   "POST /church/help/requests/{ref}/send-to-pay",
+   "PUT /church/help/settings"
+  ],
+  "/church/keepers": [
+   "POST /church/keepers/answer",
+   "PUT /church/keepers"
+  ],
+  "/church/keys": [
+   "POST /church/keys/ask",
+   "POST /church/keys/{key_id}/answer",
+   "POST /church/keys/{key_id}/code"
+  ],
+  "/church/leaders": [
+   "DELETE /church/leaders/{role_id}",
+   "POST /church/leaders",
+   "POST /church/leaders/team-moves/apply"
+  ],
+  "/church/leaders-note": [
+   "POST /church/leaders-note/send",
+   "POST /church/leaders-note/text-again"
+  ],
+  "/church/member-warning": [
+   "PUT /church/member-warning"
+  ],
+  "/church/money-asks": [
+   "POST /church/money-asks/{ask_id}/answer",
+   "POST /church/money-asks/{ask_id}/withdraw"
+  ],
+  "/church/monthly-report": [
+   "POST /church/monthly-report/send",
+   "PUT /church/monthly-report"
+  ],
+  "/church/move-in": [
+   "DELETE /church/move-in/files/{file_id}",
+   "POST /church/move-in/{key}/files",
+   "POST /church/move-in/{key}/hand-in",
+   "PUT /church/move-in/{key}"
+  ],
+  "/church/news": [
+   "POST /church/news",
+   "POST /church/news/approvers",
+   "POST /church/news/celebrations/milestone",
+   "POST /church/news/celebrations/settings",
+   "POST /church/news/celebrations/stop",
+   "POST /church/news/celebrations/week",
+   "POST /church/news/held/{comment_id}",
+   "POST /church/news/photo",
+   "POST /church/news/posters",
+   "POST /church/news/settings",
+   "POST /church/news/shared/{post_id}",
+   "POST /church/news/{post_id}/pin",
+   "POST /church/news/{post_id}/remove"
+  ],
+  "/church/owner-person": [
+   "PUT /church/owner-person"
+  ],
+  "/church/reading-plans": [
+   "DELETE /church/reading-plans",
+   "PUT /church/reading-plans"
+  ],
+  "/church/register": [
+   "DELETE /church/register/entries/{entry_id}",
+   "PATCH /church/register/entries/{entry_id}",
+   "POST /church/register/asks/{care_id}",
+   "POST /church/register/entries",
+   "POST /church/register/import"
+  ],
+  "/church/roles": [
+   "DELETE /church/roles/{role_id}",
+   "PATCH /church/roles/{role_id}"
+  ],
+  "/church/roll": [
+   "PATCH /church/roll/person/{contact_id}",
+   "POST /church/roll/merge",
+   "POST /church/roll/people",
+   "POST /church/roll/tidy/caps",
+   "POST /church/roll/tidy/confirm",
+   "POST /church/roll/tidy/not-same",
+   "POST /church/roll/tidy/numbers-guests",
+   "POST /church/roll/tidy/split"
+  ],
+  "/church/schedule": [
+   "DELETE /church/schedule/pairs/{pair_id}",
+   "DELETE /church/schedule/protected-days/{day_id}",
+   "POST /church/schedule/pairs",
+   "POST /church/schedule/protected-days",
+   "PUT /church/schedule/limits",
+   "PUT /church/schedule/people",
+   "PUT /church/schedule/settings"
+  ],
+  "/church/serving": [
+   "DELETE /church/serving/hours/{entry_id}",
+   "POST /church/serving/checks",
+   "POST /church/serving/checks/remind",
+   "POST /church/serving/hours",
+   "PUT /church/serving/settings"
+  ],
+  "/church/shepherding": [
+   "DELETE /church/shepherding/proposal",
+   "PATCH /church/shepherding/proposal",
+   "POST /church/shepherding/approve",
+   "POST /church/shepherding/move",
+   "POST /church/shepherding/propose",
+   "PUT /church/shepherding/settings"
+  ],
+  "/church/spaces": [
+   "PATCH /church/spaces/bookings/{booking_id}",
+   "PATCH /church/spaces/{space_id}",
+   "POST /church/spaces",
+   "POST /church/spaces/bookings",
+   "POST /church/spaces/bookings/{booking_id}/bill",
+   "POST /church/spaces/bookings/{booking_id}/decide",
+   "POST /church/spaces/check",
+   "POST /church/spaces/order"
+  ],
+  "/church/storage": [
+   "DELETE /church/storage/recordings/{session_id}"
+  ],
+  "/church/structure": [
+   "DELETE /church/structure",
+   "POST /church/structure/draft",
+   "POST /church/structure/person"
+  ],
+  "/church/type": [
+   "POST /church/type"
+  ],
+  "/churchsavvy-billing": [
+   "POST /churchsavvy-billing/change"
+  ],
+  "/collaborators": [
+   "POST /collaborators/accept",
+   "POST /collaborators/invite",
+   "POST /collaborators/{collaborator_id}/revoke"
+  ],
+  "/composer": [
+   "POST /composer/coach/finish",
+   "POST /composer/coach/turn",
+   "POST /composer/directions",
+   "POST /composer/directions/choose",
+   "POST /composer/discovery/answer",
+   "POST /composer/discovery/derive",
+   "POST /composer/discovery/recon",
+   "POST /composer/domain/connect",
+   "POST /composer/domain/disconnect",
+   "POST /composer/domain/verify",
+   "POST /composer/dro-selftest",
+   "POST /composer/drop/fill",
+   "POST /composer/drop/upload",
+   "POST /composer/interview/events",
+   "POST /composer/interview/probe",
+   "POST /composer/refine-section",
+   "POST /composer/refresh",
+   "POST /composer/revise-sections",
+   "POST /composer/shuffle",
+   "POST /composer/site/visibility",
+   "POST /composer/spec/approve",
+   "POST /composer/spec/author",
+   "POST /composer/spec/revise"
+  ],
+  "/concierge": [
+   "PATCH /concierge/{business_id}"
+  ],
+  "/conflicts": [
+   "POST /conflicts/check"
+  ],
+  "/connect": [
+   "DELETE /connect/google/disconnect",
+   "DELETE /connect/meta/disconnect",
+   "POST /connect/square/start"
+  ],
+  "/consent": [
+   "POST /consent/accept"
+  ],
+  "/contacts-import": [
+   "POST /contacts-import/{business_id}",
+   "POST /contacts-import/{business_id}/columns"
+  ],
+  "/content": [
+   "POST /content/{business_id}/autonomy",
+   "POST /content/{business_id}/posts/{post_id}/approve",
+   "POST /content/{business_id}/posts/{post_id}/unapprove"
+  ],
+  "/contractors": [
+   "DELETE /contractors/{contractor_id}",
+   "PATCH /contractors/{contractor_id}",
+   "POST /contractors",
+   "POST /contractors/{contractor_id}/archive",
+   "POST /contractors/{contractor_id}/link-bills",
+   "POST /contractors/{contractor_id}/onboarding-link",
+   "POST /contractors/{contractor_id}/pay",
+   "POST /contractors/{contractor_id}/refresh-status",
+   "POST /contractors/{contractor_id}/restore",
+   "PUT /contractors/{contractor_id}/tax-profile"
+  ],
+  "/director": [
+   "DELETE /director/chat-history/{business_id}",
+   "POST /director/build-with-loop",
+   "POST /director/critique",
+   "POST /director/refine"
+  ],
+  "/docintel": [
+   "POST /docintel/analyze",
+   "POST /docintel/compare"
+  ],
+  "/doctemplates": [
+   "DELETE /doctemplates/custom/{row_id}",
+   "POST /doctemplates/custom/fork",
+   "POST /doctemplates/history/{queue_id}/verify",
+   "POST /doctemplates/learn"
+  ],
+  "/email": [
+   "POST /email/preview",
+   "POST /email/send"
+  ],
+  "/email-domain": [
+   "DELETE /email-domain/{business_id}/disconnect",
+   "POST /email-domain/{business_id}/connect",
+   "POST /email-domain/{business_id}/share-records",
+   "POST /email-domain/{business_id}/test-send",
+   "POST /email-domain/{business_id}/verify"
+  ],
+  "/enrichment": [
+   "POST /enrichment/enrich",
+   "POST /enrichment/match-module"
+  ],
+  "/entities": [
+   "DELETE /entities/{group_id}",
+   "POST /entities",
+   "POST /entities/{group_id}/assign",
+   "POST /entities/{group_id}/unassign",
+   "PUT /entities/fx/rates"
+  ],
+  "/esign": [
+   "POST /esign/{esign_id}/refresh"
+  ],
+  "/events-public": [
+   "PATCH /events-public/{business_id}"
+  ],
+  "/financial-policy": [
+   "PUT /financial-policy/{business_id}"
+  ],
+  "/foundation": [
+   "PATCH /foundation/progress/{business_id}/phase/{phase}",
+   "POST /foundation/document/{document_id}/pdf",
+   "POST /foundation/entity-type",
+   "POST /foundation/operating-agreement",
+   "POST /foundation/privacy-policy",
+   "POST /foundation/progress/{business_id}/phase/{phase}/complete",
+   "POST /foundation/recommend-entity",
+   "POST /foundation/terms-of-service"
+  ],
+  "/giving": [
+   "DELETE /giving/{business_id}/services/{service_id}",
+   "PATCH /giving/{business_id}",
+   "PATCH /giving/{business_id}/records/{gift_id}",
+   "PATCH /giving/{business_id}/services/{service_id}",
+   "POST /giving/{business_id}/counts/{count_id}/close",
+   "POST /giving/{business_id}/counts/{count_id}/photos",
+   "POST /giving/{business_id}/counts/{count_id}/photos/{photo_id}/used",
+   "POST /giving/{business_id}/counts/{count_id}/reopen",
+   "POST /giving/{business_id}/gifts/{gift_id}/count",
+   "POST /giving/{business_id}/services",
+   "POST /giving/{business_id}/statements/{year}/mail",
+   "POST /giving/{business_id}/wallet-domains"
+  ],
+  "/gl": [
+   "POST /gl/backfill",
+   "POST /gl/backfill/reverse"
+  ],
+  "/grants": [
+   "POST /grants/{business_id}/search/federal"
+  ],
+  "/group-live": [
+   "POST /group-live/{sid}/drop-in",
+   "POST /group-live/{sid}/end"
+  ],
+  "/housing-allowance": [
+   "DELETE /housing-allowance/{allowance_id}",
+   "POST /housing-allowance/entries/{entry_id}/receipt"
+  ],
+  "/inbound": [
+   "POST /inbound/{business_id}/people/{contact_id}/{decision}"
+  ],
+  "/intake": [
+   "DELETE /intake/private-care/{business_id}/notes/{note_id}",
+   "PATCH /intake/private-care/{business_id}/{request_id}",
+   "POST /intake/private-care/{business_id}/unlock/renew",
+   "POST /intake/private-care/{business_id}/{request_id}/notes",
+   "PUT /intake/private-care/{business_id}/settings"
+  ],
+  "/invoices": [
+   "POST /invoices/{invoice_id}/void"
+  ],
+  "/journeys": [
+   "PUT /journeys/{business_id}/{kind}"
+  ],
+  "/kids": [
+   "DELETE /kids/checkins/{checkin_id}",
+   "DELETE /kids/children/{child_id}",
+   "DELETE /kids/families/{household_id}",
+   "DELETE /kids/families/{household_id}/adults/{contact_id}",
+   "DELETE /kids/pickups/{pickup_id}",
+   "DELETE /kids/stations/{station_id}",
+   "PATCH /kids/children/{child_id}",
+   "PATCH /kids/families/{household_id}",
+   "PATCH /kids/stations/{station_id}",
+   "POST /kids/checkin",
+   "POST /kids/checkout",
+   "POST /kids/checkout/lookup",
+   "POST /kids/children",
+   "POST /kids/families",
+   "POST /kids/families/{household_id}/pickups",
+   "POST /kids/stations",
+   "POST /kids/stations/{station_id}/pair",
+   "POST /kids/this-week",
+   "PUT /kids/families/{household_id}/adults/{contact_id}"
+  ],
+  "/lane": [
+   "POST /lane/wallet/{business_id}/links/{link_id}/remove",
+   "POST /lane/wallet/{business_id}/purchases",
+   "POST /lane/wallet/{business_id}/purchases/{purchase_id}/{operation}"
+  ],
+  "/link": [
+   "POST /link/wallet/{business_id}/connect",
+   "POST /link/wallet/{business_id}/disconnect",
+   "POST /link/wallet/{business_id}/refresh"
+  ],
+  "/live": [
+   "PATCH /live/{sid}",
+   "POST /live/start",
+   "POST /live/{sid}/chat",
+   "POST /live/{sid}/end",
+   "POST /live/{sid}/messages/{mid}/hide",
+   "POST /live/{sid}/mute",
+   "POST /live/{sid}/pin"
+  ],
+  "/mailbox": [
+   "PATCH /mailbox/messages/read"
+  ],
+  "/marketing": [
+   "PUT /marketing/{business_id}/settings"
+  ],
+  "/media-library": [
+   "DELETE /media-library/{business_id}/runs/{run_id}",
+   "DELETE /media-library/{business_id}/speaker-photo",
+   "DELETE /media-library/{business_id}/uploads/{asset_id}",
+   "PATCH /media-library/{business_id}/assets/{asset_id}",
+   "POST /media-library/{business_id}/clips",
+   "POST /media-library/{business_id}/clips/{asset_id}/cover",
+   "POST /media-library/{business_id}/drive",
+   "POST /media-library/{business_id}/services/{session_id}",
+   "POST /media-library/{business_id}/sources/{source_id}/find-clips",
+   "POST /media-library/{business_id}/uploads",
+   "POST /media-library/{business_id}/uploads/{asset_id}/complete",
+   "POST /media-library/{business_id}/{asset_id}/approve",
+   "PUT /media-library/{business_id}/speaker-photo"
+  ],
+  "/member-portal": [
+   "DELETE /member-portal/{business_id}/leaders/{contact_id}/{space}",
+   "PATCH /member-portal/{business_id}",
+   "POST /member-portal/{business_id}/announce",
+   "POST /member-portal/{business_id}/app-icon",
+   "POST /member-portal/{business_id}/directory/remove",
+   "POST /member-portal/{business_id}/directory/restore",
+   "POST /member-portal/{business_id}/leaders",
+   "POST /member-portal/{business_id}/pictures",
+   "POST /member-portal/{business_id}/pictures/remove",
+   "POST /member-portal/{business_id}/preview",
+   "PUT /member-portal/{business_id}/asks",
+   "PUT /member-portal/{business_id}/directory"
+  ],
+  "/messaging": [
+   "PATCH /messaging/settings",
+   "POST /messaging/officers",
+   "POST /messaging/safety/message",
+   "POST /messaging/safety/open",
+   "POST /messaging/safety/pause",
+   "POST /messaging/safety/report"
+  ],
+  "/module-check": [
+   "POST /module-check"
+  ],
+  "/new-here": [
+   "POST /new-here/{business_id}/resend",
+   "POST /new-here/{business_id}/screen",
+   "PUT /new-here/{business_id}"
+  ],
+  "/offerings": [
+   "PATCH /offerings/{offering_id}",
+   "POST /offerings",
+   "POST /offerings/{offering_id}/archive"
+  ],
+  "/offers": [
+   "POST /offers/{business_id}/referral/link",
+   "POST /offers/{business_id}/referral/paid"
+  ],
+  "/payments": [
+   "POST /payments/card-connections/{business_id}/{mode}/complete",
+   "POST /payments/card-connections/{business_id}/{mode}/disconnect",
+   "POST /payments/card-connections/{business_id}/{mode}/select",
+   "POST /payments/card-connections/{business_id}/{mode}/start",
+   "POST /payments/charge-no-show",
+   "POST /payments/charges/{charge_id}/refund",
+   "POST /payments/invoice-checkout",
+   "POST /payments/stripe-connect/account-session",
+   "POST /payments/stripe-connect/create-account",
+   "POST /payments/stripe-connect/disconnect",
+   "POST /payments/stripe-connect/start",
+   "POST /payments/{business_id}/discounts",
+   "POST /payments/{business_id}/discounts/{promo_id}/deactivate"
+  ],
+  "/payroll": [
+   "DELETE /payroll/employees/{employee_id}",
+   "PATCH /payroll/employees/{employee_id}",
+   "PATCH /payroll/runs/{run_id}/items/{item_id}",
+   "POST /payroll/deposits/mark-sent",
+   "POST /payroll/deposits/undo",
+   "POST /payroll/employees",
+   "POST /payroll/employees/{employee_id}/archive",
+   "POST /payroll/employees/{employee_id}/consent",
+   "POST /payroll/employees/{employee_id}/new-hire-reported",
+   "POST /payroll/employees/{employee_id}/restore",
+   "POST /payroll/interest",
+   "POST /payroll/runs",
+   "POST /payroll/runs/{run_id}/approve",
+   "POST /payroll/runs/{run_id}/cancel",
+   "POST /payroll/runs/{run_id}/mark-paid",
+   "POST /payroll/runs/{run_id}/stubs/send",
+   "PUT /payroll/employees/{employee_id}/tax-profile",
+   "PUT /payroll/settings"
+  ],
+  "/period-overrides": [
+   "POST /period-overrides"
+  ],
+  "/plaid": [
+   "DELETE /plaid/accounts/{account_id}",
+   "DELETE /plaid/category-rules/{rule_id}",
+   "DELETE /plaid/items/{item_id}",
+   "PATCH /plaid/accounts/{account_id}",
+   "PATCH /plaid/transactions/{transaction_id}",
+   "POST /plaid/category-rules",
+   "POST /plaid/exchange",
+   "POST /plaid/items/{item_id}/relink",
+   "POST /plaid/link-token",
+   "POST /plaid/reconciliation/ignore",
+   "POST /plaid/reconciliation/match",
+   "POST /plaid/reconciliation/run",
+   "POST /plaid/reconciliation/unmatch",
+   "POST /plaid/sync",
+   "POST /plaid/transactions/bulk-categorize",
+   "POST /plaid/transactions/bulk-exclude"
+  ],
+  "/planning": [
+   "DELETE /planning/assignments/{assignment_id}",
+   "DELETE /planning/dates/{service_id}",
+   "DELETE /planning/positions/{position_id}",
+   "DELETE /planning/teams/{group_id}",
+   "PATCH /planning/positions/{position_id}",
+   "PATCH /planning/teams/{group_id}",
+   "POST /planning/assignments/{assignment_id}/answer",
+   "POST /planning/dates",
+   "POST /planning/people",
+   "POST /planning/positions",
+   "POST /planning/requests/{request_id}/answer",
+   "POST /planning/sundays",
+   "POST /planning/teams",
+   "PUT /planning/dates/{service_id}/needs",
+   "PUT /planning/email",
+   "PUT /planning/order/notes"
+  ],
+  "/practitioner-profile": [
+   "POST /practitioner-profile/profile/{owner_id}",
+   "POST /practitioner-profile/profile/{owner_id}/proactive-mode"
+  ],
+  "/program-outcomes": [
+   "POST /program-outcomes/{business_id}/preview",
+   "POST /program-outcomes/{business_id}/reports",
+   "POST /program-outcomes/{business_id}/reports/{report_id}/approve"
+  ],
+  "/publish": [
+   "POST /publish"
+  ],
+  "/quickbooks": [
+   "DELETE /quickbooks/disconnect",
+   "POST /quickbooks/push",
+   "POST /quickbooks/sync-accounts",
+   "PUT /quickbooks/mappings"
+  ],
+  "/receipts": [
+   "POST /receipts/scan"
+  ],
+  "/reports": [
+   "POST /reports/accountant/send",
+   "POST /reports/customer-statement/send",
+   "PUT /reports/budgets",
+   "PUT /reports/superbill/config"
+  ],
+  "/restricted-modules": [
+   "DELETE /restricted-modules/entries/{entry_id}",
+   "PATCH /restricted-modules/entries/{entry_id}",
+   "POST /restricted-modules/{module_id}/entries"
+  ],
+  "/rules": [
+   "DELETE /rules/{rule_id}",
+   "PATCH /rules/{rule_id}",
+   "POST /rules",
+   "POST /rules/pause-all",
+   "POST /rules/test",
+   "POST /rules/{rule_id}/toggle"
+  ],
+  "/sites": [
+   "POST /sites/{business_id}/expand-design-brief",
+   "POST /sites/{business_id}/generate-decoration",
+   "POST /sites/{business_id}/generate-design-recommendation",
+   "POST /sites/{business_id}/generate-html",
+   "POST /sites/{business_id}/generate-multi-page",
+   "POST /sites/{business_id}/invalidate",
+   "POST /sites/{business_id}/layout-override",
+   "POST /sites/{business_id}/promote-alternative",
+   "POST /sites/{business_id}/restore-previous",
+   "POST /sites/{business_id}/set-site-type",
+   "POST /sites/{business_id}/smart-config",
+   "POST /sites/{business_id}/smart-disable",
+   "POST /sites/{business_id}/smart-enable",
+   "POST /sites/{business_id}/smart-preview"
+  ],
+  "/slots": [
+   "POST /slots/_diag/dalle",
+   "POST /slots/_diag/dalle_spend_clear",
+   "POST /slots/_diag/dalle_spend_simulate",
+   "POST /slots/_diag/storage_probe",
+   "POST /slots/{business_id}/{slot_name}/clear",
+   "POST /slots/{business_id}/{slot_name}/remove",
+   "POST /slots/{business_id}/{slot_name}/reroll",
+   "POST /slots/{business_id}/{slot_name}/restore",
+   "POST /slots/{business_id}/{slot_name}/upload"
+  ],
+  "/sms": [
+   "DELETE /sms/numbers/{number_id}",
+   "DELETE /sms/scheduled/{schedule_id}",
+   "POST /sms/broadcast",
+   "POST /sms/draft",
+   "POST /sms/guest",
+   "POST /sms/keyword",
+   "POST /sms/numbers",
+   "POST /sms/numbers/{number_id}/restore",
+   "POST /sms/prayer",
+   "POST /sms/read",
+   "PUT /sms/replies"
+  ],
+  "/social": [
+   "POST /social/disconnect",
+   "POST /social/media-slot",
+   "POST /social/publications/{publication_id}/cancel",
+   "POST /social/sync"
+  ],
+  "/sourcing": [
+   "POST /sourcing/{business_id}/peers",
+   "POST /sourcing/{business_id}/rfq/preview",
+   "POST /sourcing/{business_id}/rfq/send",
+   "POST /sourcing/{business_id}/search",
+   "POST /sourcing/{business_id}/sharing"
+  ],
+  "/square": [
+   "DELETE /square/connection",
+   "POST /square/bookings/preview",
+   "POST /square/bookings/sync",
+   "PUT /square/bookings/sync",
+   "PUT /square/locations"
+  ],
+  "/store": [
+   "DELETE /store/products/{business_id}/{offering_id}/file",
+   "POST /store/inventory/{business_id}/counter-sale",
+   "POST /store/inventory/{business_id}/product",
+   "POST /store/inventory/{business_id}/scan",
+   "POST /store/inventory/{business_id}/{offering_id}/barcode",
+   "POST /store/inventory/{business_id}/{offering_id}/reorder",
+   "POST /store/inventory/{business_id}/{offering_id}/replaces",
+   "POST /store/inventory/{business_id}/{offering_id}/threshold",
+   "POST /store/orders/{order_id}/fulfill",
+   "POST /store/orders/{order_id}/ship",
+   "POST /store/products/{business_id}/{offering_id}/file"
+  ],
+  "/strategy": [
+   "POST /strategy/shape-turn",
+   "POST /strategy/suggest-links"
+  ],
+  "/stream-relay": [
+   "PATCH /stream-relay/settings",
+   "POST /stream-relay/key"
+  ],
+  "/stripe": [
+   "POST /stripe/create-payment-link"
+  ],
+  "/structure-import": [
+   "POST /structure-import/propose/{business_id}",
+   "POST /structure-import/run/{business_id}"
+  ],
+  "/suppliers": [
+   "DELETE /suppliers/links/{link_id}",
+   "DELETE /suppliers/{supplier_id}",
+   "PATCH /suppliers/links/{link_id}",
+   "PATCH /suppliers/{supplier_id}",
+   "POST /suppliers",
+   "POST /suppliers/{supplier_id}/check-ordering",
+   "POST /suppliers/{supplier_id}/products",
+   "POST /suppliers/{supplier_id}/read"
+  ],
+  "/support": [
+   "POST /support/tickets/{ticket_id}/messages"
+  ],
+  "/team": [
+   "POST /team/accept",
+   "POST /team/accept-mine",
+   "POST /team/invite",
+   "POST /team/{member_id}/revoke"
+  ],
+  "/terminology": [
+   "PATCH /terminology/overrides",
+   "POST /terminology/overrides/generate",
+   "POST /terminology/overrides/reset"
+  ],
+  "/texting": [
+   "POST /texting/registration/{business_id}/resend-code",
+   "POST /texting/registration/{business_id}/send",
+   "PUT /texting/registration/{business_id}",
+   "PUT /texting/registration/{business_id}/ein"
+  ],
+  "/texting-hours": [
+   "PUT /texting-hours/{business_id}"
+  ],
+  "/video-studio": [
+   "DELETE /video-studio/{business_id}/{project_id}/assets/{asset_id}",
+   "PATCH /video-studio/{business_id}/{project_id}/assets/{asset_id}",
+   "POST /video-studio/{business_id}/{project_id}/assets",
+   "POST /video-studio/{business_id}/{project_id}/jobs/{job_id}/cancel",
+   "POST /video-studio/{business_id}/{project_id}/library/{source_id}"
+  ],
+  "/voice": [
+   "POST /voice/depth/{owner_id}/clear-observations",
+   "POST /voice/depth/{owner_id}/observe",
+   "POST /voice/depth/{owner_id}/rule/add",
+   "POST /voice/depth/{owner_id}/rule/remove",
+   "POST /voice/depth/{owner_id}/sample",
+   "POST /voice/depth/{owner_id}/style",
+   "POST /voice/lab/{owner_id}/analyze",
+   "POST /voice/lab/{owner_id}/test"
+  ],
+  "/workspace": [
+   "PATCH /workspace/terminology",
+   "POST /workspace/classify",
+   "POST /workspace/validate",
+   "PUT /workspace/layout",
+   "PUT /workspace/pick"
+  ],
+  "/worship": [
+   "DELETE /worship/announcements/import/calendar",
+   "DELETE /worship/announcements/{announcement_id}",
+   "DELETE /worship/media/{media_id}",
+   "DELETE /worship/ministries/{ministry_id}",
+   "DELETE /worship/screens/{screen_id}",
+   "DELETE /worship/sermon-series/{series_id}",
+   "DELETE /worship/sermons/{sermon_id}",
+   "DELETE /worship/services/{service_id}",
+   "DELETE /worship/songs/{song_id}",
+   "DELETE /worship/team/{member_id}",
+   "PATCH /worship/sermon-series/{series_id}",
+   "PATCH /worship/sermons/{sermon_id}",
+   "POST /worship/announcements",
+   "POST /worship/announcements/import",
+   "POST /worship/announcements/{announcement_id}/decide",
+   "POST /worship/import/proclaim",
+   "POST /worship/live",
+   "POST /worship/media/start",
+   "POST /worship/media/{media_id}/finish",
+   "POST /worship/ministries",
+   "POST /worship/ministries/leader-matches/apply",
+   "POST /worship/ministries/{ministry_id}/new-link",
+   "POST /worship/parse",
+   "POST /worship/screens",
+   "POST /worship/screens/{screen_id}/new-link",
+   "POST /worship/sermon-series",
+   "POST /worship/sermons",
+   "POST /worship/services",
+   "POST /worship/songs",
+   "POST /worship/songs/{song_id}/fix",
+   "POST /worship/team/accept",
+   "POST /worship/team/invite",
+   "POST /worship/team/{member_id}/new-link",
+   "PUT /worship/announcements/import/calendar",
+   "PUT /worship/announcements/{announcement_id}",
+   "PUT /worship/look",
+   "PUT /worship/ministries/{ministry_id}",
+   "PUT /worship/screens/{screen_id}",
+   "PUT /worship/service-word",
+   "PUT /worship/services/{service_id}",
+   "PUT /worship/songs/{song_id}",
+   "PUT /worship/team-areas"
+  ],
+  "/year-funds": [
+   "DELETE /year-funds/{fund_id}"
+  ]
+ }
+}

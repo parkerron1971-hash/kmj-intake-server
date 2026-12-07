@@ -11,6 +11,7 @@ writes are the real paths."""
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import os
 import sys
 import uuid
@@ -37,7 +38,11 @@ def _cmp(row, col, op, val):
     v = row.get(col)
     if op == "not":
         inner_op, _, inner = val.partition(".")
+        if inner_op == "like" and v is None:
+            return False                       # SQL: NULL is neither like nor not like anything
         return not _cmp(row, col, inner_op, inner)
+    if op == "like":                           # case-sensitive, * is the wildcard
+        return v is not None and fnmatch.fnmatchcase(str(v), val)
     if op == "is":
         return v is None if val == "null" else str(v).lower() == val
     if op == "in":
@@ -453,6 +458,52 @@ def test_chief_reads_the_roles_and_never_fills_the_library_itself(db):
     assert "Intercessor leader [job: Prayer] held by no one yet; answers to Lead Pastor" in joined
     assert "Graphic and web design (no leader: sign-ups go up the chain)" in joined
     assert "Never repeat a prayer request's words" in joined
+
+
+def test_chief_reads_which_teams_have_a_leader_before_the_roles(db):
+    """Kevin's sixth test call (2026-11-30): the read was cut in half and the teams line was at its end."""
+    cr.ensure_library(CHURCH)
+    lines = cr.chief_lines(CHURCH)
+    teams = next(i for i, x in enumerate(lines) if x.startswith("Teams (from the Serve with us card)"))
+    roles = next(i for i, x in enumerate(lines) if x.startswith("Roles ("))
+    assert teams < roles and lines[0].startswith("Church type:")
+
+
+def test_chiefs_leaders_read_shortens_its_definitions_and_says_so(db):
+    cr.ensure_library(CHURCH)
+    full = "\n".join(cr.chief_lines(CHURCH))
+    first = "\n".join(cr.chief_lines(CHURCH, definitions="first"))
+    none = "\n".join(cr.chief_lines(CHURCH, definitions="none"))
+    assert len(none) < len(first) <= len(full) and " Definition: " in full
+    assert " Definition: " not in first and "shortened to their first sentence" in first
+    assert "Definition" not in none.replace("definitions are left out", "") and "definitions are left out" in none
+    for text in (first, none):            # who holds what, and which teams have a leader, are whole in every form
+        assert "Team leader [job: Team leader] held by Tasha Williams (Hospitality Team)" in text
+        assert "Graphic and web design (no leader: sign-ups go up the chain)" in text
+        assert "Leaders & roles" in text
+    assert "shortened" not in full and "left out" not in full
+
+
+def test_chiefs_leaders_lookup_fits_inside_one_lookups_limit(db, monkeypatch):
+    """7,013 characters at Kevin's church against a limit of 6,000: the lookup arrived as half a sample."""
+    import json
+    import chief_church_actions as cca
+    import chief_tool_loop
+    monkeypatch.setattr(cca, "_caller_role", lambda biz: "owner")
+    cr.ensure_library(CHURCH)
+    whole = asyncio.run(cca.handle_church_people(None, CHURCH, {"section": "leaders"}))
+    assert " Definition: " in whole["result"], "a read that fits is not shortened"
+    # The same church with long definitions on every role.
+    real = cr.chief_lines
+
+    def long_definitions(biz, *, definitions="full"):
+        return [x.replace(" Definition: ", " Definition: " + "Cares for the people of this church. " * 40)
+                for x in real(biz, definitions=definitions)]
+    monkeypatch.setattr(cr, "chief_lines", long_definitions)
+    out = asyncio.run(cca.handle_church_people(None, CHURCH, {"section": "leaders"}))
+    assert len(json.dumps(out, default=str)) <= cca.LEADERS_RESULT_BUDGET < chief_tool_loop.MAX_RESULT_CHARS
+    assert "Teams (from the Serve with us card)" in out["result"] and "held by Kevin McCloud" in out["result"]
+    assert '"truncated"' not in chief_tool_loop._shrink(out)
 
 
 def test_chiefs_draft_action_says_it_is_a_draft(db, monkeypatch):

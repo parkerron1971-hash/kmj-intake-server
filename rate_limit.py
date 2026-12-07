@@ -87,6 +87,15 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     # A church's New here card (new_here.py): anonymous, behind a code a
     # guest was texted; strict and per IP like the sign-ups above.
     "new_here_card": (int(os.environ.get("RL_NEW_HERE_CARD_PER_HOUR", "10")), 3600),
+    # The website form door (public_site contact-submit: connect cards,
+    # prayer requests, contact forms), per church and visitor address,
+    # shared and fail-open (allow_shared; M-5, 2026-11-27); it was 5 a minute
+    # in each replica. 30 a minute: a 300-person church's "fill in the card
+    # now" can send 20 to 40 cards in two minutes from one building wifi.
+    "site_contact": (int(os.environ.get("RL_SITE_CONTACT_PER_MIN", "30")), 60),
+    # The same door per church and email address: one person sending the
+    # same card again and again (in-process, fail-open; a courtesy).
+    "site_contact_email": (int(os.environ.get("RL_SITE_CONTACT_EMAIL_PER_10MIN", "5")), 600),
     # The no-card trial's phone check (no_card_trial.py). Sending a code
     # costs a text and is the classic SMS-pumping target, so few per
     # business per hour; checking a code is the brute-force target for a
@@ -156,6 +165,13 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "member_code_email_minute": (1, 60),
     "member_code_email_day": (int(os.environ.get("RL_MEMBER_CODE_EMAIL_PER_DAY", "12")), 86400),
     "member_verify": (int(os.environ.get("RL_MEMBER_VERIFY_PER_10MIN", "60")), 600),
+    # "New here? Join" (member_join.py): someone not on file asks for a
+    # code. Per network (generous: a whole room may join on one Wi-Fi on a
+    # Sunday), then per church per day: codes sent to addresses the church
+    # doesn't have, and records made once a code comes back right.
+    "member_join_ip": (int(os.environ.get("RL_MEMBER_JOIN_PER_HOUR", "200")), 3600),
+    "member_join_sent_day": (int(os.environ.get("RL_MEMBER_JOIN_SENT_PER_DAY", "300")), 86400),
+    "member_join_made_day": (int(os.environ.get("RL_MEMBER_JOIN_MADE_PER_DAY", "300")), 86400),
     # A phone's page timing (member_stopwatch.py): one beacon a page, and a
     # church's wifi is one network on a Sunday. Dropped ones are only fewer
     # samples; this stops a loop or a script.
@@ -188,6 +204,10 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     # per member: each one drawn is a picture made on the server (kept after),
     # and a sheet asks for one as it opens.
     "member_story": (int(os.environ.get("RL_MEMBER_STORY_PER_10MIN", "40")), 600),
+    # A leader's moment seen or loved (member_moments), per member: the
+    # viewer marks each moment seen once, so a Home of eight circles is eight;
+    # this stops a loop.
+    "moment_mark": (int(os.environ.get("RL_MOMENT_MARK_PER_10MIN", "120")), 600),
     # Joining a free class from its public page (academy_join.py) mails a
     # class link, so the same shape as member sign-in: per network
     # (generous: a church lobby is one address), then per business +
@@ -204,6 +224,12 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     # family's few tries and no more; reading an offer or a receipt is looser.
     "event_signup": (int(os.environ.get("RL_EVENT_SIGNUP_PER_10MIN", "12")), 600),
     "event_signup_read": (int(os.environ.get("RL_EVENT_SIGNUP_READ_PER_10MIN", "60")), 600),
+    # An event's sign-up link (event_signup_links.py): one address's page
+    # reads a minute; a church's link sign-ups and confirmation emails an
+    # hour (allow_strict: shared across replicas, fail-closed).
+    "event_link_page": (int(os.environ.get("RL_EVENT_LINK_PAGE_PER_MIN", "60")), 60),
+    "event_link_church": (int(os.environ.get("RL_EVENT_LINK_CHURCH_PER_HOUR", "100")), 3600),
+    "event_link_mail": (int(os.environ.get("RL_EVENT_LINK_MAIL_PER_HOUR", "60")), 3600),
     "station_pin": (int(os.environ.get("RL_STATION_PIN_PER_15MIN", "6")), 900),
     "station_self_find": (int(os.environ.get("RL_STATION_SELF_PER_10MIN", "40")), 600),
     # Dev Desk relay: strict shared windows; screen cadence also uses a DB lock.
@@ -214,6 +240,8 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "dev_kai_notify": (6, 3600),
     "dev_alert_digest": (1, 900),
     "dev_alert_email": (1, 1800),
+    # "Tell us what's happening" (care_month.py): a note to the team, per business.
+    "care_tell": (5, 3600),
     "dev_watch_run": (6, 60),
     # Chief's notes from a group leader to people who've been missing
     # (group_care), per leader. Strict.
@@ -248,6 +276,14 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     # The monthly report to the pastor (church_monthly_report.py), per church:
     # once a month, a resend by name; this only stops a tap loop.
     "church_monthly_report_send": (int(os.environ.get("RL_CHURCH_MONTHLY_REPORT_SEND_PER_HOUR", "4")), 3600),
+    # A church's Payments page (payments_overview.py), per login. The feed:
+    # pages, filters and searches, mostly answered from the minute's kept
+    # read. Its download for the books can read up to 20 Stripe pages. A read
+    # that has to go to Stripe at all (nothing kept for that church and period
+    # in the last minute) takes from payments_stripe as well.
+    "payments_feed": (int(os.environ.get("RL_PAYMENTS_FEED_PER_MIN", "60")), 60),
+    "payments_feed_csv": (int(os.environ.get("RL_PAYMENTS_FEED_CSV_PER_10MIN", "6")), 600),
+    "payments_stripe": (int(os.environ.get("RL_PAYMENTS_STRIPE_PER_10MIN", "30")), 600),
 }
 _DEFAULT = (60, 60)
 
@@ -435,6 +471,25 @@ def allow_strict(bucket: str, key: str, *, max_requests: Optional[int] = None) -
         return local if shared is None else shared
     except Exception:
         return False
+
+
+def allow_shared(bucket: str, key: str, *, max_requests: Optional[int] = None) -> bool:
+    """The shared window of allow_strict, but FAIL-OPEN: for a door a person
+    uses (a church's connect card), where a limiter that breaks must never
+    turn a visitor away. The local window decides first; a call it admits
+    is counted in the shared one, whose answer wins; anything that breaks
+    lets the call through."""
+    try:
+        local = _check(bucket, key) if max_requests is None else _check(bucket, key, max_requests)
+    except Exception:
+        return True
+    if not local:
+        return False
+    try:
+        shared = _shared_take(bucket, key) if max_requests is None else _shared_take(bucket, key, max_requests)
+    except Exception:
+        return True
+    return local if shared is None else shared
 
 
 def retry_after(bucket: str) -> int:

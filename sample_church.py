@@ -30,12 +30,15 @@ whose owner is not grandfathered, while billing is enforced, the columns
 exist, and the switch allows it.
 
 THE SWITCH — CHURCH_SAMPLE:
-  off   nobody; every church signs up exactly as before (no-card trial).
-  test  (the shipped default) only owners whose sign-in email is listed in
-        CHURCH_SAMPLE_TESTERS (comma separated). Listed nobody, it is off.
-  on    every new church.
+  off   nobody; a new church meets its plan screen first (no church gets the
+        no-card trial since 2026-11-16).
+  test  only owners whose sign-in email is listed in CHURCH_SAMPLE_TESTERS
+        (comma separated). Listed nobody, it is off.
+  on    (the shipped default since 2026-11-28) every new church. Kevin: "do
+        the try-before-you-buy mock church so people can get in and try it
+        out." Set CHURCH_SAMPLE=off on Railway to close it with no deploy.
 Turning it off later never strands anyone: a home that was in sample mode
-simply meets the no-card trial at its next /billing/access, as before.
+simply meets its plan screen at its next /billing/access.
 
 WHAT THIS PR (BE-1) DOES NOT DO YET, AND WHERE IT GOES
   BE-2  the seed: the made-up church's records and site (seed_hook below).
@@ -141,9 +144,9 @@ _TASKS: set = set()
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    """off | test | on. Shipped default: test. Anything else reads as off,
-    the direction that changes nothing."""
-    raw = (os.environ.get("CHURCH_SAMPLE") or "test").strip().lower()
+    """off | test | on. Shipped default: on (2026-11-28; it was test while
+    the sample was built). Anything else reads as off."""
+    raw = (os.environ.get("CHURCH_SAMPLE") or "on").strip().lower()
     return raw if raw in _MODES else "off"
 
 

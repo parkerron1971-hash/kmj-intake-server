@@ -18,7 +18,7 @@ Pins:
     refused; the checks are Kids & youth's, People & care's and the owner's
   * recording a check (and the reminders, the link and the years) is the
     owner's, an admin's, or whoever holds the background_checks duty
-    (Laquesha's lane, the Executive Pastor's); Tiara reads who's cleared and
+    (Laurette's lane, the Executive Pastor's); Tilda reads who's cleared and
     is told whose job recording is; a moved duty moves it; a holder outside
     Serving's areas reaches the checks; a failed duties read is a 503;
     outside a church nothing reads the duties
@@ -439,7 +439,7 @@ def test_areas_decide_who_sees_hours_and_who_sees_checks(db):
 
 
 # ─── Who records a check: the background_checks duty ─────────────────
-# Kevin, 2026-11-02: "laquesha is the right choice" for background checks.
+# Kevin, 2026-11-02: "laurette is the right choice" for background checks.
 # Recording one is the owner's, an admin's, or whoever holds the duty (the
 # Sunday & Serving lane's by default, and the Executive Pastor's); reading
 # who's cleared stays Kids & youth's and People & care's too.
@@ -452,28 +452,28 @@ def _office_login(name, n, areas, lane=None, contact_id=None):
             "areas": areas, "contact_id": contact_id, "name": name.title(), "invited_email": f"{name}@lovecity.org"}
 
 
-C_JESSICA = "cccccccc-0000-4000-8000-0000000000e1"
+C_JENESSA = "cccccccc-0000-4000-8000-0000000000e1"
 CHECKS_LANE = ("“Background checks” is the Sunday & Serving lane's job here. "
                "The owner or an admin can give it to you in Logins & areas.")
 
 
 @pytest.fixture
 def office(db):
-    """Love City's lanes: Laquesha (Sunday & Serving, stored; Worship & media
-    only), Tiara (People & Care, by her picked areas) and Jessica (the
+    """Love City's lanes: Laurette (Sunday & Serving, stored; Worship & media
+    only), Tilda (People & Care, by her picked areas) and Jenessa (the
     Executive Pastor, by her role; every area)."""
     import church_duties
     church_duties._CACHE.clear()
     church_duties._FAILED.clear()
     db.t["business_users"] += [
-        _office_login("laquesha", 1, ["worship_media"], lane="sunday_serving"),
-        _office_login("tiara", 2, ["people_care", "kids_youth", "groups_classes"]),
-        _office_login("jessica", 3, list(church_areas.AREA_ORDER), contact_id=C_JESSICA)]
-    db.t["contacts"].append({"id": C_JESSICA, "business_id": BIZ, "name": "Jessica McCloud",
-                             "email": "jessica@lovecity.org", "metadata": {}, "updated_at": "2026-10-01T00:00:00+00:00"})
+        _office_login("laurette", 1, ["worship_media"], lane="sunday_serving"),
+        _office_login("tilda", 2, ["people_care", "kids_youth", "groups_classes"]),
+        _office_login("jenessa", 3, list(church_areas.AREA_ORDER), contact_id=C_JENESSA)]
+    db.t["contacts"].append({"id": C_JENESSA, "business_id": BIZ, "name": "Jenessa McCloud",
+                             "email": "jenessa@lovecity.org", "metadata": {}, "updated_at": "2026-10-01T00:00:00+00:00"})
     db.t["church_role_defs"] = [{"business_id": BIZ, "key": "executive_pastor", "catalog_key": "executive_pastor",
                                  "title": "Executive Pastor", "job": "pastoral", "status": "active"}]
-    db.t["church_leader_roles"] = [{"business_id": BIZ, "contact_id": C_JESSICA, "role": "executive_pastor",
+    db.t["church_leader_roles"] = [{"business_id": BIZ, "contact_id": C_JENESSA, "role": "executive_pastor",
                                     "status": "active"}]
     db.t["church_duty_holders"] = []
     yield db
@@ -501,21 +501,21 @@ def _quiet_reminders(monkeypatch):
 def test_the_owner_and_an_admin_record_checks_whatever_the_duties_say(office):
     assert _record("owner").status_code == 200
     assert _record("admin", cid=MIA).status_code == 200
-    office.t["church_duty_holders"].append({"business_id": BIZ, "duty": "background_checks", "user_id": ID["tiara"]})
+    office.t["church_duty_holders"].append({"business_id": BIZ, "duty": "background_checks", "user_id": ID["tilda"]})
     assert _record("owner", cid=NONE).status_code == 200 and _record("admin", cid=OLD).status_code == 200
 
 
-def test_laquesha_records_and_reminds_though_her_areas_are_worship_and_media(office, monkeypatch):
-    assert _status("laquesha") == {"enabled": True, "checks": True, "write": True}
-    page = _read("laquesha").json()
+def test_laurette_records_and_reminds_though_her_areas_are_worship_and_media(office, monkeypatch):
+    assert _status("laurette") == {"enabled": True, "checks": True, "write": True}
+    page = _read("laurette").json()
     assert {c["contact_id"] for c in page["checks"]} == {DANA, MIA, TEEN, NONE, KEPT, OLD}, "she reads who's cleared"
     assert page["can"]["remind"] is True and page["settings"]["check_years"] == 2
-    got = _record("laquesha")
+    got = _record("laurette")
     assert got.status_code == 200, got.text
     assert _mine_check(office, DANA) == "2026-10-20"
     _quiet_reminders(monkeypatch)
-    assert client("laquesha").post("/church/serving/checks/remind", json={"business_id": BIZ}).status_code == 200
-    assert client("laquesha").put("/church/serving/settings",
+    assert client("laurette").post("/church/serving/checks/remind", json={"business_id": BIZ}).status_code == 200
+    assert client("laurette").put("/church/serving/settings",
                                   json={"business_id": BIZ, "check_years": 3}).status_code == 200
 
 
@@ -523,28 +523,28 @@ def _mine_check(db, cid):
     return next(c for c in db.t["contacts"] if c["id"] == cid)["metadata"].get("serving", {}).get("check_on")
 
 
-def test_tiara_sees_whos_cleared_for_the_kids_rooms_but_doesnt_record(office, monkeypatch):
-    assert _status("tiara") == {"enabled": True, "checks": True, "write": True}
-    page = _read("tiara").json()
+def test_tilda_sees_whos_cleared_for_the_kids_rooms_but_doesnt_record(office, monkeypatch):
+    assert _status("tilda") == {"enabled": True, "checks": True, "write": True}
+    page = _read("tilda").json()
     assert {c["contact_id"] for c in page["checks"]} == {DANA, MIA, TEEN, NONE, KEPT, OLD}, "Kids & youth reads them"
     assert page["can"] == {"write": True, "checks": True, "remind": False}, "no record or remind buttons"
-    got = _record("tiara")
+    got = _record("tilda")
     assert got.status_code == 403 and got.json()["detail"] == CHECKS_LANE
     assert _mine_check(office, DANA) is None, "nothing written"
     _quiet_reminders(monkeypatch)
-    remind = client("tiara").post("/church/serving/checks/remind", json={"business_id": BIZ})
+    remind = client("tilda").post("/church/serving/checks/remind", json={"business_id": BIZ})
     assert remind.status_code == 403 and remind.json()["detail"] == CHECKS_LANE
-    link = client("tiara").put("/church/serving/settings", json={"business_id": BIZ, "check_link": "https://x.example"})
+    link = client("tilda").put("/church/serving/settings", json={"business_id": BIZ, "check_link": "https://x.example"})
     assert link.status_code == 403 and link.json()["detail"] == CHECKS_LANE
     # The hours stay a manager's.
-    assert client("tiara").put("/church/serving/settings",
+    assert client("tilda").put("/church/serving/settings",
                                json={"business_id": BIZ, "group_minutes": 120}).status_code == 200
 
 
-def test_jessica_over_the_lanes_records_them(office):
-    assert _status("jessica") == {"enabled": True, "checks": True, "write": True}
-    assert _read("jessica").json()["can"]["remind"] is True
-    assert _record("jessica").status_code == 200
+def test_jenessa_over_the_lanes_records_them(office):
+    assert _status("jenessa") == {"enabled": True, "checks": True, "write": True}
+    assert _read("jenessa").json()["can"]["remind"] is True
+    assert _record("jenessa").status_code == 200
 
 
 def test_a_manager_no_lane_names_keeps_what_its_areas_gave_it(office):
@@ -556,15 +556,15 @@ def test_a_manager_no_lane_names_keeps_what_its_areas_gave_it(office):
 
 def test_a_moved_duty_moves_the_recording_and_the_reading(office):
     import church_duties
-    office.t["church_duty_holders"].append({"business_id": BIZ, "duty": "background_checks", "user_id": ID["tiara"]})
+    office.t["church_duty_holders"].append({"business_id": BIZ, "duty": "background_checks", "user_id": ID["tilda"]})
     church_duties._CACHE.clear()
-    assert _record("tiara").status_code == 200
-    got = _record("laquesha", cid=MIA)
-    assert got.status_code == 403 and got.json()["detail"].startswith("“Background checks” is Tiara's job here.")
+    assert _record("tilda").status_code == 200
+    got = _record("laurette", cid=MIA)
+    assert got.status_code == 403 and got.json()["detail"].startswith("“Background checks” is Tilda's job here.")
     # Her areas never read the checks: with the duty gone, neither does she.
-    assert _status("laquesha") == {"enabled": True, "checks": False, "write": True}
-    assert _read("laquesha").json()["checks"] is None
-    assert _record("jessica", cid=MIA).status_code == 403, "moved to Tiara alone: the Executive Pastor's default too"
+    assert _status("laurette") == {"enabled": True, "checks": False, "write": True}
+    assert _read("laurette").json()["checks"] is None
+    assert _record("jenessa", cid=MIA).status_code == 403, "moved to Tilda alone: the Executive Pastor's default too"
 
 
 def test_a_holder_outside_servings_areas_reaches_the_checks(office):
@@ -582,7 +582,7 @@ def test_a_failed_duties_read_is_a_503_never_a_yes(office, monkeypatch):
     real = office.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service",
                         lambda path, **kw: None if path.startswith("/church_duty_holders") else real(path, **kw))
-    for name in ("laquesha", "tiara"):
+    for name in ("laurette", "tilda"):
         got = _record(name)
         assert got.status_code == 503, name
         assert _status(name)["enabled"] is False, "the status says no quietly"
@@ -596,7 +596,7 @@ def test_outside_a_church_nothing_reads_the_duties(office, monkeypatch):
     seen = []
     real = office.get
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **kw: (seen.append(path), real(path, **kw))[1])
-    for name in ("owner", "laquesha", "tiara"):
+    for name in ("owner", "laurette", "tilda"):
         assert _record(name).status_code == 404, name
     assert not [p for p in seen if p.startswith(("/church_duty_holders", "/church_role_defs"))]
 

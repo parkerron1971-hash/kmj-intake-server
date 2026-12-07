@@ -25,9 +25,10 @@
 # hides itself (ready() is False: Who serves when offers no event date and
 # its routes answer 404). Nothing is a 500.
 #
-# CHURCH_EVENT_VOLUNTEERS = off | owner | on (default owner): who may add an
-# event date. owner is the platform owner's own church (Love City), as
-# new_here does it (member_asks.platform_church). Event dates already made
+# CHURCH_EVENT_VOLUNTEERS = off | owner | on (default on, every church since
+# 2026-11-21, with EVENT_VOLUNTEERS): who may add an event date. owner is the
+# platform owner's own church (Love City), as new_here does it
+# (member_asks.platform_church). Event dates already made
 # stay on the schedule and in the member app whatever the switch says:
 # people were asked, and they still need to know.
 from __future__ import annotations
@@ -54,7 +55,7 @@ _FORCE: Optional[bool] = None
 # ─── the switch ──────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get(SWITCH) or "owner").strip().lower()
+    m = (os.environ.get(SWITCH) or "on").strip().lower()   # every church since 2026-11-21
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -112,8 +113,13 @@ def ready() -> bool:
 
 
 def fields() -> str:
-    """',kind,place,event_entry_id' for a serving read's select, once there."""
-    return FIELDS if ready() else ""
+    """',kind,place,event_entry_id' for a serving read's select, once there,
+    and ',needs' (an event date's own numbers: event_volunteers.py) once that
+    migration is in too (event_volunteers.ready)."""
+    if not ready():
+        return ""
+    import event_volunteers
+    return FIELDS + (",needs" if event_volunteers.ready() else "")
 
 
 def plans_only() -> str:
@@ -123,6 +129,27 @@ def plans_only() -> str:
 
 def is_event(row: Optional[Dict[str, Any]]) -> bool:
     return (row or {}).get("kind") == EVENT
+
+
+# ─── how many a place needs ──────────────────────────────────────────
+
+def needed(service: Optional[Dict[str, Any]], place: Optional[Dict[str, Any]]) -> int:
+    """How many people this place needs at this service: the one rule every
+    slot loop reads (docs/EVENT_VOLUNTEERS.md 6.5). An event date with its
+    own numbers (worship_services.needs, {"<place id>": n}) needs exactly
+    those, and 0 for a place it doesn't name: that place doesn't show for the
+    date, isn't counted open, and can't be asked, offered or filled. Every
+    other service, and an event date without numbers (needs null, how every
+    date made before them reads), needs the place's Sunday number."""
+    needs = (service or {}).get("needs")
+    if isinstance(needs, dict):
+        try:
+            n = needs.get(str((place or {}).get("id")), 0)
+            return max(0, int(n)) if not isinstance(n, bool) else 0
+        except (TypeError, ValueError):
+            return 0
+    n = (place or {}).get("needed")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else 1
 
 
 # ─── saying the day ──────────────────────────────────────────────────

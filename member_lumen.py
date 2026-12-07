@@ -7,7 +7,8 @@ church's colour on buttons and the current tab, full-bleed photos, Home ·
 Watch · Bible · Connect · Give, Messages from a bubble at the top. It is
 built in steps behind this one switch, so nobody sees a half-built page.
 
-THE SWITCH. MEMBER_LUMEN = off | preview | owner | on, preview by default.
+THE SWITCH. MEMBER_LUMEN = off | preview | owner | on, on by default (since
+2026-12-01; Railway had it on for every church).
 
   off ...... nobody. Every page is the look members have today.
   preview .. only the platform owner, and only at a church the platform
@@ -42,7 +43,7 @@ from typing import Any, Dict, Mapping, Optional
 
 ENV = "MEMBER_LUMEN"
 MODES = ("off", "preview", "owner", "on")
-DEFAULT = "preview"
+DEFAULT = "on"
 
 # The page being drawn: whether it wears the new look. member_portal.serve
 # sets it per request; a page drawn anywhere else (a POST's reply, the
@@ -109,6 +110,19 @@ def visible(request: Any, ctx: Optional[Mapping[str, Any]]) -> bool:
         return False
     if session.get("preview") or is_platform_owner(session):
         return _platform_church(biz["id"])
+    return False
+
+
+def at_church(business_id: Any) -> bool:
+    """Whether anyone at this church can wear the new look today (Mission
+    Control asks before it shows what only the new look does, such as
+    members posting in their groups): on, owner or preview at the
+    platform owner's own church; never with it off."""
+    m = mode()
+    if m == "on":
+        return True
+    if m in ("owner", "preview"):
+        return _platform_church(business_id)
     return False
 
 

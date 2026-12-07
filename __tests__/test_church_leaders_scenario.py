@@ -36,11 +36,11 @@ def db(monkeypatch):
 
 
 # 1. A room request: its phone alerts go to the rooms duty's holders (the
-# owner, the admins, and its Manager holders: Naiya and Jessica, the
+# owner, the admins, and its Manager holders: Nayla and Jenessa, the
 # secretary, New Hope's office-lane login and its office overseer, the
 # Director of Operations through office_overseer_roles), never the People &
 # Care login (PR 7, member_asks.room_phones).
-ROOMS = {LC: ["Jessica", "Minnie", "Naiya", "owner"], GR: ["Sharon", "Thelma", "owner"],
+ROOMS = {LC: ["Jenessa", "Mirela", "Nayla", "owner"], GR: ["Sharon", "Thelma", "owner"],
          NH: ["Olive", "Owen", "Tessa", "owner"]}
 
 
@@ -48,19 +48,19 @@ ROOMS = {LC: ["Jessica", "Minnie", "Naiya", "owner"], GR: ["Sharon", "Thelma", "
 def test_1_a_room_request_phones_the_rooms_duty(db, monkeypatch, biz):
     got = room_alerts(monkeypatch, db, biz)
     assert got == sorted(db.label[u] for u in cd.holders_of(biz, "rooms")) == ROOMS[biz]
-    assert not {"Tiara", "Paige"} & set(got), "People & Care doesn't book rooms"
+    assert not {"Tilda", "Paige"} & set(got), "People & Care doesn't book rooms"
 
 
 # 2. A drifting youth family, three Mondays: the shepherd, then the person the
 # shepherd answers to, then the senior pastor. Grace stops at its Pastor.
-DRIFT = {LC: [["Marcus"], ["Jessica"], ["Kevin"]], GR: [["Doris"], ["Samuel"], []],
+DRIFT = {LC: [["Marcus"], ["Jenessa"], ["Kevin"]], GR: [["Doris"], ["Samuel"], []],
          NH: [["Elena"], ["Amara"], ["Nathan"]]}
 
 
 # Grace passes from PR 4: its Deacon Board shepherds once the map says so, and
 # D2 leads no department and answers to no one, so today's chain (the Deacon
 # Board answers to the Pastor) is already the line PR 6's gives. Love City's
-# Marcus answers to Jessica, and each New Hope elder to one associate pastor
+# Marcus answers to Jenessa, and each New Hope elder to one associate pastor
 # (PR 6, church_map.chain_for).
 @pytest.mark.parametrize("biz", [case(LC), case(GR), case(NH)])
 def test_2_a_drifting_youth_family_climbs_the_shepherds_own_line(db, monkeypatch, biz):
@@ -75,7 +75,7 @@ def test_2_a_drifting_youth_family_climbs_the_shepherds_own_line(db, monkeypatch
 T, P = "treasurer", "pastor"
 NEEDS = {LC: {18_000: [T], 25_000: [T], 60_000: [T, P]}, GR: {18_000: [T], 25_000: [T, P], 60_000: [T, P]},
          NH: {18_000: [T], 25_000: [T], 60_000: [T]}}
-TREASURERS = {LC: ["Minnie", "owner"], GR: ["Thelma", "owner"], NH: ["Tessa", "owner"]}
+TREASURERS = {LC: ["Mirela", "owner"], GR: ["Thelma", "owner"], NH: ["Tessa", "owner"]}
 
 
 @pytest.mark.parametrize("biz", [case(LC), case(GR), case(NH)])

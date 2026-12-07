@@ -122,6 +122,9 @@ async def send_batch(business_id: str, year: int, goods_and_services: str) -> Di
     biz, org = _uuid(business_id), p["organisation"] or "the church"
     sent: List[str] = []
     failed: List[Dict[str, str]] = []
+    # Giving is never broken by a paused plan (plan_pause.py).
+    import plan_pause
+    plan_pause.keep_for_this_task()
     for d in p["_to_send"][:BATCH]:
         cid = str(d["contact_id"])
         stmt = await asyncio.to_thread(gs.statement_for_contact, biz, cid, p["year"],

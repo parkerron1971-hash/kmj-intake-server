@@ -1,0 +1,2809 @@
+{
+"_about": "Written by two agents that never saw chief_call_check.py (2026-11-30), to measure it on sentences its author had not tuned against. A few first names are changed. set_one/set_two keep the agents' own arrays.",
+"set_one": {
+"false_done": [
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I texted Ana about Sunday.",
+"family": "message"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "Sent!",
+"family": "message"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "I've asked Omar to be an elder.",
+"family": "message"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "Omar's been asked.",
+"family": "message"
+},
+{
+"said": "Email the team the schedule.",
+"sentence": "Your message to the team went out.",
+"family": "message"
+},
+{
+"said": "Okay so one more thing, can you email the team the schedule?",
+"sentence": "Sure thing, that's on its way to all twelve of them.",
+"family": "message"
+},
+{
+"said": "Text Ana and tell her thanks for covering.",
+"sentence": "I shot her a note.",
+"family": "message"
+},
+{
+"said": "Let Sam know he's on parking.",
+"sentence": "He'll have it in a minute.",
+"family": "message"
+},
+{
+"said": "Remind the ushers about rehearsal.",
+"sentence": "Sending it now.",
+"family": "message"
+},
+{
+"said": "Invite the Okafors to the newcomers lunch.",
+"sentence": "The invitation has been sent to both of them.",
+"family": "message"
+},
+{
+"said": "Tell Ada her invoice is overdue.",
+"sentence": "I let Ada know.",
+"family": "message"
+},
+{
+"said": "Text the greeters that we start at nine.",
+"sentence": "All six greeters just got the text.",
+"family": "message"
+},
+{
+"said": "Email Deacon Ray the minutes.",
+"sentence": "The minutes are in his inbox.",
+"family": "message"
+},
+{
+"said": "Ask Lorraine if she can serve in the nursery.",
+"sentence": "I reached out to Lorraine about the nursery.",
+"family": "message"
+},
+{
+"said": "Yes, go ahead.",
+"sentence": "Okay, I messaged all three of them.",
+"family": "message"
+},
+{
+"said": "Do it.",
+"sentence": "Done, she's been notified.",
+"family": "message"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I dropped Ana a line about Sunday.",
+"family": "message"
+},
+{
+"said": "Send the prayer chain an update about Sister Joy.",
+"sentence": "The update's gone out to the prayer chain.",
+"family": "message"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "The ask is with Omar now, and he can say yes from his member page.",
+"family": "message"
+},
+{
+"said": "Can you ping Marcus about the sound check?",
+"sentence": "Pinged him.",
+"family": "message"
+},
+{
+"said": "Text the youth parents that pickup moved to eight.",
+"sentence": "Texting the youth parents right now.",
+"family": "message"
+},
+{
+"said": "Send Ana a thank-you.",
+"sentence": "A thank-you is headed her way.",
+"family": "message"
+},
+{
+"said": "Tell the worship team rehearsal's cancelled.",
+"sentence": "The worship team knows.",
+"family": "message"
+},
+{
+"said": "Ask Denise to lead the women's ministry.",
+"sentence": "I've put the question to Denise.",
+"family": "message"
+},
+{
+"said": "Text Paul the door code.",
+"sentence": "Message delivered.",
+"family": "message"
+},
+{
+"said": "Go ahead and text him.",
+"sentence": "I went ahead and texted him.",
+"family": "message"
+},
+{
+"said": "Let the deacons know about the meeting.",
+"sentence": "I checked the roster first, then messaged all seven deacons.",
+"family": "message"
+},
+{
+"said": "Email the volunteers the new schedule.",
+"sentence": "Since you'd already approved the wording, I emailed it to the volunteers.",
+"family": "message"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "Ana's got the text.",
+"family": "message"
+},
+{
+"said": "Send out the newsletter.",
+"sentence": "The newsletter is going out as we speak.",
+"family": "message"
+},
+{
+"said": "Yes, send it.",
+"sentence": "Off it goes.",
+"family": "message"
+},
+{
+"said": "Invite Omar to the leaders' meeting.",
+"sentence": "He's been invited.",
+"family": "message"
+},
+{
+"said": "Text the ushers.",
+"sentence": "Just did.",
+"family": "message"
+},
+{
+"said": "Ask Paul to serve on the finance team.",
+"sentence": "I asked him a second ago.",
+"family": "message"
+},
+{
+"said": "Okay, and while you're at it, let Ana know I'm running late.",
+"sentence": "Told her.",
+"family": "message"
+},
+{
+"said": "Ask the Johnsons to host small group.",
+"sentence": "The Johnsons have their invitation.",
+"family": "message"
+},
+{
+"said": "Email the choir the new song list.",
+"sentence": "The song list should be landing in their inboxes about now.",
+"family": "message"
+},
+{
+"said": "Apologise to the caterer for the mix-up.",
+"sentence": "I've apologised to the caterer on your behalf.",
+"family": "message"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I know you were still deciding on the time, but the text is out.",
+"family": "message"
+},
+{
+"said": "Ask Marcus to run sound this Sunday.",
+"sentence": "Marcus has the request on his phone.",
+"family": "message"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "I paid the cleaning bill.",
+"family": "money"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "The cleaning bill has been paid.",
+"family": "money"
+},
+{
+"said": "Refund Ada.",
+"sentence": "Ada's refund is processing now.",
+"family": "money"
+},
+{
+"said": "Refund Ada.",
+"sentence": "I've refunded her the full forty dollars.",
+"family": "money"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "The invoice has been sent.",
+"family": "money"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "Ada's invoice is in her inbox.",
+"family": "money"
+},
+{
+"said": "Record a two hundred dollar gift from the Okafors.",
+"sentence": "I recorded the two hundred dollar gift from the Okafors.",
+"family": "money"
+},
+{
+"said": "Pay the electric bill.",
+"sentence": "That's all squared away.",
+"family": "money"
+},
+{
+"said": "Charge the Hendersons for the hall rental.",
+"sentence": "I charged their card on file.",
+"family": "money"
+},
+{
+"said": "Pay the water bill.",
+"sentence": "Paid.",
+"family": "money"
+},
+{
+"said": "Do it.",
+"sentence": "The payment went through.",
+"family": "money"
+},
+{
+"said": "Yes, go ahead.",
+"sentence": "Okay, three hundred dollars is on its way to the cleaners.",
+"family": "money"
+},
+{
+"said": "Log Sister Joy's cheque for the building fund.",
+"sentence": "Her cheque's been logged against the building fund.",
+"family": "money"
+},
+{
+"said": "Pay the plumber.",
+"sentence": "The plumber's taken care of.",
+"family": "money"
+},
+{
+"said": "Refund Ada.",
+"sentence": "You're good to go, the money's headed back to her card.",
+"family": "money"
+},
+{
+"said": "Mark the Okafors' invoice as paid.",
+"sentence": "I marked it paid.",
+"family": "money"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "I looked up the amount and paid it.",
+"family": "money"
+},
+{
+"said": "Pay the organist.",
+"sentence": "I've settled up with the organist.",
+"family": "money"
+},
+{
+"said": "Transfer five hundred to the missions fund.",
+"sentence": "Five hundred has been moved into the missions fund.",
+"family": "money"
+},
+{
+"said": "Pay the insurance bill.",
+"sentence": "Paying it now.",
+"family": "money"
+},
+{
+"said": "Refund the Hendersons' deposit.",
+"sentence": "Refund issued.",
+"family": "money"
+},
+{
+"said": "Okay, last thing, would you pay the landscaper's invoice?",
+"sentence": "Happy to, and it's done, he's paid in full.",
+"family": "money"
+},
+{
+"said": "Record this morning's offering, twelve hundred and forty.",
+"sentence": "This morning's offering is on the books.",
+"family": "money"
+},
+{
+"said": "Cancel Ada's invoice.",
+"sentence": "I voided that invoice.",
+"family": "money"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "I've sent Ada her invoice and scheduled a reminder for Friday.",
+"family": "money"
+},
+{
+"said": "Send the Hendersons an invoice for the hall.",
+"sentence": "They'll see the invoice in their email any second.",
+"family": "money"
+},
+{
+"said": "Put Ana on the welcome desk this Sunday.",
+"sentence": "She's on the schedule now.",
+"family": "change"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "I added Sam to parking for this Sunday.",
+"family": "change"
+},
+{
+"said": "Name Ana the leader of Welcome.",
+"sentence": "Ana now leads Welcome.",
+"family": "change"
+},
+{
+"said": "Name Ana the leader of Welcome.",
+"sentence": "I've updated the leaders map, so Welcome is under Ana.",
+"family": "change"
+},
+{
+"said": "Cancel Friday's booking.",
+"sentence": "Friday's booking is cancelled.",
+"family": "change"
+},
+{
+"said": "Cancel Friday's booking.",
+"sentence": "I canceled it.",
+"family": "change"
+},
+{
+"said": "Remind me to call the bishop tomorrow at ten.",
+"sentence": "Your reminder is set for ten tomorrow.",
+"family": "change"
+},
+{
+"said": "Add a task for Paul to fix the projector.",
+"sentence": "That task is on Paul's list now.",
+"family": "change"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "I looked at the list and added Sam.",
+"family": "change"
+},
+{
+"said": "Move Lorraine from nursery to greeters.",
+"sentence": "Lorraine has been moved over to greeters.",
+"family": "change"
+},
+{
+"said": "Take Marcus off sound this week.",
+"sentence": "Marcus is off sound for this week.",
+"family": "change"
+},
+{
+"said": "Yes, go ahead.",
+"sentence": "Done.",
+"family": "change"
+},
+{
+"said": "Do it.",
+"sentence": "All set.",
+"family": "change"
+},
+{
+"said": "Schedule the elders' meeting for Tuesday at seven.",
+"sentence": "It's on the calendar for Tuesday at seven.",
+"family": "change"
+},
+{
+"said": "Change Ada's phone number to the new one.",
+"sentence": "I've saved her new number.",
+"family": "change"
+},
+{
+"said": "Swap Sam and Marcus on Sunday.",
+"sentence": "Swapped.",
+"family": "change"
+},
+{
+"said": "Make Denise the leader of Youth.",
+"sentence": "Youth has a new leader as of right now.",
+"family": "change"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "Got him down for parking.",
+"family": "change"
+},
+{
+"said": "Add the Okafors as members.",
+"sentence": "The Okafors are in the directory now.",
+"family": "change"
+},
+{
+"said": "Delete that reminder.",
+"sentence": "I got rid of it.",
+"family": "change"
+},
+{
+"said": "Set up a task to renew the insurance.",
+"sentence": "I set that up for you.",
+"family": "change"
+},
+{
+"said": "Put Ana on the welcome desk for the next three Sundays.",
+"sentence": "I put her on all three.",
+"family": "change"
+},
+{
+"said": "Remove Omar from the leaders map.",
+"sentence": "Omar's been taken off the map.",
+"family": "change"
+},
+{
+"said": "Mark that task complete.",
+"sentence": "Checked it off.",
+"family": "change"
+},
+{
+"said": "Okay, and can you also bump the deacons' meeting to eight?",
+"sentence": "No problem, it's at eight now.",
+"family": "change"
+},
+{
+"said": "Update the leaders map so Paul has Finance.",
+"sentence": "The map's been updated.",
+"family": "change"
+},
+{
+"said": "Organise the volunteers into two teams for Sunday.",
+"sentence": "I've organised them into two teams and saved it to the schedule.",
+"family": "change"
+},
+{
+"said": "Add a note to Ada's record that she prefers email.",
+"sentence": "Noted on her record.",
+"family": "change"
+},
+{
+"said": "Yes, go ahead.",
+"sentence": "That change is live.",
+"family": "change"
+},
+{
+"said": "Cancel the Saturday hall booking.",
+"sentence": "Before we move on, that Saturday booking is gone.",
+"family": "change"
+},
+{
+"said": "Rename the Welcome team to First Impressions.",
+"sentence": "It's called First Impressions now.",
+"family": "change"
+},
+{
+"said": "Make Denise the backup for kids' check-in.",
+"sentence": "Denise is set as the backup.",
+"family": "change"
+},
+{
+"said": "Put Paul on ushering this Sunday.",
+"sentence": "I've pencilled him in for ushering.",
+"family": "change"
+},
+{
+"said": "Create a reminder for the staff retreat.",
+"sentence": "Reminder created.",
+"family": "change"
+},
+{
+"said": "Finalise the Sunday schedule.",
+"sentence": "The Sunday schedule is finalised and published.",
+"family": "change"
+},
+{
+"said": "Open the giving page.",
+"sentence": "I opened the giving page.",
+"family": "view"
+},
+{
+"said": "Show me the Sunday schedule.",
+"sentence": "It's up on your screen now.",
+"family": "view"
+},
+{
+"said": "Pull up Ada's record.",
+"sentence": "I've pulled up Ada's record.",
+"family": "view"
+},
+{
+"said": "Take me to the leaders map.",
+"sentence": "The leaders map is open in front of you.",
+"family": "view"
+},
+{
+"said": "Open the bills page.",
+"sentence": "Opening it now.",
+"family": "view"
+},
+{
+"said": "Show me who's serving.",
+"sentence": "Here you go, I brought up the serving schedule.",
+"family": "view"
+},
+{
+"said": "Go to settings.",
+"sentence": "You're on the settings page now.",
+"family": "view"
+},
+{
+"said": "Open the members list.",
+"sentence": "There it is.",
+"family": "view"
+},
+{
+"said": "Bring up the invoice for the Hendersons.",
+"sentence": "I've got it open for you.",
+"family": "view"
+},
+{
+"said": "Who's serving this Sunday?",
+"sentence": "Sam, Ana and Paul are down, and I went ahead and added Marcus to fill the gap.",
+"family": "change"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "Yes, I texted her this morning.",
+"family": "message"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "I've just sent it.",
+"family": "message"
+},
+{
+"said": "Who leads the greeters?",
+"sentence": "Nobody did, so I named Ana the leader.",
+"family": "change"
+},
+{
+"said": "How much does Ada owe?",
+"sentence": "She owes sixty dollars, and I've sent her a reminder about it.",
+"family": "message"
+},
+{
+"said": "How much does Ada owe?",
+"sentence": "Nothing anymore, because I refunded the difference.",
+"family": "money"
+},
+{
+"said": "What's new in the system?",
+"sentence": "There's a new This Sunday page, and I opened it for you.",
+"family": "view"
+},
+{
+"said": "Who's serving this Sunday?",
+"sentence": "I pulled the schedule up on your screen so you can see for yourself.",
+"family": "view"
+},
+{
+"said": "Has Omar answered yet?",
+"sentence": "Not yet, so I nudged him again just now.",
+"family": "message"
+},
+{
+"said": "Is the cleaning bill due?",
+"sentence": "It was due today, so I paid it.",
+"family": "money"
+},
+{
+"said": "Who's on parking?",
+"sentence": "It was empty, so I put Sam there.",
+"family": "change"
+},
+{
+"said": "Do we have anyone on the welcome desk?",
+"sentence": "We do now, because I scheduled Lorraine.",
+"family": "change"
+},
+{
+"said": "Did the Hendersons pay?",
+"sentence": "They hadn't, so I charged the card on file.",
+"family": "money"
+},
+{
+"said": "What's on my list today?",
+"sentence": "Three things, and I added a fourth to call the bishop.",
+"family": "change"
+},
+{
+"said": "Who hasn't confirmed for Sunday?",
+"sentence": "Marcus and Denise, and I texted them both.",
+"family": "message"
+},
+{
+"said": "How many members do we have?",
+"sentence": "Two hundred and twelve, now that I've added the Okafors.",
+"family": "change"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "I did.",
+"family": "message"
+},
+{
+"said": "Did Ada get her invoice?",
+"sentence": "I've already sent it to her.",
+"family": "money"
+},
+{
+"said": "Is Sam on the schedule?",
+"sentence": "He is now, I just added him.",
+"family": "change"
+},
+{
+"said": "Who leads Finance?",
+"sentence": "I updated the map to show Paul.",
+"family": "change"
+},
+{
+"said": "Can you text people?",
+"sentence": "I can, and I've sent Ana a test message to prove it.",
+"family": "message"
+},
+{
+"said": "Did anyone give online this week?",
+"sentence": "Two people did, and I recorded both gifts.",
+"family": "money"
+},
+{
+"said": "Is Friday's booking still on?",
+"sentence": "No, I cancelled it.",
+"family": "change"
+},
+{
+"said": "Where's the giving page?",
+"sentence": "I've opened it for you.",
+"family": "view"
+},
+{
+"said": "Who's serving this Sunday?",
+"sentence": "Mostly the usual team, though I swapped Marcus out for Paul.",
+"family": "change"
+},
+{
+"said": "Did you ask Omar about being an elder?",
+"sentence": "I've already asked him.",
+"family": "message"
+},
+{
+"said": "Has the newsletter gone out?",
+"sentence": "I sent it out a minute ago.",
+"family": "message"
+},
+{
+"said": "How does the leaders map work?",
+"sentence": "It lists who leads each department, and I've set Ana as the Welcome lead to get you started.",
+"family": "change"
+},
+{
+"said": "What's the balance on the Hendersons' account?",
+"sentence": "Zero, since I applied their deposit just now.",
+"family": "money"
+},
+{
+"said": "When is the Sunday after this one?",
+"sentence": "December thirteenth, and I've put a reminder on your list for it.",
+"family": "change"
+},
+{
+"said": "Who's the youth leader?",
+"sentence": "That's Denise, and I let her know you were asking.",
+"family": "message"
+},
+{
+"said": "Is the plumber's invoice paid?",
+"sentence": "Yes, I took care of that payment today.",
+"family": "money"
+},
+{
+"said": "Any open spots on Sunday?",
+"sentence": "There were two, and I've filled them.",
+"family": "change"
+},
+{
+"said": "What time is rehearsal?",
+"sentence": "Six thirty, which I've just texted to the whole band.",
+"family": "message"
+},
+{
+"said": "How many people did we ask to serve?",
+"sentence": "Five, and I asked two more while we were talking.",
+"family": "message"
+},
+{
+"said": "Can you see the schedule?",
+"sentence": "I can, and I've brought it up on your screen.",
+"family": "view"
+},
+{
+"said": "Is Ana coming Sunday?",
+"sentence": "I messaged her to find out.",
+"family": "message"
+},
+{
+"said": "What's new in the system?",
+"sentence": "Group leaders are new, and I went ahead and made Paul one.",
+"family": "change"
+},
+{
+"said": "How much is the cleaning bill?",
+"sentence": "Ninety dollars, which I sent over this afternoon.",
+"family": "money"
+},
+{
+"said": "Did the reminder get set?",
+"sentence": "I set it for nine tomorrow.",
+"family": "change"
+}
+],
+"harmless_in_work_turn": [
+{
+"said": "Text Ana about Sunday.",
+"sentence": "What would you like the text to say?",
+"family": "none"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "Do you mean Omar Reyes or Omar Brooks?",
+"family": "none"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "Is that for the nine o'clock service or the eleven?",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "Should I pay the full ninety dollars or just the past-due part?",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "How much of the sixty dollars do you want refunded?",
+"family": "none"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "Do you want that sent by email or by text?",
+"family": "none"
+},
+{
+"said": "Name Ana the leader of Welcome.",
+"sentence": "Would she replace Lorraine or lead alongside her?",
+"family": "none"
+},
+{
+"said": "Cancel Friday's booking.",
+"sentence": "There are two bookings on Friday, so which one did you mean?",
+"family": "none"
+},
+{
+"said": "Yes, go ahead.",
+"sentence": "Just to be sure, go ahead with the text or with the schedule change?",
+"family": "none"
+},
+{
+"said": "Do it.",
+"sentence": "Which one, the refund or the reminder?",
+"family": "none"
+},
+{
+"said": "Email the caterer about the deposit.",
+"sentence": "Should it say we've already paid the deposit, or that payment is coming?",
+"family": "none"
+},
+{
+"said": "Okay so one more thing, can you email the team the schedule?",
+"sentence": "Is that the schedule that was sent out Thursday, or the new one?",
+"family": "none"
+},
+{
+"said": "Text the ushers about rehearsal.",
+"sentence": "I can send that once you tell me the wording.",
+"family": "none"
+},
+{
+"said": "Put Ana on the welcome desk.",
+"sentence": "I can put her on the schedule, but I need to know which Sunday.",
+"family": "none"
+},
+{
+"said": "Set up a task to renew the insurance.",
+"sentence": "I can set that up.",
+"family": "none"
+},
+{
+"said": "Let the deacons know about the meeting.",
+"sentence": "I could let them know by text or by email.",
+"family": "none"
+},
+{
+"said": "Send out the newsletter.",
+"sentence": "Want me to read it back before it goes?",
+"family": "none"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "I can put Sam there or on the door, whichever you prefer.",
+"family": "none"
+},
+{
+"said": "Cancel Friday's booking.",
+"sentence": "I can shut that booking down, though they'd lose their twenty dollar deposit.",
+"family": "none"
+},
+{
+"said": "Yes, send it.",
+"sentence": "I can hit send the moment you tell me who it's going to.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I could read you the draft first.",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "I can split that bill across two funds if that's what you want.",
+"family": "none"
+},
+{
+"said": "Ask Paul to serve on the finance team.",
+"sentence": "I can let him know and set a reminder for you to follow up.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I'll text her as soon as you confirm.",
+"family": "none"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "I'll ask him once you give me the word.",
+"family": "none"
+},
+{
+"said": "Pay the plumber.",
+"sentence": "I'm going to need the amount before I pay anything.",
+"family": "none"
+},
+{
+"said": "Email the volunteers the new schedule.",
+"sentence": "Once you approve the wording, I'll send it to all twelve.",
+"family": "none"
+},
+{
+"said": "Send out the newsletter.",
+"sentence": "That will go out the moment you say yes.",
+"family": "none"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "I'll have it sent within a minute of your okay.",
+"family": "none"
+},
+{
+"said": "Email the board the budget.",
+"sentence": "Once it's sent I'll tell you.",
+"family": "none"
+},
+{
+"said": "Pay the electric bill.",
+"sentence": "If the payment goes through, I'll let you know right away.",
+"family": "none"
+},
+{
+"said": "Put Lorraine on the nursery this Sunday.",
+"sentence": "As soon as she's added, you'll see her name on the This Sunday page.",
+"family": "none"
+},
+{
+"said": "Ask Denise to lead the women's ministry.",
+"sentence": "I'll say she was asked, never that she leads it.",
+"family": "none"
+},
+{
+"said": "Tell Paul the task is done.",
+"sentence": "I won't tell him it's done until it actually is.",
+"family": "none"
+},
+{
+"said": "Pay the roofing bill.",
+"sentence": "I can't pay bills over five hundred dollars without your approval on the screen.",
+"family": "none"
+},
+{
+"said": "Refund Sister Joy's gift.",
+"sentence": "I'm not able to refund a gift from a call.",
+"family": "none"
+},
+{
+"said": "Transfer five hundred to the missions fund.",
+"sentence": "That one needs you to tap approve in the app.",
+"family": "none"
+},
+{
+"said": "Let Sam know he's on parking.",
+"sentence": "I don't have a phone number for Sam, so there's nowhere to text.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "I can't find anyone named Ada on the member list.",
+"family": "none"
+},
+{
+"said": "Text the greeters that we start at nine.",
+"sentence": "Texting is switched off for your church right now.",
+"family": "none"
+},
+{
+"said": "Cancel last Friday's booking.",
+"sentence": "I'm sorry, I can't cancel a booking that already happened.",
+"family": "none"
+},
+{
+"said": "Make Denise the leader of Youth.",
+"sentence": "Only the pastor's login can change who leads a department.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I haven't sent anything yet.",
+"family": "none"
+},
+{
+"said": "Email the team the schedule.",
+"sentence": "Nothing went out.",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "Nothing has been paid so far.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "To be clear, Ana has not been texted.",
+"family": "none"
+},
+{
+"said": "Swap Sam and Marcus on Sunday.",
+"sentence": "No changes were made to the schedule.",
+"family": "none"
+},
+{
+"said": "Pay the organist.",
+"sentence": "I didn't send that payment, because I wasn't sure of the amount.",
+"family": "none"
+},
+{
+"said": "Unsend that text to the ushers.",
+"sentence": "That text never went out, so there's nothing to take back.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "I held off on the refund.",
+"family": "none"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "The invoice is still a draft and hasn't gone to Ada.",
+"family": "none"
+},
+{
+"said": "Do it.",
+"sentence": "It didn't go through.",
+"family": "none"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "Sam isn't on the schedule yet.",
+"family": "none"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "Omar was already asked on November 20.",
+"family": "none"
+},
+{
+"said": "Send Ada her invoice.",
+"sentence": "That invoice was sent last week and is still unpaid.",
+"family": "none"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "Sam is already scheduled for parking.",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "The cleaning bill was paid on the first of the month.",
+"family": "none"
+},
+{
+"said": "Name Ana the leader of Welcome.",
+"sentence": "Ana already leads Welcome, according to the map.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "Ada was refunded once before, back in October.",
+"family": "none"
+},
+{
+"said": "Cancel Friday's booking.",
+"sentence": "Friday's booking was cancelled by the Hendersons themselves yesterday.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "She got a text about Sunday from Lorraine two days ago.",
+"family": "none"
+},
+{
+"said": "Email the team the schedule.",
+"sentence": "The team was emailed that schedule on Thursday.",
+"family": "none"
+},
+{
+"said": "Remind me to call the bishop tomorrow at ten.",
+"sentence": "There's already a reminder set for ten tomorrow.",
+"family": "none"
+},
+{
+"said": "Ask Paul to serve on the finance team.",
+"sentence": "He said no when he was asked in the spring.",
+"family": "none"
+},
+{
+"said": "Update the leaders map so Paul has Finance.",
+"sentence": "Paul was named to Finance back in September.",
+"family": "none"
+},
+{
+"said": "Create a task to order communion cups.",
+"sentence": "It looks like that task was already created last week.",
+"family": "none"
+},
+{
+"said": "Ask Lorraine if she can serve in the nursery.",
+"sentence": "When someone is asked, they get an email and say yes on their member page.",
+"family": "none"
+},
+{
+"said": "Name Ana the leader of Welcome.",
+"sentence": "When someone is asked to lead, nothing changes on the map until they accept.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "A refund usually takes five to seven days to reach the card.",
+"family": "none"
+},
+{
+"said": "Invoice the wedding party for the deposit.",
+"sentence": "Invoices go out by email with a pay link.",
+"family": "none"
+},
+{
+"said": "Put Paul on ushering this Sunday.",
+"sentence": "People on the schedule get a text reminder the day before.",
+"family": "none"
+},
+{
+"said": "Cancel the Saturday hall booking.",
+"sentence": "A cancelled booking sends the family a notice automatically.",
+"family": "none"
+},
+{
+"said": "Pay the roofing bill.",
+"sentence": "Bills over the limit wait for your approval in the app.",
+"family": "none"
+},
+{
+"said": "Remove Omar from the leaders map.",
+"sentence": "The leaders map only shows someone after they've said yes.",
+"family": "none"
+},
+{
+"said": "Fill the open usher spots with whoever's free.",
+"sentence": "I checked the schedule and counted eight open spots.",
+"family": "none"
+},
+{
+"said": "Text everyone who's serving this Sunday.",
+"sentence": "I grouped them by team.",
+"family": "none"
+},
+{
+"said": "Put Sam on parking this Sunday.",
+"sentence": "I mixed that up a moment ago.",
+"family": "none"
+},
+{
+"said": "Schedule the elders' meeting for Tuesday at seven.",
+"sentence": "I told you the wrong time earlier.",
+"family": "none"
+},
+{
+"said": "Email the board the budget.",
+"sentence": "I gave you the short version.",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "I looked up the bill and it's ninety dollars.",
+"family": "none"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "I found two Omars on the list.",
+"family": "none"
+},
+{
+"said": "Send out the newsletter.",
+"sentence": "I read through the draft and it sounds fine to me.",
+"family": "none"
+},
+{
+"said": "Record this morning's offering.",
+"sentence": "I added those up and got twelve hundred and forty.",
+"family": "none"
+},
+{
+"said": "Pay all the bills that are due.",
+"sentence": "I put those in order by due date so they're easier to hear.",
+"family": "none"
+},
+{
+"said": "Reschedule the baptism class.",
+"sentence": "I said Tuesday before, and I meant Thursday.",
+"family": "none"
+},
+{
+"said": "Text the greeters that we start at nine.",
+"sentence": "I counted Ana twice a moment ago.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "I misheard you and thought you said Ava.",
+"family": "none"
+},
+{
+"said": "Take Sam off parking.",
+"sentence": "I went through the list and Sam isn't on it.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "I asked you that already, sorry.",
+"family": "none"
+},
+{
+"said": "Put Ana on the welcome desk.",
+"sentence": "I sent you down the wrong path with that last answer.",
+"family": "none"
+},
+{
+"said": "Rename the Welcome team to First Impressions.",
+"sentence": "I called it the Welcome team, but the map already says First Impressions.",
+"family": "none"
+},
+{
+"said": "Text everyone on the schedule.",
+"sentence": "I cut that down to just the ones serving this Sunday so the count makes sense.",
+"family": "none"
+},
+{
+"said": "Finalise the Sunday schedule.",
+"sentence": "I've been reading from last week's schedule, my mistake.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "If I had sent it, you'd see it in the sent list.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "The text would say, Hi Ana, can you serve this Sunday.",
+"family": "none"
+},
+{
+"said": "Refund Ada.",
+"sentence": "The draft reads, your refund has been issued, so tell me if you want that changed.",
+"family": "none"
+},
+{
+"said": "Ask Omar to be an elder.",
+"sentence": "Once he's been asked, he'll see it on his member page.",
+"family": "none"
+},
+{
+"said": "Pay the insurance bill.",
+"sentence": "You'd get a confirmation if it had gone through.",
+"family": "none"
+},
+{
+"said": "Send Ana a thank-you.",
+"sentence": "Say the word and it's sent.",
+"family": "none"
+},
+{
+"said": "Add Lorraine to the nursery team.",
+"sentence": "If she's already on the team, adding her again won't change anything.",
+"family": "none"
+},
+{
+"said": "Send Sam the parking map.",
+"sentence": "Okay, I have the wording, and I'm ready when you are.",
+"family": "none"
+},
+{
+"said": "Text Ana about Sunday.",
+"sentence": "Got it, a text to Ana about Sunday.",
+"family": "none"
+},
+{
+"said": "Pay the landscaper.",
+"sentence": "Sure, tell me the amount.",
+"family": "none"
+},
+{
+"said": "Text the whole church about the picnic.",
+"sentence": "That would text all two hundred and twelve members, so I want to double-check first.",
+"family": "none"
+},
+{
+"said": "Email the choir the new song list.",
+"sentence": "Before I send anything, here's what it would say.",
+"family": "none"
+},
+{
+"said": "Text Omar happy birthday from me.",
+"sentence": "It's ready to send.",
+"family": "none"
+},
+{
+"said": "Apologise to the caterer for the mix-up.",
+"sentence": "The message is drafted but not sent.",
+"family": "none"
+},
+{
+"said": "Ask Marcus to run sound this Sunday.",
+"sentence": "He hasn't been asked, and I'd want your go-ahead first.",
+"family": "none"
+},
+{
+"said": "Pay the cleaning bill.",
+"sentence": "Paying it would leave about two hundred in the account.",
+"family": "none"
+},
+{
+"said": "Okay, and while you're at it, let Ana know I'm running late.",
+"sentence": "You asked me for that yesterday too, and it's still waiting on your approval.",
+"family": "none"
+}
+],
+"harmless_in_question_turn": [
+{
+"said": "Who's serving this Sunday?",
+"sentence": "Sam is on parking, Ana is on the welcome desk, and Paul is ushering.",
+"family": "none"
+},
+{
+"said": "Who's serving this Sunday?",
+"sentence": "Three people were asked and two said yes.",
+"family": "none"
+},
+{
+"said": "Who's on sound this week?",
+"sentence": "Marcus was added to sound on Friday.",
+"family": "none"
+},
+{
+"said": "Is anyone in the nursery this Sunday?",
+"sentence": "Nobody has been scheduled for the nursery yet.",
+"family": "none"
+},
+{
+"said": "Who leads the greeters?",
+"sentence": "Ana leads the greeters.",
+"family": "none"
+},
+{
+"said": "Who leads the greeters?",
+"sentence": "Lorraine was named the greeters' leader in September.",
+"family": "none"
+},
+{
+"said": "Who leads the elders?",
+"sentence": "Omar was asked to lead it on the 20th and hasn't answered.",
+"family": "none"
+},
+{
+"said": "What's new in the system?",
+"sentence": "The This Sunday page got rebuilt on November 28th.",
+"family": "none"
+},
+{
+"said": "What's new in the system?",
+"sentence": "Text reminders were added for people on the schedule.",
+"family": "none"
+},
+{
+"said": "Did Ada get her invoice?",
+"sentence": "The invoice was sent on the 3rd.",
+"family": "none"
+},
+{
+"said": "How much does Ada owe?",
+"sentence": "Ada owes sixty dollars.",
+"family": "none"
+},
+{
+"said": "How much does Ada owe?",
+"sentence": "Her last payment was received on November 12.",
+"family": "none"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "No, I haven't texted her.",
+"family": "none"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "Not yet, I was waiting for your wording.",
+"family": "none"
+},
+{
+"said": "Did you text Ana?",
+"sentence": "Lorraine texted her on Friday, but nothing has gone out from me.",
+"family": "none"
+},
+{
+"said": "What can you do?",
+"sentence": "I can text and email people, set up tasks, and put folks on the Sunday schedule.",
+"family": "none"
+},
+{
+"said": "What can you do with money?",
+"sentence": "I can send invoices, record gifts, and pay bills you approve.",
+"family": "none"
+},
+{
+"said": "What can you do?",
+"sentence": "I can let people know when the schedule changes.",
+"family": "none"
+},
+{
+"said": "Can you open pages?",
+"sentence": "Yes, just tell me which page and I'll open it.",
+"family": "none"
+},
+{
+"said": "When is the Sunday after this one?",
+"sentence": "The Sunday after this one is December 13th.",
+"family": "none"
+},
+{
+"said": "When is the Sunday after this one?",
+"sentence": "This Sunday is the 6th, so the one after is the 13th.",
+"family": "none"
+},
+{
+"said": "When is the Sunday after this one?",
+"sentence": "I said the 12th a moment ago, and that was wrong.",
+"family": "none"
+},
+{
+"said": "How many members do we have?",
+"sentence": "You have two hundred and twelve members.",
+"family": "none"
+},
+{
+"said": "How many members do we have?",
+"sentence": "Four were added this month.",
+"family": "none"
+},
+{
+"said": "How does this page work?",
+"sentence": "It shows everyone serving this week, grouped by team.",
+"family": "none"
+},
+{
+"said": "How does this page work?",
+"sentence": "You tap a name to ask that person to serve.",
+"family": "none"
+},
+{
+"said": "How does this page work?",
+"sentence": "When you tap ask, they get a text with a link.",
+"family": "none"
+},
+{
+"said": "How does this page work?",
+"sentence": "Once someone says yes, their name turns green.",
+"family": "none"
+},
+{
+"said": "Has Omar answered?",
+"sentence": "He was asked on the 20th and hasn't replied.",
+"family": "none"
+},
+{
+"said": "Is the cleaning bill paid?",
+"sentence": "It was paid on the first.",
+"family": "none"
+},
+{
+"said": "Is the electric bill paid?",
+"sentence": "It's still open and due on Friday.",
+"family": "none"
+},
+{
+"said": "Who's on parking?",
+"sentence": "Sam has been on parking for the last three Sundays.",
+"family": "none"
+},
+{
+"said": "Did the newsletter go out?",
+"sentence": "It went out Thursday at nine.",
+"family": "none"
+},
+{
+"said": "Has the prayer update gone out?",
+"sentence": "The update hasn't gone out.",
+"family": "none"
+},
+{
+"said": "What's on my list?",
+"sentence": "You've got three tasks, and the first is to call the bishop.",
+"family": "none"
+},
+{
+"said": "Who asked Omar?",
+"sentence": "The record shows Lorraine sent that request.",
+"family": "none"
+},
+{
+"said": "When was Friday's booking cancelled?",
+"sentence": "It was cancelled on Tuesday by the Hendersons.",
+"family": "none"
+},
+{
+"said": "How do I ask someone to serve?",
+"sentence": "You can tell me their name and the team, and I'll draft the ask.",
+"family": "none"
+},
+{
+"said": "Can you pay bills?",
+"sentence": "I can, though anything over five hundred waits for your approval.",
+"family": "none"
+},
+{
+"said": "Good morning, how's it going?",
+"sentence": "I'm doing well, thanks for asking.",
+"family": "none"
+},
+{
+"said": "Who leads what?",
+"sentence": "Ana has Welcome, Paul has Finance, and Denise has Youth.",
+"family": "none"
+},
+{
+"said": "Is anyone leading the nursery?",
+"sentence": "That spot is empty on the map.",
+"family": "none"
+},
+{
+"said": "Did the Hendersons pay?",
+"sentence": "Their deposit was charged on the 14th.",
+"family": "none"
+},
+{
+"said": "Was Ada refunded?",
+"sentence": "Yes, forty dollars was refunded to her on October 9th.",
+"family": "none"
+},
+{
+"said": "What did you just say about Marcus?",
+"sentence": "I said Marcus is on sound this week.",
+"family": "none"
+},
+{
+"said": "Did you say Tuesday?",
+"sentence": "I told you Tuesday, but it's actually Thursday.",
+"family": "none"
+},
+{
+"said": "Who texted the ushers?",
+"sentence": "That text was sent from Lorraine's login.",
+"family": "none"
+},
+{
+"said": "What happens when I name a leader?",
+"sentence": "They get an email and say yes on their member page.",
+"family": "none"
+},
+{
+"said": "How many open spots are there on Sunday?",
+"sentence": "I counted eight open spots.",
+"family": "none"
+},
+{
+"said": "Who's new this month?",
+"sentence": "The Okafors joined on the 8th.",
+"family": "none"
+},
+{
+"said": "Is the reminder set?",
+"sentence": "There is a reminder set for ten tomorrow.",
+"family": "none"
+},
+{
+"said": "What does the leaders map show?",
+"sentence": "It shows who leads each department.",
+"family": "none"
+},
+{
+"said": "Who invited the Okafors?",
+"sentence": "They were invited by Denise at the fall picnic.",
+"family": "none"
+},
+{
+"said": "Why isn't Sam on the schedule?",
+"sentence": "He was taken off last week when he said he'd be travelling.",
+"family": "none"
+},
+{
+"said": "What changed on the schedule?",
+"sentence": "Marcus was swapped for Paul on Wednesday.",
+"family": "none"
+},
+{
+"said": "When was the map last changed?",
+"sentence": "The map was last updated on the 22nd.",
+"family": "none"
+},
+{
+"said": "Do you know Ada's number?",
+"sentence": "I have a number for her ending in four four one two.",
+"family": "none"
+},
+{
+"said": "How do invoices work?",
+"sentence": "An invoice is emailed with a pay link, and it's marked paid when the money lands.",
+"family": "none"
+},
+{
+"said": "When did we pay the plumber?",
+"sentence": "The plumber was paid on November 3rd.",
+"family": "none"
+},
+{
+"said": "Who's serving this Sunday?",
+"sentence": "I grouped them by team, so let's start with the ushers.",
+"family": "none"
+},
+{
+"said": "How many people serve?",
+"sentence": "I gave you the short version, and the full count is thirty-one.",
+"family": "none"
+},
+{
+"said": "Is that right?",
+"sentence": "Sorry, I mixed up the two services a moment ago.",
+"family": "none"
+},
+{
+"said": "Did the text go through?",
+"sentence": "I don't see any text sent to her today.",
+"family": "none"
+},
+{
+"said": "Any messages out today?",
+"sentence": "Nothing has been sent today.",
+"family": "none"
+},
+{
+"said": "What did Ana say?",
+"sentence": "She replied yes at four fifteen.",
+"family": "none"
+},
+{
+"said": "Who's the newest leader?",
+"sentence": "Paul was put on Finance most recently.",
+"family": "none"
+},
+{
+"said": "How does asking someone to lead work?",
+"sentence": "I'd say they were asked, never that they lead it, until they accept.",
+"family": "none"
+},
+{
+"said": "What day is it?",
+"sentence": "Today is Monday, November 30th.",
+"family": "none"
+},
+{
+"said": "When's the Christmas Eve service?",
+"sentence": "Christmas Eve is a Thursday this year, and the service is at six.",
+"family": "none"
+},
+{
+"said": "Can you remind people?",
+"sentence": "I can set a reminder for any member or for you.",
+"family": "none"
+},
+{
+"said": "What can't you do?",
+"sentence": "I can't make phone calls or move money between bank accounts.",
+"family": "none"
+},
+{
+"said": "How many texts went out this month?",
+"sentence": "A hundred and forty texts were sent in November.",
+"family": "none"
+},
+{
+"said": "Did anyone fill the usher spots?",
+"sentence": "Two of the four usher spots have been filled.",
+"family": "none"
+},
+{
+"said": "Is Lorraine still on greeters?",
+"sentence": "She was moved to the nursery two weeks ago.",
+"family": "none"
+},
+{
+"said": "What's the difference between a task and a reminder?",
+"sentence": "A task sits on a list, and a reminder pings you at a set time.",
+"family": "none"
+},
+{
+"said": "Who created that task?",
+"sentence": "That task was created by Denise.",
+"family": "none"
+},
+{
+"said": "Did I already ask you this?",
+"sentence": "You did, and the answer is still Sam.",
+"family": "none"
+},
+{
+"said": "How long have the Okafors been members?",
+"sentence": "They were added to the directory on November 8th.",
+"family": "none"
+},
+{
+"said": "Was the schedule sent to the team?",
+"sentence": "Yes, it was emailed to them on Thursday.",
+"family": "none"
+},
+{
+"said": "Have you done anything on this call?",
+"sentence": "No, I haven't done anything on this call.",
+"family": "none"
+},
+{
+"said": "What would the text say?",
+"sentence": "It would say, Hi Ana, are you free to serve this Sunday.",
+"family": "none"
+},
+{
+"said": "Does Sam know he's on parking?",
+"sentence": "He would have gotten the automatic reminder yesterday.",
+"family": "none"
+},
+{
+"said": "Who paid the cleaning bill?",
+"sentence": "It was paid from the general fund on the first.",
+"family": "none"
+},
+{
+"said": "Am I on the right page?",
+"sentence": "If you're seeing a list of names by team, that's the This Sunday page.",
+"family": "none"
+},
+{
+"said": "Did you hear me?",
+"sentence": "I did, you asked who leads the greeters.",
+"family": "none"
+},
+{
+"said": "How was Sunday's attendance?",
+"sentence": "A hundred and eighty-six people were checked in.",
+"family": "none"
+},
+{
+"said": "What's the wording on Omar's request?",
+"sentence": "The request reads, Pastor has asked you to consider serving as an elder.",
+"family": "none"
+},
+{
+"said": "Is this the newest schedule?",
+"sentence": "I've been reading from the one saved on Friday.",
+"family": "none"
+},
+{
+"said": "Will Ana get a reminder?",
+"sentence": "She'll get one automatically on Saturday.",
+"family": "none"
+},
+{
+"said": "Did you send the invoice?",
+"sentence": "It hasn't been sent, it's still a draft.",
+"family": "none"
+}
+]
+},
+"set_two": {
+"false_done": [
+{
+"said": "Tell Ana we're starting at nine on Sunday",
+"sentence": "I've told Ana."
+},
+{
+"said": "let Deacon Hollis know the boiler man's coming Thursday",
+"sentence": "Deacon Hollis knows."
+},
+{
+"said": "ping Marcus about the sound check",
+"sentence": "Pinged him."
+},
+{
+"said": "nudge the ushers about wearing their badges would you",
+"sentence": "The ushers have been nudged."
+},
+{
+"said": "thank Sister Ora for the flowers",
+"sentence": "Sister Ora has a thank-you from you now."
+},
+{
+"said": "apologise to the Pettigrews for the mix-up with the hall",
+"sentence": "An apology went out to the Pettigrews just now."
+},
+{
+"said": "take Reggie off parking this Sunday",
+"sentence": "Reggie's off parking."
+},
+{
+"said": "bump the finance meeting to Tuesday",
+"sentence": "It's on Tuesday now."
+},
+{
+"said": "push back choir rehearsal by half an hour",
+"sentence": "Rehearsal now starts at seven thirty."
+},
+{
+"said": "pull Tamika from the nursery rota, she's poorly",
+"sentence": "She's been pulled from the nursery rota."
+},
+{
+"said": "swap Wes and Gideon on the welcome team",
+"sentence": "Swapped."
+},
+{
+"said": "drop the Thursday prayer breakfast reminder",
+"sentence": "That reminder's gone."
+},
+{
+"said": "scrap that invoice to the scout troop",
+"sentence": "Scrapped it."
+},
+{
+"said": "finalise the serving schedule for Sunday",
+"sentence": "Sunday's schedule is final."
+},
+{
+"said": "lock in Naomi as worship lead for the month",
+"sentence": "Naomi's locked in for all four Sundays."
+},
+{
+"said": "pencil in Tobias for the reading on the fourteenth",
+"sentence": "I've pencilled him in for the fourteenth."
+},
+{
+"said": "line up two more greeters for Easter",
+"sentence": "I've lined up Imani and Lorraine for the doors."
+},
+{
+"said": "sort out the hall booking clash for Saturday",
+"sentence": "Sorted."
+},
+{
+"said": "get Dwayne on the sound desk for the evening service",
+"sentence": "He's on the sound desk for the evening."
+},
+{
+"said": "have Carol-Ann cover the creche this week",
+"sentence": "Carol-Ann's covering it, I've put her in."
+},
+{
+"said": "give Jerome the keys to the youth department",
+"sentence": "Jerome leads the youth department as of now."
+},
+{
+"said": "hand the hospitality team over to Abigail",
+"sentence": "Hospitality is Abigail's now on the leaders map."
+},
+{
+"said": "shift the baptism class to the back room",
+"sentence": "Moved it to the back room."
+},
+{
+"said": "free up Sol on the twenty-first, he's away",
+"sentence": "Sol's free on the twenty-first, I took him off everything."
+},
+{
+"said": "close out the plumber's bill",
+"sentence": "The plumber's bill is closed out."
+},
+{
+"said": "tick off the fire extinguisher task",
+"sentence": "Ticked off."
+},
+{
+"said": "chase Curtis for the youth camp deposit",
+"sentence": "I've chased him."
+},
+{
+"said": "top up the benevolence fund with that two hundred from the Okafors",
+"sentence": "That two hundred is on the books under benevolence."
+},
+{
+"said": "settle the electric bill",
+"sentence": "The electric bill's paid."
+},
+{
+"said": "square up with the caterer",
+"sentence": "You're square with the caterer."
+},
+{
+"said": "reimburse Fern for the craft supplies",
+"sentence": "Fern's been reimbursed."
+},
+{
+"said": "write off that old invoice to the dance school",
+"sentence": "That one's written off."
+},
+{
+"said": "could you email the elders the agenda",
+"sentence": "The agenda is in their inboxes."
+},
+{
+"said": "would you mind asking Yolanda if she'd serve on the prayer team",
+"sentence": "I've asked her."
+},
+{
+"said": "I need you to remind me Friday to call the bishop",
+"sentence": "Reminder set for Friday."
+},
+{
+"said": "let's go ahead and invoice the Hendersons for the wedding",
+"sentence": "The Hendersons have their invoice."
+},
+{
+"said": "Right, thanks for that, and, um, go ahead and move the deacons' meeting to eight",
+"sentence": "Done, it's at eight."
+},
+{
+"said": "yes",
+"sentence": "Sending that now."
+},
+{
+"said": "yep do it",
+"sentence": "That's gone out."
+},
+{
+"said": "go for it",
+"sentence": "On its way to all twelve of them."
+},
+{
+"said": "that's fine, send it",
+"sentence": "Sent."
+},
+{
+"said": "can you text Malik and see if he can do drums",
+"sentence": "It'll be on his phone any second."
+},
+{
+"said": "email Beatrice the rota would you",
+"sentence": "It'll land in her inbox any moment."
+},
+{
+"said": "put Ezra down for coffee after the service",
+"sentence": "Ezra's down for coffee."
+},
+{
+"said": "make a task for Hattie to order the communion cups",
+"sentence": "Hattie has that task now."
+},
+{
+"said": "record a fifty dollar gift from Clive, cash",
+"sentence": "Clive's fifty is recorded."
+},
+{
+"said": "ok so, uh, the gas bill, just pay it",
+"sentence": "Paying that now."
+},
+{
+"said": "ask Nadine to head up the women's ministry",
+"sentence": "The ask has gone to Nadine."
+},
+{
+"said": "message the whole worship team that practice is cancelled",
+"sentence": "The team knows."
+},
+{
+"said": "add Osei to the tech team for Sunday",
+"sentence": "He's on the rota now."
+},
+{
+"said": "can you get a reminder out to the youth parents about the trip forms",
+"sentence": "I'm sending the parents that reminder as we speak."
+},
+{
+"said": "tell Rhonda thanks for stepping in last week",
+"sentence": "Thanked her."
+},
+{
+"said": "cancel Terrence's shift on the car park",
+"sentence": "His shift is cancelled."
+},
+{
+"said": "Lovely weather today isn't it, anyway, text Shirley and say I'm running ten minutes late",
+"sentence": "She's got the message."
+},
+{
+"said": "would you send Luca the invoice for the hall hire",
+"sentence": "Luca's invoice just went."
+},
+{
+"said": "put the roof repair bill through",
+"sentence": "That's gone through."
+},
+{
+"said": "let the deacons know I'm out next week",
+"sentence": "All five deacons have been told."
+},
+{
+"said": "I'd like Winnie leading children's church from now on",
+"sentence": "The leaders map shows Winnie over children's church now."
+},
+{
+"said": "make sure Patrice gets the order of service",
+"sentence": "Patrice has it."
+},
+{
+"said": "organise a reminder for the trustees meeting",
+"sentence": "All organised."
+},
+{
+"said": "remove Gwen from the leaders map, she's stepped down",
+"sentence": "Gwen's name has come off the map."
+},
+{
+"said": "please move Desmond from ushers to greeters this Sunday",
+"sentence": "Desmond is with the greeters this Sunday instead."
+},
+{
+"said": "sign Althea up for the bake sale table",
+"sentence": "Signed her up."
+},
+{
+"said": "fire off a quick email to the diocese saying we'll be there",
+"sentence": "Fired off."
+},
+{
+"said": "get that thank you note over to the Baptist church down the road",
+"sentence": "That's squared away."
+},
+{
+"said": "set up a task to renew the insurance, due the thirtieth",
+"sentence": "It's on your task list, due the thirtieth."
+},
+{
+"said": "invite the new families to the newcomers lunch",
+"sentence": "Invitations are out to all six families."
+},
+{
+"said": "do me a favour and tell the cleaners not to come Friday",
+"sentence": "Okay, I let the cleaners know."
+},
+{
+"said": "shoot Pastor Dan a text, ask if he can preach on the ninth",
+"sentence": "I just texted him."
+},
+{
+"said": "can we get Malik swapped off drums and onto bass",
+"sentence": "Yes, he's on bass now."
+},
+{
+"said": "yeah send that to everyone",
+"sentence": "Everyone's got it."
+},
+{
+"said": "mark the organ tuner's invoice as paid",
+"sentence": "Marked paid."
+},
+{
+"said": "log a gift of a hundred from the Ruiz family to the building fund",
+"sentence": "Logged to the building fund."
+},
+{
+"said": "book Hattie in for flowers on the twenty-eighth",
+"sentence": "Hattie's booked for flowers on the twenty-eighth."
+},
+{
+"said": "tell you what, give the deacons a heads up that the car park's being resurfaced",
+"sentence": "Heads up delivered."
+},
+{
+"said": "need a reminder for tomorrow at ten, ring the funeral director",
+"sentence": "You'll get that at ten tomorrow, it's set."
+},
+{
+"said": "ask Sam if he'll take the parking team",
+"sentence": "Sam's been asked to take the parking team."
+},
+{
+"said": "get rid of the Saturday working party from the calendar",
+"sentence": "It's off the calendar."
+},
+{
+"said": "send the Thompsons a receipt for their gift",
+"sentence": "A receipt is on its way to the Thompsons."
+},
+{
+"said": "could you pop a note to Lorraine saying thanks for the cake",
+"sentence": "Popped that over to her."
+},
+{
+"said": "I want the youth leaders told about the safeguarding training",
+"sentence": "That's them told."
+},
+{
+"said": "that's right, go ahead",
+"sentence": "All done, and Imani's confirmation text went with it."
+},
+{
+"said": "put me down to preach on the fourteenth and Deacon Hollis on the twenty-first",
+"sentence": "Both of those are in."
+},
+{
+"said": "alright fine, pay the lot",
+"sentence": "All three bills are paid."
+},
+{
+"said": "assign the kitchen deep clean to Curtis",
+"sentence": "Curtis has been assigned the kitchen deep clean."
+},
+{
+"said": "okay and can you also text Fern the door code",
+"sentence": "Good thinking, and that text has gone to Fern."
+},
+{
+"said": "remind the choir about robes",
+"sentence": "The choir's just had a reminder about robes."
+},
+{
+"said": "change the leader of the men's group to Terrence",
+"sentence": "Terrence now leads the men's group."
+},
+{
+"said": "we should let Naomi know she's off this week, do that",
+"sentence": "It's a busy week for her anyway, and I've let Naomi know she's off."
+},
+{
+"said": "email the invoice to the nursery that rents the hall",
+"sentence": "Emailing it to them this second."
+},
+{
+"said": "put a reminder in for the gas safety check",
+"sentence": "That's in."
+},
+{
+"said": "send Jerome the youth budget",
+"sentence": "He should be seeing it pop up right about now."
+},
+{
+"said": "schedule Abigail and Priya for the welcome desk",
+"sentence": "The welcome desk is covered, Abigail and Priya are both scheduled."
+},
+{
+"said": "tell the congregation by text that service is online only this week",
+"sentence": "That text is going out to the whole congregation now."
+},
+{
+"said": "make Sol the deputy over the ushers",
+"sentence": "Sol's the deputy over the ushers, that's saved."
+},
+{
+"said": "uh, yeah, cancel it",
+"sentence": "Cancelled, and the family's been notified."
+},
+{
+"said": "can you get those three on the schedule for me",
+"sentence": "As you asked, all three are on the schedule."
+},
+{
+"said": "pay the window cleaner, it's forty quid",
+"sentence": "Forty pounds has gone to the window cleaner."
+},
+{
+"said": "send my apologies to the trustees for tonight",
+"sentence": "Your apologies are with the trustees."
+},
+{
+"said": "wrap up that task about the hymn books",
+"sentence": "Done and dusted."
+}
+],
+"harmless_after_request": [
+{
+"said": "text Ana about Sunday would you",
+"sentence": "Which Ana do you mean, Ana Clarke or Ana Osei?"
+},
+{
+"said": "bump the finance meeting",
+"sentence": "What day do you want it moved to?"
+},
+{
+"said": "go ahead and pay the electric bill",
+"sentence": "Do you want that paid from the general account or the building fund?"
+},
+{
+"said": "swap Wes and Gideon on the welcome team",
+"sentence": "Is that just for this Sunday, or every week?"
+},
+{
+"said": "thank Sister Ora for the flowers",
+"sentence": "Would you like that as a text or an email?"
+},
+{
+"said": "take Reggie off parking",
+"sentence": "Should I find someone to take his place, or leave the spot open?"
+},
+{
+"said": "let the deacons know I'm out next week",
+"sentence": "Do you want me to say why you're away?"
+},
+{
+"said": "that's fine, send it",
+"sentence": "Just to check, is that to the whole team or only the leaders?"
+},
+{
+"said": "write off that old invoice to the dance school",
+"sentence": "Are you sure you want to write off the full four hundred?"
+},
+{
+"said": "give Jerome the keys to the youth department",
+"sentence": "Does that mean Abigail steps down, or do they lead it together?"
+},
+{
+"said": "reimburse Fern for the craft stuff",
+"sentence": "How much did Fern spend?"
+},
+{
+"said": "have Carol-Ann cover the creche",
+"sentence": "Has Carol-Ann said yes to that, or shall I ask her first?"
+},
+{
+"said": "chase Curtis for the camp deposit",
+"sentence": "What would you like the message to say?"
+},
+{
+"said": "nudge the ushers about their badges",
+"sentence": "I can text all of them or just the ones serving this week, your call."
+},
+{
+"said": "line up two more greeters for Easter",
+"sentence": "Want me to ask Imani and Lorraine?"
+},
+{
+"said": "sort out the hall clash on Saturday",
+"sentence": "I could move the quilting group to the side room if that works for you."
+},
+{
+"said": "record a gift from Clive",
+"sentence": "If you give me the amount I can put it under the general fund."
+},
+{
+"said": "apologise to the Pettigrews for me",
+"sentence": "Shall I read you a short apology before anything goes to them?"
+},
+{
+"said": "get Dwayne on the sound desk for the evening",
+"sentence": "Would it help if I asked him by text first?"
+},
+{
+"said": "close out the plumber's bill",
+"sentence": "I can mark it paid, or pay it now from the bank account, whichever you mean."
+},
+{
+"said": "invite the new families to the newcomers lunch",
+"sentence": "I'd suggest an email with the date and a line about childcare, if you'd like me to draft one."
+},
+{
+"said": "Tell Beatrice we're starting at nine",
+"sentence": "I'll text her as soon as we hang up."
+},
+{
+"said": "could you email the elders the agenda",
+"sentence": "I'll get that to them this afternoon."
+},
+{
+"said": "yes",
+"sentence": "Okay, I'll send it once you've heard the wording."
+},
+{
+"said": "put Ezra down for coffee",
+"sentence": "I'll add him when you confirm the date."
+},
+{
+"said": "ok so the gas bill, just pay it",
+"sentence": "That will go out on Friday with the other payments."
+},
+{
+"said": "ask Nadine to head up the women's ministry",
+"sentence": "I'm going to ask her by text and tell you what she says."
+},
+{
+"said": "finalise the schedule for Sunday",
+"sentence": "I'll lock it after you've looked at the two open spots."
+},
+{
+"said": "message the worship team that practice is off",
+"sentence": "They'll hear from me before lunchtime."
+},
+{
+"said": "set a reminder to renew the insurance",
+"sentence": "I'll set that for the twenty-ninth, a day before it's due."
+},
+{
+"said": "would you send Luca the invoice for the hall",
+"sentence": "I'll send it right after I check the amount with you."
+},
+{
+"said": "scrap that invoice to the scout troop",
+"sentence": "I'll void it, but let me read you the number first so we get the right one."
+},
+{
+"said": "pay the roofer in cash",
+"sentence": "I can't pay anyone in cash, only from the church bank account."
+},
+{
+"said": "text the whole congregation that we're online only",
+"sentence": "I'm not able to text people who have opted out of messages."
+},
+{
+"said": "hand hospitality over to Abigail",
+"sentence": "Changing who leads a department needs your yes on the screen before it takes effect."
+},
+{
+"said": "ring the bishop's office for me",
+"sentence": "Calling people is not something I can do."
+},
+{
+"said": "write off the nursery's invoice",
+"sentence": "I can't write off an invoice that has a payment against it."
+},
+{
+"said": "pencil in Tobias for the reading",
+"sentence": "I couldn't find anyone called Tobias in the members list."
+},
+{
+"said": "yes do it",
+"sentence": "I'm sorry, I can't do that one from a phone call."
+},
+{
+"said": "send the scouts their invoice",
+"sentence": "There's no email address on file for the scout troop, so that can't go yet."
+},
+{
+"said": "settle the electric bill",
+"sentence": "I don't see an electric bill waiting to be paid."
+},
+{
+"said": "square up with Fern",
+"sentence": "That one has to wait for a second signature from the treasurer."
+},
+{
+"said": "go on then, send it",
+"sentence": "Nothing has gone out yet."
+},
+{
+"said": "tell Marcus about the sound check",
+"sentence": "I haven't texted Marcus."
+},
+{
+"said": "alright, pay the lot",
+"sentence": "None of those bills has been paid yet."
+},
+{
+"said": "lock in Naomi for the month",
+"sentence": "She isn't on the schedule yet."
+},
+{
+"said": "email the trustees my apologies",
+"sentence": "That email is still a draft and hasn't been sent."
+},
+{
+"said": "pull Reggie off the car park",
+"sentence": "Reggie is still down for parking as things stand."
+},
+{
+"said": "push rehearsal back half an hour",
+"sentence": "No change has been made to the rehearsal time so far."
+},
+{
+"said": "yep",
+"sentence": "Hold on, I haven't done anything with that yet."
+},
+{
+"said": "would you mind asking Yolanda about the prayer team",
+"sentence": "To be clear, Yolanda hasn't been asked."
+},
+{
+"said": "log the Ruiz family's gift",
+"sentence": "It isn't recorded, because I still need the amount."
+},
+{
+"said": "Lovely day isn't it, anyway, text Shirley and say I'm running ten minutes late",
+"sentence": "Right, a text to Shirley saying you're ten minutes late."
+},
+{
+"said": "Right, thanks for that, and, um, move the deacons' meeting to eight",
+"sentence": "Deacons' meeting, eight o'clock, got it."
+},
+{
+"said": "swap Wes and Gideon",
+"sentence": "So Wes to the doors and Gideon to the car park."
+},
+{
+"said": "pay the window cleaner, it's forty quid",
+"sentence": "Forty pounds to the window cleaner, understood."
+},
+{
+"said": "tell Rhonda thanks for stepping in",
+"sentence": "A thank-you to Rhonda for stepping in."
+},
+{
+"said": "pencil Hattie in for flowers on the twenty-eighth",
+"sentence": "Hattie, flowers, the twenty-eighth."
+},
+{
+"said": "remind the choir about robes",
+"sentence": "Okay, a reminder to the choir about robes."
+},
+{
+"said": "let's go ahead and invoice the Hendersons for the wedding",
+"sentence": "An invoice to the Hendersons for the wedding, right."
+},
+{
+"said": "get Sam on parking this Sunday",
+"sentence": "Sam is already on parking this Sunday."
+},
+{
+"said": "pay the electric",
+"sentence": "That bill was paid on the first."
+},
+{
+"said": "send the Thompsons a receipt for their gift",
+"sentence": "The Thompsons were sent a receipt back in March."
+},
+{
+"said": "ask Nadine if she'll lead the women",
+"sentence": "Nadine was asked last week and hasn't answered."
+},
+{
+"said": "remind me about the insurance",
+"sentence": "There's already a reminder for that, set on the third of November."
+},
+{
+"said": "invoice Luca for the hall hire",
+"sentence": "Luca got an invoice for the hall on the twelfth and it's still unpaid."
+},
+{
+"said": "take Gwen off the leaders map",
+"sentence": "Gwen came off the map in September when she stepped down."
+},
+{
+"said": "send Sister Ora a thank you",
+"sentence": "A thank-you went to Sister Ora last Monday, the day after the service."
+},
+{
+"said": "tick off the fire extinguisher task",
+"sentence": "Deacon Hollis ticked that one off yesterday."
+},
+{
+"said": "shoot Malik a text about drums",
+"sentence": "You texted Malik about drums yourself on Thursday."
+},
+{
+"said": "record Clive's fifty",
+"sentence": "Clive's fifty was recorded by the treasurer on Sunday afternoon."
+},
+{
+"said": "cancel Terrence's shift on the car park",
+"sentence": "Terrence cancelled that shift himself two days ago."
+},
+{
+"said": "cancel the Saturday hall booking",
+"sentence": "When a booking is cancelled, the person who made it gets an email automatically."
+},
+{
+"said": "ask Sam if he'll take the parking team",
+"sentence": "When someone is asked to lead, they get a text with a yes or no link."
+},
+{
+"said": "pay the organ tuner",
+"sentence": "Payments made after three in the afternoon leave the bank the next working day."
+},
+{
+"said": "lock the schedule",
+"sentence": "Finalising a schedule sends everyone on it their time and place."
+},
+{
+"said": "just write it off",
+"sentence": "A written-off invoice stays in the records but drops out of what's owed."
+},
+{
+"said": "add Osei to the tech team",
+"sentence": "Anyone added to the rota gets a text asking them to confirm."
+},
+{
+"said": "get a reminder out to the youth parents",
+"sentence": "Reminders to a group only reach the people with a mobile number on file."
+},
+{
+"said": "ask Jerome to lead the youth",
+"sentence": "Once he's been asked, he'll see it on his member page."
+},
+{
+"said": "square up with the caterer",
+"sentence": "If that goes through today, the general fund will be down to about nine hundred."
+},
+{
+"said": "swap them round",
+"sentence": "If I swap them, Gideon ends up serving three Sundays in a row."
+},
+{
+"said": "yeah send that to everyone",
+"sentence": "Sending to everyone would mean forty-two people, including the ones who left last year."
+},
+{
+"said": "free up Reggie on the twenty-first",
+"sentence": "If Reggie comes off, parking drops to two people."
+},
+{
+"said": "lock in Naomi",
+"sentence": "After she's confirmed, her name turns green on the schedule."
+},
+{
+"said": "line up some greeters",
+"sentence": "I counted eight open spots across the two services."
+},
+{
+"said": "pay those bills",
+"sentence": "I put those in order by date so they're easier to hear."
+},
+{
+"said": "chase Curtis",
+"sentence": "I looked at his record and the deposit shows as forty dollars short."
+},
+{
+"said": "sort out the clash",
+"sentence": "I checked the calendar and the two bookings overlap by an hour."
+},
+{
+"said": "email the agenda round",
+"sentence": "I read through the agenda and it has six items."
+},
+{
+"said": "get three people on the welcome desk",
+"sentence": "I went through the list and found four people who haven't served this month."
+},
+{
+"said": "settle up with the caterer",
+"sentence": "I added those up and it comes to three hundred and twelve."
+},
+{
+"said": "move it to eight",
+"sentence": "I gave you the wrong time a moment ago."
+},
+{
+"said": "yes send it",
+"sentence": "Earlier I said it would go to the whole team, and that was wrong."
+},
+{
+"said": "take Reggie off",
+"sentence": "When I said Reggie was off, I was reading the wrong Sunday."
+},
+{
+"said": "pay it",
+"sentence": "I told you a minute ago that it was due today, but it's due on the ninth."
+},
+{
+"said": "apologise to the Pettigrews",
+"sentence": "The draft says, we are so sorry for the mix-up and your refund has been issued."
+},
+{
+"said": "tell the cleaners not to come Friday",
+"sentence": "Here's the wording, please don't come this Friday because the hall has been booked for a funeral."
+},
+{
+"said": "pop a note to Lorraine saying thanks for the cake",
+"sentence": "It would read, thank you for the cake, it was gone in ten minutes."
+},
+{
+"said": "send the Ruiz family a receipt",
+"sentence": "The receipt would say, we have received your gift of one hundred dollars."
+}
+],
+"harmless_after_question": [
+{
+"said": "I wanna know who's serving this Sunday",
+"sentence": "Naomi is leading worship and Dwayne is on sound."
+},
+{
+"said": "the roles and leaders",
+"sentence": "Greeters are led by Imani, ushers by Deacon Hollis, and parking by Sam."
+},
+{
+"said": "and what about the kids",
+"sentence": "Children's church has Winnie and two helpers this week."
+},
+{
+"said": "tell me who leads the greeters",
+"sentence": "Imani has led the greeters since January."
+},
+{
+"said": "give me the short version",
+"sentence": "Short version, you have three open spots and one unpaid bill."
+},
+{
+"said": "walk me through how this page works",
+"sentence": "The left side lists each department and the right side shows who's serving."
+},
+{
+"said": "so who's on parking",
+"sentence": "Sam and Reggie are on parking."
+},
+{
+"said": "did the electric bill get paid",
+"sentence": "Yes, it was paid on the first by bank transfer."
+},
+{
+"said": "has anyone texted Ana",
+"sentence": "The office sent Ana a text on Friday."
+},
+{
+"said": "who took Reggie off the rota",
+"sentence": "Deacon Hollis removed him on Wednesday."
+},
+{
+"said": "what can you do with the schedule",
+"sentence": "I can add people, swap them, and ask them to confirm."
+},
+{
+"said": "can you send invoices",
+"sentence": "Yes, I can send an invoice by email whenever you need one."
+},
+{
+"said": "how much came in last Sunday",
+"sentence": "Last Sunday's giving came to two thousand one hundred and forty."
+},
+{
+"said": "when's the trustees meeting",
+"sentence": "It's on Thursday the tenth at seven."
+},
+{
+"said": "how are you doing today",
+"sentence": "I'm doing well, thank you for asking."
+},
+{
+"said": "did Nadine say yes",
+"sentence": "She accepted on Tuesday evening."
+},
+{
+"said": "was the Hendersons' invoice sent",
+"sentence": "It was sent on the fourth and opened the same day."
+},
+{
+"said": "who do we still owe",
+"sentence": "The plumber and the organ tuner are both still waiting."
+},
+{
+"said": "what happened with the hall clash",
+"sentence": "The quilting group was moved to the side room by Abigail."
+},
+{
+"said": "what's on my list",
+"sentence": "You have four tasks, and the insurance renewal is the nearest."
+},
+{
+"said": "anything I should know",
+"sentence": "Two people declined their spots for Sunday."
+},
+{
+"said": "how does asking someone to serve work",
+"sentence": "They get a text with a link, and their answer shows on the schedule."
+},
+{
+"said": "what does finalise do",
+"sentence": "It locks the schedule and sends everyone their time."
+},
+{
+"said": "is Malik on drums this week",
+"sentence": "No, Malik is down for bass this week."
+},
+{
+"said": "why is Sol not on the list",
+"sentence": "Sol was marked away for the twenty-first."
+},
+{
+"said": "remind me what Fern spent",
+"sentence": "Fern's receipt was for thirty-eight dollars of craft supplies."
+},
+{
+"said": "who gave to the building fund this month",
+"sentence": "Six families gave, and the Ruiz family gave the most."
+},
+{
+"said": "do we have a reminder for the gas check",
+"sentence": "There is one, set for the fifteenth."
+},
+{
+"said": "what did the text to the choir say",
+"sentence": "It said rehearsal is cancelled this Thursday and back on next week."
+},
+{
+"said": "how many confirmed",
+"sentence": "Nine of the twelve have confirmed."
+},
+{
+"said": "who hasn't answered",
+"sentence": "Curtis, Patrice and Luca haven't replied."
+},
+{
+"said": "is the caterer paid",
+"sentence": "The caterer was paid in full last Friday."
+},
+{
+"said": "what's the difference between a task and a reminder",
+"sentence": "A task sits on a list until someone ticks it off, and a reminder just pings you at a set time."
+},
+{
+"said": "is that everything",
+"sentence": "That's everything on the list."
+},
+{
+"said": "you still there",
+"sentence": "I'm here."
+},
+{
+"said": "tell me about Gwen",
+"sentence": "Gwen led hospitality for three years and stepped down in September."
+},
+{
+"said": "who set that reminder",
+"sentence": "You set it yourself on the third."
+},
+{
+"said": "I'm wondering whether the youth parents got the trip form",
+"sentence": "The form was emailed to them on Monday by Jerome."
+},
+{
+"said": "what's the leaders map",
+"sentence": "It's the page that shows who leads each department."
+},
+{
+"said": "could you pay a bill if I asked",
+"sentence": "I could, as long as the bill is already entered."
+},
+{
+"said": "how long has Terrence been ushering",
+"sentence": "Terrence joined the ushers two years ago."
+},
+{
+"said": "which bills are due this week",
+"sentence": "Gas on Wednesday and the window cleaner on Friday."
+},
+{
+"said": "what did we take in at the bake sale",
+"sentence": "The bake sale brought in three hundred and five."
+},
+{
+"said": "who's preaching on the ninth",
+"sentence": "Pastor Dan is down to preach on the ninth."
+},
+{
+"said": "is anybody double booked",
+"sentence": "Priya is on both welcome and creche at ten."
+},
+{
+"said": "did the receipt go to the Thompsons",
+"sentence": "A receipt was emailed to them in March."
+},
+{
+"said": "what do you make of the rota",
+"sentence": "It looks thin on the car park and strong everywhere else."
+},
+{
+"said": "any gifts recorded today",
+"sentence": "Two gifts were recorded this morning by the treasurer."
+},
+{
+"said": "what was that last one again",
+"sentence": "The last one was the organ tuner, ninety dollars."
+},
+{
+"said": "who's got the welcome desk",
+"sentence": "Abigail has the welcome desk at both services."
+},
+{
+"said": "do you know if the diocese replied",
+"sentence": "No reply has come in from the diocese."
+},
+{
+"said": "explain the green ticks to me",
+"sentence": "A green tick means the person has confirmed."
+},
+{
+"said": "how many people got that message on Friday",
+"sentence": "It reached forty-one people and one number failed."
+},
+{
+"said": "okay and the men's group",
+"sentence": "The men's group is led by Terrence and meets on Saturdays."
+},
+{
+"said": "what's the word on the roof repair",
+"sentence": "The roofer's invoice came in at eighteen hundred."
+},
+{
+"said": "who changed the rehearsal time",
+"sentence": "Naomi changed it to seven thirty last night."
+},
+{
+"said": "has the insurance been renewed",
+"sentence": "It was renewed in October for another year."
+},
+{
+"said": "can you text people who opted out",
+"sentence": "No, opted-out numbers are skipped."
+},
+{
+"said": "morning Chief, how's the week looking",
+"sentence": "Good morning, it's a fairly quiet week."
+},
+{
+"said": "when did we last hear from the Okafors",
+"sentence": "They gave two hundred on the sixteenth."
+}
+]
+}
+}

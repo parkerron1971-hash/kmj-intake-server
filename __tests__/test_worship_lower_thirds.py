@@ -48,8 +48,8 @@ def item(kind, **kw):
 
 
 def test_a_lower_third_item_is_its_two_lines():
-    it = item("third", name="  Pastor Kevin   McClain ", sub="Senior\nPastor", show="online")
-    assert (it["name"], it["sub"], it["show"]) == ("Pastor Kevin McClain", "Senior Pastor", "online")
+    it = item("third", name="  Pastor Kevin   McClary ", sub="Senior\nPastor", show="online")
+    assert (it["name"], it["sub"], it["show"]) == ("Pastor Kevin McClary", "Senior Pastor", "online")
     assert item("third", name="Give at lovecity.church/give")["sub"] == ""
     # Its own background, behind it in the room.
     own = item("third", name="Guest speaker", bg={"kind": "color", "color": "#2E1A47"})
@@ -66,11 +66,11 @@ def test_a_lower_third_item_is_its_two_lines():
 
 
 def test_a_lower_third_item_is_one_third_slide():
-    it = item("third", name="Pastor Kevin McClain", sub="Senior Pastor", minutes=1, who="Media",
+    it = item("third", name="Pastor Kevin McClary", sub="Senior Pastor", minutes=1, who="Media",
               bg={"kind": "design", "design": "glass"})
     out = wsh.compile_item(it, {})
-    assert out["title"] == "Pastor Kevin McClain" and (out["kind"], out["show"], out["minutes"]) == ("third", "all", 1.0)
-    assert out["slides"] == [{"kind": "third", "name": "Pastor Kevin McClain", "sub": "Senior Pastor",
+    assert out["title"] == "Pastor Kevin McClary" and (out["kind"], out["show"], out["minutes"]) == ("third", "all", 1.0)
+    assert out["slides"] == [{"kind": "third", "name": "Pastor Kevin McClary", "sub": "Senior Pastor",
                               "bg": {"kind": "design", "color": None, "url": None, "dim": 0.55, "design": "glass"}}]
     plain = wsh.compile_item(item("third", name="Give online"), {})
     assert plain["slides"] == [{"kind": "third", "name": "Give online", "sub": ""}]
@@ -80,8 +80,8 @@ def test_a_lower_third_item_is_one_third_slide():
 
 def test_sunday_plannings_order_names_a_lower_third():
     import sunday_order
-    it = item("third", name="Pastor Kevin McClain", sub="Senior Pastor")
-    assert sunday_order._name(it, {}) == {"title": "Pastor Kevin McClain", "sub": "Lower third · Senior Pastor"}
+    it = item("third", name="Pastor Kevin McClary", sub="Senior Pastor")
+    assert sunday_order._name(it, {}) == {"title": "Pastor Kevin McClary", "sub": "Lower third · Senior Pastor"}
     assert sunday_order._name(item("third", name="Give online"), {}) == {"title": "Give online", "sub": "Lower third"}
 
 
@@ -141,10 +141,10 @@ def test_the_lower_third_designs():
 
 
 def test_saved_lower_thirds_in_the_look():
-    thirds = [{"id": "kevin", "name": " Pastor Kevin McClain ", "sub": "Senior Pastor"},
+    thirds = [{"id": "kevin", "name": " Pastor Kevin McClary ", "sub": "Senior Pastor"},
               {"id": "give", "name": "Give at lovecity.church/give"}]
     assert wsh.clean_look({"thirds": thirds})["thirds"] == [
-        {"id": "kevin", "name": "Pastor Kevin McClain", "sub": "Senior Pastor"},
+        {"id": "kevin", "name": "Pastor Kevin McClary", "sub": "Senior Pastor"},
         {"id": "give", "name": "Give at lovecity.church/give", "sub": ""}]
     many = [{"id": f"t-{k}", "name": f"Guest {k}"} for k in range(wsh.MAX_THIRDS)]
     assert len(wsh.clean_look({"thirds": many})["thirds"]) == wsh.MAX_THIRDS
@@ -163,12 +163,12 @@ def test_saved_lower_thirds_in_the_look():
 
 
 def booth(**kw):
-    return {"name": "Pastor Kevin McClain", "sub": "Senior Pastor", "show": "all", "at": AT, **kw}
+    return {"name": "Pastor Kevin McClary", "sub": "Senior Pastor", "show": "all", "at": AT, **kw}
 
 
 def test_the_booth_puts_a_lower_third_up_over_anything():
     live = wsh.clean_live({"service_id": None, "item_id": "well", "slide": 2, "third": booth(seconds=15, id="kevin")})
-    assert live["third"] == {"name": "Pastor Kevin McClain", "sub": "Senior Pastor", "show": "all", "at": AT,
+    assert live["third"] == {"name": "Pastor Kevin McClary", "sub": "Senior Pastor", "show": "all", "at": AT,
                              "seconds": 15, "id": "kevin"}
     assert (live["item_id"], live["slide"]) == ("well", 2)            # the slide under it stays where it was
     typed = wsh.clean_live({"third": {"name": " Welcome,   guests ", "at": AT, "show": "room"}})["third"]
@@ -212,11 +212,11 @@ def test_over_http_it_rides_on_top_and_comes_back_after_a_restart(api, monkeypat
     # The booth's every press sends it again (useBooth's base); one that says nothing of it keeps it.
     press({"service_id": sid, "item_id": "word", "slide": 0, "third": now["third"]})
     press({"service_id": sid, "item_id": "word", "slide": 1})
-    assert live()["third"]["name"] == "Pastor Kevin McClain" and live()["slide"] == 1
+    assert live()["third"]["name"] == "Pastor Kevin McClary" and live()["slide"] == 1
     # A restarted server brings it back from the saved row, and a screen's link hears it.
     wsr.HUB = wsr.LiveHub()
     assert live()["third"]["seconds"] == 20
-    assert wsr._current(BIZ)[1]["third"]["name"] == "Pastor Kevin McClain"
+    assert wsr._current(BIZ)[1]["third"]["name"] == "Pastor Kevin McClary"
     assert as_("stranger").get(f"/worship/screen/{token}/show").status_code == 200
     # Taken down: a press that sends none.
     press({"service_id": sid, "item_id": "word", "slide": 1, "third": None})
@@ -332,7 +332,7 @@ def test_saved_lower_thirds_save_and_a_full_look_says_what_to_take_out(api, monk
     db, as_, _ = api
     monkeypatch.setenv("WORSHIP_SONGS", "on")
     look = as_("owner").get(f"/worship/look?business_id={BIZ}").json()["look"]
-    thirds = [{"id": "kevin", "name": "Pastor Kevin McClain", "sub": "Senior Pastor"}]
+    thirds = [{"id": "kevin", "name": "Pastor Kevin McClary", "sub": "Senior Pastor"}]
     r = as_("owner").put("/worship/look", json={"business_id": BIZ, "look": {**look, "thirds": thirds,
                                                                              "lower_third": {"style": "tag", "position": "top"}}})
     assert r.status_code == 200, r.text

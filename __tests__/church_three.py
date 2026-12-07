@@ -59,7 +59,7 @@ import church_shepherd_signals as sig  # noqa: E402
 import member_asks  # noqa: E402
 import messaging_router  # noqa: E402
 import sb_clients  # noqa: E402
-from test_church_duties import ADMIN, C_JESS, C_NAIYA, JESS, LAQ, NAIYA, PLATFORM, SHAP, TIARA, DutyDB  # noqa: E402
+from test_church_duties import ADMIN, C_JENA, C_NAYLA, JENA, LAQ, NAYLA, PLATFORM, SHAP, TILDA, DutyDB  # noqa: E402
 from test_church_follow_up import BIZ as LOVE_CITY, OWNER as LC_OWNER, SERVE  # noqa: E402
 
 GRACE = "2b000000-0000-4000-8000-000000000000"
@@ -220,8 +220,8 @@ class _Church:
                 "answers_to_contact_id": None})
 
     def login(self, n, handle, role, *, lane=None, areas=None, tie=False):
-        u = {"minnie": ADMIN, "naiya": NAIYA, "tiara": TIARA, "laquesha": LAQ, "jessica": JESS,
-             "shapretta": SHAP}[handle] if self.biz == LOVE_CITY else uid(self.n, n)
+        u = {"mirela": ADMIN, "nayla": NAYLA, "tilda": TILDA, "laurette": LAQ, "jenessa": JENA,
+             "shoshanna": SHAP}[handle] if self.biz == LOVE_CITY else uid(self.n, n)
         c = next(x for x in self.db.t["contacts"] if x["id"] == self.who[handle])
         if lane and areas is None:
             areas = ca.LANES[lane]["areas"]          # what an invite on a lane writes
@@ -296,12 +296,12 @@ def _love_city(db):
     c = _Church(db, LOVE_CITY, 1, "lovecity.org")
     for n, name in enumerate(["Andre Wallace", "Marcus Taylor", "Tanya Brooks", "Angela Price", "Ruth Okafor",
                               "Iris Bell", "Ivy Lane", "Paul Mensah", "Eve Hall", "Yolanda Reed", "Cora Diaz",
-                              "Tasha Williams", "Tyrone Banks", "Tiara Adams", "Laquesha Bailey-Smith",
-                              "Shapretta McClain", "Minnie Tatum", "Calvin Owens", "Dana Owens", "Gloria Hunt"], 2):
+                              "Tasha Williams", "Tyrone Banks", "Tilda Adams", "Laurette Baird-Weston",
+                              "Shoshanna McClary", "Mirela Tabor", "Calvin Owens", "Dana Owens", "Gloria Hunt"], 2):
         c.person(n, name)
     c.person(1, "Kevin McCloud", email=PLATFORM)
-    c.person(0, "Jessica McCloud", email="Jessica@LoveCity.org", cid=C_JESS)
-    c.person(0, "Naiya Clark", cid=C_NAIYA)
+    c.person(0, "Jenessa McCloud", email="Jenessa@LoveCity.org", cid=C_JENA)
+    c.person(0, "Nayla Clark", cid=C_NAYLA)
     c.person(30, "Jaylen Owens", born="2011-03-14")
     # Love City made these before the map: the backfill gave them today's
     # rule, so its Prophets, with no shepherd word, don't shepherd (a new
@@ -309,19 +309,19 @@ def _love_city(db):
     for title, job, said in (("Prophets", "pastoral", {"can_shepherd": False}), ("Evangelists", "welcome", {})):
         # Before the migration a role names no switch (naming one is a 503).
         cr.create_role(c.row, {"title": title, "job": job, **(said if cr._live() else {})})
-    for key, *who in (("pastor", "kevin"), ("executive_pastor", "jessica"), ("associate_pastor", "andre"),
+    for key, *who in (("pastor", "kevin"), ("executive_pastor", "jenessa"), ("associate_pastor", "andre"),
                       ("elders", "marcus", "tanya"), ("ministers", "angela"), ("intercessor_leader", "ruth"),
                       ("intercessors", "iris", "ivy"), ("prophets", "paul"), ("evangelists", "eve"),
                       ("youth_pastor", "yolanda"), ("childrens_director", "cora")):
         c.hold(key, *who)
     c.hold("team_leader", "tasha", scope="Hospitality Team")
     c.hold("team_leader", "tyrone", scope="Youth Ministry (YWD)")
-    c.login(0, "minnie", "admin", lane="treasurer")
-    c.login(0, "naiya", "manager", lane="office_leadership", tie=True)
-    c.login(0, "tiara", "manager", areas=["kids_youth", "people_care", "groups_classes"])
-    c.login(0, "laquesha", "manager", lane="sunday_serving")
-    c.login(0, "jessica", "manager")
-    c.login(0, "shapretta", "manager", lane="media_comms")
+    c.login(0, "mirela", "admin", lane="treasurer")
+    c.login(0, "nayla", "manager", lane="office_leadership", tie=True)
+    c.login(0, "tilda", "manager", areas=["kids_youth", "people_care", "groups_classes"])
+    c.login(0, "laurette", "manager", lane="sunday_serving")
+    c.login(0, "jenessa", "manager")
+    c.login(0, "shoshanna", "manager", lane="media_comms")
     youth = c.group("Youth", "yolanda")
     c.group("Sisters in the City", "gloria")
     board = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{LOVE_CITY}-elder-board"))
@@ -341,7 +341,7 @@ def _love_city(db):
                                           ("role", "evangelists")]},
         {"name": "Youth", "leader": w["yolanda"], "overseer": w["andre"], "duty": "youth", "area": "kids_youth",
          "units": [("serve_option", "Youth Ministry (YWD)"), ("group", youth), ("space", "youth")]}],
-        "answers_to": {w["marcus"]: w["jessica"]},
+        "answers_to": {w["marcus"]: w["jenessa"]},
         # The Prayer leader's role turns "leads" on: a department's leader holds a role that leads (§3).
         "roles": {"prophets": {"can_oversee": True}, "evangelists": {"can_oversee": True},
                   "intercessor_leader": {"can_lead": True}},

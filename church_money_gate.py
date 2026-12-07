@@ -425,6 +425,12 @@ def tick_admits(business_id: Any, user: Any, need: str, door: str) -> bool:
 GIVERS_403 = ("Who gave is kept for the owner, an admin, the accountant, or a login the owner ticked "
               "“who gave” for.")
 SEES_ONLY_403 = "This login sees Giving & money but doesn't change it."
+# A door that reads the bank's own rows, balances or descriptions (2026-11-20)
+# asks require_money(.., "see", "bank", detail=BANK_403). With the switch off
+# the people it admits in a church are the books' and giving's own (owner,
+# Admin, accountant), so the words only ever reach a tick holder.
+BANK_403 = ("The bank is kept for the owner, an admin, the accountant, or a login the owner ticked "
+            "“bank and payouts” for.")
 
 
 def sees_givers(business_id: Any, user: Any, business: Optional[Dict[str, Any]] = None) -> bool:
@@ -467,7 +473,8 @@ def require_church_wall(business_id: Any, user: Any, need: str = "see", part: st
 # The accountant isn't named: payroll's own seat ladder (payroll_router,
 # contractors_router) refuses a login with no seat, and the accountant holds
 # none, so naming them would promise a door that doesn't open.
-PAY_RECORDS_403 = "Pay and tax records are kept for the owner, an admin, or a login the owner gave giving at Work."
+PAY_RECORDS_403 = ("Pay and tax records are kept for the owner, an admin, the accountant (to read), or a login the "
+                   "owner gave giving at Work.")
 
 
 def require_pay_records(business_id: Any, user: Any, business: Optional[Dict[str, Any]] = None) -> Pass:

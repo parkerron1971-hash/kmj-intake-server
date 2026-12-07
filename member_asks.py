@@ -213,6 +213,24 @@ def platform_church(business_id: Any) -> bool:
     return yes
 
 
+def platform_church_kept(business_id: Any) -> Optional[bool]:
+    """platform_church's answer if this replica has it kept, else None: never a read (for a path that must
+    not wait on one, like a log line inside a streaming turn)."""
+    hit = _OWNER_CACHE.get(str(business_id or ""))
+    if hit and time.monotonic() - hit[0] < OWNER_CACHE_SECONDS:
+        return hit[1]
+    return None
+
+
+def switch_open_kept(m: str, business_id: Any) -> bool:
+    """A per-church switch (off | owner | on) for a verb's open_here (chief_truth._switched_off), without a read:
+    on; owner, the platform owner's church as this replica already has it kept (the turn's blocks ask); off,
+    and can't tell, no. So a playbook or the answer check never offers a verb that would refuse here."""
+    if not business_id or m not in ("owner", "on"):
+        return False
+    return m == "on" or platform_church_kept(business_id) is True
+
+
 def _switch_open(m: str, business_id: Any) -> bool:
     if m == "on":
         return True
@@ -546,7 +564,7 @@ def ask_room(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any]) -> T
         if again:
             return True, "ask_room", keep
         title = reason if len(reason) <= church_spaces.TITLE_MAX else reason[:church_spaces.TITLE_MAX - 1] + "…"
-        church_spaces.book({"biz": {"id": str(biz["id"]), "owner_id": None}, "role": "member", "uid": None}, {
+        got = church_spaces.book({"biz": {"id": str(biz["id"]), "owner_id": None}, "role": "member", "uid": None}, {
             "space_id": sid, "title": title, "start_at": s_utc, "end_at": e_utc,
             "contact_id": str(me["id"]), "kind": "use", "status": "requested",
             "notes": f"Asked from the member app: {reason}"})
@@ -558,10 +576,97 @@ def ask_room(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any]) -> T
         return False, "error", keep
     who = _first(me.get("name"))
     room = _plain(rooms[sid].get("name"), 80) or "A room"
+    when = church_spaces.when_text(start, end, tz)
     notify(str(biz["id"]), "office", "A room request",
-           f"{who} asked for {room}, {church_spaces.when_text(start, end, tz)}. Say yes or no in Rooms & spaces.",
+           f"{who} asked for {room}, {when}. Say yes or no in Rooms & spaces.",
            NAV["room"], f"ask-room-{me['id']}-{s_utc}", to=lambda: room_phones(str(biz["id"])))
+    bid = ((got or {}).get("bookings") or [{}])[0].get("id") if isinstance(got, dict) else None
+    tell_asker(biz, str(me["id"]), room, when, str(bid or s_utc))
     return True, "ask_room", keep
+
+
+# ─── The church's documents beside a room request (church_documents, M-17) ─
+
+def room_documents(biz: Dict[str, Any], me: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The documents in effect the church shows with every room request (its
+    building's rules) that this member may see, each saying whether they've
+    read the version in effect. [] when Church documents isn't on here or
+    couldn't be read: a room request never waits on it."""
+    try:
+        import church_documents as cd
+        bid = str(biz["id"])
+        if not cd.church_open(bid) or not cd._ready(bid):
+            return []
+        return cd.for_place(bid, "room_requests", contact_id=str(me["id"]), contact_email=str(me.get("email") or ""))
+    except Exception as e:  # noqa: BLE001 — never stands between a member and their ask
+        logger.warning(f"room documents not read: {type(e).__name__}")
+        return []
+
+
+def agreed_in(form: Dict[str, Any]) -> List[str]:
+    """The documents ticked "We've read it and agree" (one box per document)."""
+    return [str(k)[len("agree_"):] for k, v in (form or {}).items() if str(k).startswith("agree_") and str(v) == "yes"]
+
+
+def documents_missing(docs: List[Dict[str, Any]], form: Dict[str, Any]) -> bool:
+    import church_documents as cd
+    return bool(docs) and bool(cd.unread_at(docs, agreed_in(form)))
+
+
+def file_agreed(biz: Dict[str, Any], me: Dict[str, Any], docs: List[Dict[str, Any]], form: Dict[str, Any]) -> None:
+    """Once the room is asked for: each document they ticked is read, with
+    the room request (church_document_reads, how room_request)."""
+    import church_documents as cd
+    said = set(agreed_in(form))
+    for d in docs:
+        if d.get("read_at") or d["id"] not in said:
+            continue
+        try:
+            cd.record_read(str(biz["id"]), d["id"], int(d["n"]), name=_plain(me.get("name"), 120) or "A member",
+                           how="room_request", contact_id=str(me["id"]))
+        except Exception as e:  # noqa: BLE001 — the room is asked for; the read is a record
+            logger.warning(f"room document read not kept: {type(e).__name__}")
+
+
+def documents_html(docs: List[Dict[str, Any]], *, required: bool) -> str:
+    """Each document in short, a link to all of it, and the tick; one already
+    read says so instead."""
+    from member_portal import _e
+    import member_app_ui as ui
+    out = []
+    for d in docs:
+        title = _plain(d.get("title"), 160) or "The church's rules"
+        if d.get("read_at"):
+            out.append(f'<p class="ask-note ask-doc-read">{ui.icon("check", 16)}<span>You\'ve read the {_e(title)}, '
+                       f'version {int(d["n"])}.</span></p>')
+            continue
+        short = _plain(d.get("short"), 420)
+        pages = f"Read all {int(d['pages'])} pages" if (d.get("pages") or 0) > 1 else "Read all of it"
+        out.append(
+            f'<div class="ask-doc"><strong>{ui.icon("doc", 17)}<span>{_e(title)}</span></strong>'
+            f'{f"<p>{_e(short)}</p>" if short else ""}'
+            f'<a href="/my/documents/{_e(d["id"])}">{_e(pages)}</a>'
+            f'<label class="mp-check"><input type="checkbox" name="agree_{_e(d["id"])}" value="yes"'
+            f'{" required" if required else ""}> We\'ve read it and agree</label></div>')
+    return "".join(out)
+
+
+def tell_asker(biz: Dict[str, Any], contact_id: str, room: str, when: str, ref: str) -> None:
+    """The member who asked for a room hears it landed (Kevin, 2026-12-04:
+    a room request rings the office; the person who asked had only the
+    screen that said Asked). A note in their conversation with the church,
+    and on their phone where they let the church's notes ring; once per
+    booking. The room and the time only. Off the request; never raises."""
+    def run() -> None:
+        try:
+            import member_push
+            member_push.send(biz, "announcements", title="Your room request",
+                             body=f"{_plain(biz.get('name'), 80) or 'The church'} has your request for {room}, "
+                                  f"{when}. The office will say yes, or suggest another time.",
+                             url="/my", contact_ids=[contact_id], ref_id=f"room-asked:{ref}")
+        except Exception:
+            logger.warning("member asks: telling the asker failed", exc_info=True)
+    _later(run)
 
 
 def room_phones(business_id: str) -> Set[str]:
@@ -620,6 +725,21 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         when = _day(form.get("date"))
         if not when or when < church_today(biz) - timedelta(days=1):
             return False, "ask_date"
+    # The building (Kevin, 2026-12-04: a wedding that needed the church
+    # landed in Prayer & care alone). A life event that names a room asks
+    # for it the way Book a room does, a request the rooms duty says yes
+    # or no to, even where Book a room isn't one of the church's asks. The
+    # room goes first: a room that's taken files nothing, and a second tap
+    # lands once on both sides.
+    room = None
+    if kind == KIND_LIFE and not youth and str(form.get("space") or "").strip():
+        if not when:
+            return False, "ask_life_room"
+        ok, code, _ = ask_room(biz, me, {"space": form.get("space"), "day": when.isoformat(),
+                                         "start": form.get("start"), "end": form.get("end"), "reason": picks[pick]})
+        if not ok:
+            return False, "ask_life_room" if code in ("ask_off", "ask_room_reason") else code
+        room = _life_room(biz, str(form.get("space")), when, form)
     full = _contact(str(biz["id"]), str(me["id"])) or me
     sub: Dict[str, Any] = {
         "name": _plain(full.get("name"), 120), "email": full.get("email") or "", "phone": full.get("phone") or "",
@@ -628,6 +748,8 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
     }
     if when:
         sub["date"] = when.isoformat()
+    if room:
+        sub["room"], sub["room_time"] = room
     if amount:
         sub["amount"] = amount.replace("$", "").replace(",", "")
     if youth:
@@ -643,7 +765,7 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         return False, "error"
     if any(isinstance(r.get("submission"), dict) and r["submission"].get("request") == sub["request"]
            and r["submission"].get(PICK_FIELD[kind]) == sub[PICK_FIELD[kind]] for r in have):
-        return True, _done_code(kind, sub)
+        return True, _done_code(kind, sub, room=bool(room))
     rows = sb_clients.sb_post_as_service("/ministry_care_requests", {
         "business_id": str(biz["id"]), "form_id": None, "contact_id": str(me["id"]), "status": "new",
         "submission": sub, **church_prayer.consent_columns(sub, share=False, wants_call=wants_call),
@@ -652,19 +774,36 @@ def ask_care(biz: Dict[str, Any], me: Dict[str, Any], kind: str, form: Dict[str,
         return False, "error"
     said = {KIND_HELP: "Someone asked for help", KIND_VISIT: "Someone asked to talk with a pastor",
             KIND_LIFE: "Someone asked about a life event"}[kind]
+    if room:
+        said += ", and for a room (it's in Rooms & spaces too),"
     notify(str(biz["id"]), "people_care", "A new request in Prayer & care",
            f"{said} from the member app. It's private: open Prayer & care to read it.",
            NAV["care"], f"ask-care-{rows[0].get('id') or uuid.uuid4()}", priority="high")
-    return True, _done_code(kind, sub)
+    return True, _done_code(kind, sub, room=bool(room))
 
 
-def _done_code(kind: str, sub: Dict[str, Any]) -> str:
+def _life_room(biz: Dict[str, Any], sid: str, day: date, form: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+    """(room, when) as the life event's request keeps them, for the pastor
+    reading it in Prayer & care. ask_room has checked both already."""
+    import church_spaces
+    rooms = {str(r["id"]): r for r in open_rooms(biz)}
+    a, b = _clock(form.get("start")), _clock(form.get("end"))
+    if sid not in rooms or not a or not b:
+        return None
+    tz = _spaces_tz(biz)
+    return (_plain(rooms[sid].get("name"), 80) or "A room",
+            church_spaces.when_text(_at(day, a, tz), _at(day, b, tz), tz))
+
+
+def _done_code(kind: str, sub: Dict[str, Any], *, room: bool = False) -> str:
     try:
         from msg_screen import CRISIS_RE
         if CRISIS_RE.search(str(sub.get("request") or "")):
             return "care"
     except Exception:
         pass
+    if kind == KIND_LIFE and room:
+        return "ask_life_room"
     return {KIND_HELP: "ask_help", KIND_VISIT: "ask_visit", KIND_LIFE: "ask_life"}[kind]
 
 
@@ -842,8 +981,13 @@ async def post_room(request: Request):
         return stop
     if not _allowed(church, me):
         return _go("/my/ask/room", err="slow", space=str(form.get("space") or "")[:36])
+    docs = await asyncio.to_thread(room_documents, church["business"], me)
+    if documents_missing(docs, form):
+        return _go("/my/ask/room", err="ask_room_agree", space=str(form.get("space") or "")[:36],
+                   day=str(form.get("day") or "")[:10])
     ok, code, keep = await asyncio.to_thread(ask_room, church["business"], me, form)
     if ok:
+        await asyncio.to_thread(file_agreed, church["business"], me, docs, form)
         return _go("/my/ask", done=code)
     return _go("/my/ask/room", err=code, **keep)
 
@@ -860,7 +1004,14 @@ async def post_care(request: Request):
         return stop
     if not _allowed(church, me):
         return _go(page, err="slow")
+    docs: List[Dict[str, Any]] = []
+    if kind == KIND_LIFE and not young and str(form.get("space") or "").strip():
+        docs = await asyncio.to_thread(room_documents, church["business"], me)
+        if documents_missing(docs, form):
+            return _go(page, err="ask_room_agree")
     ok, code = await asyncio.to_thread(ask_care, church["business"], me, kind, form, youth=young)
+    if ok and docs:
+        await asyncio.to_thread(file_agreed, church["business"], me, docs, form)
     return _go("/my/ask", done=code) if ok else _go(page, err=code)
 
 
@@ -974,6 +1125,14 @@ CSS = """
 .ask-form{display:flex;flex-direction:column;gap:12px;margin-top:18px;}
 .ask-form>label{margin-top:4px;}
 .ask-pick{border:0;margin:0;padding:0;min-width:0;}
+.ask-doc{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:14px;background:var(--s1);
+  box-shadow:inset 0 0 0 1px var(--mb-soft-line);}
+.ask-doc strong{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;color:var(--fg);}
+.ask-doc strong .mb-ic{flex:none;color:var(--acc);}
+.ask-doc p{margin:0;font-size:14px;line-height:1.45;color:var(--fg2);}
+.ask-doc a{font-size:14px;font-weight:650;color:var(--acc);}
+.ask-doc .mp-check{min-height:44px;}
+.ask-doc-read{margin-top:4px;}
 .ask-pick legend{font-size:14px;font-weight:600;color:var(--fg2);padding:0;margin:0 0 10px;}
 .ask-pick-g{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
 .ask-pick label{display:flex;align-items:center;gap:10px;min-height:52px;padding:10px 14px;border-radius:14px;background:var(--s1);
@@ -1031,6 +1190,8 @@ DONE = {
                                    "care for members see it."),
     "ask_visit": ("Sent", "A pastor from {church} will reach out to you."),
     "ask_life": ("Sent", "The {church} office will reach out to plan it with you."),
+    "ask_life_room": ("Sent", "The {church} office will reach out to plan it with you. The room went to whoever "
+                              "books the rooms: they'll say yes, or suggest another time."),
     "ask_pledge": ("Thank you", "Your pledge is recorded. Gifts to the campaign's fund count toward it."),
     "ask_pledge_changed": ("Changed", "Your pledge is changed. What you've already given still counts."),
 }
@@ -1041,6 +1202,8 @@ ERRORS = {
     "ask_room_time": "Pick a start and an end on that day, later than now.",
     "ask_room_far": "Pick a day within the next year.",
     "ask_room_reason": "Say what it's for, in a few words.",
+    "ask_life_room": "To ask for a room, pick the day above, the room, and a start and an end.",
+    "ask_room_agree": "To ask for a room, read the church's rules for its building and tick “We've read it and agree”.",
     "ask_pick": "Choose one first.",
     "ask_empty": "Tell us a little about what you need.",
     "ask_date": "That date doesn't look right.",
@@ -1115,7 +1278,9 @@ def render_menu(biz, site, request: Request, me, asks: List[str], youth: bool) -
     return _page(biz, site, me, "Ask the church", body, back=("/my", "Home"))
 
 
-def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
+def render_care(biz, site, request: Request, me, kind: str, youth: bool,
+                docs: Optional[List[Dict[str, Any]]] = None) -> str:
+    """`docs`: the building's documents for a life event's room (room_documents), read off the event loop."""
     from member_portal import _e
     church = (biz.get("name") or "").strip() or "the church"
     picks = PICKS[kind]
@@ -1149,6 +1314,21 @@ def render_care(biz, site, request: Request, me, kind: str, youth: bool) -> str:
         today = church_today(biz)
         date_row = (f'<label for="ask-date">When, if you know (optional)</label>'
                     f'<input class="mp-input" id="ask-date" type="date" name="date" min="{today.isoformat()}">')
+        # The building, where the church books its rooms here (2026-12-04).
+        rooms = [] if youth else open_rooms(biz)
+        if rooms:
+            opts = "".join(f'<option value="{_e(r["id"])}">{_e(_plain(r.get("name"), 80))}</option>' for r in rooms)
+            date_row += (
+                '<fieldset class="ask-pick"><legend>Will you need the building? (optional)</legend>'
+                '<label for="ask-life-space">Room</label>'
+                f'<select class="mp-input" id="ask-life-space" name="space"><option value="">No, or not sure yet</option>{opts}</select>'
+                '<div class="ask-two"><div><label for="ask-life-start">From</label>'
+                '<input class="mp-input" id="ask-life-start" type="time" name="start" step="900"></div>'
+                '<div><label for="ask-life-end">To</label>'
+                '<input class="mp-input" id="ask-life-end" type="time" name="end" step="900"></div></div>'
+                '<p class="ask-note"><span>With the day above, the room is asked for at once. Whoever books the '
+                'rooms sees your name, the room, the times and what it is (like A wedding), never what you write '
+                f'below.</span></p>{documents_html(docs or [], required=False)}</fieldset>')
     call = ('<label class="mp-check"><input type="checkbox" name="wants_call" value="yes"> '
             "I'd like someone to call me</label>")
     body = (f'{top}{_flash(request, church)}'
@@ -1169,7 +1349,7 @@ def _hm(d: datetime) -> str:
 
 def render_room(biz, site, request: Request, me, rooms: List[Dict[str, Any]], space: Dict[str, Any], day: date,
                 busy_times: Optional[List[Tuple[datetime, datetime]]], mine: Optional[List[Dict[str, Any]]],
-                today: date) -> str:
+                today: date, docs: Optional[List[Dict[str, Any]]] = None) -> str:
     from member_portal import _e
     import member_app_ui as ui
     church = (biz.get("name") or "").strip() or "the church"
@@ -1202,6 +1382,7 @@ def render_room(biz, site, request: Request, me, rooms: List[Dict[str, Any]], sp
            f'<label for="ask-reason">What it\'s for</label>'
            f'<input class="mp-input" id="ask-reason" name="reason" maxlength="{REASON_MAX}" required '
            f'placeholder="For example: a baby shower for the Rivers family">'
+           f'{documents_html(docs or [], required=True)}'
            f'<button class="mp-go ask-cta" type="submit">Ask for {_e(names[str(space["id"])])}</button></form>')
     mine_html = ""
     if mine:
@@ -1354,7 +1535,8 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
         kind = {"help": KIND_HELP, "visit": KIND_VISIT, "life": KIND_LIFE}[page]
         if kind not in asks:
             return back
-        return render_care(biz, site, request, me, kind, young), 200
+        docs = await asyncio.to_thread(room_documents, biz, me) if kind == KIND_LIFE and not young else []
+        return render_care(biz, site, request, me, kind, young, docs), 200
     if page == "room" and "room" in asks:
         rooms = await asyncio.to_thread(open_rooms, biz)
         if not rooms:
@@ -1366,9 +1548,10 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
         day = _day(request.query_params.get("day")) or today
         if day < today or day > today + timedelta(days=DAYS_AHEAD):
             day = today
-        busy_times, mine = await asyncio.gather(asyncio.to_thread(busy, biz, str(space_row["id"]), day, tz),
-                                                asyncio.to_thread(my_rooms, biz, str(me["id"])))
-        return render_room(biz, site, request, me, rooms, space_row, day, busy_times, mine, today), 200
+        busy_times, mine, docs = await asyncio.gather(asyncio.to_thread(busy, biz, str(space_row["id"]), day, tz),
+                                                      asyncio.to_thread(my_rooms, biz, str(me["id"])),
+                                                      asyncio.to_thread(room_documents, biz, me))
+        return render_room(biz, site, request, me, rooms, space_row, day, busy_times, mine, today, docs), 200
     if page == "pledge" and "pledge" in asks:
         campaigns, mine = await asyncio.gather(asyncio.to_thread(open_campaigns, biz),
                                                asyncio.to_thread(my_pledges, biz, str(me["id"])))

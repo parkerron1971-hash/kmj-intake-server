@@ -21,10 +21,12 @@ opens a bottom sheet:
                      without one copies the link instead
   the note ......... one line saying where the link opens
 
-"Send to someone at church" (the mock's last row) is not drawn: messages has
-no compose that picks a person and carries a prefilled note (only
-/my/messages/to/<person>?say=, after the person is picked), so there is
-nowhere honest for the row to go.
+"Send to someone at church" (the mock's last row: "Inside the app, to a member
+or a group") opens Messages' picker, /my/messages?say=<the title and the
+public link>: choosing a person or a group opens that conversation with the
+note in the box, unsent; the member presses Send. Only while Messages' own
+count for the page says the church's chats are on and this member may chat
+(send_open: no read); hidden otherwise.
 
 It closes on a tap on the dim, a swipe down, or Escape while the sheet has
 the focus (its own listener; nothing listens to the whole page's keys). The
@@ -55,7 +57,7 @@ church's own address, so each is relative and opens on it.
 STORY PICTURES. GET /my/story/<kind>/<id>.png (t=<translation> for a verse):
 a PNG drawn here with Pillow and the self-hosted faces (member_lumen_fonts,
 the church's pairing): the content's picture (series art, the church's photo
-named for it, an event's picture spot) under a calm scrim of the church's
+named for it, a message's own video picture, an event's picture spot) under a calm scrim of the church's
 deep colour, the church's mark and name, a small capital line, the title in
 the serif, its line, a short rule and the public link as words. A verse is
 the church's deep colour, the verse in the reading face, its reference and
@@ -65,8 +67,9 @@ event (public, the public events page on), verse, moment (<kind>:<id> of one
 of the three it shows). Looked up by id AND the church whose address it is,
 so another church's id is a 404. Only for a signed-in member (or the owner's
 preview) who sees the new look; rate-limited per member; pictures are read
-only from the church's own site files or its public storage folder, at most
-12 MB and 40 megapixels each; the drawn picture is kept in memory (by what
+only from the church's own site files or its public storage folder (or, for
+a message's own video picture, from YouTube's picture host through
+member_yt_pictures), at most 12 MB and 40 megapixels each; the drawn picture is kept in memory (by what
 it shows) and by the phone (Cache-Control, ETag).
 
 COST. A page reads nothing more: the share control is built from what its
@@ -141,9 +144,14 @@ VERSE_HREF = "/"
 def attrs(kind: str, href: str, title: Any, *, sub: Any = "", img: Any = "", sid: Any = "", text: Any = "",
           tr: str = "") -> str:
     """The share control's attributes (contract 1), escaped. `tr` is a
-    verse's translation for its story picture (kjv, web, bsb, asv)."""
+    verse's translation for its story picture (kjv, web, bsb, asv). A
+    moment's `sid` is "<message|series|event>:<id>": the thing it shows."""
     if kind not in KINDS:
         raise ValueError(f"not a church kind: {kind!r}")
+    if kind == "moment":
+        of, _, rid = str(sid or "").partition(":")
+        if of not in MOMENT_OF or not rid:
+            raise ValueError(f"not a church moment: {sid!r}")
     out = [f'class="lm-share" href="{_e(href)}" data-share-kind="{kind}" data-share-title="{_e(title)}"']
     if sub:
         out.append(f'data-share-sub="{_e(sub)}"')
@@ -198,15 +206,24 @@ def event_shareable(biz: Mapping[str, Any], o: Mapping[str, Any]) -> bool:
 
 def message_art(lib: Mapping[str, Any], s: Mapping[str, Any], site, pool) -> str:
     """The picture a message already shows (member_portal_sermons._art):
-    its series' own art, else the church's photo named for it; '' for the
-    generated poster."""
+    its series' own art, else the church's photo named for it, else its own
+    video picture (member_yt_pictures, the small one); '' for the generated
+    poster."""
     import member_app_photos as photos
     import member_portal_sermons as mps
+    import member_yt_pictures as myp
     series = mps._titles(dict(lib)).get(str(s.get("series_id") or ""), "")
+    if lib.get("business_id"):
+        # Sermon pictures on (sermon_art's order): its own picture, then its series' cover.
+        import sermon_art
+        got = sermon_art.placed(s, sermon_art.series_row(lib.get("series"), s), lib["business_id"])
+        if got:
+            return got.url
     own = photos.series_art(site, series) if series else ""
     if own:
         return own
-    return photos.by_name(pool or [], series or s.get("title") or "") if pool else ""
+    named = photos.by_name(pool or [], series or s.get("title") or "") if pool else ""
+    return named or myp.picture_url(s.get("video_url")) or str(lib.get("church_picture") or "")
 
 
 def message_link(lib: Mapping[str, Any], s: Mapping[str, Any], site, pool, inner: str, *, cls: str = "",
@@ -238,6 +255,8 @@ _ICONS = {
     "book": '<path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/>'
             '<path d="M12 6.5V20"/>',
     "share": '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
+    "send": '<path d="M21 3 10 14"/><path d="M21 3 14.5 21l-4.5-7-7-4.5z"/>',
+    "chev": '<path d="m9 6 6 6-6 6"/>',
 }
 
 
@@ -268,7 +287,10 @@ SHEET = (
     + _target("text", "comment", "Text a friend")
     + _target("copy", "link", "Copy link")
     + _target("more", "more", "More apps")
-    + '</div><p class="lm-shs-note"></p></div></div>'
+    + '</div><button type="button" class="lm-shs-in" data-sh="send" hidden>'
+    f'<span class="lm-shs-ini">{icon("send", 20)}</span><span class="lm-shs-int"><b>Send to someone at church</b>'
+    f'<small>Inside the app, to a member or a group</small></span>{icon("chev", 18)}</button>'
+    '<p class="lm-shs-note"></p></div></div>'
     '<p class="lm-shs-toast" role="status" aria-live="polite" hidden></p>'
 )
 
@@ -287,6 +309,7 @@ NOTES = {
 
 _JS = r"""(function(){
 if(window.__lmShare)return;window.__lmShare=1;var T=document.createElement('template');T.innerHTML=__SHEET__;
+var SC=document.currentScript,SEND=!!(SC&&SC.getAttribute('data-send')==='1'),SAY=__SAY__;
 var NOTES=__NOTES__,B=document.body,R=null,S=null,toast=null,back=null,cur=null,pic=null,picFor='',busy=null,tt=null,y0=null,dy=0;
 function q(s){return R.querySelector(s);}
 function abs(h){try{return new URL(h||'/',location.href).href;}catch(e){return location.origin+'/';}}
@@ -295,7 +318,8 @@ function build(){var n=T.content.cloneNode(true);R=n.querySelector('.lm-shs');to
  B.appendChild(R);B.appendChild(toast);S=q('.lm-shs-sheet');
  var im=q('.lm-shs-pic img');im.addEventListener('error',function(){im.hidden=true;});
  R.addEventListener('click',function(e){var b=e.target.closest('[data-sh]');if(!b)return;var a=b.getAttribute('data-sh');
-  if(a==='close')close();else if(a==='story')story(b);else if(a==='text')text();else if(a==='copy')copy();else if(a==='more')more();});
+  if(a==='close')close();else if(a==='story')story(b);else if(a==='text')text();else if(a==='copy')copy();else if(a==='more')more();
+  else if(a==='send')send();});
  S.addEventListener('keydown',function(e){if(e.key==='Escape'){e.preventDefault();close();return;}
   if(e.key!=='Tab')return;var f=[].slice.call(S.querySelectorAll('button')).filter(function(b){return !b.hidden;});if(!f.length)return;
   var i=f.indexOf(document.activeElement);
@@ -323,7 +347,7 @@ function open(a){var o=read(a);if(!o)return false;if(!R)build();cur=o;back=a;
  var p=q('.lm-shs-pic'),im=p.querySelector('img');p.setAttribute('data-k',o.kind);
  if(o.img){im.hidden=false;im.src=o.img;}else{im.hidden=true;im.removeAttribute('src');}
  q('.lm-shs-note').textContent=(NOTES[o.kind]||NOTES.moment).replace('%h',location.host);
- q('[data-sh=story]').hidden=!o.story;
+ q('[data-sh=story]').hidden=!o.story;q('[data-sh=send]').hidden=!SEND;
  R.hidden=false;B.classList.add('lm-shs-on');S.style.transform='';S.scrollTop=0;
  try{S.focus({preventScroll:true});}catch(e){S.focus();}
  if(o.story&&picFor!==o.story){pic=null;picFor=o.story;busy=null;get();}
@@ -344,6 +368,9 @@ function story(btn){if(pic){hand(pic);return;}
  (busy||(picFor?get():Promise.resolve(null))).then(function(b){btn.classList.remove('is-busy');btn.removeAttribute('aria-busy');
   if(!b){say('That picture couldn’t be made just now.');if(cur&&cur.story)picFor='';return;}hand(b);});}
 function text(){var u='sms:?&body='+encodeURIComponent(words());close();location.href=u;}
+function send(){var u=cur.url,t=(cur.title||'').replace(/\s+/g,' ').trim(),room=SAY-u.length-1;
+ if(t.length>room)t=room>1?t.slice(0,room-1).replace(/\s+\S*$/,'')+'…':'';
+ close();location.href='/my/messages?say='+encodeURIComponent((t?t+' ':'')+u);}
 function old(t){return new Promise(function(ok,no){var x=document.createElement('textarea');x.value=t;x.setAttribute('readonly','');
  x.style.position='fixed';x.style.opacity='0';B.appendChild(x);x.select();var d=false;try{d=document.execCommand('copy');}catch(e){}x.remove();d?ok():no();});}
 function put(t){if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(t).catch(function(){return old(t);});return old(t);}
@@ -355,8 +382,12 @@ document.addEventListener('click',function(e){if(e.defaultPrevented||e.button||e
  if(!open(a)&&a.tagName==='A'&&a.getAttribute('href'))location.href=a.href;},true);
 })();"""
 
+# "Send to someone at church" carries the title and the public link, at most
+# this long (member_portal_messaging.say_of cuts it again on the way in).
+SAY_MAX = 300
+
 JS_TEXT = (_JS.replace("__SHEET__", json.dumps(SHEET, ensure_ascii=False))
-           .replace("__NOTES__", json.dumps(NOTES, ensure_ascii=False)))
+           .replace("__NOTES__", json.dumps(NOTES, ensure_ascii=False)).replace("__SAY__", str(SAY_MAX)))
 
 
 @lru_cache(maxsize=None)
@@ -370,11 +401,26 @@ def js_url() -> str:
     return f"/my/share.{js_file()[1]}.js"
 
 
-def page_js(body: str) -> str:
+def page_js(body: str, *, send: bool = False) -> str:
     """What a new-look page adds at its foot when its markup has a share
     control: the script (its own file, kept a year by the phone; the sheet
-    is drawn on the first tap). '' otherwise, so no other page carries it."""
-    return f'\n<script src="{js_url()}" defer></script>' if "lm-share" in (body or "") else ""
+    is drawn on the first tap). '' otherwise, so no other page carries it.
+    `send` (send_open()) puts "Send to someone at church" on its sheet."""
+    if "lm-share" not in (body or ""):
+        return ""
+    mark = ' data-send="1"' if send else ""
+    return f'\n<script src="{js_url()}" defer{mark}></script>'
+
+
+def send_open() -> bool:
+    """Whether this page's sheet offers "Send to someone at church": Messages'
+    own count for the page (member_portal_threads.counts, read for the
+    header's bubble and kept 15 s) says the church's chats are on and this
+    member may chat (a birthdate, their switch on, the guidelines agreed:
+    member_messaging_rules). No read here; when that count wasn't read
+    (church threads closed, Kids, a failed read), no."""
+    import member_portal_threads as mpt
+    return bool((mpt.NOW.get() or {}).get("chats"))
 
 
 @router.get("/my/share.{tag}.js", include_in_schema=False)
@@ -393,7 +439,8 @@ CSS = Template("""
 body.lm{--lm-dim:rgba(0,0,0,.42);}
 body.lm.lm-shs-on{overflow:hidden;}
 body.lm .lm-shs{position:fixed;inset:0;z-index:400;}
-body.lm .lm-shs[hidden],body.lm .lm-shs-toast[hidden],body.lm .lm-shs-t[hidden],body.lm .lm-shs-pic img[hidden],
+body.lm .lm-shs[hidden],body.lm .lm-shs-toast[hidden],body.lm .lm-shs-t[hidden],body.lm .lm-shs-in[hidden],
+body.lm .lm-shs-pic img[hidden],
 body.lm .lm-shs-tx small[hidden]{display:none;}
 body.lm .lm-shs-dim{position:absolute;inset:0;background:var(--lm-dim);}
 body.lm .lm-shs-sheet{position:absolute;left:0;right:0;bottom:0;max-width:600px;max-height:calc(100% - 24px);margin:0 auto;overflow:auto;
@@ -422,6 +469,16 @@ body.lm .lm-shs-t.is-story>span{background:var(--acc-fill);color:var(--on-acc);}
 body.lm .lm-shs-t.is-busy>span{opacity:.62;}
 body.lm .lm-shs-t:focus-visible{outline:0;}
 body.lm .lm-shs-t:focus-visible>span{outline:2px solid var(--acc);outline-offset:3px;}
+body.lm .lm-shs-in{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:16px 16px 0;padding:14px 0;border:0;
+  border-top:1px solid var(--lm-line);background:none;color:var(--fg);text-align:left;cursor:pointer;
+  -webkit-tap-highlight-color:transparent;}
+body.lm .lm-shs-ini{width:40px;height:40px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--s1);
+  color:var(--fg);}
+body.lm .lm-shs-int{flex:1;min-width:0;}
+body.lm .lm-shs-int b{display:block;font:650 14.5px/1.3 var(--mb-ui);color:var(--fg);}
+body.lm .lm-shs-int small{display:block;margin-top:1px;font:500 12.5px/1.35 var(--mb-ui);color:var(--fg2);}
+body.lm .lm-shs-in>.lm-ic{flex:none;color:var(--fg3);}
+body.lm .lm-shs-in:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:12px;}
 body.lm .lm-shs-note{margin:16px 16px 0;padding:14px 0 10px;border-top:1px solid var(--lm-line);
   font:400 12.5px/1.45 var(--mb-ui);color:var(--fg3);}
 body.lm .lm-shs-toast{position:fixed;left:50%;bottom:calc(104px + env(safe-area-inset-bottom,0px));z-index:410;transform:translateX(-50%);
@@ -448,7 +505,7 @@ body.lm .lm-evshare:focus-visible{outline:2px solid var(--acc);outline-offset:-2
 """ + "".join(_lm.dark(r) for r in (
     "body.lm.lm-dark{--lm-dim:rgba(0,0,0,.62);}"
     "body.lm.lm-dark .lm-shs-sheet{background:var(--s1);box-shadow:0 0 0 1px var(--lm-line);}"
-    "body.lm.lm-dark .lm-shs-card,body.lm.lm-dark .lm-shs-t>span{background:var(--s2);}"
+    "body.lm.lm-dark .lm-shs-card,body.lm.lm-dark .lm-shs-t>span,body.lm.lm-dark .lm-shs-ini{background:var(--s2);}"
     "body.lm.lm-dark .lm-shs-t.is-story>span{background:var(--acc-fill);}"
     "body.lm.lm-dark .lm-shs-grab{background:var(--s3);}",
 )))
@@ -477,18 +534,26 @@ def _message(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]
     """A published message of this church."""
     import member_app_photos as photos
     b = _q(biz["id"])
+    import sermon_art
     rows = _rows(f"/sermons?id=eq.{_q(sid)}&business_id=eq.{b}&published=eq.true"
-                 f"&select=id,series_id,title,speaker,scripture,published&limit=1")
+                 f"&select=id,series_id,title,speaker,scripture,video_url,published{sermon_art.sermon_cols(biz['id'])}&limit=1")
     if not rows or rows[0].get("published") is not True:
         return None
     s = rows[0]
-    series = ""
+    series, series_row = "", None
     if s.get("series_id"):
-        got = _rows(f"/sermon_series?id=eq.{_q(s['series_id'])}&business_id=eq.{b}&select=id,title&limit=1")
+        got = _rows(f"/sermon_series?id=eq.{_q(s['series_id'])}&business_id=eq.{b}"
+                    f"&select=id,title{sermon_art.series_cols(biz['id'])}&limit=1")
+        series_row = got[0] if got else None
         series = (got[0].get("title") or "").strip() if got else ""
-    pic, look = (photos.series_art(site, series) if series else ""), "colour"
+    placed = sermon_art.placed(s, series_row, biz["id"])
+    pic, look = (placed.url if placed else photos.series_art(site, series) if series else ""), "colour"
     if not pic:
         pic, look = photos.by_name(photos.photos(dict(biz), site), series or s.get("title") or ""), "bw"
+    if not pic:
+        # Its own video picture, the wide one (member_yt_pictures), in colour.
+        import member_yt_pictures as myp
+        pic, look = myp.picture_url(s.get("video_url"), wide=True), "colour"
     return {"kind": "message", "kicker": series or "A message", "title": (s.get("title") or "").strip() or "Message",
             "sub": " · ".join(x for x in ((s.get("speaker") or "").strip(), (s.get("scripture") or "").strip()) if x),
             "href": message_href(s["id"]), "pic": pic, "look": look if pic else ""}
@@ -499,7 +564,8 @@ def _series(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]:
     public library shows no other)."""
     import member_app_photos as photos
     b = _q(biz["id"])
-    rows = _rows(f"/sermon_series?id=eq.{_q(sid)}&business_id=eq.{b}&select=id,title&limit=1")
+    import sermon_art
+    rows = _rows(f"/sermon_series?id=eq.{_q(sid)}&business_id=eq.{b}&select=id,title{sermon_art.series_cols(biz['id'])}&limit=1")
     if not rows:
         return None
     msgs = _rows(f"/sermons?series_id=eq.{_q(sid)}&business_id=eq.{b}&published=eq.true&select=id,published&limit=200")
@@ -507,7 +573,8 @@ def _series(biz: Mapping[str, Any], site, sid: str) -> Optional[Dict[str, Any]]:
     if not n:
         return None
     title = (rows[0].get("title") or "").strip() or "Series"
-    pic, look = photos.series_art(site, title), "colour"
+    cover = sermon_art.cover(rows[0], biz["id"])
+    pic, look = (cover.url if cover else photos.series_art(site, title)), "colour"
     if not pic:
         pic, look = photos.by_name(photos.photos(dict(biz), site), title), "bw"
     return {"kind": "series", "kicker": f"A series · {n} message{'' if n == 1 else 's'}", "title": title, "sub": "",
@@ -702,10 +769,14 @@ def _fetch(url: str) -> Optional[bytes]:
 
 def picture_bytes(url: str, business_id: str) -> Optional[bytes]:
     """A picture's bytes when it is the church's own (its site's files, its
-    storage folder); None for anything else."""
+    storage folder) or a message's own video picture (member_yt_pictures:
+    read from YouTube's picture host only, kept); None for anything else."""
     if not url:
         return None
     try:
+        import member_yt_pictures as myp
+        if url.startswith(myp.PREFIX):
+            return myp.bytes_for(url)
         local = _site_file(url)
         if local is not None:
             return local.read_bytes() if local.stat().st_size <= IMAGE_BYTES_MAX else None
@@ -1059,7 +1130,10 @@ def tag_of(spec: Mapping[str, Any], marks: Mapping[str, Any]) -> str:
 
 def picture(spec: Mapping[str, Any], marks: Mapping[str, Any], business_id: str) -> Tuple[str, bytes]:
     """(tag, PNG) for what it shows, drawn once per server copy and kept
-    within PNG_BUDGET."""
+    within PNG_BUDGET. A message's video picture comes over the network
+    (member_yt_pictures): drawn without it when YouTube didn't answer, that
+    PNG is neither kept nor tagged (tag ''), so the next ask tries again."""
+    import member_yt_pictures as myp
     tag = tag_of(spec, marks)
     with _PNG_LOCK:
         got = _PNG.get(tag)
@@ -1070,6 +1144,8 @@ def picture(spec: Mapping[str, Any], marks: Mapping[str, Any], business_id: str)
     logo = open_picture(picture_bytes(marks.get("logo") or "", business_id), longest=400) if marks.get("logo") else None
     with _DRAW:
         png = render(spec, marks, photo, logo)
+    if photo is None and str(spec.get("pic") or "").startswith(myp.PREFIX):
+        return "", png
     with _PNG_LOCK:
         _PNG[tag] = png
         while sum(len(v) for v in _PNG.values()) > PNG_BUDGET and len(_PNG) > 1:
@@ -1118,4 +1194,7 @@ async def story(request: Request, kind: str, name: str):
     if request.headers.get("if-none-match") == f'"{tag}"':
         return Response(status_code=304, headers=keep)
     tag, png = await asyncio.to_thread(picture, spec, marks, str(biz["id"]))
+    if not tag:
+        # drawn without its video picture (YouTube didn't answer): not kept by the phone either
+        return Response(content=png, media_type="image/png", headers=_NO)
     return Response(content=png, media_type="image/png", headers=keep)

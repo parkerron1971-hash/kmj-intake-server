@@ -447,3 +447,22 @@ def test_cache_requires_the_same_question_even_at_lowest_overlap_threshold(monke
     cache.put("owner:business", first, "Answer to the first question")
     assert cache.get("owner:business", second) is None
     assert cache.get("owner:business", first).answer == "Answer to the first question"
+
+
+def test_a_call_lead_turns_over_under_chief_flow():
+    """Kevin's call, 2026-11-28: "One second." three turns running. Each turned-over lead is one of the
+    call's preloaded openers (callOpeners.ts), and today's fixed lead is unchanged without the switch."""
+    import re
+    assert mr.local_lead("question", voice=True) == "One second."
+    assert mr.local_lead("question", voice=True, rotate=True) == "Let me take a look."
+    assert mr.local_lead("question", voice=True, rotate=True,
+                         recent=["Let me take a look. Nayla is the hub."]) == "One second."
+    assert mr.local_lead("question", voice=True, rotate=True,
+                         recent=["One second. Yes.", "Let me take a look. Nayla."]) == "Let me pull that up."
+    assert mr.local_lead("action", voice=True, rotate=True, recent=["On it. Done."]) == "Okay, working on that."
+    assert mr.local_lead("confirm", voice=True, rotate=True) == "Okay."
+    assert mr.local_lead("social", voice=True, rotate=True) == ""
+    assert mr.local_lead("question", rotate=True) == "Okay —", "chat is unchanged"
+    for leads in (mr._VOICE_LEAD_TURNS_DEFAULT, *mr._VOICE_LEAD_TURNS.values()):
+        for lead in leads:
+            assert re.search(r"[.!?]$", lead) and not re.search(r"\d|already", lead), lead
