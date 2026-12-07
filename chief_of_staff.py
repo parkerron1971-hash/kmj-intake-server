@@ -16449,6 +16449,11 @@ async def chief_chat(
             if not ctx:
                 raise HTTPException(404, "Business not found")
             biz = ctx["business"]
+            # The standing playbook (chief_playbook) sums up the owner's own memories, so it is the owner's alone,
+            # like the overnight notes: on chat and on a call, at a church or any other business. No owner on the
+            # row: nobody gets it. Other logins' snapshot is then its own cached version, without it.
+            if str(biz.get("owner_id") or "") != str(user_session.user.id):
+                ctx = {**ctx, "playbook_block": ""}
             # A login kept to its lane reads only its own (chief_areas).
             if chief_areas.TURN.get() is not None:
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())

@@ -88,11 +88,14 @@ def test_the_cached_segments_never_hold_it(note):
 
 # ─── A whole turn, on chat and on a call ──────────────────────────────
 
-def _turn(prep, monkeypatch, biz, uid, surface=""):
-    """Run one chat turn up to the prompt and return what reached it (the turn's tail)."""
+PLAYBOOK = "STANDING PLAYBOOK: RIGHT NOW: a made-up decision about a made-up role."
+
+
+def _seen(prep, monkeypatch, biz, uid, surface=""):
+    """Run one chat turn up to the prompt and return what reached it: the context and the prompt's inputs."""
     import chief_of_staff as chief
     prep.context.return_value = {"business": dict(biz), "contacts_total": 3, "sessions": [], "open_invoices": [],
-                                 "open_invoices_complete": True, "events": []}
+                                 "open_invoices_complete": True, "events": [], "playbook_block": PLAYBOOK}
     monkeypatch.setattr(chief, "_sb", AsyncMock(return_value=[dict(biz)]))
     monkeypatch.setattr(ca, "scope_for", lambda b, u, owner_id=None: LANE if u == "limited" else None)
     monkeypatch.setattr(ca, "who_for", lambda b, u, owner_id=None: WHO.get(u))
@@ -111,7 +114,7 @@ def _turn(prep, monkeypatch, biz, uid, surface=""):
     seen = {}
 
     def build(ctx, *a, **k):
-        seen.update(kw=k)
+        seen.update(kw=k, ctx=ctx)
         raise HTTPException(491, "the prompt was reached")
     monkeypatch.setattr(chief, "_build_system_prompt", build)
 
@@ -127,7 +130,12 @@ def _turn(prep, monkeypatch, biz, uid, surface=""):
     with pytest.raises(HTTPException) as e:
         asyncio.run(go())
     assert e.value.status_code == 491
-    return seen["kw"]["growth_turn_block"]
+    return seen
+
+
+def _turn(prep, monkeypatch, biz, uid, surface=""):
+    """The turn's tail (the per-login part) that reached the prompt."""
+    return _seen(prep, monkeypatch, biz, uid, surface)["kw"]["growth_turn_block"]
 
 
 @pytest.mark.parametrize("surface", ["", "voice"])
@@ -138,11 +146,12 @@ def test_the_owner_gets_it_on_chat_and_on_a_call(prep, monkeypatch, note, surfac
 
 
 @pytest.mark.parametrize("surface", ["", "voice"])
+@pytest.mark.parametrize("biz", [CHURCH, STUDIO])
 @pytest.mark.parametrize("uid", ["admin", "manager", "limited"])
-def test_an_admin_a_manager_and_a_limited_login_dont(prep, monkeypatch, note, surface, uid):
-    tail = _turn(prep, monkeypatch, CHURCH, uid, surface)
+def test_an_admin_a_manager_and_a_limited_login_dont(prep, monkeypatch, note, surface, uid, biz):
+    tail = _turn(prep, monkeypatch, biz, uid, surface)
     assert "OVERNIGHT NOTES" not in tail and NOTE not in tail
-    if uid == "limited":
+    if uid == "limited" and biz is CHURCH:
         assert "THIS LOGIN" in tail                                     # the harness reached the lane's own block
 
 
@@ -151,3 +160,19 @@ def test_a_failed_owner_read_on_a_whole_turn_means_no_note(prep, monkeypatch, no
     monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: None)
     row = {k: v for k, v in CHURCH.items() if k != "owner_id"}
     assert NOTE not in _turn(prep, monkeypatch, row, "owner")
+
+
+# ─── The standing playbook (W3's review of #2304) ─────────────────────
+# Written by the review and not run there; as written.
+
+@pytest.mark.parametrize("surface", ["", "voice"])
+@pytest.mark.parametrize("biz", [CHURCH, STUDIO])
+@pytest.mark.parametrize("uid", ["owner", "admin", "manager", "limited"])
+def test_the_playbook_is_the_owners_alone(prep, monkeypatch, note, uid, biz, surface):
+    ctx = _seen(prep, monkeypatch, biz, uid, surface)["ctx"]
+    assert (ctx.get("playbook_block") == PLAYBOOK) is (uid == "owner")
+
+
+def test_no_owner_on_the_row_means_no_playbook(prep, monkeypatch, note):
+    row = {k: v for k, v in CHURCH.items() if k != "owner_id"}
+    assert not _seen(prep, monkeypatch, row, "owner")["ctx"].get("playbook_block")
