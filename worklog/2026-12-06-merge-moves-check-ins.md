@@ -2,7 +2,7 @@
 title: Merging two records brings every check-in, even when both were at one service
 date: 2026-12-06
 agent: Claude Code (Claude Opus 5.5)
-asked: "yes fix both" (a merge can leave check-ins behind; merged people still show in Groups' Add list)
+asked: 'Kevin said yes to fixing both: a merge can leave check-ins behind, and merged people still show in the Add list in Groups'
 status: shipped
 prs: [kmj-intake-server#2294, solutionist-studio#1811]
 migrations: []
