@@ -9,7 +9,7 @@ for:
 - pastor
 - team leader
 owner: live-media
-checked: '2026-12-05'
+checked: '2026-12-07'
 spoken: 'The Sunday hub is this Sunday in one place: the order of service, who''s in which role, the announcements,
   the screens and the bulletin. I can read you this Sunday or give someone a Sunday role.'
 pages:
@@ -72,6 +72,8 @@ an announcement or a section, takes one out, and sets who's on it and how long i
 sign-in, runs it: Build, Rehearse and Run open there, it starts on Today (the next service, the plan as a cue list,
 the stream and who's on), and the stream is run from its Stream tab. In the office, the Live row is Watch and recap.
 A change to the plan during a service reaches the booth at the next item, with a note telling them.
+
+Asked what's going on that Sunday, Chief starts with what else is on the church calendar that day: an event from Services & Events (an anniversary, a baptism class), then the groups that meet, and then what the plan still needs. An invite-only event is said only to the people it was shared with and the pastor.
 
 ## Off-limits
 

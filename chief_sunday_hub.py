@@ -348,8 +348,9 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
     groups = [e for e in events if e.get("kind") == "group"]
     if special:
         lines.append(f"On the church calendar that day: {church_day_events.line(special)}. Say this first, before "
-                     "what the plan still needs: it is what the day is. It takes the place of a detail, so the "
-                     "answer is no longer for it.")
+                     "what the plan still needs: it is what the day is. Then only what matters most that it still "
+                     "needs; what is ready or fine (the screens, the stream) waits until they ask, so the answer is "
+                     "no longer for it.")
     plan = s.get("plan")
     if plan:
         ser = plan.get("sermon")

@@ -199,3 +199,27 @@ def test_a_failed_read_of_the_rooms_raises_rather_than_saying_nothing(hubc, monk
                         lambda path, **k: None if path.startswith("/module_entries") else real(path, **k))
     with pytest.raises(RuntimeError):
         cde.on_day(_church(), DAY, PEOPLE["owner"])
+
+
+# ─── Keeping the answer short ────────────────────────────────────────
+
+def test_a_coming_service_leaves_out_the_empty_after_step_and_a_past_one_keeps_it(hubc):
+    """Before its day, "no sermon draft yet; no offering recorded" is true of every coming Sunday: on the
+    fourteenth call it took a sentence of the answer the anniversary should have had."""
+    assert "6. After" not in run("this_sunday")["result"]
+    assert "6. After: " in run("this_sunday", day="2026-10-25")["result"]
+
+
+def test_a_team_with_no_spots_that_day_says_nothing(hubc, monkeypatch):
+    import sunday_summary
+    real = sunday_summary.sunday_summary
+
+    def with_an_empty_team(*a, **k):
+        s = real(*a, **k)
+        s["serving"]["teams"] = [*(s["serving"].get("teams") or []),
+                                 {"name": "Nursery", "filled": 0, "asked": 0, "open": 0},
+                                 {"name": "Parking", "filled": 0, "asked": 0, "open": 2}]
+        return s
+    monkeypatch.setattr(sunday_summary, "sunday_summary", with_an_empty_team)
+    serving = next(ln for ln in run("this_sunday")["result"].splitlines() if ln.startswith("4. Serving"))
+    assert "Nursery" not in serving and "Parking 0 yes, 0 asked, 2 open" in serving
