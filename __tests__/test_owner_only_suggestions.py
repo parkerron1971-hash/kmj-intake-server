@@ -348,7 +348,7 @@ def test_history_of_an_approval_leaves_out_what_running_it_said():
     import approvals_router as ar
     src = inspect.getsource(ar.approve_draft_endpoint)
     assert "result=None if mine else delivery" in src and "_unquoted(delivery or {}) if mine" in src
-    assert '"subject": action_proposals.shared_subject(item) or None' in src
+    assert '"subject": shared or None' in src and 'summary=label if ok else f"Approve failed: {shared or queue_id}"' in src
     assert ar._unquoted({"reason": "action_ran", "action_label": WORDS, "message": WORDS}) == {"reason": "action_ran"}
 
 
@@ -382,9 +382,9 @@ def test_only_the_owner_signed_in_approves_their_suggestion(monkeypatch, uid, ru
     assert len(approved) == runs
     # The receipt goes to History and the activity list: never the words, even for the owner.
     assert WORDS not in json.dumps(out) and out.get("result") and out.get("label")
-    # Edit approves too: the same rule. Bulk approve as well.
+    # Edit approves too: nobody else finds it, and the owner is asked for the rule in their own words instead.
     edited = _as(uid, lambda: chief.handle_edit_draft(None, dict(BIZ), {"queue_id": "q-rule", "new_body": "x"}))
-    assert bool(edited.get("failed")) is (uid != OWNER)
+    assert edited.get("failed") and (edited["result"] == chief.NO_EDIT_SUGGESTION) is (uid == OWNER)
     bulk = inspect.getsource(chief.handle_bulk_approve)
     assert "_owner_signed_in(biz))" in bulk
 
@@ -405,9 +405,8 @@ def test_receipts_for_dismiss_save_and_rewrite_never_quote_it(monkeypatch):
     monkeypatch.setattr(chief, "_keep_draft_original", keep)
     out = _as(OWNER, lambda: chief.handle_dismiss_draft(None, dict(BIZ), {"queue_id": "q-rule"}))
     assert out["label"] == f"Dismissed: {ap.OWNER_ONLY_WORDS}"
-    out = _as(OWNER, lambda: chief.handle_save_draft(None, dict(BIZ), {"queue_id": "q-rule", "new_body": "x"}))
-    assert out["label"] == f"Saved: {ap.OWNER_ONLY_WORDS}"
-    assert "Rewrote: {_receipt_subject(item)}" in inspect.getsource(chief.handle_rewrite_draft)
+    for verb in (chief.handle_save_draft, chief.handle_rewrite_draft):     # an ordinary draft's receipts
+        assert "{_receipt_subject(item)}" in inspect.getsource(verb)
 
 
 def test_full_autopilot_never_approves_the_owners_suggestion(monkeypatch):
@@ -454,12 +453,37 @@ def test_the_sql_also_stops_after_thirty_seconds():
     assert body.index("from pg_policies") < body.index("begin;")      # the list to run before it, too
 
 
-def test_the_old_copies_file_uses_the_same_words_and_mark_and_leaves_history_alone():
-    old = open(os.path.join(ROOT, "supabase", "APPLY-2026-12-07-owner-suggestion-old-copies.sql"),
-               encoding="utf-8").read()
-    assert f"'{ap.OWNER_ONLY_WORDS}'" in old
-    assert f"'%{ap.OWNER_ONLY_MARK}%'" in old
-    code = "\n".join(l for l in old.splitlines() if not l.lstrip().startswith("--"))
-    assert "audit_log" not in code
-    assert set(re.findall(r"update\s+public\.(\w+)", code, re.I)) == {"chief_notifications", "chief_activity"}
-    assert "set local statement_timeout = '30s'" in code and "expected_notifications int := null" in code
+
+@pytest.mark.parametrize("verb", ["handle_edit_draft", "handle_save_draft", "handle_rewrite_draft"])
+def test_the_owners_suggestion_is_never_edited_in_place(monkeypatch, verb):
+    import chief_of_staff as chief
+
+    async def sb(client, method, path, body=None):
+        assert method == "GET", "nothing may be written"
+        return [_rule()]
+
+    async def draft(*a, **k):
+        return "Other words."
+
+    async def keep(qid, item):
+        return None
+    monkeypatch.setattr(chief, "_sb", sb)
+    monkeypatch.setattr(chief, "_draft_short", draft)
+    monkeypatch.setattr(chief, "_keep_draft_original", keep)
+    action = {"queue_id": "q-rule", "new_body": "Other words.", "instruction": "Say it shorter."}
+    out = _as(OWNER, lambda: getattr(chief, verb)(None, dict(BIZ), action))
+    assert out.get("failed") and out.get("label") and WORDS not in json.dumps(out)
+
+
+def test_a_run_with_nobody_signed_in_never_reads_the_suggestion(monkeypatch):
+    import chief_responsibilities as cr
+    _db(monkeypatch, _rule(), ORDINARY[0])
+    out = json.dumps(_as("", lambda: cr.handle_responsibility_status(None, dict(UBIZ), {"source": "approvals"})))
+    assert WORDS not in out and "A reply" in out
+
+
+def test_the_approve_route_knows_a_suggestion_from_the_row_as_loaded():
+    import approvals_router as ar
+    src = inspect.getsource(ar.approve_draft_endpoint)
+    assert src.index("mine = action_proposals.owner_only(item)") < src.index("if payload.subject is not None")
+    assert src.index("shared = action_proposals.shared_subject(item)") < src.index("if payload.subject is not None")

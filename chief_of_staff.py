@@ -2539,6 +2539,20 @@ def _receipt_delivery(item: Dict[str, Any], delivery: Dict[str, Any]) -> Dict[st
     return {k: v for k, v in (delivery or {}).items() if k not in ("action_label", "message")}
 
 
+NO_EDIT_SUGGESTION = "I can't edit a suggested rule. Tell me the rule the way you want it, and I'll save it."
+
+
+def _refuse_suggestion_edit(atype: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The owner's own suggestion is never edited in place: new text would take off its mark (the reminder, the
+    expiry, the briefs and the work report tell it by its text) and could no longer be read back, so approving it
+    would save no rule. The owner says the rule in their own words instead (adopt_business_rule)."""
+    import action_proposals
+    if not action_proposals.owner_only(item):
+        return None
+    return {"type": atype, "result": NO_EDIT_SUGGESTION, "label": f"Not edited: {action_proposals.OWNER_ONLY_WORDS}",
+            "failed": True, "nav": _nav("operate", "queue")}
+
+
 async def _queue_rows(client, biz: Dict[str, Any], path: str) -> List[Dict[str, Any]]:
     """A read of queue rows for one of Chief's queue verbs: the owner's own rule suggestions only when this
     turn's login is the owner (action_proposals.owner_only). For anyone else such a row isn't there, so it is
@@ -8833,6 +8847,9 @@ async def handle_edit_draft(client, biz, action) -> Dict:
     if not rows:
         return _fail("edit_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("edit_draft", item)
+    if refused:
+        return refused
     await _keep_draft_original(qid, item)
     await _sb(client, "PATCH", f"/agent_queue?id=eq.{qid}", {"body": new_body})
     delivery = await _do_approve_one(client, biz, {**item, "body": new_body})
@@ -8881,6 +8898,9 @@ async def handle_save_draft(client, biz, action) -> Dict:
     if not rows:
         return _fail("save_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("save_draft", item)
+    if refused:
+        return refused
 
     # Same guard as rewrite_draft, for the same reason: the original is
     # overwritten and there is no version history, so a body that arrives
@@ -8918,6 +8938,9 @@ async def handle_rewrite_draft(client, biz, action) -> Dict:
     if not rows:
         return _fail("rewrite_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("rewrite_draft", item)
+    if refused:
+        return refused
     old_body = item.get("body") or ""
 
     voice = biz.get("voice_profile") or {}

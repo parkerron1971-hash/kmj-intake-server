@@ -146,6 +146,11 @@ async def approve_draft_endpoint(
     biz = _load_biz(business_id)
     _require_manager(business_id, user)
     item = _load_draft(business_id, queue_id, str(biz.get("owner_id") or "") == str(user.id))
+    # Whether it is the owner's own suggestion, and the words History may hold, from the row as loaded: an edit
+    # below can replace the text that tells it.
+    import action_proposals
+    mine = action_proposals.owner_only(item)
+    shared = action_proposals.shared_subject(item)
 
     payload = payload or ApproveBody()
 
@@ -195,11 +200,10 @@ async def approve_draft_endpoint(
 
     ok = error is None and bool(delivery.get("ok"))
     # History can never be edited and every login reads it: the owner's own suggestion is never quoted there
-    # (action_proposals.shared_subject), and what running it said stays out.
-    import action_proposals
-    mine = action_proposals.owner_only(item)
-    label = chief_of_staff._approve_label(action_proposals.shared_subject(item),
-                                          _unquoted(delivery or {}) if mine else (delivery or {}))
+    # (mine and shared, above), and what running it said stays out. An ordinary draft keeps its edited subject.
+    if not mine:
+        shared = action_proposals.shared_subject(item)
+    label = chief_of_staff._approve_label(shared, _unquoted(delivery or {}) if mine else (delivery or {}))
 
     audit_log.record(
         business_id,
@@ -208,9 +212,9 @@ async def approve_draft_endpoint(
         verb="approve_draft",
         ok=ok,
         error=error,
-        summary=label if ok else f"Approve failed: {action_proposals.shared_subject(item) or queue_id}",
+        summary=label if ok else f"Approve failed: {shared or queue_id}",
         payload={"queue_id": queue_id, "agent": item.get("agent"),
-                 "subject": action_proposals.shared_subject(item) or None,
+                 "subject": shared or None,
                  **({"edited": True} if edits else {})},
         result=None if mine else delivery,
         target_type="agent_queue",

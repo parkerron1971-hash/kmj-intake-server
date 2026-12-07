@@ -149,8 +149,10 @@ async def snapshot(business_id, owner=True):
 
 
 async def handle_responsibility_status(client, biz, action):
+    # The owner's own rule suggestions only with the owner signed in: never a run with nobody (the background
+    # agent, whose recap goes to the shared activity list) and never another login.
     import chief_of_staff
-    out = await (snapshot(biz['id']) if chief_of_staff._turn_is_owner(biz) else snapshot(biz['id'], owner=False))
+    out = await snapshot(biz['id'], owner=chief_of_staff._owner_signed_in(biz))
     source = action.get('source')
     if source:
         if source not in ('assignments','missions','jobs','errands','approvals','cases','events'):
