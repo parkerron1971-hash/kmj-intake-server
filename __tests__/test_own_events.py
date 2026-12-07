@@ -340,7 +340,7 @@ def test_the_turn_line_has_the_verbs_and_their_week(store, monkeypatch):
     monkeypatch.setattr(oe, "datetime", datetime)
     run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
     week = oe.ahead(BIZ, ME, NOW)
-    assert week == "Tue Dec 8, 7:00 PM: Staff meeting"
+    assert week == "Tue Dec 8, 7:00 PM: Staff meeting (id ev1)"
     line = oe.turn_line(BIZ, ME)
     assert '"type":"add_my_event"' in line and "NOT as a task" in line
     assert oe.turn_line(BIZ, "") == ""
@@ -364,3 +364,274 @@ def test_a_session_with_nobody_points_to_their_own_calendar_when_on(store):
     import chief_of_staff as cos
     out = asyncio.run(cos.handle_create_session(None, BIZ, {"title": "Staff meeting"}))
     assert out["failed"] and "add_my_event" in out["result"] and "as a task" not in out["result"]
+
+
+# ─── The account-1 review's tests (2026-12-07) ────────────────────────
+# Written by the review and not run there; adapted only where the fakes needed it (each says how).
+
+# 1. Must-fix 1: the ledger holds no title, time or place, on success or on a refusal.
+def test_the_ledger_holds_nothing_of_the_event(store, monkeypatch):
+    import json
+    import audit_log
+    import chief_of_staff as cos
+    made = run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM", location="Clinic")
+    run("add_my_event", title="Doctor, test results", day="2026-12-08", time="9 AM")
+    which = run("cancel_my_event", event="Doctor, test results", day="2026-12-08")
+    assert which["failed"]
+    kept = []
+    monkeypatch.setattr(audit_log.sb_clients, "sb_post_as_service",
+                        lambda path, row, **k: kept.append(row) or [{"id": 1}])
+    audit_log.record_chief_turn(user_id=ME, business_id="biz-one", source="desktop", taken=[made, which],
+                                action_failed=cos._action_failed)
+    said = json.dumps(kept)
+    assert len(kept) == 2
+    for private in ("Doctor", "Clinic", "7:00", "9:00", "December 8"):
+        assert private not in said
+    assert [r.get("summary") for r in kept] == [audit_log.PRIVATE_SAID] * 2   # it happened, and nothing more
+    assert made["label"] and "Doctor" in made["result"]                       # the person still hears it all
+
+
+def _team_read(monkeypatch, rows):
+    import chief_team_conversations as team
+    import chief_turns_by_login
+    monkeypatch.setattr(chief_turns_by_login, "keeps_login", lambda: True)
+    monkeypatch.setattr(team, "_asker", lambda: "login-owner")
+    monkeypatch.setattr(team, "_who", lambda biz, uid: {"name": "Dana Example", "role": "member"})
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda path, **k: rows)
+    return team.read_sync({**BIZ, "owner_id": "login-owner"}, {"person": "Dana"})
+
+
+# 2. Must-fix 2: the pastor's read of the team never shows it.
+def test_the_pastor_never_reads_it_through_the_team(store, monkeypatch):
+    import json
+    import chief_of_staff as cos
+    made = run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    row = {**cos._conversation_row("biz-one", "Put doctor, test results on my calendar", "Doctor is on for 7 PM.",
+                                   [made]), "user_id": ME}
+    assert "doctor" not in json.dumps(_team_read(monkeypatch, [row])).lower()
+
+
+def test_a_refused_verb_makes_the_turn_private_too(store):
+    import chief_of_staff as cos
+    import chief_turns_by_login
+    tried = run("cancel_my_event", event="Doctor, test results")
+    assert tried["failed"]
+    row = cos._conversation_row("biz-one", "Take the doctor off my calendar", "Nothing by that name.", [tried])
+    assert chief_turns_by_login.is_private(row)
+    other = cos._conversation_row("biz-one", "Who's serving Sunday?", "Dana and Lee.", [])
+    assert not chief_turns_by_login.is_private(other)
+
+
+def test_a_turn_that_ran_no_verb_but_named_their_week_is_private(store, monkeypatch):
+    """"What's on my calendar?" runs no verb: the reply naming one of the week's events makes it theirs alone."""
+    oe.turn_begins()
+    run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    oe.turn_begins()                                   # a new turn: nothing tried in it yet
+    monkeypatch.setattr(oe, "datetime", datetime)
+    oe.ahead(BIZ, ME, NOW)                             # the turn's line is read; its titles are noted
+    assert oe.private_this_turn("What's on my calendar?", "Tomorrow at 7 PM: Doctor, test results.")
+    assert not oe.private_this_turn("Who's serving Sunday?", "Dana and Lee.")
+
+
+def test_the_holder_reaches_the_save_from_a_worker_thread(store):
+    """The verbs run in asyncio.to_thread, a copy of the turn's context: the mark is made on the turn's own holder,
+    so the save sees it."""
+    async def turn():
+        oe.turn_begins()
+        await oe.HANDLERS["cancel_my_event"](None, BIZ, {"event": "Nothing by this name"})
+        await asyncio.to_thread(oe.note_week, ["Doctor, test results"])
+        return oe.private_this_turn("Who's serving?", "Dana.")
+    assert asyncio.run(turn()) is True
+    assert oe.private_this_turn("x", "y") is False      # outside the turn: nothing is held
+
+
+def test_the_export_leaves_out_anothers_private_turns(store):
+    import account_lifecycle as al
+    import audit_log
+    import chief_of_staff as cos
+    made = run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    theirs = {**cos._conversation_row("biz-one", "Put the doctor on my calendar", "Doctor, 7 PM.", [made]),
+              "user_id": ME}
+    owners = {**cos._conversation_row("biz-one", "Put the doctor on my calendar", "Doctor, 7 PM.", [made]),
+              "user_id": "login-owner"}
+    plain = {**cos._conversation_row("biz-one", "Who's serving?", "Dana.", []), "user_id": ME}
+    assert al._not_theirs_left_out("chief_conversations", [theirs, owners, plain], "login-owner") == [owners, plain]
+    acts = [{"user_id": ME, "action_type": "add_my_event", "label": made["label"], "summary": made["result"],
+             "nav": "{'tab': 'operate'}"},
+            {"user_id": "login-owner", "action_type": "add_my_event", "label": "Mine", "summary": "Mine"},
+            {"user_id": ME, "action_type": "create_task", "label": "Task added", "summary": "ok"}]
+    out = al._not_theirs_left_out("chief_activity", acts, "login-owner")
+    assert out[0]["label"] == audit_log.PRIVATE_SAID and out[0]["summary"] is None and out[0]["nav"] is None
+    assert out[1] == acts[1] and out[2] == acts[2]
+    assert al._not_theirs_left_out("contacts", [{"id": 1}], "login-owner") == [{"id": 1}]
+
+
+def test_the_overnight_notes_never_read_a_private_turn(store, monkeypatch):
+    import business_brain
+    import chief_brain_pass as cbp
+    import chief_of_staff as cos
+    made = run("add_my_event", title="Doctor, test results", day="2026-12-08", time="7 PM")
+    private = {**cos._conversation_row("biz-one", "Put the doctor on my calendar", "Doctor, 7 PM.", [made]),
+               "started_at": "2026-12-07T19:00:00Z"}
+    plain = {**cos._conversation_row("biz-one", "Who's serving?", "Dana.", []), "started_at": "2026-12-07T19:01:00Z"}
+    monkeypatch.setattr(cbp, "_owners_own", lambda bid: "")
+    monkeypatch.setattr(business_brain, "has_columns", lambda *a, **k: False)
+    monkeypatch.setattr(cbp.sb_clients, "sb_get_as_service",
+                        lambda path, **k: [private, plain] if path.startswith("/chief_conversations") else [])
+    got = cbp.gather("biz-one", NOW)
+    assert got["conversations"] == [plain]
+
+
+def test_the_weekly_couldnt_answer_list_never_reads_a_private_turn():
+    import chief_quality
+    import chief_turns_by_login
+    import guidebook_nightly as gn
+    wall = chief_quality.WALL_PREFIXES[0] + "."
+    private = {"messages": [{"role": "user", "content": "Move my doctor visit to Friday"},
+                            {"role": "assistant", "content": wall}], "metadata": dict(chief_turns_by_login.PRIVATE)}
+    plain = {"messages": [{"role": "user", "content": "Who leads the youth group"},
+                          {"role": "assistant", "content": wall}], "metadata": {}}
+    said = " ".join(l["said"] for l in gn.misses([], [], [private, plain]))
+    assert "youth group" in said and "doctor" not in said.lower()
+
+
+# 3. Must-fix 3: the time settles which of two.
+def test_the_time_says_which_of_two_on_one_day(store):
+    run("add_my_event", title="Staff meeting", day="2026-12-08", time="9 AM")
+    run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    out = run("cancel_my_event", event="Staff meeting", day="2026-12-08", time="7 PM")
+    assert not out.get("failed"), out
+    assert [oe._ts(r["starts_at"]).astimezone(ET).hour for r in mine(store)] == [9]
+    out = run("move_my_event", event="Staff meeting", from_day="2026-12-08", from_time="9 AM", time="10 AM")
+    assert not out.get("failed"), out
+    assert [oe._ts(r["starts_at"]).astimezone(ET).hour for r in mine(store)] == [10]
+
+
+def test_an_exact_name_wins(store):
+    run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="Staff meeting prep", day="2026-12-08", time="5 PM")
+    assert not run("cancel_my_event", event="Staff meeting", day="2026-12-08").get("failed")
+    assert [r["title"] for r in mine(store)] == ["Staff meeting prep"]
+
+
+def test_a_short_id_names_one_of_two_alike(store):
+    run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="Staff meeting", day="2026-12-15", time="7 PM")
+    which = run("cancel_my_event", event="Staff meeting")
+    assert which["failed"] and "(id ev1)" in which["result"] and "(id ev2)" in which["result"]
+    assert not run("cancel_my_event", event_id="ev2").get("failed")
+    assert [oe._ts(r["starts_at"]).astimezone(ET).day for r in mine(store)] == [8]
+
+
+# 4. Must-fix 3: every alphabet, and a title with no words left.
+def test_titles_in_any_alphabet(store):
+    run("add_my_event", title="직원 회의", day="2026-12-08", time="7 PM")
+    run("add_my_event", title="성경 공부", day="2026-12-08", time="7 PM")
+    assert len(mine(store)) == 2
+    assert not run("cancel_my_event", event="직원 회의").get("failed")
+    assert [r["title"] for r in mine(store)] == ["성경 공부"]
+
+
+def test_a_title_like_one_on_one_can_be_moved_and_cancelled(store):
+    run("add_my_event", title="1:1", day="2026-12-08", time="2 PM")
+    assert not run("move_my_event", event="1:1", time="3 PM").get("failed")
+    assert oe._ts(mine(store)[0]["starts_at"]).astimezone(ET).hour == 15
+    assert not run("cancel_my_event", event="1:1").get("failed")
+    assert mine(store) == []
+
+
+# 5. Should-fix 1: a bare hour is asked about.
+def test_a_bare_hour_is_asked_about(store):
+    out = run("add_my_event", title="Staff meeting", day="tomorrow", time="7")
+    assert out["failed"] and "morning or the evening" in out["result"]
+    assert store.writes == []
+    assert oe.clock_of("7") is None and oe.clock_of("7:30") is None and oe.clock_of("12:00") is None
+    assert oe.clock_of("19:00").hour == 19 and oe.clock_of("07:00").hour == 7     # a 24-hour clock is a clock
+
+
+# 6. Should-fix 2 and 3: never the wrong one.
+def test_a_near_name_or_an_unread_day_changes_nothing(store):
+    run("add_my_event", title="Lunch with Kim", day="2026-12-08", time="noon")
+    run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    store.writes.clear()
+    near = run("cancel_my_event", event="Lunch with Tim")
+    assert near["failed"] and "Lunch with Kim" in near["result"]                 # asked about, by its name
+    assert run("cancel_my_event", event="Staff meeting", day="Friday")["failed"]   # Dec 8 is a Tuesday
+    assert run("move_my_event", event="Staff meeting", from_time="seven-ish", time="8 PM")["failed"]
+    assert store.writes == []
+
+
+def test_every_word_said_in_a_longer_title_is_a_fit(store):
+    run("add_my_event", title="Weekly staff meeting", day="2026-12-08", time="7 PM")
+    assert not run("cancel_my_event", event="staff meeting").get("failed")
+
+
+# 7. Should-fix 4: someone else's task is not "your task".
+def test_someone_elses_task_is_not_named(store):
+    store.tasks.append({"id": "t1", "business_id": "biz-one", "title": "Staff meeting agenda",
+                        "due_date": "2026-12-08", "status": "todo", "assigned_to": YOU})
+    store.tasks.append({"id": "t2", "business_id": "biz-one", "title": "Staff meeting notes",
+                        "due_date": "2026-12-08", "status": "todo", "assigned_contact_id": "person-1"})
+    out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert "agenda" not in out["result"] and "notes" not in out["result"]
+    store.tasks.append({"id": "t3", "business_id": "biz-one", "title": "Staff meeting room",
+                        "due_date": "2026-12-09", "status": "todo", "assigned_to": ME})
+    assert "Staff meeting room" in run("add_my_event", title="Staff meeting", day="2026-12-09", time="7 PM")["result"]
+
+
+# 8. Should-fix 5: no time zone anywhere is not UTC. (No `store` fixture: it replaces zone_of.)
+def test_no_time_zone_set_is_not_guessed(monkeypatch):
+    import business_marketing
+    monkeypatch.delenv("PLATFORM_DEFAULT_TZ", raising=False)
+    monkeypatch.setattr(business_marketing.sb_clients, "sb_get_as_service", lambda path, **k: [])
+    assert oe.zone_of({"id": "biz-one", "settings": {}, "owner_id": "login-owner"}) is None
+    monkeypatch.setenv("PLATFORM_DEFAULT_TZ", "America/New_York")               # the platform's default isn't theirs
+    assert oe.zone_of({"id": "biz-one", "settings": {}, "owner_id": "login-owner"}) is None
+
+
+def test_their_own_time_zone_is_used(monkeypatch):
+    import business_marketing
+    hours = {"id": "biz-one", "owner_id": "o", "settings": {"availability": {"timezone": "America/Chicago"}}}
+    assert oe.zone_of(hours).key == "America/Chicago"
+    monkeypatch.setattr(business_marketing.sb_clients, "sb_get_as_service",
+                        lambda path, **k: [{"timezone": "America/Denver"}])
+    assert oe.zone_of({"id": "biz-one", "settings": {}, "owner_id": "o"}).key == "America/Denver"
+    monkeypatch.setattr(business_marketing.sb_clients, "sb_get_as_service", lambda path, **k: None)
+    assert oe.zone_of({"id": "biz-one", "settings": {}, "owner_id": "o"}) is None   # unread: refuse
+
+
+def test_no_time_zone_asks_for_one(store, monkeypatch):
+    monkeypatch.setattr(oe, "zone_of", lambda biz: None)
+    out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert out["failed"] and "set_business_timezone" in out["result"] and store.writes == []
+    assert "set_business_timezone" in oe.turn_line(BIZ, ME)
+
+
+# 9. Small: the words alone catch it when the small model doesn't answer.
+def test_on_your_calendar_needs_a_receipt(store):
+    import chief_call_check
+    ask = "Put a staff meeting on my calendar for tomorrow at 7 PM."
+    assert chief_call_check.blocked("It's on your calendar for tomorrow at 7 PM.", [], ask)
+    made = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
+    assert not chief_call_check.blocked("It's on your calendar for tomorrow at 7 PM.", [made], ask)
+
+
+# Should-fix 7 and 8, and a move across a clock change.
+def test_undo_is_its_own_verbs_and_switch_off_leaves_the_shared_words_as_today():
+    import inspect
+    import chief_prompt
+    import mcp_server
+    assert "never undo_last" in oe.BLOCK and "cancel_my_event" in oe.BLOCK
+    assert "add_my_event" not in inspect.getsource(chief_prompt)
+    assert "add_my_event" not in inspect.getsource(mcp_server)
+
+
+def test_a_move_across_the_clock_change_keeps_its_real_length(store):
+    # Saturday Nov 6 2027 11 PM to Sunday 2 AM is four hours on the clock's face but four real hours too only if
+    # measured as moments: the clocks go back at 2 AM on Nov 7.
+    run("add_my_event", title="Lock-in", day="2027-11-06", time="10 PM", minutes=240)
+    row, = mine(store)
+    long = oe._ts(row["ends_at"]) - oe._ts(row["starts_at"])
+    assert not run("move_my_event", event="Lock-in", day="2027-11-13").get("failed")
+    row, = mine(store)
+    assert oe._ts(row["ends_at"]) - oe._ts(row["starts_at"]) == long

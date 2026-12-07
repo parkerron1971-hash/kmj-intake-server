@@ -243,13 +243,16 @@ def read_sync(biz: Dict[str, Any], action: Dict[str, Any]) -> Dict[str, Any]:
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     rows = sb_clients.sb_get_as_service(
         f"/chief_conversations?business_id=eq.{quote(bid, safe='')}&user_id=neq.{quote(owner, safe='')}"
-        f"&ended_at=gte.{quote(since, safe='')}&select=user_id,messages,actions_taken,ended_at"
+        f"&ended_at=gte.{quote(since, safe='')}&select=user_id,messages,actions_taken,ended_at,metadata"
         f"&order=ended_at.desc&limit={ROWS_MAX}")
     if not isinstance(rows, list):
         return _fail("I couldn't read the team's conversations just now. Nothing is known either way.")
     # Only the newest ROWS_MAX turns of the span were read: every answer below says so when that cut anything.
     capped = len(rows) >= ROWS_MAX
     rows = [r for r in rows if isinstance(r, dict) and r.get("user_id") and str(r["user_id"]) != owner]
+    # A turn that is its login's alone (their own calendar: chief_turns_by_login.is_private) is never read out.
+    import chief_turns_by_login
+    rows = [r for r in rows if not chief_turns_by_login.is_private(r)]
     span = f"the last {days} day{'s' if days != 1 else ''}"
     cut = f" Only the newest {ROWS_MAX} turns of {span} were read; a shorter span reads them all." if capped else ""
     least = "at least " if capped else ""

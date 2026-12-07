@@ -849,6 +849,7 @@ async def export_account(user: AuthedUser = Depends(require_user)):
                                       "incomplete_tables": []}
             for table in BUSINESS_CHILD_TABLES:
                 rows, complete = await _fetch_table(client, table, biz["id"])
+                rows = _not_theirs_left_out(table, rows, user.id)
                 if rows:
                     bundle["tables"][table] = rows
                     # Counts ride along so a recipient can check what
@@ -861,6 +862,23 @@ async def export_account(user: AuthedUser = Depends(require_user)):
             out["businesses"].append(bundle)
     logger.info(f"export user={user.id} businesses={len(out['businesses'])}")
     return out
+
+
+def _not_theirs_left_out(table: str, rows: List[Dict[str, Any]], exporter: Any) -> List[Dict[str, Any]]:
+    """Another login's private turns stay theirs in the owner's file (own_events, 2026-12-07): a saved turn marked
+    private (chief_turns_by_login.is_private) is left out, and an activity row for a private verb keeps fixed
+    words, as History does. The exporter's own are kept whole. Pure."""
+    me = str(exporter or "")
+    if table == "chief_conversations":
+        import chief_turns_by_login
+        return [r for r in rows or [] if not (chief_turns_by_login.is_private(r) and str(r.get("user_id") or "") != me)]
+    if table == "chief_activity":
+        import action_registry
+        import audit_log
+        return [({**r, "label": audit_log.PRIVATE_SAID, "summary": None, "nav": None}
+                 if action_registry.is_private(r.get("action_type")) and str(r.get("user_id") or "") != me else r)
+                for r in rows or []]
+    return rows
 
 
 # ─── Import ─────────────────────────────────────────────────────────────

@@ -40,11 +40,14 @@ comment on table public.own_events is
   'A login''s own timed events (own_events.py, OWN_EVENTS): written by the server only, with the login it verified; '
   'each login reads its own rows and nothing else. A cancel keeps the row (cancelled_at); no end time is an hour.';
 
--- The one read: a login's events in a window, not cancelled. The business index serves the cascade on delete.
+-- The one read: a login's events in a window, not cancelled. The other two serve the cascades: a business deleted,
+-- and a login removed (its cancelled rows too, which the partial index leaves out).
 create index if not exists own_events_login_window
   on public.own_events (user_id, business_id, starts_at) where cancelled_at is null;
 create index if not exists own_events_business
   on public.own_events (business_id);
+create index if not exists own_events_user
+  on public.own_events (user_id);
 
 alter table public.own_events enable row level security;
 revoke all on public.own_events from anon, authenticated;
@@ -64,6 +67,8 @@ commit;
 --   select relrowsecurity from pg_class where oid = 'public.own_events'::regclass;
 --   select grantee, privilege_type from information_schema.role_table_grants
 --    where table_schema = 'public' and table_name = 'own_events' order by 1, 2;
+--   select indexname from pg_indexes where schemaname = 'public' and tablename = 'own_events' order by 1;
+--     (expect four: own_events_business, own_events_login_window, own_events_pkey, own_events_user)
 --
 -- ROLLBACK:
 --   1. Railway, BOTH services (kmj-intake-server and kmj-intake-worker): OWN_EVENTS=off (the default). Chief has

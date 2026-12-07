@@ -16040,19 +16040,23 @@ def _conversation_row(business_id: str, message: str, reply: str,
         summary += f" — Chief: {rep[:_ARCHIVE_SUMMARY_CHARS - len(summary) - 10]}"
     kinds: List[str] = []
     compact: List[Dict[str, Any]] = []
+    private = False
     for t in (taken or []):
         if not isinstance(t, dict):
             continue
         kind = str(t.get("type") or "").strip()
         if kind and kind not in kinds:
             kinds.append(kind)
+        # A private verb ran or was tried (own_events): the turn is its login's alone (chief_turns_by_login).
+        import action_registry
+        private = private or action_registry.is_private(kind)
         compact.append({k: (str(t.get(k))[:200] if t.get(k) is not None else None)
                         for k in ("type", "label", "result")})
         # Whether it failed, said by the door's own test (2026-11-24): most refusals carry no
         # "Failed:" in their words, so the words alone can't say it later (chief_team_conversations).
         compact[-1]["failed"] = bool(_action_failed(t))
     now = datetime.now(timezone.utc).isoformat()
-    return {
+    row = {
         "business_id": business_id,
         "messages": [{"role": "user", "content": msg},
                      {"role": "assistant", "content": rep}],
@@ -16063,6 +16067,10 @@ def _conversation_row(business_id: str, message: str, reply: str,
         "ended_at": now,
         "message_count": 2,
     }
+    if private:
+        import chief_turns_by_login
+        row["metadata"] = dict(chief_turns_by_login.PRIVATE)
+    return row
 
 
 async def _archive_turn(client, biz: Dict[str, Any], message: str, reply: str,
@@ -16082,6 +16090,10 @@ async def _archive_turn(client, biz: Dict[str, Any], message: str, reply: str,
                        "failed": False} if isinstance(t, dict) and t.get("type") == _team.ATYPE else t)
                      for t in (taken or [])]
         row = _conversation_row(str(biz["id"]), message, reply, taken)
+        # Their own calendar (own_events): a turn that named one of their own events is theirs alone too.
+        if "metadata" not in row and _own_events.private_this_turn(message, reply):
+            import chief_turns_by_login
+            row["metadata"] = dict(chief_turns_by_login.PRIVATE)
         import schema_probe
         if turn_context.turn_id() and await schema_probe.has_columns_async(
                 "chief_conversations", ("turn_id",)):
@@ -16196,6 +16208,7 @@ async def chief_chat(
     _uid_token = _TURN_USER_ID.set(str(user_session.user.id))
     import chief_team_conversations as _team_words
     _team_words.turn_begins()
+    _own_events.turn_begins()
     # A message that isn't a go-ahead lets whatever waited for this person's go-ahead lapse
     # (chief_said_again): here, before every reply path, so a shortcut answer lapses it too.
     import chief_said_again

@@ -54,6 +54,10 @@ const policies = (await db.query(`SELECT policyname, cmd FROM pg_policies
 assert.deepEqual(policies, [{ policyname: 'own_events_own_read', cmd: 'SELECT' }]); checks++;
 assert.deepEqual((await db.query(`SELECT relrowsecurity FROM pg_class WHERE oid = 'public.own_events'::regclass`)).rows,
   [{ relrowsecurity: true }]); checks++;
+// The three indexes: the login's window (not cancelled), and one each for the business and login cascades.
+assert.deepEqual((await db.query(`SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='own_events'
+  AND indexname <> 'own_events_pkey' ORDER BY 1`)).rows.map(r => r.indexname),
+  ['own_events_business', 'own_events_login_window', 'own_events_user']); checks++;
 
 // The server writes, as the service role, for the login it verified.
 const add = (b, u, title, at, end = null) => as('service_role', '', () => db.query(

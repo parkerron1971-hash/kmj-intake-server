@@ -696,15 +696,17 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                         "chief_only": True},
     # A login's own timed events (own_events, OWN_EVENTS): only the login that asked ever sees them, nobody is told,
     # and cancel keeps the row (cancelled_at), so each is undone by another of the three.
+    # private: the History ledger keeps fixed words for it (audit_log.record_chief_turn) and its turn is the
+    # login's alone (chief_turns_by_login.is_private).
     "add_my_event": {**_w("A", "puts a meeting of the signed-in login's own on its own calendar at its time "
                                "(own_events), on the business's clock; only that login sees it, nobody is told; "
-                               "cancel_my_event takes it off"), "chief_only": True},
+                               "cancel_my_event takes it off"), "chief_only": True, "private": True},
     "move_my_event": {**_w("A", "moves one of the signed-in login's own calendar events to another day or time "
                                 "(own_events); only that login sees it; moving it back undoes it"),
-                      "chief_only": True},
+                      "chief_only": True, "private": True},
     "cancel_my_event": {**_w("A", "takes one of the signed-in login's own calendar events off its calendar "
                                   "(own_events; the row is kept as cancelled); add_my_event puts it back"),
-                        "chief_only": True},
+                        "chief_only": True, "private": True},
     # Church job descriptions (chief_church_jobs): everyone's job, in the church's own words, and whose job new
     # work is. Each needs the signed-in person (who may read or write whose is church_over's), so Chief's alone.
     "whose_job": {**_r("reads every person's job at a church (written job descriptions and titles, duties, "
@@ -1292,6 +1294,12 @@ def may_expose_to_agent(verb: str, allow_writes: bool = False) -> bool:
     if kind == WRITE and allow_writes:
         return reversibility(verb) in ("A", "B")
     return False
+
+
+def is_private(verb: str) -> bool:
+    """A verb whose turn and History row are the login's alone (own_events): the ledger keeps fixed words for
+    it, and its saved turn is marked private (chief_turns_by_login)."""
+    return bool((REGISTRY.get(str(verb or "")) or {}).get("private"))
 
 
 def is_bulk(verb: str) -> bool:
