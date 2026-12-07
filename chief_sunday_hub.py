@@ -365,6 +365,11 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
                  for t in serving.get("teams") or []]
         lines.append(f"4. Serving: {serving.get('filled', 0)} said yes, {serving.get('asked', 0)} asked, "
                      f"{serving.get('open', 0)} open" + (f" ({'; '.join(teams[:8])})" if teams else "") + ".")
+        # The person asking, where they are one of those counted: said to them as "you" (Kevin's thirteenth
+        # test call, where the one Welcome yes was his own).
+        mine = _yours(church, user, svc)
+        if mine:
+            lines.append(mine)
     stream = (s.get("live") or {}).get("stream")
     if stream is not None:
         lines.append("5. The stream: " + ("ready" if stream.get("ready") else "not set up yet")
@@ -392,6 +397,16 @@ def _this_sunday(church: Dict[str, Any], user: Any, action: Dict[str, Any]) -> D
                          f"{_when(nxt, _zone(church))}. Not read here: say its day to read it.")
     return {"result": "\n".join(lines), "label": f"{title}, {svc['_when']}"[:80], "service_id": str(svc["id"]),
             "nav": NAV_SUNDAY}
+
+
+def _yours(church: Dict[str, Any], user: Any, svc: Dict[str, Any]) -> str:
+    """The asker's own serving spots at this service, as one line ('' when none or unread)."""
+    try:
+        day = datetime.fromisoformat(str(svc.get("starts_at")).replace("Z", "+00:00")).astimezone(_zone(church))
+    except (TypeError, ValueError):
+        return ""
+    import chief_serving_spots
+    return chief_serving_spots.yours_at(str(church["id"]), user, svc.get("id"), day.date().isoformat())
 
 
 def _roles_of_parts(parts: set, worship_team_name: Optional[str]) -> List[Tuple[str, str]]:
