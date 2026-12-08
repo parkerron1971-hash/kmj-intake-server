@@ -138,8 +138,8 @@ def test_collaborator_invite_is_practice_gated(fake, monkeypatch):
     # and accept as the invitee even while the business is under-tiered.
     fake.rows("business_collaborators").append({
         "id": "c1", "business_id": "b1", "invited_email": "cpa@x.com",
-        "role": "accountant", "status": "pending", "token": "tok1",
+        "role": "accountant", "status": "pending", "token": "3c2b1a09-8f7e-4d6c-9b5a-493827160514",
         "expiration_at": "2099-01-01T00:00:00+00:00"})
-    out = bc.accept(bc.AcceptBody(token="tok1"),
+    out = bc.accept(bc.AcceptBody(token="3c2b1a09-8f7e-4d6c-9b5a-493827160514"),
                     type("U", (), {"id": "cpa9", "email": "cpa@x.com"})())
     assert out["ok"] is True
