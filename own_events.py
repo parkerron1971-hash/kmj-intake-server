@@ -7,10 +7,12 @@ its title, and Church Home's next meetings never list it. A calendar session nee
 yes to the proposal (chief-progress.md, "Live: call 14"): a table of one's own timed events, Chief's add, move and
 cancel on the business's own clock, the calendar at the real time and Church Home's next meetings.
 
-THE SWITCH. OWN_EVENTS = off | owner (the default since 2026-12-08, Kevin: "turn on my calendar": the platform
-owner's own businesses, member_asks.platform_church) | on (every business). A value it doesn't know is off. Off:
-Chief has no verbs and no line, the read route answers 404 and the app shows none; rows already made stay in the
-table, untouched. Unset (or blank) is owner, so the rollback is OWN_EVENTS=off on BOTH services.
+THE SWITCH. OWN_EVENTS = off | owner (the platform owner's own businesses, member_asks.platform_church; the
+default 2026-12-08, Kevin: "turn on my calendar") | on (the default since 2026-12-08, Kevin: "push the calendar to
+every church": every login at a church, reach_social.church_here's rule, and still every business the platform
+owner owns; any other business stays off). A value it doesn't know is off. Off: Chief has no verbs and no line, the
+read route answers 404 and the app shows none; rows already made stay in the table, untouched. Unset (or blank) is
+on, so the rollback is OWN_EVENTS=owner (Kevin's own businesses only) or OWN_EVENTS=off, on BOTH services.
 
 THE TABLE (supabase/APPLY-2026-12-07-own-events.sql). The server writes every row with the service role and the
 login it verified on the turn; RLS lets a signed-in login read its own rows and nothing else, and no login
@@ -52,6 +54,7 @@ AHEAD_DAYS = 7                          # the turn's line: the next week of thei
 FIND_DAYS = 400                         # move and cancel look this far ahead for the one they mean
 NAV = {"tab": "operate", "sub": "calendar"}
 NOT_ON = "your own calendar events aren't turned on here yet."
+CANT_TELL = "your own calendar couldn't be checked just now. Try again in a minute."
 TABLE = "own_events"
 TITLES_BACK, TITLES_AHEAD = 30, 400     # the titles that mark a turn private: as far back as the app's read goes
 NO_ZONE = ("the church's time zone isn't set, so nothing was put on a guessed clock. Ask which time zone the "
@@ -77,33 +80,79 @@ COLUMNS = "id,business_id,user_id,title,starts_at,ends_at,location,notes,cancell
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    """owner when unset or blank (the platform owner's own businesses); a value it doesn't know is off."""
-    m = (os.environ.get("OWN_EVENTS") or "owner").strip().lower()
+    """on when unset or blank (every church and the platform owner's own businesses); a value it doesn't know is
+    off."""
+    m = (os.environ.get("OWN_EVENTS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
 def open_for(business_id: Any) -> bool:
-    """Off; the platform owner's own businesses (member_asks keeps the answer ten minutes); or every business.
-    It reads: call it off the event loop. A read that fails is a no."""
+    """Off; owner: the platform owner's own businesses (member_asks keeps the answer ten minutes); on: a church
+    (reach_social.church_here, kept ten minutes) and still every business the platform owner owns. It reads: call
+    it off the event loop. A read that fails is a no (so nothing is written on a guess)."""
     m = mode()
     if m == "off" or not business_id:
         return False
-    if m == "on":
-        return True
     try:
+        if m == "on":
+            import reach_social
+            if reach_social.church_here(business_id):
+                return True
         import member_asks
         return bool(member_asks.platform_church(str(business_id)))
     except Exception:  # noqa: BLE001 — can't tell: off
         return False
 
 
+def business_open(business_id: Any) -> bool:
+    """open_for, by the name What's New asks a feature with (platform_updates.switch_on), so its news shows where
+    the switch is open: every church, not every business."""
+    return open_for(business_id)
+
+
+def open_answer(business_id: Any) -> Optional[bool]:
+    """open_for, telling a failed read apart, for the app's read: True, False, or None when a read failed and nothing
+    said yes. After a no, each read once more (reach_social's church_answer and owner_answer say None for a read
+    that failed; an answer already kept isn't read again)."""
+    m = mode()
+    if m == "off" or not business_id:
+        return False
+    if open_for(business_id):
+        return True
+    try:
+        import reach_social
+        church = reach_social.church_answer(business_id) if m == "on" else False
+        owner = reach_social.owner_answer(business_id)
+    except Exception:  # noqa: BLE001 — can't tell
+        return None
+    if church or owner:
+        return True
+    if church is None or owner is None:
+        return None
+    return False
+
+
 def open_here(business_id: Any) -> bool:
-    """For the answer check's list of what Chief can do: the switch for this business, without a read."""
+    """For the answer check's list of what Chief can do (chief_truth._switched_off), without a read. Yes where this
+    turn's line gave Chief the verbs for this business (turn_line: open_for said yes this turn), so a true "it's on
+    your calendar" is never marked as something he can't do; else the answers this replica already keeps: the
+    platform owner's business (owner and on) or, on, a church. Off, and can't tell, is no."""
+    m = mode()
+    if m == "off" or not business_id:
+        return False
+    h = _holder()
+    if h is not None and h.get("here") and h.get("here") == str(business_id):
+        return True
     try:
         import member_asks
-        return member_asks.switch_open_kept(mode(), business_id)
+        if member_asks.platform_church_kept(business_id) is True:
+            return True
+        if m == "on":
+            import reach_social
+            return reach_social.church_kept(business_id) is True
     except Exception:  # noqa: BLE001 — can't tell: off
         return False
+    return False
 
 
 # ─── The clock ────────────────────────────────────────────────────────
@@ -759,11 +808,14 @@ def note_week(titles: List[Any], plain: Any = ()) -> None:
         h["plain"] = frozenset(w for w in plain or () if w)
 
 
-def note_on() -> None:
-    """The switch is on for this turn: asking about one's own calendar marks it."""
+def note_on(business_id: Any = None) -> None:
+    """The switch is on for this turn: asking about one's own calendar marks it, and open_here backs the verbs for
+    this business for the rest of the turn."""
     h = _holder()
     if h is not None:
         h["on"] = True
+        if business_id:
+            h["here"] = str(business_id)
 
 
 def private_this_turn(message: Any, reply: Any) -> bool:
@@ -838,7 +890,7 @@ def turn_line(biz: Dict[str, Any], user_id: Any) -> str:
     try:
         if not user_id or not isinstance(biz, dict) or not open_for(biz.get("id")):
             return ""
-        note_on()
+        note_on(biz.get("id"))
         tz = zone_of(biz)
         if tz is None:
             return (BLOCK + "\nNot yet here: " + no_zone_words() + " Still send the verb with what they said; the "
@@ -864,8 +916,13 @@ async def read_mine(business_id: str, start: str, end: str,
                     user_session: UserSession = Depends(require_user_session),
                     _biz: Dict[str, Any] = Depends(business_access())):
     """The signed-in login's own events between two moments (ISO), for the calendar and Church Home. 404 while the
-    switch is off here (the app then shows none); any seat on the business, its own rows only."""
-    if not await asyncio.to_thread(open_for, business_id):
+    switch is off here (the app then shows none, and says nothing); 503 when a read of whether it is on failed (the
+    app says "your own events" didn't load and offers Retry, never an empty day that only looks empty); any seat on
+    the business, its own rows only."""
+    here = await asyncio.to_thread(open_answer, business_id)
+    if here is None:
+        raise HTTPException(503, CANT_TELL)
+    if not here:
         raise HTTPException(404, "not on here")
     uid = str(getattr(getattr(user_session, "user", None), "id", "") or "")
     if not uid:

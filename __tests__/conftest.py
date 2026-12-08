@@ -152,7 +152,8 @@ os.environ.setdefault("SUNDAY_SPLIT", "off")
 os.environ.setdefault("CHURCH_DOCUMENTS", "off")
 
 # A login's own timed events (OWN_EVENTS, M-19), set to owner on 2026-12-08 straight from off (Kevin: "turn on
-# my calendar"): the suite keeps off, as it was written, and test_own_events pins that unset is owner.
+# my calendar"), then on for every church the same day (Kevin: "push the calendar to every church"): the suite
+# keeps off, as it was written, and test_own_events pins that unset is on.
 os.environ.setdefault("OWN_EVENTS", "off")
 
 

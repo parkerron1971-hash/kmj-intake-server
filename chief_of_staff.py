@@ -268,7 +268,7 @@ from chief_bills import handle_bills, handle_add_bill, handle_remove_bill
 from chief_duties import handle_list_duties, handle_move_duty, handle_undo_duty
 import chief_church_assignments as _church_assign  # church assignments: whoever is over people (PR D)
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
-import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default owner)
+import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default on: every church)
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
@@ -17003,9 +17003,10 @@ async def chief_chat(
                 if _whos_line:
                     chief_truth.record('context:whos_who', _whos_line, kind='context')
                     _login_block += _whos_line
-            # Their own calendar (own_events): where OWN_EVENTS is open here, any login, any business: the verbs
-            # and their own next week. The tail, never a cached segment (it is one login's). The week is proof for
-            # the answer check, like a lookup's receipt. A read that fails adds the verbs without the week.
+            # Their own calendar (own_events): where OWN_EVENTS is open here (a church, or the platform owner's own
+            # business), any login there: the verbs and their own next week. The tail, never a cached segment (it is
+            # one login's). The week is proof for the answer check, like a lookup's receipt. A read that fails adds
+            # the verbs without the week.
             _own_line = await asyncio.to_thread(_own_events.turn_line, biz, str(user_session.user.id))
             if _own_line:
                 chief_truth.record('context:own_events', _own_line, kind='context')
