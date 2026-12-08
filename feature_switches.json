@@ -818,13 +818,13 @@
     },
     {
       "name": "REACH_SOCIAL",
-      "words": "Reach, redesigned: Social media in one place, posts that wait for a yes",
+      "words": "Reach, redesigned: Social media in one place, posts that wait for a yes (every church, and the platform owner's own businesses)",
       "modules": [
         "reach_social.py"
       ],
       "intent": "every_church",
       "owner_since": null,
-      "test": "On Reach, press Make a post: Create opens at Start blank with the cursor in the words. Then, as a volunteer, send one for a yes and say yes from the pastor's login.",
+      "test": "On Reach, open Social media and press Make a post: Create opens at Start blank. Connect an account on the Accounts tab. Then write a post, press Save for my OK, and see it waiting on This week.",
       "needs": []
     },
     {

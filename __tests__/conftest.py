@@ -73,6 +73,10 @@ for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSA
 for _name in ("CHIEF_GROUP_LEADS", "CHIEF_SUNDAY_HUB"):
     os.environ.setdefault(_name, "owner")
 
+# Reach, redesigned, launched for every church on 2026-12-08 (REACH_SOCIAL's code default went from off to on).
+# The suite was written while it was built dark, so it keeps off; test_reach_social pins that unset is on.
+os.environ.setdefault("REACH_SOCIAL", "off")
+
 # The member app's main alert kinds are on by default for every church from
 # member_push.DEFAULT_ON_FROM (Kevin, 2026-11-24). The many tests written
 # against "a kind is on only where the church turned it on" run that way
