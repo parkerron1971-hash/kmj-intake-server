@@ -19,7 +19,7 @@ decisions:
   - "Where: only after no event of theirs has the name; their own event always wins. The day and time they said narrow it. Two that fit: which one, by day, and nothing changes."
   - "The yes (rebuilt on W9's review at eb50a03f): the offer is kept whole, the action it would run and the question it asked, one per login and business, the newest only (OFFER_S, 15 minutes, in-process). It runs only when the turn is a later one than the offer's and the very next after the reply that asked (chief_holds.last_reply, which must hold the question: the task's name, and on a move its new time and day, in a closing yes-or-no question about closing the task); the words are a yes and nothing more (typed: chief_said_again.go_ahead; on a call: chief_spoken_yes.clear_plain_yes, within its YES_S); and the verb and task sent are the ones offered. What runs is the kept action, never the one sent with the yes. Anything else offers what was sent, in its own words, and changes nothing."
   - "W9's rechecks at 7f9a1bf2 and 9dfd3dfa: the question must be the kept one and ask nothing else, judged by what is ACCEPTED (a list of words to refuse was always short). The kept question word for word (quote marks, case and spacing aside) always counts, which is also what lets a move with an end, a length or an end after midnight be confirmed. In Chief's own words: a kept close is one whole-sentence form, \"Want me to / Do you want me to / Would you like me to / Should I / Shall I / Can I (go ahead and) close that task\" (_CLOSE_ONLY); a kept move says its new start and day, every time in it is the new start, its end or the task's old time, every weekday, month, date, year, today or tomorrow is the new day, and every other word is one of a short list (_MOVE_WORDS), so \"next\", \"following\", \"week\", \"fifteenth\" or \"or\" make it another question. The task's name is taken out before the reply is cut into sentences, so a \"Dr.\" or a \"?\" in it ends none. A refusal changes nothing and Chief asks again."
-  - "A yes to the same question asked again by Chief a turn later runs it: Kevin's ninth call looped when a yes to a question asked again counted for nothing."
+  - "W9's recheck at d29e331a: two tasks with the same name. The question now says which task, by its due day and time (\"Want me to close the task “Staff meeting, 7:00 PM”, due Tuesday, December 8 at 7:00 PM?\"; a move ends \"and close the task due …?\"), and the receipt says the due day. Chief's own wording counts only in the reply that made the offer, before anyone could change anything; on any later turn only the kept question word for word counts. While an offer waits, the turn's line gives Chief that question to ask again word for word, and says to send the verb again if they changed anything (own_events.waiting_line), so a yes to the question asked again still runs and never loops."
   - "On the yes turn the turn's line gives Chief the kept action word for word (own_events.yes_line, from turn_line, which now takes the turn's words and whether it is a call): the next turn's history carries no action results, so the task's id is never left to the model. The offer is needs_confirmation, so the reply's fallback reads its label (the whole question), never the instructions for Chief."
   - "Who: only a login that may change the church's tasks, as the database's rule says (business_users_router.role_of: owner, admin, manager or member). A Viewer or a login with no seat is never offered a task (it hears the old \"nothing on your calendar\" answer and its tasks are never read), and from_task changes nothing for them. The close is written as the person (sb_patch_as_user with their own token), so the database has the last word; with no token nothing is closed, and a lost answer says it couldn't tell."
   - "On the yes: a move adds the event at the new time (the task's own day and time where not said), then closes that one task (status done, completed_at, filtered by id, business, still open and still theirs); a cancel closes the task. The receipt says the task was closed, or that it couldn't be and is still on their tasks. The task being closed isn't called a likely duplicate."
@@ -48,6 +48,11 @@ task before the calendar". It covers:
   the same move or close in Chief's own words still does;
 - a move with an end in the same half of the day, a length in minutes, or
   an end after midnight runs on the yes to the server's own question;
+- a close or a move kept, then Chief asking in its own words about the
+  other task of the same name, or one whose name holds the same words:
+  neither task closes; Chief's own words a turn later are asked again;
+- a question in between, then the kept question word for word, runs it,
+  and the turn's line in between gives Chief that question;
 - a name with a full stop in it ("Dr.") can be moved;
 - a Viewer or a login with no seat is never offered a task, and from_task
   changes nothing for them;
@@ -68,5 +73,7 @@ next turn after it, and the call's window, one each; the verb, and the kept
 action, one each; the call's clear yes, three; the team seat, one;
 after the rechecks: every time, every date, the month and today, one each;
 the name taken out first, five; the kept question word for word, three; the
-close's one form, four; the move's own words, four. Before
+close's one form, four; the move's own words, four; own words only in the
+offer's reply, four; the close and the move naming the task, three and two;
+the waiting line, one. Before
 the review: the ownership rule, the someone-else's-task test.

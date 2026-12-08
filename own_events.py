@@ -624,14 +624,16 @@ def _find(atype: str, bid: str, uid: str, tz, action: Dict[str, Any], now: datet
 # THE YES (W9's review, 2026-12-08). The offer is kept whole: the action it would run and the question it asked, one
 # per login and business, the newest only. It runs only when all of these hold, and what runs is the kept action,
 # never the one sent with the yes (`kept_yes`):
-#   - their very next turn after the reply that asked, and that reply asked it (its name, and on a move its day and
-#     time, in a closing yes-or-no question; chief_holds.last_reply);
+#   - their very next turn after the reply that asked, and that reply asked it (chief_holds.last_reply, `_asked`):
+#     the kept question word for word, which says which task by its due day; or, only in the reply that made the
+#     offer, the same question in Chief's own words;
 #   - the words are a yes and nothing more: typed, chief_said_again.go_ahead; on a call, chief_spoken_yes's plain
 #     yes, heard clearly and not said over Chief, within its YES_S;
 #   - the verb sent is the one offered, for the task offered.
 # Anything else ("no", a question, "yes, but make it 3", a yes two turns later) runs nothing: the action sent is
 # offered again in its own words. On the yes turn, the turn's line gives Chief the kept action to send (`turn_line`):
-# the next turn's history carries no action results, so the task's id is never left to the model to remember.
+# the next turn's history carries no action results, so the task's id is never left to the model to remember. While
+# an offer waits, the turn's line gives Chief the kept question, to ask again only word for word (`waiting_line`).
 #
 # WHO (the same review): only a login that may change the church's tasks, as the database's own rule says (the
 # owner, or an active seat as admin, manager or member; `_on_the_team`). A Viewer or a login with no seat is never
@@ -658,7 +660,7 @@ _CLOSE_ONLY = re.compile(r"(?:ok(?:ay)?\s+)?(?:do you want me to|would you like 
 # A move in Chief's own words may say only these besides the task, its times and its day: any other word ("next",
 # "following", "week", "fifteenth", "instead", "or") makes it another question.
 _MOVE_WORDS = frozenset("""ok okay do you want would like me to should shall can i go ahead and put move schedule set it
-on onto your calendar at for from the close task that this named then""".split())
+on onto your calendar at for from the close task that this named then due""".split())
 
 
 def _norm_q(text: Any) -> str:
@@ -734,20 +736,23 @@ def _offer(bid: str, uid: str, task: Dict[str, Any], then: Dict[str, Any], ask: 
     _OFFERS[(uid, bid)] = {"at": at, "turn": _this_turn(), "then": dict(then), "ask": ask,
                            "task": str(task["id"]), "name": task["_name"], "title": _plain(task.get("title"), 200),
                            "clock": clock(start), "end": clock(end), "was": task.get("_clock"),
+                           "due": date.fromisoformat(str(task["due_date"])[:10]),
                            "day": start.astimezone(tz).date() if start else None, "today": now.astimezone(tz).date()}
 
 
-def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
+def _asked(reply: Any, offer: Dict[str, Any], own_words: bool = True) -> bool:
     """Did this reply end on the question that was kept, and ask nothing else? (W9's rechecks, 2026-12-08: a kept
-    close and then the move asked about, or a kept move and then another day, must never run the kept one.)
+    close and then the move asked about, a kept move and then another day, or a kept close and then the other task of
+    the same name, must never run the kept one.)
       - The reply names the task, and ends on the kept question word for word (quote marks, case and spacing aside):
-        always the question, whatever its times and lengths say.
-      - Or Chief asked it in its own words, and the last sentence asks only that, by what is ACCEPTED, never by a
-        list of what is refused (which another wording always gets past):
+        always the question, whatever its times and lengths say. The question says which task, by its due day.
+      - Or, only when `own_words` (the reply that made the offer, before anyone could change anything), Chief asked it
+        in its own words, and the last sentence asks only that, by what is ACCEPTED, never by a list of what is
+        refused (which another wording always gets past):
           - a kept close: the whole sentence is "Want me to / Should I ... (go ahead and) close that task" (_CLOSE_ONLY);
           - a kept move: it says the new start, and each time in it is the new start, its end or the task's old time;
-            it says the new day, and each weekday, month, date, year, today or tomorrow in it is that day; and every
-            other word is one of _MOVE_WORDS.
+            it says the new day, and each weekday, month, date, year, today or tomorrow in it is that day or the
+            task's due day; and every other word is one of _MOVE_WORDS.
     The task's name is taken out before the reply is cut into sentences, so a "Dr." or a "?" in it ends none.
     Anything else is not the question: nothing runs, and Chief asks again."""
     text = re.sub(r"\s+", " ", str(reply or "")).strip()
@@ -755,6 +760,8 @@ def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
         return False
     if offer.get("ask") and _norm_q(text).endswith(_norm_q(offer["ask"])):
         return True
+    if not own_words:
+        return False
     bare = text
     for name in sorted({str(offer.get("title") or ""), str(offer.get("name") or "")}, key=len, reverse=True):
         if name.strip():
@@ -771,9 +778,10 @@ def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
     allowed = {offer.get("clock"), offer.get("end"), offer.get("was")} - {None}
     if offer.get("clock") not in times or any(t not in allowed for t in times):
         return False
-    day, today = offer.get("day"), offer.get("today")
+    day, today, due = offer.get("day"), offer.get("today"), offer.get("due")
     if not day:
         return False
+    days = {day, due} - {None}
     words = re.findall(r"\w+", _TIME_IN.sub(" ", last.lower()))
     if "close" not in words or "task" not in words:
         return False
@@ -782,27 +790,28 @@ def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
         if w in _MOVE_WORDS or (i == 0 and w == "may"):
             continue
         if w in _WEEKDAYS:
-            if _WEEKDAYS.index(w) != day.weekday():
+            if _WEEKDAYS.index(w) not in {d.weekday() for d in days}:
                 return False
-            said = True
+            said = said or _WEEKDAYS.index(w) == day.weekday()
         elif w in _MONTHS:
-            if _MONTHS[w] != day.month:
+            if _MONTHS[w] not in {d.month for d in days}:
                 return False
         elif re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", w):
-            if int(re.match(r"\d+", w).group(0)) != day.day:
+            n = int(re.match(r"\d+", w).group(0))
+            if n not in {d.day for d in days}:
                 return False
-            said = True
+            said = said or n == day.day
         elif re.fullmatch(r"\d{4}", w):
-            if int(w) != day.year:
+            if int(w) not in {d.year for d in days}:
                 return False
         elif w in ("today", "tonight"):
-            if day != today:
+            if today not in days:
                 return False
-            said = True
+            said = said or day == today
         elif w == "tomorrow":
-            if not today or day != today + timedelta(days=1):
+            if not today or today + timedelta(days=1) not in days:
                 return False
-            said = True
+            said = said or day == today + timedelta(days=1)
         else:
             return False                    # a word this question doesn't use: another question
     return said
@@ -812,8 +821,10 @@ def kept_yes(bid: str, uid: str, words: Any = None, voice: Optional[bool] = None
     """The kept offer this turn is the yes to (THE YES, above), or None. `words` and `voice` are this turn's, when
     the caller has them before chief_of_staff sets its own (the turn's line); else chief_of_staff's. Never raises:
     a fault is not a yes. The turn is always a later one than the offer's, and the very next after the reply that
-    asked (chief_holds.last_reply): when Chief asks the same question again in its own words a turn later, the yes
-    to that is a yes to it (Kevin's ninth call: a yes to the question asked again must not loop)."""
+    asked (chief_holds.last_reply). Chief's own words count only in the reply that made the offer; on any later turn
+    only the kept question word for word does (W9's recheck at d29e331a: after "I meant the 15th", a question in
+    Chief's own words may be about another task). So a question asked again still works when it is asked as kept,
+    which the turn's line tells Chief to do (waiting_line): Kevin's ninth call must not loop."""
     try:
         hit = _OFFERS.get((uid, bid))
         turn = _this_turn()
@@ -835,7 +846,8 @@ def kept_yes(bid: str, uid: str, words: Any = None, voice: Optional[bool] = None
             if not chief_said_again.go_ahead(words):
                 return None
             within = OFFER_S
-        return hit if _asked(chief_holds.last_reply(uid, bid, within_s=within), hit) else None
+        own = turn == hit["turn"] + 1
+        return hit if _asked(chief_holds.last_reply(uid, bid, within_s=within), hit, own_words=own) else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -850,6 +862,30 @@ def yes_line(bid: str, uid: str, words: Any, voice: bool) -> str:
             "offered, whatever you write, so speak of it as it stands here.\n")
 
 
+def waiting_line(bid: str, uid: str) -> str:
+    """For the turn's line, while an offer waits and this turn isn't its yes: the kept question, to ask again only
+    word for word, and what to do if they changed anything."""
+    hit = _OFFERS.get((uid, bid))
+    turn = _this_turn()
+    if (not hit or monotonic() - hit["at"] >= OFFER_S or turn is None or hit["turn"] is None
+            or turn <= hit["turn"]):
+        return ""
+    return (f"WAITING FOR THEIR YES about their task “{_plain(hit['name'], 80)}”: you asked \"{hit['ask']}\" If you ask "
+            "about it again, ask exactly that, word for word, and nothing else. If they changed anything (another day, "
+            "time or task), don't ask in your own words: send move_my_event or cancel_my_event again with what they "
+            "said, and ask the question it gives.\n")
+
+
+def _due_day(task: Dict[str, Any]) -> str:
+    """The day a task is due, said: "Tuesday, December 8". '' when it can't be read."""
+    try:
+        d = date.fromisoformat(str(task.get("due_date"))[:10])
+    except (TypeError, ValueError):
+        return ""
+    month = next(m for m, n in _MONTHS.items() if n == d.month)
+    return f"{_WEEKDAYS[d.weekday()].capitalize()}, {month.capitalize()} {d.day}"
+
+
 def _tag(action: Dict[str, Any]) -> str:
     return "[ACTION:" + json.dumps(action, ensure_ascii=False, separators=(",", ":")) + "]"
 
@@ -862,8 +898,9 @@ def _offer_for(atype: str, bid: str, uid: str, tz, task: Dict[str, Any], action:
     saved = (f"“{title}” isn't on your calendar: it was saved as a task, due {was}, before the calendar had "
              "meetings of your own.")
     start = end = None
+    # The question says which task, by its due day and time: two with the same name are never one yes.
     if atype == "cancel_my_event":
-        ask = "Want me to close that task?"
+        ask = f"Want me to close the task “{title}”, due {was}?"
         then: Dict[str, Any] = {"type": "cancel_my_event", "from_task": str(task["id"])}
     else:
         if not any(action.get(k) for k in ("day", "time", "end_time", "minutes", "location")):
@@ -877,10 +914,12 @@ def _offer_for(atype: str, bid: str, uid: str, tz, task: Dict[str, Any], action:
         for k in ("end_time", "minutes", "location"):
             if action.get(k):
                 then[k] = _plain(action.get(k), 300)
-        ask = f"Want me to put {task['_name']} on your calendar {say_when(start, end, tz)} and close the task?"
+        ask = (f"Want me to put {task['_name']} on your calendar {say_when(start, end, tz)} and close the task due "
+               f"{was}?")
     _offer(bid, uid, task, then, ask, tz, start, end, now)
     # Held for their yes: the label is what they read or hear (the reply when the model's is lost), whole.
-    return {"type": atype, "failed": True, "needs_confirmation": True, "nav": NAV, "label": f"{saved} {ask}",
+    said = f"“{title}” isn't on your calendar: it was saved as a task before the calendar had meetings of your own."
+    return {"type": atype, "failed": True, "needs_confirmation": True, "nav": NAV, "label": f"{said} {ask}",
             "result": f"Failed: {saved} Nothing changed. Ask them: “{ask}” and nothing else. Only if their next "
                       "message is a yes are you given the action to send; never on this turn."}
 
@@ -957,13 +996,13 @@ def _close_task(bid: str, uid: str, task: Dict[str, Any], now: datetime) -> Opti
 
 
 def _closed_words(bid: str, uid: str, task: Dict[str, Any], now: datetime) -> str:
-    title = _plain(task.get("title"), 80)
+    title = _plain(task.get("title"), 80) + (f"”, due {_due_day(task)}" if _due_day(task) else "”")
     closed = _close_task(bid, uid, task, now)
     if closed:
-        return f"Closed the task “{title}”."
+        return f"Closed the task “{title}."
     if closed is None:
-        return f"I couldn't tell whether the task “{title}” closed: look at your tasks."
-    return f"The task “{title}” couldn't be closed: it's still on your tasks."
+        return f"I couldn't tell whether the task “{title} closed: look at your tasks."
+    return f"The task “{title} couldn't be closed: it's still on your tasks."
 
 
 def _move(biz: Any, action: Dict[str, Any], now: datetime) -> Dict[str, Any]:
@@ -1004,15 +1043,16 @@ def _cancel(biz: Any, action: Dict[str, Any], now: datetime) -> Dict[str, Any]:
         if refused:
             return refused
         title = _plain(task.get("title"), 120)
+        due = f", due {_due_day(task)}" if _due_day(task) else ""
         closed = _close_task(bid, uid, task, now)
         if closed is None:
-            return _fail(atype, f"I couldn't tell whether the task “{title}” closed. Look at your tasks before asking "
+            return _fail(atype, f"I couldn't tell whether the task “{title}”{due} closed. Look at your tasks before asking "
                                 "again.", nav=TASKS_NAV)
         if not closed:
-            return _fail(atype, f"the task “{title}” couldn't be closed: it's still on your tasks.", nav=TASKS_NAV)
-        return {"type": atype, "result": f"Closed the task “{title}”: it was a task, never on your calendar. Say "
+            return _fail(atype, f"the task “{title}”{due} couldn't be closed: it's still on your tasks.", nav=TASKS_NAV)
+        return {"type": atype, "result": f"Closed the task “{title}”{due}: it was a task, never on your calendar. Say "
                                          "what was closed.",
-                "label": f"Closed the task: {title}"[:120], "nav": TASKS_NAV, "task_id": task.get("id")}
+                "label": f"Closed the task: {title}{due}"[:160], "nav": TASKS_NAV, "task_id": task.get("id")}
     refused, row = _find(atype, bid, uid, tz, action, now)
     if refused:
         return refused
@@ -1289,7 +1329,8 @@ def turn_line(biz: Dict[str, Any], user_id: Any, words: Any = "", voice: bool = 
             week = None
         said = ("Their own events, the next 7 days: " + week + "." if week
                 else "Their own events, the next 7 days: none." if week == "" else "")
-        said_yes = yes_line(str(biz.get("id")), str(user_id), words, bool(voice))
+        said_yes = (yes_line(str(biz.get("id")), str(user_id), words, bool(voice))
+                    or waiting_line(str(biz.get("id")), str(user_id)))
         return BLOCK + ("\n" + said if said else "") + "\n" + said_yes
     except Exception:  # noqa: BLE001
         return ""

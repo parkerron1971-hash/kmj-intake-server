@@ -1239,11 +1239,12 @@ class _Turns:
         chief_holds.reply_said(self.store.who, BIZ["id"], reply)
         chief_holds.turn_ended(self.store.who, BIZ["id"])
 
-    def offer(self, atype="move_my_event", **action):
-        """A turn that asks for the move (or cancel) and ends on Chief asking the offer's question."""
+    def offer(self, atype="move_my_event", reply=None, **action):
+        """A turn that asks for the move (or cancel) and ends on Chief asking the offer's question: the server's own
+        (its label), or `reply`, Chief's own words in that same reply."""
         self.begin(f"{atype} please")
         out = run(atype, **(action or {"event": "Staff meeting", "time": "2 PM"}))
-        self.end(out.get("label") or "")
+        self.end(reply if reply is not None else out.get("label") or "")
         return out
 
 
@@ -1293,7 +1294,8 @@ def test_a_move_is_offered_and_runs_on_their_next_message_yes(store, turns):
     store.tasks = [_task("task-1")]
     out = turns.offer()
     assert out["failed"] and out["needs_confirmation"] and "saved as a task" in out["result"]
-    ask = "Want me to put Staff meeting on your calendar Tuesday, December 8 at 2:00 PM and close the task?"
+    ask = ("Want me to put Staff meeting on your calendar Tuesday, December 8 at 2:00 PM and close the task due "
+           "Tuesday, December 8 at 7:00 PM?")
     assert out["label"].endswith(ask) and "“Staff meeting, 7:00 PM” isn't on your calendar" in out["label"]
     assert "[ACTION:" not in out["result"] and "from_task" not in out["result"]      # never sent on this turn
     assert store.writes == [] and store.tasks[0]["status"] == "todo"
@@ -1302,7 +1304,8 @@ def test_a_move_is_offered_and_runs_on_their_next_message_yes(store, turns):
     assert _line_action(line) == MOVE and ask in line
     done = _send(_line_action(line))
     assert not done.get("failed") and "Tuesday, December 8 at 2:00 PM" in done["result"]
-    assert "Closed the task “Staff meeting, 7:00 PM”." in done["result"] and "may be the same" not in done["result"]
+    assert "Closed the task “Staff meeting, 7:00 PM”, due Tuesday, December 8." in done["result"]
+    assert "may be the same" not in done["result"]
     assert [(r["title"], r["user_id"]) for r in mine(store)] == [("Staff meeting", ME)]
     assert store.tasks[0]["status"] == "done" and store.tasks[0]["completed_at"]
     assert store.as_person == ["token-of-the-person"]                   # written as the person, never the server
@@ -1314,11 +1317,12 @@ def test_a_move_is_offered_and_runs_on_their_next_message_yes(store, turns):
 def test_a_cancel_offers_to_close_the_task_and_closes_it_on_their_yes(store, turns):
     store.tasks = [_task("task-1")]
     out = turns.offer("cancel_my_event", event="Staff meeting")
-    assert out["needs_confirmation"] and out["label"].endswith("Want me to close that task?")
+    assert out["needs_confirmation"]
+    assert out["label"].endswith("Want me to close the task “Staff meeting, 7:00 PM”, due Tuesday, December 8 at 7:00 PM?")
     turns.begin("yes please")
     assert _line_action(oe.turn_line(BIZ, ME, "yes please", False)) == CLOSE
     done = _send(CLOSE)
-    assert not done.get("failed") and "Closed the task “Staff meeting, 7:00 PM”" in done["result"]
+    assert not done.get("failed") and "Closed the task “Staff meeting, 7:00 PM”, due Tuesday, December 8" in done["result"]
     assert done["nav"] == oe.TASKS_NAV and store.tasks[0]["status"] == "done" and store.rows == []
 
 
@@ -1371,15 +1375,57 @@ def test_a_yes_after_a_turn_in_between_or_too_late_on_a_call_changes_nothing(sto
     assert store.rows == [] and store.tasks[0]["status"] == "todo"
 
 
-def test_a_yes_to_the_same_question_asked_again_a_turn_later_runs_it(store, turns):
+def test_a_question_in_between_then_the_kept_question_word_for_word_runs_it(store, turns):
     # Kevin's ninth call: he asked something first, Chief answered and asked again; his yes to that must not loop.
+    # While the offer waits, the turn's line gives Chief the kept question to ask again, word for word.
+    store.tasks = [_task("task-1")]
+    out = turns.offer()
+    ask = out["label"][out["label"].index("Want me to"):]
+    turns.begin("What time is it now?")
+    line = oe.turn_line(BIZ, ME, "What time is it now?", False)
+    assert "WAITING FOR THEIR YES" in line and ask in line and _line_action(line) is None
+    turns.end(f"It's 3:00 PM. {ask}")
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
+    assert not _send(MOVE).get("failed") and len(mine(store)) == 1 and store.tasks[0]["status"] == "done"
+
+
+def test_the_question_in_chiefs_own_words_a_turn_later_is_asked_again(store, turns):
+    # After the offer's own reply, only the kept question word for word: their words may have changed which task.
     store.tasks = [_task("task-1")]
     turns.offer()
     turns.begin("What time is it now?")
     turns.end("It's 3:00 PM. Should I put Staff meeting on your calendar Tuesday at 2 PM and close the task?")
     turns.begin("Yes")
-    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
-    assert not _send(MOVE).get("failed") and len(mine(store)) == 1 and store.tasks[0]["status"] == "done"
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) is None
+    assert _send(MOVE)["failed"] and store.rows == [] and store.tasks[0]["status"] == "todo"
+
+
+@pytest.mark.parametrize("tasks,kept,asked_now", [
+    # The same name on the 8th and the 15th: the close of the 8th kept, then "Sorry, I meant the 15th".
+    ([("task-1", "Staff meeting, 7:00 PM", "2026-12-08"), ("task-2", "Staff meeting, 7:00 PM", "2026-12-15")],
+     {"type": "cancel_my_event", "event": "Staff meeting", "day": "2026-12-08"},
+     "Got it, the Staff meeting on December 15. Want me to close that task?"),
+    # A task whose name holds the same words.
+    ([("task-1", "Staff meeting, 7:00 PM", "2026-12-08"), ("task-2", "Staff meeting budget, 9:00 AM", "2026-12-08")],
+     {"type": "cancel_my_event", "event": "Staff meeting", "time": "7 PM"},      # both fit the name: the time picks
+     "Got it, the Staff meeting budget task. Want me to close that task?"),
+    # A kept move, and then the other one.
+    ([("task-1", "Staff meeting, 7:00 PM", "2026-12-08"), ("task-2", "Staff meeting, 7:00 PM", "2026-12-15")],
+     {"type": "move_my_event", "event": "Staff meeting", "from_day": "2026-12-08", "time": "2 PM"},
+     "Got it, the one on the 15th. Want me to put Staff meeting on your calendar Tuesday, December 8 at 2:00 PM and "
+     "close the task?")])
+def test_a_yes_never_closes_the_other_task_of_the_same_name(store, turns, tasks, kept, asked_now):
+    store.tasks = [_task(tid, title, due=due) for tid, title, due in tasks]
+    out = turns.offer(kept["type"], **{k: v for k, v in kept.items() if k != "type"})
+    assert out["needs_confirmation"] and "due Tuesday, December 8" in out["label"]
+    turns.begin("Sorry, I meant the other one")
+    turns.end(asked_now)
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) is None
+    for action in (CLOSE, dict(CLOSE, from_task="task-2"), MOVE):
+        assert _send(action)["failed"]
+    assert [t["status"] for t in store.tasks] == ["todo", "todo"] and store.rows == []
 
 
 @pytest.mark.parametrize("kept,asked_now", [
@@ -1423,9 +1469,7 @@ def test_a_yes_to_a_changed_question_never_runs_the_kept_offer(store, turns, kep
     "Want me to put Staff meeting on your calendar tomorrow at 2 PM and close the task?"])     # the 8th is tomorrow
 def test_the_same_move_in_chiefs_own_words_is_still_the_question(store, turns, asked_now):
     store.tasks = [_task("task-1")]
-    turns.offer()
-    turns.begin("Hold on, what was it?")
-    turns.end(asked_now)
+    turns.offer(reply=asked_now)                    # in the reply that made the offer: nothing could change yet
     turns.begin("Yes")
     assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
 
@@ -1434,9 +1478,8 @@ def test_the_same_move_in_chiefs_own_words_is_still_the_question(store, turns, a
                                        "Okay, do you want me to close that task?"])
 def test_the_same_close_in_chiefs_own_words_still_closes(store, turns, asked_now):
     store.tasks = [_task("task-1")]
-    turns.offer("cancel_my_event", event="Staff meeting")
-    turns.begin("Which one was it?")
-    turns.end(f"It's “Staff meeting, 7:00 PM”, due tomorrow. {asked_now}")
+    turns.offer("cancel_my_event", reply=f"It's “Staff meeting, 7:00 PM”, due tomorrow. {asked_now}",
+                event="Staff meeting")
     turns.begin("Yes")
     assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == CLOSE
     assert not _send(CLOSE).get("failed") and store.tasks[0]["status"] == "done"
