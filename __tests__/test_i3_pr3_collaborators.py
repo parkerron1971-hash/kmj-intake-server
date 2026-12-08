@@ -203,6 +203,8 @@ def test_a_failed_read_back_is_not_a_yes(monkeypatch):
     reads = []
 
     def get(path):
+        if path.startswith("/businesses"):    # who owns it (the owner can't take it): read fine
+            return [{"name": "Made-up Bakery", "owner_id": "owner-1"}]
         reads.append(path)
         return [_waiting()] if len(reads) == 1 else None
 
