@@ -34,9 +34,28 @@ it for the turn with the page to open.
                             Help Center pick the same answer
 
 Switched by CHIEF_FINDWAY: on (the default) | off.
+
+Reach, redesigned (M-18, reach_social.REACH_SOCIAL): where that switch is
+open for this login at this church, the app draws Social media as one page
+(Create, Posts and Build's Social Media become its tabs), Outreach on the
+Messages door, and Video studio and Clips as rows of Media. Chief reads the
+map the same way:
+
+    church_findway_reach.json ... what the switch changes, made from the
+                                  app's export with the switch off and on
+                                  (scripts/reach_social_map.py): the doors it
+                                  lays out again and the pages it changes.
+                                  Laid over this file's map, never written
+                                  into it, so with the switch off nothing moves
+    REACH ....................... this turn's answer, a context variable, so
+                                  one church or login being switched on never
+                                  changes another's. chief_chat and the
+                                  guidebook's routes bind it (bind_reach);
+                                  everywhere else it is False: today's map
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 import os
@@ -48,6 +67,7 @@ from typing import Any, Dict, List, Optional, Tuple
 logger = logging.getLogger("church_findway")
 
 _FILE = Path(__file__).with_name("church_findway.json")
+_REACH_FILE = Path(__file__).with_name("church_findway_reach.json")
 
 # Pages the map has a card for that today's menu does not list: the
 # marketing desk is open for every business, and it took their place
@@ -57,6 +77,39 @@ _FILE = Path(__file__).with_name("church_findway.json")
 TAKEN_BY = {"grow:content": "grow:marketing", "grow:video-studio": "grow:create", "grow:video-clips": "grow:create",
             "operate:guests": "grow:funnel"}
 NOT_ON_THE_MENU = set(TAKEN_BY)
+# With the Reach redesign on (REACH, below), Create, Posts and Build's Social
+# Media are tabs of Social media (the app's marketing-desk/lib/reachRoutes
+# lands their old addresses there), and Video studio and Clips are rows of
+# Media again.
+TAKEN_BY_REACH = {"grow:content": "grow:marketing", "grow:create": "grow:marketing",
+                  "build:social-media": "grow:marketing", "operate:guests": "grow:funnel"}
+
+# Whether this turn reads the map with the Reach redesign on. Bound per turn
+# and per request (bind_reach), never for the whole process.
+REACH: contextvars.ContextVar[bool] = contextvars.ContextVar("church_findway_reach", default=False)
+
+
+def reach_for(user: Any, business_id: Any) -> bool:
+    """reach_social.open_for, for this login at this business: what the app's
+    menu follows. Can't tell is no: today's map."""
+    try:
+        import reach_social
+        return bool(reach_social.open_for(user, business_id))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def bind_reach(user: Any, business_id: Any) -> contextvars.Token:
+    """Read the map as this login at this business sees it, until the token is reset."""
+    return REACH.set(reach_for(user, business_id))
+
+
+def _reach() -> bool:
+    return bool(REACH.get())
+
+
+def _taken_by(reach: bool) -> Dict[str, str]:
+    return TAKEN_BY_REACH if reach else TAKEN_BY
 
 # An area's short name, for the tag after a page.
 AREA_TAG = {
@@ -79,19 +132,57 @@ def _map() -> Dict[str, Any]:
         return {"doors": []}
 
 
-def pages() -> List[Dict[str, Any]]:
-    """Every page on the menu, each with its door and its place:
-    {key, tab, sub, name, sees, what, words, answers, door, where}."""
-    return _pages()
+def apply_reach(base: Dict[str, Any], change: Dict[str, Any]) -> Dict[str, Any]:
+    """A map with the Reach redesign's change laid over it: a door the change
+    lays out again ({door id: [{caption, pages: [keys]}]}) takes that layout,
+    and a page the change carries replaces the map's own, wherever it sits.
+    A key that neither has is left out (the test holds there are none)."""
+    by_key = {p.get("key"): p for d in base.get("doors") or [] for g in d.get("groups") or []
+              for p in g.get("pages") or []}
+    by_key.update(change.get("pages") or {})
+    layout = change.get("doors") or {}
+    doors = []
+    for door in base.get("doors") or []:
+        if door.get("id") in layout:
+            groups = [{"caption": g.get("caption") or "", "pages": [by_key[k] for k in g.get("pages") or [] if k in by_key]}
+                      for g in layout[door["id"]]]
+        else:
+            groups = [{**g, "pages": [by_key.get(p.get("key"), p) for p in g.get("pages") or []]}
+                      for g in door.get("groups") or []]
+        doors.append({**door, "groups": [g for g in groups if g["pages"]]})
+    return {**base, "doors": doors}
 
 
 @lru_cache(maxsize=1)
-def _pages() -> List[Dict[str, Any]]:
+def reach_change() -> Dict[str, Any]:
+    """church_findway_reach.json. Unreadable is no change: today's map."""
+    try:
+        return json.loads(_REACH_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        logger.warning("church findway: the Reach map could not be read")
+        return {}
+
+
+@lru_cache(maxsize=2)
+def _map_for(reach: bool) -> Dict[str, Any]:
+    return apply_reach(_map(), reach_change()) if reach else _map()
+
+
+def pages() -> List[Dict[str, Any]]:
+    """Every page on the menu, each with its door and its place:
+    {key, tab, sub, name, sees, what, words, answers, door, where}. This
+    turn's map (REACH)."""
+    return _pages(_reach())
+
+
+@lru_cache(maxsize=2)
+def _pages(reach: bool = False) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
-    for door in _map().get("doors") or []:
+    hidden = set(_taken_by(reach))
+    for door in _map_for(reach).get("doors") or []:
         for group in door.get("groups") or []:
             for page in group.get("pages") or []:
-                if page.get("key") in NOT_ON_THE_MENU:
+                if page.get("key") in hidden:
                     continue
                 where = [door.get("label") or ""] + ([group["caption"]] if group.get("caption") else [])
                 out.append({**page, "door": door.get("label") or "", "where": " › ".join(where + [page.get("name") or ""])})
@@ -101,10 +192,12 @@ def _pages() -> List[Dict[str, Any]]:
 def page(tab: Optional[str], sub: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """A page on the menu by its key ("operate:spaces") or its tab and sub,
     in the menu's words (its `where`). A page the marketing desk replaced is
-    the page it sits in now (TAKEN_BY). None when the map hasn't it."""
+    the page it sits in now (TAKEN_BY). None when the map hasn't it. This
+    turn's map (REACH)."""
+    reach = _reach()
     key = str(tab or "") if sub is None else f"{tab}:{sub}"
-    key = TAKEN_BY.get(key, key)
-    return next((p for p in _pages() if p.get("key") == key), None)
+    key = _taken_by(reach).get(key, key)
+    return next((p for p in _pages(reach) if p.get("key") == key), None)
 
 
 def _is_church(biz: Optional[Dict[str, Any]]) -> bool:
@@ -175,10 +268,27 @@ def place_of(biz: Optional[Dict[str, Any]], tab: Optional[str], leaf: Optional[s
     tab = (tab or "").lower().strip()
     if tab == "home":
         return "Home"
-    for page in _pages():
+    reach = _reach()
+    for page in _pages(reach):
         if page.get("tab") == tab and page.get("sub") == leaf:
             return page["where"]
+    gathered = REACH_TABS.get(f"{tab}:{leaf}") if reach else None
+    if gathered:
+        home = next((p for p in _pages(reach) if p.get("key") == "grow:marketing"), None)
+        return f"{home['where']} › {gathered}" if home else None
     return None
+
+
+# With the Reach redesign on, the tab of Social media each old address opens
+# (the app's marketing-desk/lib/reachRoutes LANDS, in the tabs' own names).
+REACH_TABS = {"grow:create": "Create", "grow:content": "Calendar", "build:social-media": "Accounts"}
+# Said under the menu with the Reach redesign on: its tabs are where the old pages went.
+REACH_LINE = (
+    "  Social media (grow/marketing) is one page with five tabs: This week, Create, Calendar, Results and Accounts. "
+    "Create, Posts and Social Media are not pages of their own here: a post or a flyer is made on its Create tab, "
+    "the accounts are connected on its Accounts tab, and Outreach (email and texts to the church's own people) is "
+    "on the Messages door. For a post, a flyer or the accounts, open Social media; never send anyone to Create or "
+    "Social Media as a page of its own.\n")
 
 
 # ─── The menu, for the per-business part of the prompt ────────────────
@@ -186,19 +296,21 @@ def place_of(biz: Optional[Dict[str, Any]], tab: Optional[str], leaf: Optional[s
 def menu_block(biz: Optional[Dict[str, Any]]) -> str:
     """The church's menu, door by door. Empty for a business that isn't a
     church, or with the switch off. The same text for every login of a
-    church: who sees a page is said by its tag."""
+    church that reads the same map (REACH): who sees a page is said by its
+    tag."""
     if mode() == "off" or not _is_church(biz):
         return ""
-    return _menu_text()
+    return _menu_text(_reach())
 
 
-@lru_cache(maxsize=1)
-def _menu_text() -> str:
+@lru_cache(maxsize=2)
+def _menu_text(reach: bool = False) -> str:
     lines: List[str] = []
-    for door in _map().get("doors") or []:
+    hidden = set(_taken_by(reach))
+    for door in _map_for(reach).get("doors") or []:
         parts: List[str] = []
         for group in door.get("groups") or []:
-            shown = [p for p in group.get("pages") or [] if p.get("key") not in NOT_ON_THE_MENU]
+            shown = [p for p in group.get("pages") or [] if p.get("key") not in hidden]
             if not shown:
                 continue
             row = "; ".join(f"{p['name']} ({_path(p)}){_tag(p)}" for p in shown)
@@ -232,6 +344,7 @@ def _menu_text() -> str:
         "steps; without one, give the place and the button THE OFFICE names, and offer to open it. When you open a page, the action "
         "comes back saying where it is (\"Opened Office › Money out › Check requests\"): say the place in those "
         "words, door first, and never as Operate, Grow or Build.\n"
+        + (REACH_LINE if reach else "")
     )
 
 
@@ -289,7 +402,7 @@ def match_answers(message: str, scope: Optional[Dict[str, Any]] = None, limit: i
     if not asked or len((message or "").strip()) < 2:
         return []
     pool: List[Tuple[Dict[str, Any], Dict[str, Any]]] = [
-        (a, p) for p in _pages() if shown_to(p, scope, duties) for a in p.get("answers") or []]
+        (a, p) for p in _pages(_reach()) if shown_to(p, scope, duties) for a in p.get("answers") or []]
     scored: List[Tuple[float, int, Tuple[Dict[str, Any], Dict[str, Any]]]] = []
     last = len(asked) - 1
     for i, (a, p) in enumerate(pool):
@@ -330,7 +443,7 @@ def match_pages(message: str, scope: Optional[Dict[str, Any]] = None, limit: int
     of two letters or more people type for them said whole."""
     text = _plain(message)
     out: List[Tuple[int, int, Dict[str, Any]]] = []
-    for i, p in enumerate(_pages()):
+    for i, p in enumerate(_pages(_reach())):
         if not shown_to(p, scope, duties):
             continue
         name = _plain(p.get("name") or "")

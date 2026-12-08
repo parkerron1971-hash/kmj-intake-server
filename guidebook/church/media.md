@@ -62,6 +62,13 @@ questions:
   - Longer
   - We don't do series
 not_yet: []
+reach_social:
+  checked: '2026-12-08'
+  pages:
+  - grow:sermons
+  - build:media-library
+  - grow:video-studio
+  - grow:video-clips
 ---
 
 ## What it is

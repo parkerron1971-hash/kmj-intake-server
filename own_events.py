@@ -7,9 +7,10 @@ its title, and Church Home's next meetings never list it. A calendar session nee
 yes to the proposal (chief-progress.md, "Live: call 14"): a table of one's own timed events, Chief's add, move and
 cancel on the business's own clock, the calendar at the real time and Church Home's next meetings.
 
-THE SWITCH. OWN_EVENTS = off (the default, while it is reviewed) | owner (the platform owner's own businesses,
-member_asks.platform_church) | on (every business). Off: Chief has no verbs and no line, the read route answers
-404 and the app shows none; rows already made stay in the table, untouched.
+THE SWITCH. OWN_EVENTS = off | owner (the default since 2026-12-08, Kevin: "turn on my calendar": the platform
+owner's own businesses, member_asks.platform_church) | on (every business). A value it doesn't know is off. Off:
+Chief has no verbs and no line, the read route answers 404 and the app shows none; rows already made stay in the
+table, untouched. Unset (or blank) is owner, so the rollback is OWN_EVENTS=off on BOTH services.
 
 THE TABLE (supabase/APPLY-2026-12-07-own-events.sql). The server writes every row with the service role and the
 login it verified on the turn; RLS lets a signed-in login read its own rows and nothing else, and no login
@@ -76,7 +77,8 @@ COLUMNS = "id,business_id,user_id,title,starts_at,ends_at,location,notes,cancell
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("OWN_EVENTS") or "off").strip().lower()
+    """owner when unset or blank (the platform owner's own businesses); a value it doesn't know is off."""
+    m = (os.environ.get("OWN_EVENTS") or "owner").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

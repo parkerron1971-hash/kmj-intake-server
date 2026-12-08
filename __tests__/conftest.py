@@ -73,6 +73,10 @@ for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSA
 for _name in ("CHIEF_GROUP_LEADS", "CHIEF_SUNDAY_HUB"):
     os.environ.setdefault(_name, "owner")
 
+# Reach, redesigned, launched for every church on 2026-12-08 (REACH_SOCIAL's code default went from off to on).
+# The suite was written while it was built dark, so it keeps off; test_reach_social pins that unset is on.
+os.environ.setdefault("REACH_SOCIAL", "off")
+
 # The member app's main alert kinds are on by default for every church from
 # member_push.DEFAULT_ON_FROM (Kevin, 2026-11-24). The many tests written
 # against "a kind is on only where the church turned it on" run that way
@@ -146,6 +150,10 @@ os.environ.setdefault("SUNDAY_SPLIT", "off")
 # dark), after Kevin applied both SQL files: the suite keeps off, as it was written, and test_church_documents'
 # test_the_switch pins that unset is on.
 os.environ.setdefault("CHURCH_DOCUMENTS", "off")
+
+# A login's own timed events (OWN_EVENTS, M-19), set to owner on 2026-12-08 straight from off (Kevin: "turn on
+# my calendar"): the suite keeps off, as it was written, and test_own_events pins that unset is owner.
+os.environ.setdefault("OWN_EVENTS", "off")
 
 
 # Chief's per-turn state lives in contextvars that a real turn resets at

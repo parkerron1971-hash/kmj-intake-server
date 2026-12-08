@@ -268,7 +268,7 @@ from chief_bills import handle_bills, handle_add_bill, handle_remove_bill
 from chief_duties import handle_list_duties, handle_move_duty, handle_undo_duty
 import chief_church_assignments as _church_assign  # church assignments: whoever is over people (PR D)
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
-import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default off)
+import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default owner)
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
@@ -16374,6 +16374,12 @@ async def chief_chat(
     _area_scope, _who = await asyncio.to_thread(chief_areas.turn_for, req.business_id, str(user_session.user.id))
     _area_token = chief_areas.TURN.set(_area_scope)
     _who_token = chief_areas.WHO.set(_who)
+    # Reach, redesigned (REACH_SOCIAL, M-18): this turn reads the church's map, its Help Center answers and the
+    # guidebook as the app draws them for this login here (church_findway.REACH). Bound for this turn only, so one
+    # church or login switched on never changes another's directions.
+    import church_findway as _findway_turn
+    _reach_token = _findway_turn.REACH.set(
+        await asyncio.to_thread(_findway_turn.reach_for, user_session.user, req.business_id))
     _asks_read, _asks_told = None, []      # Is this right? (church_map_asks): its lines, and the asks they tell
     _earlier_keep = False                  # a call turn: what it looked up and ran is kept (chief_call_earlier)
     _office_roster = None                  # THE OFFICE (chief_office): None until read
@@ -17869,6 +17875,7 @@ async def chief_chat(
         turn_scope.reset(_build_turn_token)
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
+        _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)
             try:
