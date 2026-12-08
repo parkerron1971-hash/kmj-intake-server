@@ -60,6 +60,8 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 
+import reach_words
+
 logger = logging.getLogger("chief_of_staff")
 
 VERB = "post_clip"
@@ -404,6 +406,7 @@ def _from_core(e: HTTPException, row: Dict[str, Any]) -> Refusal:
     return Refusal(detail, "Clip not posted", CLIPS_NAV)
 
 
+@reach_words.speaks
 async def handle_post_clip(client, biz, action) -> Dict[str, Any]:
     """Post an approved clip, with its cover, to the connected accounts, now
     or at a time. See the module docstring for the action shape."""
