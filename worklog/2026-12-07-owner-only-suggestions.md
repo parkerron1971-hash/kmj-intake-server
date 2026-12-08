@@ -3,12 +3,12 @@ title: The owner's own rule suggestions show only to the owner in the approval q
 date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, after the overnight notes and the standing playbook went to the owner only (#2304): the rule suggestions made from the owner''s chats show only to the owner in the approval queue; and one SQL file for Kevin that stops other logins reading chief_playbooks and those rows directly. Safe in either order and safe to run twice; the existing suggestions get the mark too, without anyone reading them; the owner still sees and approves them; an ordinary queue row is untouched. Confirm first that neither the app nor the members app reads chief_playbooks. Keep the PR text low-key.'
-status: PR open; the SQL waits for Kevin. Not to merge without review
+status: Reviewed at 498f82c2; Kevin said yes to the merge 2026-12-08, and the SQL was applied the same day
 prs: [kmj-intake-server (this PR)]
-migrations: [supabase/APPLY-2026-12-07-owner-only-suggestions.sql (NOT APPLIED)]
+migrations: [supabase/APPLY-2026-12-07-owner-only-suggestions.sql (APPLIED 2026-12-08)]
 left_undone:
   - "Rule suggestions filed inside a chat turn (chief_tool_loop and mcp_server's _file_proposal) are not marked: they come from that turn's own login, not the owner's conversations. Only the owner decides any rule (OWNER_DECISION_VERBS)."
-  - "Copies already made: History (audit_log) can never be edited, so old approve and dismiss entries keep the words. Rewording old notifications and activity rows is its own PR (a separate SQL file for Kevin to decide on), not this one."
+  - "Copies already made: History (audit_log) can never be edited, so old approve and dismiss entries keep the words. A count on 2026-12-07 found no rule suggestion ever filed from an owner's chats, so there were no old copies to reword (#2308 closed unmerged)."
   - "The 12-hour limit on reminders looks for the last reminder's notification. A reminder about only the owner's own suggestion writes none, so the owner's phone may get the next reminder sooner (W7's recheck, small)."
   - "chief_week counts waiting proposals (a number, no words) and still counts a marked one."
 decisions:
@@ -51,8 +51,8 @@ reads of the playbook table.
   `__tests__/test_overnight_notes_owner_only.py`, `__tests__/owner_only_suggestions_db.mjs` (PGlite: before and
   after, twice, a seat and the owner, the trigger, the playbook table).
 
-**To apply (Kevin):** run the SQL file in the SQL editor (list the queue's policies first, as its top says; on
-2026-12-07 only the rule this file replaces let staff in); its checks after are at the bottom.
+**Applied 2026-12-08** by a worker in the SQL editor, on Kevin's word: the queue's policies were listed first (on
+2026-12-08 only the rule this file replaces let staff in), then the file as reviewed at 498f82c2, then its checks after, which all passed.
 
 Chief impact: not needed because no verb or prompt changes; a login that isn't the owner simply doesn't find the owner's own rule suggestions in the queue.
 Guidebook: not needed because no chapter describes rule suggestions, and the queue works the same for everyone else.
