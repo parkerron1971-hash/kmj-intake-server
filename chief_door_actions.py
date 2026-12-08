@@ -266,6 +266,29 @@ async def handle_publish_course(client, biz, action) -> Dict[str, Any]:
     kind = "publish_course"
     publish = _on(action, "published")
     wanted = str(action.get("course") or action.get("title") or action.get("course_id") or "").strip()
+    # CLASS_LEADS open: a login over teachers publishes through academy_lead's rule (a class with a price stays
+    # the owner's and Admins'); anyone else is told plainly who can. Closed, or the owner: the code as it was.
+    from chief_academy_actions import class_lead, lead_call
+    lead = await class_lead(biz)
+    if lead is not None:
+        import academy_lead
+        try:
+            picked = await lead_call(academy_lead.pick_class, lead, wanted)
+            done = await lead_call(academy_lead.publish, lead, picked["id"], publish)
+        except academy_lead.Refused as no:
+            return academy_lead.chief_fail(kind, no)
+        course = {**picked, **done["class"]}
+        url = (await asyncio.to_thread(_site_origin, biz["id"])) + f"/academy/{course['id']}"
+        hidden = bool(course.get("private"))
+        return {"type": kind,
+                "result": (f"'{course['title']}' is published and private: it isn't on your website or in the "
+                           "member app, and only the people you add can open it." if publish and hidden
+                           else f"'{course['title']}' is published at {url}." if publish
+                           else f"'{course['title']}' is back to a draft; students can't open it."),
+                "label": f"🎓 Published {course['title']}" if publish else f"🎓 Unpublished {course['title']}",
+                "url": None if hidden else url, "nav": {"tab": "build", "page": "course-studio"},
+                "frontend_event": {"name": "solutionist-course-updated",
+                                   "detail": {"business_id": biz["id"], "course_id": course["id"]}}}
     rows = await sb_clients.sb_as_current_context(
         client, "GET", f"/academy_courses?business_id=eq.{biz['id']}"
         "&select=id,title,description,status,private&order=updated_at.desc&limit=50")

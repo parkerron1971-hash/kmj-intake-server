@@ -1,4 +1,5 @@
-"""Owner-scoped, atomic Course Studio authoring shared by chat and voice tools."""
+"""Owner-scoped, atomic Course Studio authoring shared by chat and voice tools. With CLASS_LEADS open, a login over
+teachers (academy_lead) authors through the same rules; anyone else is told plainly who can."""
 import hashlib
 import json
 import re
@@ -195,10 +196,15 @@ def clean_slides(slides, lesson_text):
 
 async def handle_save_lesson_slides(client, biz, action):
     kind = "save_lesson_slides"
+    import academy_lead
+    lead = await class_lead(biz)
     try:
         cid = str(UUID(str(action.get("course_id"))))
         lid = str(UUID(str(action.get("lesson_id"))))
-        data = await rpc(client, "academy_inspect", {"p_business": biz["id"], "p_course": cid})
+        if lead is not None:
+            data = await lead_call(academy_lead.inspect, lead, cid)
+        else:
+            data = await rpc(client, "academy_inspect", {"p_business": biz["id"], "p_course": cid})
         if not isinstance(data, dict):
             raise ValueError("Course records could not be loaded. Retry before saving slides.")
         lesson = next((row for row in data.get("lessons") or [] if row.get("id") == lid), None)
@@ -210,10 +216,16 @@ async def handle_save_lesson_slides(client, biz, action):
                              "slides_revision, so newer edits aren't overwritten.")
         content = str(lesson.get("content") or "")
         slides = clean_slides(action.get("slides"), content)
-        result = await rpc(client, "academy_save_deck", {
-            "p_lesson": lid, "p_slides": slides,
-            "p_source_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
-            "p_revision": revision if lesson.get("slides_saved") else None})
+        deck = {"p_lesson": lid, "p_slides": slides,
+                "p_source_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                "p_revision": revision if lesson.get("slides_saved") else None}
+        if lead is not None:
+            saved = await lead_call(academy_lead.save_slides, lead, cid, lid,
+                                    {"slides": slides, "source_hash": deck["p_source_hash"],
+                                     "revision": deck["p_revision"]})
+            result = saved.get("deck")
+        else:
+            result = await rpc(client, "academy_save_deck", deck)
         if not isinstance(result, dict) or result.get("lesson_id") != lid:
             raise ValueError("The slides were not saved. Check Course Studio availability and retry.")
         title = str(lesson.get("title") or "this lesson")
@@ -221,6 +233,8 @@ async def handle_save_lesson_slides(client, biz, action):
         return {"type": kind, "result": "saved", "label": f"Saved {len(slides)} slides for {title}",
                 "data": {**result, "slide_count": len(slides)}, "nav": {"tab": "build", "page": "course-studio"},
                 "frontend_event": {"name": "solutionist-course-updated", "detail": detail}}
+    except academy_lead.Refused as no:
+        return academy_lead.chief_fail(kind, no)
     except Exception as exc:
         return {"type": kind, "failed": True, "result": str(exc), "label": "The slides were not saved"}
 
@@ -230,13 +244,31 @@ async def rpc(client, path, body):
     return await sb_clients.sb_as_current_context(client, "POST", "/rpc/" + path, body, allow_service_fallback=False)
 
 
+async def class_lead(biz):
+    """academy_lead's rule for this turn's login, or None for the code as it was (CLASS_LEADS closed here, the
+    owner, or no login). A login that isn't over teachers comes back with ok False and is refused in plain words."""
+    import asyncio
+    import academy_lead
+    return await asyncio.to_thread(academy_lead.chief_lead, biz)
+
+
+async def lead_call(fn, *args):
+    import asyncio
+    return await asyncio.to_thread(fn, *args)
+
+
 async def handle_inspect_course(client, biz, action):
+    import academy_lead
+    lead = await class_lead(biz)
     try:
         cid = str(UUID(action["course_id"])) if action.get("course_id") else None
         lid = str(UUID(action["lesson_id"])) if action.get("lesson_id") else None
         if lid and not cid:
             raise ValueError("course_id is required when reading a specific lesson.")
-        data = await rpc(client, "academy_inspect", {"p_business": biz["id"], "p_course": cid})
+        if lead is not None:
+            data = await lead_call(academy_lead.inspect, lead, cid)
+        else:
+            data = await rpc(client, "academy_inspect", {"p_business": biz["id"], "p_course": cid})
         if not isinstance(data, dict):
             raise ValueError("Course records could not be loaded. Retry before authoring.")
         if lid:
@@ -245,6 +277,8 @@ async def handle_inspect_course(client, biz, action):
                 raise ValueError("This lesson was not found in the selected course.")
             data = {**data, "lessons": lessons}
         return {"type": "inspect_course", "result": "Course records loaded", "label": "Course Studio", "data": data}
+    except academy_lead.Refused as no:
+        return academy_lead.chief_fail("inspect_course", no)
     except Exception as exc:
         return {"type": "inspect_course", "failed": True, "result": str(exc), "label": "Could not load course"}
 
@@ -267,6 +301,8 @@ def course_read_index(result):
 
 async def handle_save_course_content(client, biz, action):
     kind = action.get("type", "save_course_content")
+    import academy_lead
+    lead = await class_lead(biz)
     try:
         document = {k: action[k] for k in ("course_id", "title", "description", "lessons", "grading_mode", "passing_grade") if k in action}
         if document.get("course_id"):
@@ -281,7 +317,10 @@ async def handle_save_course_content(client, biz, action):
             key = "legacy:" + hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
         if not isinstance(key, str) or not 1 <= len(key) <= 160:
             raise ValueError("A request_key is required for a safe retry.")
-        result = await rpc(client, "academy_author", {"p_business": biz["id"], "p_request_key": key, "p_document": document})
+        if lead is not None:
+            result = await lead_call(academy_lead.author, lead, key, document)
+        else:
+            result = await rpc(client, "academy_author", {"p_business": biz["id"], "p_request_key": key, "p_document": document})
         if not isinstance(result, dict) or result.get("saved") is not True:
             raise ValueError("The course was not saved. Check Course Studio availability and retry.")
         count = len(result.get("lesson_ids", []))
@@ -290,6 +329,8 @@ async def handle_save_course_content(client, biz, action):
         return {"type": kind, "result": "saved", "label": label,
                 "data": result, "nav": {"tab": "build", "page": "course-studio"},
                 "frontend_event": {"name": "solutionist-course-updated", "detail": detail}}
+    except academy_lead.Refused as no:
+        return academy_lead.chief_fail(kind, no)
     except Exception as exc:
         return {"type": kind, "failed": True, "result": str(exc), "label": "Course content was not saved"}
 

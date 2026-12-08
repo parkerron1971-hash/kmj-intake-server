@@ -7323,10 +7323,27 @@ async def handle_save_lesson_slides(client, biz, action) -> Dict:
 
 async def handle_enroll_student(client, biz, action) -> Dict:
     """Enroll an existing contact into a course, by course_id or a
-    (case-insensitive, partial) course title."""
+    (case-insensitive, partial) course title. With CLASS_LEADS open, a
+    login over teachers enrolls through academy_lead's rule (a class
+    with a price stays the owner's and Admins'); anyone else is told
+    plainly who can."""
     contact_id = (action.get("contact_id") or "").strip()
     if not contact_id:
         return _fail("enroll_student", "contact_id is required")
+    from chief_academy_actions import class_lead, lead_call
+    lead = await class_lead(biz)
+    if lead is not None:
+        import academy_lead
+        try:
+            wanted = (action.get("course_id") or action.get("course_title") or "").strip()
+            course = await lead_call(academy_lead.pick_class, lead, wanted)
+            done = await lead_call(academy_lead.enroll, lead, course["id"], contact_id)
+        except academy_lead.Refused as no:
+            return academy_lead.chief_fail("enroll_student", no)
+        name = done["enrollment"]["name"]
+        return {"type": "enroll_student", "result": "enrolled",
+                "label": f"🎓 {name} enrolled in {course.get('title') or 'the class'}",
+                "nav": {"tab": "build", "page": "course-studio"}}
     course_id = (action.get("course_id") or "").strip()
     course_title = (action.get("course_title") or "").strip()
     if not course_id and course_title:
