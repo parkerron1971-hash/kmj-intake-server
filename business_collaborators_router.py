@@ -227,7 +227,8 @@ def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[s
     A link works once, as the team invite's does (business_users_router.accept):
     only a link still waiting is taken (the write names status pending), and
     the row is read back to see whose it is. The person whose record is active
-    is told they're already in; anyone else is refused."""
+    is told they're already in, a person whose own record expired is told to
+    ask for a new one, and anyone else is refused."""
     token = str(body.token or "").strip()
     if not _TOKEN.fullmatch(token):
         raise HTTPException(404, "invitation not found")
