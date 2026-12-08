@@ -42,6 +42,7 @@ import llm_call
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 
+import action_proposals
 import onboarding_welcome as _welcome
 import sb_clients
 from auth_supabase import AuthedUser, require_user
@@ -299,6 +300,15 @@ async def _insert_notification(client, biz_id: str, payload: Dict) -> Optional[D
 # CORE GENERATORS
 # ═══════════════════════════════════════════════════════════════════════
 
+# The briefs land in the business's notifications, which every login reads: the owner's own suggestion is
+# given to the model only as action_proposals.OWNER_ONLY_WORDS, and the columns read to tell one never go.
+_TELL = action_proposals.TELL_COLUMNS
+
+
+def _shared(rows: Any) -> List[Dict[str, Any]]:
+    return action_proposals.shared_rows(rows, drop=("body", "channel", "action_type"))
+
+
 async def _gather_morning_data(client, biz_id: str) -> Dict:
     now = datetime.now(timezone.utc)
     end_of_day = _z(now.replace(hour=23, minute=59, second=59))
@@ -308,10 +318,10 @@ async def _gather_morning_data(client, biz_id: str) -> Dict:
     day_ago = _z(now - timedelta(hours=24))
 
     pending, sessions, at_risk, urgent, new_leads, hot_leads, needs_hand = await asyncio.gather(
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&select=id,priority,subject,{_welcome.SELECT_COLUMNS}&limit=20"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&select=id,priority,subject,{_welcome.SELECT_COLUMNS},{_TELL}&limit=20"),
         _sb(client, "GET", f"/sessions?business_id=eq.{biz_id}&status=eq.scheduled&scheduled_for=gte.{morning}&scheduled_for=lte.{end_of_day}&order=scheduled_for.asc&limit=10&select=id,title,scheduled_for,contacts(name)"),
         _sb(client, "GET", f"/contacts?business_id=eq.{biz_id}&health_score=lt.40&status=in.(active,lead,vip)&order=health_score.asc&limit=5&select=id,name,health_score"),
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&priority=eq.urgent&select=id,subject&limit=5"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&priority=eq.urgent&select=id,subject,{_TELL}&limit=5"),
         # Leads. A morning brief that reports drafts, invoices and
         # sessions but never mentions the people who just asked to be
         # customers is reporting the wrong day.
@@ -320,16 +330,16 @@ async def _gather_morning_data(client, biz_id: str) -> Dict:
         # Chief's own proposals waiting on one tap (proposal_life). A
         # brief that never says "two things need your hand" leaves the
         # queue as a screen to remember.
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&channel=eq.action&select=id,subject,expires_at&order=created_at.asc&limit=10"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&channel=eq.action&select=id,subject,expires_at,{_TELL}&order=created_at.asc&limit=10"),
     )
     held, held_line = await _needs_a_look(biz_id)
     out = {
         # The onboarding welcome note is not a draft waiting on anyone.
-        "pending": _welcome.without_welcome(pending) or [],
-        "needs_your_hand": needs_hand or [],
+        "pending": _shared(_welcome.without_welcome(pending)),
+        "needs_your_hand": _shared(needs_hand),
         "sessions_today": sessions or [],
         "at_risk": at_risk or [],
-        "urgent": urgent or [],
+        "urgent": _shared(urgent),
         # A card waiting for a look is not a new lead or guest to greet
         # (inbound_hold): the brief says only how many wait.
         "new_leads_24h": _inbound_hold().without_held(new_leads, held) if held else (new_leads or []),
@@ -368,14 +378,14 @@ async def _gather_midday_data(client, biz_id: str) -> Dict:
     cutoff = _z(datetime.now(timezone.utc) - timedelta(hours=MIDDAY_LOOKBACK_HOURS))
 
     new_drafts, urgent_drafts, no_shows, health_drops = await asyncio.gather(
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&created_at=gte.{cutoff}&status=eq.draft&select=id,subject,priority,{_welcome.SELECT_COLUMNS}&limit=20"),
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&created_at=gte.{cutoff}&status=eq.draft&priority=eq.urgent&select=id,subject&limit=5"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&created_at=gte.{cutoff}&status=eq.draft&select=id,subject,priority,{_welcome.SELECT_COLUMNS},{_TELL}&limit=20"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&created_at=gte.{cutoff}&status=eq.draft&priority=eq.urgent&select=id,subject,{_TELL}&limit=5"),
         _sb(client, "GET", f"/sessions?business_id=eq.{biz_id}&status=eq.no_show&updated_at=gte.{cutoff}&select=id,title,contacts(name)&limit=5"),
         _sb(client, "GET", f"/contacts?business_id=eq.{biz_id}&health_score=lt.30&updated_at=gte.{cutoff}&select=id,name,health_score&limit=5"),
     )
     return {
-        "new_drafts": _welcome.without_welcome(new_drafts) or [],
-        "urgent_drafts": urgent_drafts or [],
+        "new_drafts": _shared(_welcome.without_welcome(new_drafts)),
+        "urgent_drafts": _shared(urgent_drafts),
         "no_shows": no_shows or [],
         "health_drops": health_drops or [],
     }
@@ -387,7 +397,7 @@ async def _gather_evening_data(client, biz_id: str) -> Dict:
     tomorrow_end = _z(datetime.now(timezone.utc) + timedelta(days=2))
 
     approved, completed, new_contacts, pending, upcoming = await asyncio.gather(
-        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.approved&reviewed_at=gte.{cutoff}&select=id,agent,subject&limit=20"),
+        _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.approved&reviewed_at=gte.{cutoff}&select=id,agent,subject,{_TELL}&limit=20"),
         _sb(client, "GET", f"/sessions?business_id=eq.{biz_id}&status=eq.completed&scheduled_for=gte.{cutoff}&select=id,title,contacts(name)&limit=10"),
         _sb(client, "GET", f"/contacts?business_id=eq.{biz_id}&created_at=gte.{cutoff}&select=id,name,status&limit=10"),
         _sb(client, "GET", f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft&select=id,priority,{_welcome.SELECT_COLUMNS}&limit=20"),
@@ -395,7 +405,7 @@ async def _gather_evening_data(client, biz_id: str) -> Dict:
     )
     held, _line = await _needs_a_look(biz_id)
     return {
-        "approved_today": approved or [],
+        "approved_today": _shared(approved),
         "completed_sessions": completed or [],
         "new_contacts": _inbound_hold().without_held(new_contacts, held) if held else (new_contacts or []),
         "pending_carryover": _welcome.without_welcome(pending) or [],

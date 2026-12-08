@@ -159,6 +159,12 @@ def _no_samples() -> str:
     return sample_church.exclude()
 
 
+def _tell() -> str:
+    """The columns that tell the owner's own suggestion (action_proposals.owner_only)."""
+    import action_proposals
+    return action_proposals.TELL_COLUMNS
+
+
 def _businesses(ids: List[str]) -> Dict[str, Dict[str, Any]]:
     if not ids:
         return {}
@@ -172,7 +178,7 @@ def expire_due(now: Optional[datetime] = None) -> List[str]:
     now = now or _now()
     rows = sb_clients.sb_get_as_service(
         f"/agent_queue?channel=eq.action&status=eq.draft&expires_at=lte.{_z(now)}"
-        f"&select=id,business_id,subject,contact_id,expires_at&order=expires_at.asc"
+        f"&select=id,business_id,subject,contact_id,expires_at,{_tell()}&order=expires_at.asc"
         f"&limit={MAX_PER_SWEEP}" + _no_samples()) or []
     if not isinstance(rows, list) or not rows:
         return []
@@ -200,7 +206,11 @@ def expire_due(now: Optional[datetime] = None) -> List[str]:
         if not patched:
             continue
         done.append(qid)
-        subject = (r.get("subject") or "a proposal")[:120]
+        import action_proposals
+        mine = action_proposals.owner_only(r)
+        # The owner's own suggestion is never quoted where other logins read (the activity list), and its
+        # notification is the owner's phone alone.
+        subject = action_proposals.shared_subject(r, "a proposal")[:120]
         body = (f"Nobody approved it within {EXPIRE_HOURS} hours, so nothing was sent. "
                 f"Ask me again if you still want it.")
         owner = (owners.get(bid) or {}).get("owner_id")
@@ -212,6 +222,16 @@ def expire_due(now: Optional[datetime] = None) -> List[str]:
             }, prefer="return=minimal")
         except Exception as e:
             logger.warning(f"[proposal_life] activity row failed: {e}")
+        if mine:
+            if owner:
+                try:
+                    import push_notifications
+                    push_notifications.send_to_user(
+                        str(owner), title=f"I let this go: {(r.get('subject') or 'a proposal')}"[:120],
+                        body=body[:160], nav="operate:queue", tag=f"proposal-expired-{qid}")
+                except Exception as e:
+                    logger.warning(f"[proposal_life] expiry push failed: {e}")
+            continue
         try:
             sb_clients.sb_post_as_service("/chief_notifications", {
                 "business_id": bid, "type": "reminder", "priority": "normal",
@@ -242,7 +262,8 @@ def remind_due(now: Optional[datetime] = None) -> List[str]:
     rows = sb_clients.sb_get_as_service(
         f"/agent_queue?channel=eq.action&status=eq.draft&reminded_at=is.null"
         f"&created_at=lte.{since}&or=(expires_at.is.null,expires_at.gt.{_z(now)})"
-        f"&select=id,business_id,subject&order=created_at.asc&limit={MAX_PER_SWEEP * 2}" + _no_samples()) or []
+        f"&select=id,business_id,subject,{_tell()}&order=created_at.asc&limit={MAX_PER_SWEEP * 2}"
+        + _no_samples()) or []
     if not isinstance(rows, list) or not rows:
         return []
     import sample_church
@@ -264,16 +285,25 @@ def remind_due(now: Optional[datetime] = None) -> List[str]:
             first = (items[0].get("subject") or "a proposal")[:100]
             title = "One thing needs your hand" if n == 1 else f"{n} things need your hand"
             body = first if n == 1 else f"{first}, and {n - 1} more."
-            try:
-                sb_clients.sb_post_as_service("/chief_notifications", {
-                    "business_id": bid, "type": "reminder", "priority": "normal",
-                    "title": title[:120], "body": (body + " Each is one tap in your Approval Queue.")[:300],
-                    "action_payload": {"type": "navigate", "tab": "operate", "sub": "queue",
-                                       "dedup_key": f"needs_hand:{bid}"},
-                    "suggested_action": "Open the queue",
-                }, prefer="return=minimal")
-            except Exception as e:
-                logger.warning(f"[proposal_life] reminder row failed: {e}")
+            # The notification every login reads leaves out the owner's own suggestions (not even counted);
+            # the owner's phone, below, has them all.
+            import action_proposals
+            shared = action_proposals.for_login(items, False)
+            if shared:
+                ns = len(shared)
+                sfirst = (shared[0].get("subject") or "a proposal")[:100]
+                stitle = "One thing needs your hand" if ns == 1 else f"{ns} things need your hand"
+                sbody = sfirst if ns == 1 else f"{sfirst}, and {ns - 1} more."
+                try:
+                    sb_clients.sb_post_as_service("/chief_notifications", {
+                        "business_id": bid, "type": "reminder", "priority": "normal",
+                        "title": stitle[:120], "body": (sbody + " Each is one tap in your Approval Queue.")[:300],
+                        "action_payload": {"type": "navigate", "tab": "operate", "sub": "queue",
+                                           "dedup_key": f"needs_hand:{bid}"},
+                        "suggested_action": "Open the queue",
+                    }, prefer="return=minimal")
+                except Exception as e:
+                    logger.warning(f"[proposal_life] reminder row failed: {e}")
             owner = (owners.get(bid) or {}).get("owner_id")
             if owner:
                 try:

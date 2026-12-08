@@ -223,7 +223,7 @@ def test_generic_retry_cannot_replay_uncertain_or_running_work(monkeypatch, kind
 
 
 def test_native_report_pages_whole_json_within_transport_budget(monkeypatch):
-    async def snapshot(bid):
+    async def snapshot(bid, owner=True):
         items = [responsibilities.normalize('jobs', {'id':str(i),'kind':'x'*160,'status':'failed',
                  'result':{'summary_label':'\u2603'*240}}) for i in range(40)]
         return {'items':items,'needs_you':40,'partial':False,'sources':{},'errors':[]}
