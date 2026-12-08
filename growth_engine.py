@@ -226,11 +226,14 @@ async def _gather_briefing_data(client: httpx.AsyncClient, biz: Dict) -> Dict:
         bucket = drafts_by_agent.setdefault(q["agent"], {"draft": 0, "approved": 0, "dismissed": 0, "sent": 0})
         bucket[q["status"]] = bucket.get(q["status"], 0) + 1
 
-    pending = onboarding_welcome.without_welcome(await _sb(client, "GET",
+    # The briefing is saved where every login reads it: the owner's own suggestion is given to the model only
+    # as action_proposals.OWNER_ONLY_WORDS, and the columns read to tell one never go.
+    import action_proposals
+    pending = action_proposals.shared_rows(onboarding_welcome.without_welcome(await _sb(client, "GET",
         f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft"
-        f"&select=id,action_type,subject,priority,{onboarding_welcome.SELECT_COLUMNS}"
+        f"&select=id,action_type,subject,priority,{onboarding_welcome.SELECT_COLUMNS},channel,body"
         f"&order=priority.asc&limit=5"
-    )) or []
+    )), drop=("body", "channel"))
 
     # Sessions
     sessions_completed = await _sb(client, "GET",

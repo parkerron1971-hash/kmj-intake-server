@@ -9,9 +9,10 @@ for:
 - office
 - team leader
 owner: member-app
-checked: '2026-12-02'
-spoken: Groups and classes is where the church gathers in smaller rooms. Every group has a leader, and classes have
-  lessons and enrollment. I can name a group's leaders or add a co-leader.
+checked: '2026-12-07'
+spoken: Groups and classes is where the church gathers in smaller rooms. Every group has a leader, up to four co-leaders
+  and one person it answers to. I can tell you who leads a group, name a new leader, add a co-leader, or set who a
+  group answers to.
 pages:
 - operate:groups
 - build:course-studio
@@ -64,11 +65,33 @@ not_yet: []
 
 ## What it is
 
-Every group and class: who leads and who comes, co-leaders, lessons, enrollment and how far each has come, with Course Studio for the church's own classes.
+Every group and class: small groups, serving teams, classes and ministries, with Course Studio for the church's own
+classes, their lessons, enrollment and how far each person has come.
+
+Each group shows who leads it, who belongs, and when and where it meets. Log meeting records who came and how many
+visitors, so a leader sees who has missed the last three. Each group sets how people join (open, ask a leader, or
+invite only) and who writes in its chat. Add someone puts the person in the group, and they show on its list right
+away.
+
+New group and a group's edit ask Who leads it? (a class asks Who teaches it?): the leader, up to four co-leaders, and
+the one person the group answers to, someone who holds a role here and doesn't lead the group. A class can point to
+its class in Course Studio. The people named are in right away, get a note ("You now lead Parking Team") and show
+under Leaders & roles. A new leader takes the lead, and whoever led before stays on as a co-leader. The pastor, the
+admins and office logins that look after groups name leaders; a group's own leader adds co-leaders from the Lead tab.
+
+The office view shows how each group is doing, people waiting to join (with a reminder to the leader), and a word
+from the pastors to every group or to the leaders only.
+
+Ask Chief who leads a group, or to name or replace a leader, add a co-leader, or set who a group answers to: "Who
+leads the greeters?" or "Make Maria the leader of the Parking Team." Chief makes the same change the Groups page
+does, for the same people allowed to make it there. Asked who leads across the church, Chief lists every leader and
+the groups with no leader yet.
 
 ## Off-limits
 
 - A group's leader sees their own group, never the church's giving or prayer.
+- A group's own leader changes only their co-leaders, never who leads the group or who it answers to.
+- The office sees how much a group's chat talked, as a count, never a word of it.
 
 ## Common questions
 

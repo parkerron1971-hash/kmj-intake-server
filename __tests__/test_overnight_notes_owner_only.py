@@ -91,11 +91,12 @@ def test_the_cached_segments_never_hold_it(note):
 PLAYBOOK = "STANDING PLAYBOOK: RIGHT NOW: a made-up decision about a made-up role."
 
 
-def _seen(prep, monkeypatch, biz, uid, surface=""):
+def _seen(prep, monkeypatch, biz, uid, surface="", extra=None):
     """Run one chat turn up to the prompt and return what reached it: the context and the prompt's inputs."""
     import chief_of_staff as chief
     prep.context.return_value = {"business": dict(biz), "contacts_total": 3, "sessions": [], "open_invoices": [],
-                                 "open_invoices_complete": True, "events": [], "playbook_block": PLAYBOOK}
+                                 "open_invoices_complete": True, "events": [], "playbook_block": PLAYBOOK,
+                                 **(extra or {})}
     monkeypatch.setattr(chief, "_sb", AsyncMock(return_value=[dict(biz)]))
     monkeypatch.setattr(ca, "scope_for", lambda b, u, owner_id=None: LANE if u == "limited" else None)
     monkeypatch.setattr(ca, "who_for", lambda b, u, owner_id=None: WHO.get(u))
@@ -176,3 +177,34 @@ def test_the_playbook_is_the_owners_alone(prep, monkeypatch, note, uid, biz, sur
 def test_no_owner_on_the_row_means_no_playbook(prep, monkeypatch, note):
     row = {k: v for k, v in CHURCH.items() if k != "owner_id"}
     assert not _seen(prep, monkeypatch, row, "owner")["ctx"].get("playbook_block")
+
+
+# The owner's own rule suggestions in the approval queue (action_proposals.owner_only), the same way: the snapshot's
+# queue keeps them for the owner's login only. An ordinary draft is everyone's, as before.
+def _suggestion():
+    import action_proposals as ap
+    spec = {"action": {"type": "adopt_business_rule", "statement": "A made-up rule.", "polarity": "do"},
+            "actor": "chief:nightly", "surface": "reflection"}
+    return {"id": "q-rule", "agent": "chief", "action_type": ap.ACTION_TYPE, "subject": "New rule: a made-up rule",
+            "priority": "medium", "body": ap.spec_to_body(spec), "status": "draft"}
+
+
+ORDINARY = {"id": "q-email", "agent": "email", "action_type": "email", "subject": "A made-up reply",
+            "priority": "medium", "body": "Hello.", "status": "draft"}
+
+
+@pytest.mark.parametrize("surface", ["", "voice"])
+@pytest.mark.parametrize("uid", ["owner", "admin", "manager", "limited"])
+def test_the_owners_own_suggestions_reach_only_the_owners_turn(prep, monkeypatch, note, uid, surface):
+    rows = [_suggestion(), dict(ORDINARY)]
+    ctx = _seen(prep, monkeypatch, CHURCH, uid, surface,
+                extra={"queue": rows, "recent_queue_24h": rows, "queue_total": 2})["ctx"]
+    seen = [[q["id"] for q in ctx.get(k) or []] for k in ("queue", "recent_queue_24h")]
+    assert not any("body" in q for q in ctx.get("queue") or [])    # read only to tell; no login's Chief gets it
+    if uid == "owner":
+        assert seen == [["q-rule", "q-email"]] * 2 and ctx["queue_total"] == 2
+    else:
+        assert all("q-rule" not in ids for ids in seen)
+    if uid in ("admin", "manager"):        # a lane-kept login's lists are trimmed further (chief_areas)
+        assert seen == [["q-email"]] * 2 and ctx["queue_total"] == 1
+

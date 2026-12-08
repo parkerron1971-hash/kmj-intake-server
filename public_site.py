@@ -6965,11 +6965,17 @@ def _brand_file(name: str, media_type: str):
 # as base64 in each stored page. Slug and filename are pattern-checked
 # before touching the filesystem — no dots in the slug, one extension on
 # the name — so the path can never leave the assets folder.
+# 2026-12-07: a site's own styles and script (.css, .js) are assets too. A
+# large hand-built site (sites/rivers-muskegon/, ~380 KB of both) can't
+# inline them: every page view reads the whole site row, so they would ride
+# along in every request. Only files placed in assets/ are ever served;
+# the build sources beside it (build.py, src/) never are.
 _SITES_DIR = _pathlib.Path(__file__).resolve().parent / "sites"
 _SITE_ASSET_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
-_SITE_ASSET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\.(webp|png|jpg|jpeg|svg|ico)$")
+_SITE_ASSET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}\.(webp|png|jpg|jpeg|svg|ico|css|js)$")
 _SITE_ASSET_TYPES = {"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg",
-                     "jpeg": "image/jpeg", "svg": "image/svg+xml", "ico": "image/x-icon"}
+                     "jpeg": "image/jpeg", "svg": "image/svg+xml", "ico": "image/x-icon",
+                     "css": "text/css; charset=utf-8", "js": "text/javascript; charset=utf-8"}
 
 
 def _site_asset_path(slug: str, name: str) -> Optional[_pathlib.Path]:

@@ -25,7 +25,7 @@ def report(monkeypatch):
             'sources': {s: {'available': True, 'limited': False}
                         for s in ('approvals', 'jobs', 'missions')}, 'errors': []}
 
-    async def snapshot(_):
+    async def snapshot(_, owner=True):
         return copy.deepcopy(data)
 
     monkeypatch.setattr(reports, 'snapshot', snapshot)
