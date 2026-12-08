@@ -787,6 +787,95 @@ def test_a_retried_post_now_is_one_post_and_a_later_draft_is_not_sent_by_it(s):
     assert s.db.posts[bm.idea_post_id(BIZ, later)]['status'] == 'draft'
 
 
+# F7 (M-18 review): a save whose answer never arrived, then the post changed
+# and sent again under the same id (or saved from another tab, or by Chief).
+
+@pytest.mark.parametrize('first', ['saved for an OK', 'posted now'])
+def test_a_post_now_never_sends_an_earlier_version_than_the_one_asked_for(s, first):
+    idea = str(uuid4())
+    call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome today.',
+                               'post_now': first == 'posted now'})
+    pid = bm.idea_post_id(BIZ, idea)
+    before = copy.deepcopy(s.db.posts[pid])
+    r = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome until 6 today.', 'post_now': True})
+    status = 'approved' if first == 'posted now' else 'draft'
+    assert r.status_code == 409 and r.json()['detail'] == bm.saved_differs_words(status)
+    assert s.db.posts[pid] == before and len(s.db.posts) == 1          # nothing approved, moved or changed
+
+
+# What became of the earlier version decides what the refusal says: that try
+# may itself have been a Post now, approved or out by now (W9). It never says
+# the post is waiting when it isn't, and never offers a button the app lacks.
+EARLIER_SAYS = {
+    'draft': 'waiting for your OK', 'approved': 'already approved and goes out at its time',
+    'dispatching': 'going out now', 'submitted': 'going out now', 'published': 'already gone out',
+    'partly_published': 'gone out to some of your accounts', 'uncertain': 'couldn’t confirm whether',
+    'failed': 'didn’t go out', 'cancelled': 'was cancelled', 'pulled': 'was cancelled',
+}
+LOOK_FIRST = ('dispatching', 'submitted', 'partly_published', 'uncertain')
+
+
+@pytest.mark.parametrize('status', list(EARLIER_SAYS))
+def test_a_refused_post_now_says_what_became_of_the_earlier_version(s, status):
+    idea = str(uuid4())
+    call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome today.', 'post_now': True})
+    pid = bm.idea_post_id(BIZ, idea)
+    s.db.posts[pid]['status'] = status                                  # as the sender or the desk left it
+    before = copy.deepcopy(s.db.posts[pid])
+    r = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome until 6 today.', 'post_now': True})
+    assert r.status_code == 409, r.text
+    words = r.json()['detail']
+    assert words.startswith(bm.SAVED_DIFFERS) and EARLIER_SAYS[status] in words
+    assert ('waiting for your OK' in words) == (status == 'draft')
+    assert 'save these words as a new post' not in words
+    assert ('Look at it on the desk before you post again' in words) == (status in LOOK_FIRST)
+    if status not in LOOK_FIRST:
+        assert 'copy your words into a new post' in words.lower()
+    assert s.db.posts[pid] == before and len(s.db.posts) == 1          # nothing approved, moved or changed
+
+
+def test_every_status_a_post_can_have_has_its_own_words():
+    assert set(bm.EARLIER) == set(store.POST_STATUSES) == set(EARLIER_SAYS)
+
+
+@pytest.mark.parametrize('change', [
+    {'caption': 'Fresh fades, every day.'},
+    {'artwork_id': ART2},
+    {'connection_ids': [FB]},
+    {'landing_url': 'https://fade-street.mysolutionist.app/book'},
+    {'run_at': '2026-10-09T16:00:00Z'},
+], ids=['words', 'picture', 'accounts', 'link', 'time'])
+def test_a_save_after_an_earlier_version_says_they_differ_and_keeps_the_first(s, change):
+    _second_picture(s)
+    idea = str(uuid4())
+    first = {'id': idea, 'caption': 'Fresh fades.', 'artwork_id': ART, 'run_at': '2026-10-09T15:00:00Z'}
+    call(s, 'POST', '/ideas', first)
+    pid = bm.idea_post_id(BIZ, idea)
+    before = copy.deepcopy(s.db.posts[pid])
+    r = call(s, 'POST', '/ideas', {**first, **change})
+    assert r.status_code == 200, r.text
+    assert r.json()['already_saved'] is True and r.json()['saved_differs'] is True
+    assert s.db.posts[pid] == before and len(s.db.posts) == 1
+
+
+def test_a_save_repeated_as_it_was_is_the_same_post_and_its_open_time_is_not_compared(s):
+    idea = str(uuid4())
+    a = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Fresh fades.', 'artwork_id': ART}).json()
+    assert 'saved_differs' not in a                                     # a first save: nothing to compare
+    pid = a['post']['id']
+    s.db.posts[pid]['run_at'] = (NOW + timedelta(days=3)).isoformat()   # the open time it took has since moved
+    b = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Fresh fades.', 'artwork_id': ART}).json()
+    assert b['already_saved'] is True and b['saved_differs'] is False
+
+
+def test_a_post_now_repeated_as_it_was_still_sends_the_one_post(s):
+    idea = str(uuid4())
+    call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome today.', 'artwork_id': ART, 'post_now': True})
+    r = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome today.', 'artwork_id': ART, 'post_now': True})
+    assert r.status_code == 200 and r.json()['saved_differs'] is False and len(s.db.posts) == 1
+    assert s.db.posts[bm.idea_post_id(BIZ, idea)]['status'] == 'approved'
+
+
 @pytest.mark.parametrize('setup,code,words', [
     (lambda s, m: m.setenv('MARKETING_DESK_PUBLISHING', 'off'), 409, 'not switched on yet'),
     (lambda s, m: m.setenv('POST_FOR_ME_PILOT_BUSINESSES', OTHER), 403, 'switched on for this business'),
