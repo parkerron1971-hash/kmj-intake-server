@@ -18,5 +18,5 @@ related: [2026-11-27-accountant-reads-payroll.md]
 business_collaborators_router.accept took any link that wasn't revoked or
 expired and wrote the opener in as the collaborator, so whoever opened an
 accountant's link within its 7 days replaced them. Now a link is taken once.
-Tests in __tests__/test_i3_pr3_collaborators.py (16 pass; with the old route,
+Tests in __tests__/test_i3_pr3_collaborators.py (14 pass; with the old route,
 11 fail), and test_feature_gate_wiring's accept while under-tiered still passes.
