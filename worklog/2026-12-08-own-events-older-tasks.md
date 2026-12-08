@@ -2,8 +2,8 @@
 title: A meeting saved as a task before the calendar can be moved or taken off (own_events)
 date: 2026-12-08
 agent: Claude Code (Claude Opus 5.5)
-asked: 'KAI, for Kevin, after his calendar test call: "it just couldn''t adjust what was there before the upgrade". Find out from the code what happens when someone asks Chief to move or cancel a meeting and the only match is an older task, a calendar session or a church event (no chats or records opened). If it is a meeting saved as a task: when no own event matches but one of this login''s tasks with a time in its name does, Chief says it is saved as a task and offers to put it on the calendar at the new time and close the old task, both only after a yes; a cancel offers to close the task. Never touch someone else''s task, never guess between two matches, change no old records in bulk, follow the switch. PR with tests; W9 reviews, Kevin decides; not merged by me.'
-status: PR open for W9's review and Kevin's decision; not to be merged by this session
+asked: 'KAI, for Kevin, after his calendar test call: "it just couldn''t adjust what was there before the upgrade". Find out from the code what happens when someone asks Chief to move or cancel a meeting and the only match is an older task, a calendar session or a church event (no chats or records opened). If it is a meeting saved as a task: when no own event matches but one of this login''s tasks with a time in its name does, Chief says it is saved as a task and offers to put it on the calendar at the new time and close the old task, both only after a yes; a cancel offers to close the task. Never touch someone else''s task, never guess between two matches, change no old records in bulk, follow the switch. PR with tests; W9 reviews. Later, Kevin approved merging it once W9 clears it and CI is green.'
+status: PR open; Kevin approved the merge once W9 clears it and every check is green
 prs: [kmj-intake-server (this PR)]
 migrations: []
 left_undone:
