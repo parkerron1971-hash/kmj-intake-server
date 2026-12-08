@@ -21,8 +21,8 @@
 #
 # GET /reach/status?business_id= tells the app for this login at that
 # business ({"on": true|false}); the app draws the new Reach only then. When
-# it can't tell (the church read failed) it answers 503, which the app asks
-# again about; a {"on": false} the app keeps for the visit. It
+# it can't tell (the church read or the owner read failed) it answers 503,
+# which the app asks again about; a {"on": false} the app keeps for the visit. It
 # only decides what a page SHOWS: what the redesign adds on the server
 # (approvals, safety) checks open_for again itself.
 from __future__ import annotations
@@ -115,6 +115,35 @@ def open_for(user: Any, biz_id: Any) -> bool:
     return open_to(user) or business_open(biz_id)
 
 
+def owner_answer(biz_id: Any) -> Optional[bool]:
+    """member_asks.platform_church's answer, telling a failed read apart: True
+    or False when the server can tell, None when the owner or the owner's email
+    couldn't be read. Only /reach/status asks it, and only after a no; every
+    other feature keeps platform_church as it is. A kept answer is used as it
+    is, so a business already told apart is never read twice."""
+    import member_asks
+    kept = member_asks.platform_church_kept(biz_id)
+    if kept is not None:
+        return kept
+    bid = str(biz_id or "")
+    if not member_asks.UUID_RE.match(bid):
+        return False
+    try:
+        import messaging_router
+        import sb_clients
+        rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{bid}&select=owner_id&limit=1")
+        if not isinstance(rows, list):
+            return None                  # sb_clients' failed read
+        if not rows or not isinstance(rows[0], dict) or not rows[0].get("owner_id"):
+            return False                 # no such business, or nobody owns it
+        email = messaging_router.owner_email_read(str(rows[0]["owner_id"]))
+    except Exception:  # noqa: BLE001 — the read failed: can't tell
+        return None
+    if email is None:
+        return None                      # the owner's email couldn't be read
+    return email == member_asks._platform_email()
+
+
 router = APIRouter(prefix="/reach", tags=["reach"])
 
 
@@ -131,8 +160,11 @@ def reach_status(business_id: str, user: AuthedUser = Depends(require_user)):
         raise
     if open_for(user, business_id):
         return {"on": True}
-    if mode() == "on" and church_answer(business_id) is None:
-        # The church read failed. The app keeps a "no" for the whole visit, so this is an error it asks
-        # again about (reachSocial.ts: an answer that isn't OK is a no for now, not kept), never a no.
+    m = mode()
+    if m != "off" and ((m == "on" and church_answer(business_id) is None) or owner_answer(business_id) is None):
+        # The church read or the owner read failed. The app keeps a "no" for the whole visit, so this is an
+        # error it asks again about (reachSocial.ts: an answer that isn't OK is a no for now, not kept), never
+        # a no: one failed read would otherwise hide the page from a church, or from the staff at a business
+        # the platform owner owns, until a reload.
         raise HTTPException(503, "Reach couldn't be checked just now. Ask again.")
     return {"on": False}

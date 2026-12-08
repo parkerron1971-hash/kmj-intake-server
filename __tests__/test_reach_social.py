@@ -20,8 +20,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from starlette.routing import Match
 
+import member_asks
 import reach_social
 from auth_supabase import AuthedUser, require_user
+
+_REAL_PLATFORM_CHURCH = member_asks.platform_church
 
 OWNER_EMAIL = "owner@platform.test"
 GRACE_GROVE = "6f1c2a9e-3b4d-4e5f-8a7b-1c2d3e4f5a6b"
@@ -38,6 +41,8 @@ def _env(monkeypatch):
     monkeypatch.delenv("REACH_SOCIAL", raising=False)
     monkeypatch.setenv("PLATFORM_OWNER_EMAIL", OWNER_EMAIL)
     monkeypatch.setattr(reach_social, "_CHURCH", {})
+    import member_asks
+    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {})
 
 
 def _owned_by_platform(monkeypatch, yes: bool):
@@ -83,25 +88,49 @@ TYPES = {GRACE_GROVE: "church", HOPE_CHAPEL: "church", OWNERS_SHOP: "barbershop"
          ODD_KIND: "made-up-kind"}
 
 
-def _businesses(monkeypatch, types=None, owned=(GRACE_GROVE, OWNERS_SHOP)):
-    """Each business's type as the server would read it, and the ones the platform owner owns. Returns the
+class _Reads(list):
+    """The type reads made; .owner holds the owner reads (only /reach/status makes those)."""
+    def __init__(self):
+        super().__init__()
+        self.owner = []
+
+
+def _businesses(monkeypatch, types=None, owned=(GRACE_GROVE, OWNERS_SHOP), owner_fails=None):
+    """Each business's type as the server would read it, and the ones the platform owner owns. owner_fails
+    maps a business to how its owner read fails: "row" (sb_clients' None), "raise", or "email" (the owner's
+    email can't be read); platform_church reads each of those as a no, as the real one does. Returns the
     reads made, so a test can see what was kept."""
     import member_asks
+    import messaging_router
     import sb_clients
     types = TYPES if types is None else types
-    reads = []
+    owner_fails = owner_fails or {}
+    reads = _Reads()
 
     def get(path, *a, **k):
-        reads.append(path)
         bid = path.split("id=eq.", 1)[1].split("&", 1)[0]
+        if "select=owner_id" in path:
+            reads.owner.append(path)
+            how = owner_fails.get(bid)
+            if how == "raise":
+                raise RuntimeError("the read failed")
+            return None if how == "row" else [{"owner_id": f"owner:{bid}"}]
+        reads.append(path)
         got = types.get(bid)
         if isinstance(got, Exception):
             raise got
         if got is None or got == []:
             return got                          # the read failed (None), or no such business ([])
         return [{"type": got}]
+
+    def email_of(owner_id):
+        bid = owner_id.split(":", 1)[1]
+        if owner_fails.get(bid) == "email":
+            return None
+        return OWNER_EMAIL if bid in owned else "someone@else.test"
     monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
-    monkeypatch.setattr(member_asks, "platform_church", lambda biz_id: str(biz_id) in owned)
+    monkeypatch.setattr(messaging_router, "owner_email_read", email_of)
+    monkeypatch.setattr(member_asks, "platform_church", lambda biz_id: str(biz_id) in owned and str(biz_id) not in owner_fails)
     return reads
 
 
@@ -249,6 +278,69 @@ def test_status_never_says_cant_tell_where_it_reads_no_type(monkeypatch, mode):
     _businesses(monkeypatch, types={HOPE_CHAPEL: None}, owned=())
     r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": HOPE_CHAPEL})
     assert r.status_code == 200 and r.json() == {"on": False}
+
+
+@pytest.mark.parametrize("mode", ["on", "owner"])
+@pytest.mark.parametrize("how", ["row", "raise", "email"])
+def test_status_says_it_cant_tell_when_the_owner_read_fails_never_no(monkeypatch, mode, how):
+    """platform_church reads a failed owner read as no (every other feature keeps that). Here it would hide the
+    page from the staff at a business the platform owner owns that isn't a church, until a reload; /reach/status
+    answers 503 instead, and the next ask is a yes (W9's review of the launch)."""
+    monkeypatch.setenv("REACH_SOCIAL", mode)
+    _businesses(monkeypatch, owner_fails={OWNERS_SHOP: how})
+    client = _client(monkeypatch, KAYLA, True)
+    r = client.get("/reach/status", params={"business_id": OWNERS_SHOP})
+    assert r.status_code == 503
+    _businesses(monkeypatch)
+    r = client.get("/reach/status", params={"business_id": OWNERS_SHOP})
+    assert r.status_code == 200 and r.json() == {"on": True}
+
+
+def test_status_a_church_needs_no_owner_read(monkeypatch, on):
+    reads = _businesses(monkeypatch, owner_fails={HOPE_CHAPEL: "row"})
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 200 and r.json() == {"on": True}
+    assert reads.owner == []
+
+
+def test_status_a_kept_owner_answer_is_not_read_again(monkeypatch, on):
+    import time
+    import member_asks
+    reads = _businesses(monkeypatch)
+    client = _client(monkeypatch, KAYLA, True)
+    member_asks._OWNER_CACHE[CORNER_CUTS] = (time.monotonic(), False)
+    r = client.get("/reach/status", params={"business_id": CORNER_CUTS})
+    assert r.status_code == 200 and r.json() == {"on": False}
+    assert reads.owner == []
+    member_asks._OWNER_CACHE.clear()
+    r = client.get("/reach/status", params={"business_id": CORNER_CUTS})
+    assert r.status_code == 200 and r.json() == {"on": False}
+    assert len(reads.owner) == 1
+
+
+def test_status_off_reads_no_owner(monkeypatch):
+    monkeypatch.setenv("REACH_SOCIAL", "off")
+    reads = _businesses(monkeypatch, owner_fails={GRACE_GROVE: "row"})
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": GRACE_GROVE})
+    assert r.status_code == 200 and r.json() == {"on": False}
+    assert reads == [] and reads.owner == []
+
+
+def test_owner_answer_is_platform_churchs_answer_plus_cant_tell(monkeypatch, on):
+    """Checked against the real platform_church: the same answer where it can tell. Where it can't, owner_answer
+    says so and platform_church stays a no, which Chief's turn and What's New read as no for that turn."""
+    import member_asks
+    import platform_updates
+    _businesses(monkeypatch, owner_fails={CORNER_CUTS: "row"})
+    monkeypatch.setattr(member_asks, "platform_church", _REAL_PLATFORM_CHURCH)
+    for bid in (OWNERS_SHOP, HOPE_CHAPEL, "not-an-id"):
+        member_asks._OWNER_CACHE.clear()
+        assert reach_social.owner_answer(bid) is member_asks.platform_church(bid)
+    member_asks._OWNER_CACHE.clear()
+    assert reach_social.owner_answer(CORNER_CUTS) is None
+    assert member_asks.platform_church(CORNER_CUTS) is False
+    assert reach_social.business_open(CORNER_CUTS) is False
+    assert platform_updates.switch_on("reach_social", CORNER_CUTS) is False
 
 
 def test_status_a_bad_id_is_no_not_cant_tell(monkeypatch, on):
