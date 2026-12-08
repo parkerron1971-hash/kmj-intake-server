@@ -17006,8 +17006,10 @@ async def chief_chat(
             # Their own calendar (own_events): where OWN_EVENTS is open here (a church, or the platform owner's own
             # business), any login there: the verbs and their own next week. The tail, never a cached segment (it is
             # one login's). The week is proof for the answer check, like a lookup's receipt. A read that fails adds
-            # the verbs without the week.
-            _own_line = await asyncio.to_thread(_own_events.turn_line, biz, str(user_session.user.id))
+            # the verbs without the week. On the turn that is their yes to Chief's offer about a meeting saved as a
+            # task, it gives the action to send (own_events.yes_line): this turn's words, typed or heard.
+            _own_line = await asyncio.to_thread(_own_events.turn_line, biz, str(user_session.user.id),
+                                                req.message or "", (req.client_surface or "") == "voice")
             if _own_line:
                 chief_truth.record('context:own_events', _own_line, kind='context')
                 _login_block += _own_line
