@@ -64,6 +64,10 @@ _REDACTIONS = (
     # A church manager's link to an unpublished recording (?t=, hours long):
     # /stream-relay/watch/<session>?t=<token>, and its playlist.
     re.compile(r"(/stream-relay/(?:watch|media)/[^?\s\"]*\?(?:[^\s\"#]*&)?t=)[^&\s\"#]+"),
+    # An invitation's link (accountant and team invitations, 7 days): in a
+    # look-up's query (?token=), in a query string on its own (an error
+    # report's query_string), or in a failed database read's filter (token=eq.).
+    re.compile(r"((?:^|[?&])token=(?:eq\.)?)[^&\s\"#]+"),
 )
 
 _MASK = r"\1<redacted>"
