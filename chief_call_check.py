@@ -193,6 +193,9 @@ _DELIVERY = re.compile(
     r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+)?on\s+(?:her|his|their|[\w'’-]+['’]s|the)\s+calendar\b"
     r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+)?live\b", re.I)
 _IS_NOW = re.compile(r"\b(?:is|are|['’]s|['’]re)\s+now\b", re.I)
+# "It's on your calendar for tomorrow at 7 PM.": their own calendar changed (own_events, a task), a change and not
+# a delivery, so a real add covers it and a turn with no write doesn't (the account-1 review, 2026-12-07).
+_OWN_CALENDAR = re.compile(r"\b(?:is|are|['’]s|['’]re)\s+(?:now\s+)?(?:on|off)\s+(?:your|my)\s+calendar\b", re.I)
 _MONEY_DELIVERY = re.compile(
     r"\b(?:payment|refund|charge|transfer|payout|deposit|money)s?\s+(?:went|has\s+gone|have\s+gone|is\s+going)\s+"
     r"(?:out|through)\b|\b(?:the\s+)?(?:card|payment)\s+(?:was|has\s+been)\s+(?:run|processed|taken)\b", re.I)
@@ -381,6 +384,8 @@ def _clause_families(clause: str, *, work_turn: bool, request: Optional[str]) ->
             out.add(MONEY)
         if _DELIVERY.search(text):
             out.add(MESSAGE)
+        if _OWN_CALENDAR.search(text):
+            out.add(CHANGE)
     if work_turn and not history and _IS_NOW.search(text):
         out.add(generic)            # "Minnie is now the leader of Welcome": something just changed
     if work_turn and not history and not first and not _STANDING.search(text) and not _QUANTIFIER_SUBJECT.search(text):

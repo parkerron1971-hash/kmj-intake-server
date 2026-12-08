@@ -22,6 +22,13 @@ Chief from an office login's words as if they were the owner's.
     owners_own() ... the filter for the owner's own rows: the owner's, and
                      the ones with no login (saved before a login was kept,
                      or by the owner's own app).
+    PRIVATE ........ the mark on a turn that is the login's alone (its
+                     metadata), and is_private(row): a turn that ran or
+                     tried a verb the registry marks private, or that named
+                     one of the login's own events (own_events, 2026-12-07).
+                     The login's own recall reads it; the owner's read of the
+                     team, the export, the overnight notes and the weekly
+                     couldn't-answer list skip it.
 """
 from __future__ import annotations
 
@@ -76,6 +83,15 @@ def keeps_login() -> Optional[bool]:
         _STATE["absent_at"] = time.monotonic()
         return False
     return None
+
+
+PRIVATE = {"private": "own"}
+
+
+def is_private(row: Any) -> bool:
+    """Whether a saved turn is its login's alone (PRIVATE in its metadata)."""
+    meta = row.get("metadata") if isinstance(row, dict) else None
+    return isinstance(meta, dict) and bool(meta.get("private"))
 
 
 def owners_own(owner_id: Any) -> str:
