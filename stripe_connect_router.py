@@ -741,6 +741,10 @@ def _handle_product_purchase(product_id: str, session: Dict[str, Any]) -> None:
                 continue
             try:
                 contact_id = _find_or_create_contact(str(biz_id), name, email)
+                if _back_in(course["id"], contact_id):
+                    logger.info(f"academy: {email} is back in course '{course.get('title')}' ({course['id']}) "
+                                f"via product purchase {product_id}")
+                    continue
                 sb_clients.sb_post_as_service("/academy_enrollments", {
                     "course_id": course["id"],
                     "business_id": biz_id,
@@ -757,6 +761,23 @@ def _handle_product_purchase(product_id: str, session: Dict[str, Any]) -> None:
                     f"{course.get('id')}: {enroll_err}")
     except Exception as e:
         logger.warning(f"product purchase handling failed (fail-soft): {e}")
+
+
+def _back_in(course_id: Any, contact_id: Any) -> bool:
+    """A buyer who was taken off this class (status dropped, their work kept) is put back in: active, or completed
+    if they had finished. True when that happened; False sends the purchase on to the usual insert."""
+    from urllib.parse import quote
+    if not contact_id:
+        return False
+    rows = sb_clients.sb_get_as_service(
+        f"/academy_enrollments?course_id=eq.{quote(str(course_id), safe='')}"
+        f"&contact_id=eq.{quote(str(contact_id), safe='')}&select=id,status,completed_at&limit=1")
+    if not isinstance(rows, list) or not rows or rows[0].get("status") != "dropped":
+        return False
+    status = "completed" if rows[0].get("completed_at") else "active"
+    got = sb_clients.sb_patch_as_service(
+        f"/academy_enrollments?id=eq.{quote(str(rows[0]['id']), safe='')}&status=eq.dropped", {"status": status})
+    return isinstance(got, list) and bool(got)
 
 
 def _handle_payment_intent_succeeded(pi: Dict[str, Any]) -> None:

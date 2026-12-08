@@ -350,6 +350,14 @@ async def handle_schedule_action(client, biz, action) -> Dict:
                      "scheduled: make or change it now, and give it a start or end day instead")
     if itype not in _handlers():
         return _fail("schedule_action", f"unknown action '{itype}'")
+    if itype == "enroll_student":
+        # A scheduled run has nobody signed in, so it can't check who asked: only the owner sets an enrollment
+        # for later. Everyone else enrolls now, where their own access is checked.
+        from chief_of_staff import _TURN_USER_ID
+        asker = str(_TURN_USER_ID.get() or "")
+        if not asker or asker != str((biz or {}).get("owner_id") or ""):
+            return _fail("schedule_action", "Only the owner can set an enrollment for later, so nothing was "
+                                            "scheduled. Enroll them now instead.")
     if itype == "send_sms":
         # A scheduled "text me" (chief_text_me) is settled NOW into the asker's own record: the run that
         # sends it later has nobody signed in, so "me" would be nobody.

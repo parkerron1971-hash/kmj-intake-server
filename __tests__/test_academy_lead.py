@@ -219,7 +219,7 @@ class Store:
             return self._fail(404, "PGRST202", "Could not find the function")
         if name == "academy_author_as":
             doc = body["p_document"]
-            cid = doc.get("course_id") or f"new-course-{len(self.rpcs)}"
+            cid = doc.get("course_id") or str(uuid.uuid4())
             if not doc.get("course_id"):
                 self.t["academy_courses"].append({"id": cid, "business_id": body["p_business"],
                                                   "title": doc.get("title"), "status": "draft", "private": False})
@@ -538,7 +538,15 @@ def test_people_when_the_children_read_fails_get_no_hints(db):
     assert all("added" not in p for p in got)
 
 
-def test_a_new_teacher_gets_a_short_email_from_the_church(db):
+def test_for_now_a_new_teacher_is_put_on_and_nobody_is_emailed(db):
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers",
+                          json={"email": "New.Teacher@Example.org", "role": "teacher"})
+    assert r.status_code == 200 and r.json()["emailed"] is False and db.mail == []
+    assert any(t["email"] == "new.teacher@example.org" for t in db.t["academy_teachers"])
+
+
+def test_the_short_email_from_the_church_when_it_is_turned_on(db, monkeypatch):
+    monkeypatch.setattr(al, "TELL_NEW_TEACHERS", True)
     r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers",
                           json={"email": "New.Teacher@Example.org", "role": "teacher"})
     assert r.json()["emailed"] is True
@@ -625,9 +633,13 @@ def test_switch_owner_is_the_platform_owners_churches_only(db, monkeypatch):
     assert al.open_for(CH1) and not al.open_for(CH2)
 
 
-def test_the_default_is_off(monkeypatch):
+def test_the_default_is_owner(monkeypatch):
+    import member_asks
     monkeypatch.delenv("CLASS_LEADS", raising=False)
-    assert al.mode() == "off" and al.open_for(CH1) is False
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: str(b) == CH1)
+    assert al.mode() == "owner" and al.open_for(CH1) is True and al.open_for(CH2) is False
+    monkeypatch.setenv("CLASS_LEADS", "")
+    assert al.mode() == "owner"
 
 
 def test_me_says_whether_to_show_the_buttons(db):
@@ -754,3 +766,148 @@ def test_a_business_row_without_its_type_is_read_again(db):
     db.down.add("businesses")
     got = al.lead_for({"id": CH1}, LEAD, EMAIL[LEAD])
     assert not got.ok
+
+
+# ─── 7. The seat's own picks decide before any guess ──────────────────
+
+def _pick(db, uid, areas):
+    next(r for r in db.t["business_users"] if r["user_id"] == uid)["areas"] = areas
+
+
+def test_a_manager_picked_for_other_areas_is_a_no_whatever_the_guess_says(db):
+    _pick(db, WIDE, ["giving_money"])          # the guess (VIEWS) would say the whole church
+    got = lead(WIDE)
+    assert not got.ok and got.why == al.WHO_CAN
+    _pick(db, PLAIN, ["worship_media", "groups_classes"])
+    assert lead(PLAIN).ok
+
+
+def test_a_failed_read_of_the_seat_is_a_no(db, monkeypatch):
+    import church_areas
+    asked = []
+    monkeypatch.setattr(church_areas, "my_areas", lambda *a: asked.append(a) or {"areas": None})
+    plain_get = db.get
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, redact=False: db._fail() if (
+        path.startswith("/business_users?") and "select=areas&" in path) else plain_get(path))
+    got = lead(WIDE)
+    assert not got.ok and got.why == al.CANT_READ and asked == []
+
+
+import church_areas as _church_areas  # noqa: E402
+_REAL_MY_AREAS = _church_areas.my_areas  # taken at import, before the fixture stands in for it
+
+
+def test_the_real_areas_view_with_its_picks_read_failing_is_still_a_no(db, monkeypatch):
+    """W3's case: the church picked Giving & money only, and church_areas' own read of the picks fails, which it
+    reads as "nothing picked" and then "the whole church". The seat read decides first."""
+    monkeypatch.setattr(_church_areas, "my_areas", _REAL_MY_AREAS)
+    monkeypatch.setattr(_church_areas, "_MY_CACHE", {})
+    _pick(db, WIDE, ["giving_money"])
+    plain_get = db.get
+
+    def get(path, redact=False):
+        if path.startswith("/business_users?") and "select=user_id,areas" in path:
+            return db._fail()                       # church_areas._picks
+        return plain_get(path)
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
+    assert _REAL_MY_AREAS(CH1, WIDE, "manager")["areas"] is None     # alone, the view says "the whole church"
+    got = lead(WIDE)
+    assert not got.ok and got.why == al.WHO_CAN
+
+
+def test_with_nothing_picked_the_guess_decides_as_before(db):
+    _pick(db, LEAD, [])
+    assert lead(LEAD).ok and not lead(PLAIN).ok
+
+
+# ─── 8. An enrollment set for later is the owner's ────────────────────
+
+def _schedule(db, uid, inner):
+    import chief_of_staff as cos
+    import chief_strategy_actions as csa
+    biz = next(b for b in _rows()["businesses"] if b["id"] == CH1)
+    token = cos._TURN_USER_ID.set(uid)
+    try:
+        return asyncio.run(csa.handle_schedule_action(None, biz, {"in_minutes": 5, "action": inner}))
+    finally:
+        cos._TURN_USER_ID.reset(token)
+
+
+@pytest.mark.parametrize("uid", [ADMIN, LEAD, PLAIN, MEMBER, ""])
+def test_only_the_owner_sets_an_enrollment_for_later(db, uid):
+    res = _schedule(db, uid, {"type": "enroll_student", "course_title": "Foundations", "contact_id": P_ADA})
+    assert res.get("failed") is True and "Only the owner" in res["result"], res
+    assert db.t.get("chief_scheduled_actions", []) == []
+
+
+def test_the_owner_still_sets_an_enrollment_for_later(db):
+    res = _schedule(db, PASTOR, {"type": "enroll_student", "course_title": "Foundations", "contact_id": P_ADA})
+    assert not res.get("failed"), res
+    (row,) = db.t["chief_scheduled_actions"]
+    assert row["action"]["type"] == "enroll_student"
+
+
+def test_the_switch_doesnt_change_who_sets_an_enrollment_for_later(db, monkeypatch):
+    monkeypatch.setenv("CLASS_LEADS", "off")
+    res = _schedule(db, LEAD, {"type": "enroll_student", "course_title": "Foundations", "contact_id": P_ADA})
+    assert res.get("failed") is True and db.t.get("chief_scheduled_actions", []) == []
+
+
+# ─── 9. Someone taken off a class who pays gets back in ───────────────
+
+def _buy(db, monkeypatch, course_id):
+    import booking_widget_router
+    import stripe_connect_router as scr
+    next(c for c in db.t["academy_courses"] if c["id"] == course_id)["product_id"] = "prod-made-up"
+    monkeypatch.setattr(booking_widget_router, "_find_or_create_contact", lambda b, n, e: P_ADA)
+    scr._handle_product_purchase("prod-made-up", {"customer_details": {"email": "ada@example.org", "name": "Ada"}})
+
+
+def test_a_dropped_student_who_pays_is_back_in(db, monkeypatch):
+    db.t["academy_enrollments"] = [{"id": "e-1", "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA,
+                                    "status": "dropped", "completed_at": None, "progress": {L1: True}}]
+    _buy(db, monkeypatch, C_OPEN)
+    (row,) = db.t["academy_enrollments"]
+    assert row["status"] == "active" and row["progress"] == {L1: True}
+
+
+def test_one_who_had_finished_comes_back_finished(db, monkeypatch):
+    db.t["academy_enrollments"] = [{"id": "e-1", "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA,
+                                    "status": "dropped", "completed_at": "2026-11-01T00:00:00Z"}]
+    _buy(db, monkeypatch, C_OPEN)
+    assert db.t["academy_enrollments"][0]["status"] == "completed"
+
+
+def test_a_new_buyer_is_enrolled_as_before_and_an_active_one_is_left_alone(db, monkeypatch):
+    _buy(db, monkeypatch, C_OPEN)
+    (row,) = db.t["academy_enrollments"]
+    assert row["status"] == "active" and row["contact_id"] == P_ADA
+    _buy(db, monkeypatch, C_OPEN)
+    assert len(db.t["academy_enrollments"]) == 1
+
+
+# ─── 10. Reach on a class Chief's earlier request made; price and private ─
+
+def test_chief_doesnt_join_a_class_out_of_reach_that_an_earlier_request_answers_with(db, monkeypatch):
+    plain_rpc = db.rpc
+
+    def rpc(name, body):
+        if name == "academy_author_as":
+            db.rpcs.append((name, body))
+            return {"saved": True, "course_id": C_QUIET, "course_title": "Quiet class", "status": "draft"}
+        return plain_rpc(name, body)
+    monkeypatch.setattr(db, "rpc", rpc)
+    teachers = [dict(t) for t in db.t["academy_teachers"]]
+    with pytest.raises(al.Refused) as no:
+        al.author(lead(LEAD), "same-key", {"title": "Quiet class"})
+    assert no.value.status == 404 and db.t["academy_teachers"] == teachers
+
+
+def test_making_a_priced_class_private_is_the_owner_and_admins(db):
+    db.t["academy_teachers"] += [{"id": "t-p1", "course_id": C_PRICED, "email": "lead@example.org", "role": "teacher"},
+                                 {"id": "t-p2", "course_id": C_PRICED, "email": "admin@example.org", "role": "teacher"}]
+    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"private": True})
+    assert r.status_code == 403 and "price" in r.json()["detail"]
+    assert next(c for c in db.t["academy_courses"] if c["id"] == C_PRICED)["private"] is False
+    assert client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"description": "New words"}).status_code == 200
+    assert client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"private": True}).status_code == 200

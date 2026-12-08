@@ -86,6 +86,8 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 URL_RE = re.compile(r"^https?://[^\s/?#]+\S*$", re.I)
 DESIGN_BYTES = 200_000
 PEOPLE_LIMIT = 25
+# The short "you're teaching" email waits for its sending limits: until then nobody is emailed (emailed: false).
+TELL_NEW_TEACHERS = False
 
 
 class Refused(Exception):
@@ -100,8 +102,8 @@ class Refused(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    """off when unset or blank; a value it doesn't know is off."""
-    m = (os.environ.get("CLASS_LEADS") or "off").strip().lower()
+    """owner when unset or blank (Kevin's own churches); a value it doesn't know is off."""
+    m = (os.environ.get("CLASS_LEADS") or "owner").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -193,6 +195,19 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
         import church_areas
         if church_areas.mode() != "on":
             return yes(role, "A Manager login, and every Manager sees the whole church here")
+        # The seat's own picks first, read on their own: my_areas reads a failed pick as "nothing picked" and
+        # falls back to a guess, which can be "the whole church". Picks decide alone; the guess only without them.
+        seat = sb_clients.sb_get_as_service(f"/business_users?business_id=eq.{_q(bid)}&user_id=eq.{_q(uid)}"
+                                            "&status=eq.active&select=areas&limit=1")
+        if not isinstance(seat, list):
+            return no(role, CANT_READ)
+        if not seat:
+            return no(role, WHO_CAN)
+        picked = seat[0].get("areas")
+        if isinstance(picked, list) and any(a in church_areas.AREAS for a in picked):
+            if GROUPS in picked:
+                return yes(role, "A Manager login that works in Groups & classes")
+            return no(role, WHO_CAN)
         view = church_areas.my_areas(bid, uid, role)
     except Exception:  # noqa: BLE001 — can't tell: no
         view = None
@@ -492,6 +507,8 @@ def change_class(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, 
     teaches = taught(lead)
     if "private" in fields and not (lead.owner or teaches.get(str(c["id"])) == "teacher"):
         raise Refused(403, PRIVATE_WHO)
+    if "private" in fields and bool(fields["private"]) != bool(c.get("private")):
+        _money(lead, c)          # a private class leaves the website: on a class with a price, as unpublishing is
     saved = sb_clients.sb_patch_as_service(f"/academy_courses?id=eq.{_q(c['id'])}"
                                            f"&business_id=eq.{_q(lead.business_id)}",
                                            {**fields, "updated_at": _now()})
@@ -769,7 +786,7 @@ def add_teacher(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, A
     if not isinstance(row, list) or not row:
         raise _db_words("They weren't put on the class. Try again.")
     emailed = False
-    if email != lead.email:
+    if TELL_NEW_TEACHERS and email != lead.email:
         emailed = tell_teacher(lead.business_id, c, email, role, str(row[0]["id"]))
     _audit(lead, "add_teacher", f"put a {'teacher' if role == 'teacher' else 'teaching assistant'} on {c.get('title')}",
            str(c["id"]))
@@ -893,6 +910,7 @@ def author(lead: Lead, request_key: str, document: Dict[str, Any]) -> Dict[str, 
     if not isinstance(got, dict) or got.get("saved") is not True:
         raise Refused(503, "The class wasn't saved. Try again.")
     if not document.get("course_id") and got.get("course_id"):
+        course(lead, got["course_id"])   # a repeat of an earlier request answers with that class: in reach first
         had = sb_clients.sb_get_as_service(f"/academy_teachers?course_id=eq.{_q(got['course_id'])}"
                                            f"&email=eq.{_q(lead.email)}&select=id&limit=1")
         if isinstance(had, list) and not had:
