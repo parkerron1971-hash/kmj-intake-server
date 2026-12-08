@@ -76,7 +76,7 @@ not_yet: []
 
 Home and My week: what is yours today and this week, what needs you, the morning briefing, the calendar and tasks. Every login has it, showing only that login's own work.
 
-A meeting of your own (a staff meeting, an appointment) goes on your calendar at its time, not as a task. Ask Chief to put one on, move it or take it off: it says the day and the time back on the church's clock, and tells you when it looks like one you already have. Only you see it on the calendar, not even the pastor, and History says only that your own calendar changed. With no end time it shows as an hour.
+A meeting of your own (a staff meeting, an appointment) goes on your calendar at its time, not as a task. Ask Chief to put one on, move it or take it off: it says the day and the time back on the church's clock, and tells you when it looks like one you already have. Only you see it on the calendar, not even the pastor, and History says only that your own calendar changed. With no end time it shows as an hour. A meeting Chief saved as a task before your calendar had meetings of your own (like “Staff meeting, 7:00 PM”) can be moved or taken off too: Chief says it's a task and asks first, then on your yes puts it on your calendar at the new time and closes the task, or just closes the task. Your yes is your very next message (on a call, a clear yes right after the question), and anything else changes nothing. Only a task given to you, or to nobody, one at a time, and only for someone on the church's team: a Viewer can't change tasks this way either.
 
 ## Off-limits
 
