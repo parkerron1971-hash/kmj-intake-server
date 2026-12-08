@@ -24,18 +24,42 @@ def _past():
     return (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
 
 
+class _Row:
+    """One business_collaborators row: a read returns it as it is now; a
+    write lands only where the path's status=eq.pending still holds, and
+    (like FakeSB) answers with nothing, so the route reads it back."""
+    def __init__(self, monkeypatch, row, before_write=None, write_fails=False):
+        import sb_clients
+        self.row, self.patches, self.before_write, self.write_fails = dict(row), [], before_write, write_fails
+        monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: [dict(self.row)])
+        monkeypatch.setattr(sb_clients, "sb_patch_as_service", self.patch)
+
+    def patch(self, path, body):
+        self.patches.append((path, body))
+        if self.before_write:
+            self.before_write(self.row)
+        if self.write_fails:
+            return None
+        if "status=eq.pending" not in path or self.row.get("status") == "pending":
+            self.row.update(body)
+        return []
+
+
+def _waiting(**over):
+    row = {"id": "c1", "business_id": "biz1", "status": "pending", "role": "accountant",
+           "expiration_at": _future(), "token": "tok"}
+    row.update(over)
+    return row
+
+
 def test_accept_activates_and_links_user(monkeypatch):
-    import sb_clients
-    patches = []
-    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: [
-        {"id": "c1", "business_id": "biz1", "status": "pending", "role": "accountant",
-         "expiration_at": _future(), "token": "tok"}])
-    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b: patches.append((p, b)) or [{"id": "c1"}])
+    t = _Row(monkeypatch, _waiting())
     out = bc.accept(bc.AcceptBody(token="tok"), user=_U())
     assert out["business_id"] == "biz1" and out["role"] == "accountant"
-    path, body = patches[0]
+    path, body = t.patches[0]
     assert body["status"] == "active" and body["user_id"] == "acct-user" and body["accepted_at"]
     assert "id=eq.c1" in path and "status=eq.pending" in path, "only a link still waiting is taken"
+    assert t.row["user_id"] == "acct-user"
 
 
 def test_accept_rejects_revoked(monkeypatch):
@@ -127,29 +151,51 @@ def test_any_sign_of_use_counts_as_used(monkeypatch, row):
 
 
 def test_two_people_at_once_only_one_gets_it(monkeypatch):
-    """Both read it waiting; the write names status pending, so the second
-    finds nothing left to change and is refused."""
+    """Both read it waiting; the accountant's write lands first. The second
+    write names status pending, so it changes nothing, and the read-back
+    shows whose it is: the second person is refused, the accountant kept."""
     from fastapi import HTTPException
-    import sb_clients
-    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: [
-        {"id": "c1", "business_id": "biz1", "status": "pending", "role": "accountant",
-         "expiration_at": _future(), "token": "tok"}])
-    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b: [])
+
+    def accountant_got_there_first(row):
+        row.update({"status": "active", "user_id": "acct-user", "accepted_at": _past()})
+
+    t = _Row(monkeypatch, _waiting(), before_write=accountant_got_there_first)
     with pytest.raises(HTTPException) as e:
         bc.accept(bc.AcceptBody(token="tok"), user=_Other())
     assert e.value.status_code == 409 and "already been used" in e.value.detail
+    assert t.row["user_id"] == "acct-user", "the accountant's record is untouched"
+
+
+def test_revoked_while_accepting_is_refused(monkeypatch):
+    from fastapi import HTTPException
+    _Row(monkeypatch, _waiting(), before_write=lambda row: row.update({"status": "revoked"}))
+    with pytest.raises(HTTPException) as e:
+        bc.accept(bc.AcceptBody(token="tok"), user=_U())
+    assert e.value.status_code == 409 and "revoked" in e.value.detail
 
 
 def test_a_failed_write_is_not_a_yes(monkeypatch):
     from fastapi import HTTPException
-    import sb_clients
-    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path: [
-        {"id": "c1", "business_id": "biz1", "status": "pending", "role": "accountant",
-         "expiration_at": _future(), "token": "tok"}])
-    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b: None)
+    t = _Row(monkeypatch, _waiting(), write_fails=True)
     with pytest.raises(HTTPException) as e:
         bc.accept(bc.AcceptBody(token="tok"), user=_U())
-    assert e.value.status_code == 503
+    assert e.value.status_code == 503 and t.row["status"] == "pending"
+
+
+def test_a_failed_read_back_is_not_a_yes(monkeypatch):
+    from fastapi import HTTPException
+    import sb_clients
+    reads = []
+
+    def get(path):
+        reads.append(path)
+        return [_waiting()] if len(reads) == 1 else None
+
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", lambda p, b: [])
+    with pytest.raises(HTTPException) as e:
+        bc.accept(bc.AcceptBody(token="tok"), user=_U())
+    assert e.value.status_code == 503 and "id=eq.c1" in reads[1]
 
 
 def test_is_active_accountant(monkeypatch):

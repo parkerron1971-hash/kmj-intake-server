@@ -225,7 +225,8 @@ def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[s
     used link changes nothing: the person who accepted it is told they're
     already in, anyone else is refused. Only a link still waiting is taken,
     and only once (the write names status pending), so two people opening it
-    at the same moment can't both have it."""
+    at the same moment can't both have it; the row is read back after the
+    write to see whose it is, and a write that failed leaves it waiting."""
     rows = sb_clients.sb_get_as_service(
         f"/business_collaborators?token=eq.{quote(str(body.token or ''), safe='')}&select=*&limit=1") or []
     if not rows:
@@ -241,12 +242,17 @@ def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[s
         sb_clients.sb_patch_as_service(
             f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}&status=eq.pending", {"status": "expired"})
         raise HTTPException(409, "this invitation has expired")
-    won = sb_clients.sb_patch_as_service(
-        f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}&status=eq.pending",
+    where = f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}"
+    sb_clients.sb_patch_as_service(
+        f"{where}&status=eq.pending",
         {"status": "active", "user_id": str(user.id), "accepted_at": _now_iso()})
-    if won is None:
+    back = sb_clients.sb_get_as_service(f"{where}&select=status,user_id&limit=1")
+    row = back[0] if isinstance(back, list) and back and isinstance(back[0], dict) else None
+    if not row or (row.get("status") == "pending" and not row.get("user_id")):
         raise HTTPException(503, "the invitation couldn't be accepted just now; try the link again")
-    if not won:
+    if row.get("status") == "revoked":
+        raise HTTPException(409, "this invitation was revoked")
+    if row.get("status") != "active" or str(row.get("user_id") or "") != str(user.id):
         raise HTTPException(409, "this invitation has already been used")
     return {"ok": True, "business_id": inv.get("business_id"), "role": inv.get("role")}
 
