@@ -8,7 +8,8 @@ private helpers, bodies byte-identical to where they were.
 
 WHAT LIVES HERE
   Goals (create_goal, check_goals, add_reminder), the content calendar
-  (plan_content, publish_post, publish_to_site) and idea capture
+  (plan_content, publish_to_site; publish_post is retired and refuses)
+  and idea capture
   (capture_idea). Goals live in businesses.settings.goals.active_goals
   and .completed_goals; planned posts in
   businesses.settings.content_calendar.planned_posts. Both are JSONB
@@ -35,7 +36,6 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import HTTPException
 
 from chief_host import _sb, _fail, _nav
 
@@ -665,191 +665,23 @@ async def handle_plan_content(client, biz, action) -> Dict:
 
 
 async def handle_publish_post(client, biz, action) -> Dict:
-    """Publish an existing planned post (FB + optional IG) via Meta.
+    """Retired 2026-12-07: refuses, and posts nothing.
 
-    Resolution priority: post_id (preferred), then post_title fuzzy
-    match (case-insensitive exact, then substring). Page is the
-    connected Meta page — picks the only one if there's exactly one,
-    or matches by page_name when given, else fails with a clear
-    "which page?" prompt.
+    This used to post a planned Content Plan post straight to a Facebook
+    Page (and Instagram) with the Page token kept in social_accounts,
+    around every approval the marketing desk keeps. That path is gone
+    (meta_retired.py). The verb stays registered, and still class C, so
+    an old queued run, an old prompt or a hardcoded caller is refused by
+    name rather than reaching an unknown-verb branch.
 
-    Action shape:
-      {
-        "type":"publish_post",
-        "post_id":"post-...",         # OR
-        "post_title":"Why we raised pricing",  # fuzzy match
-        "page_name":"KMJ Creative Solutions",  # optional disambiguator
-        "to_instagram": false          # optional, defaults false
-      }
-
-    Returns the published URL(s). Flips the post from planned →
-    posted in settings.content_calendar.
+    It reads nothing, not the calendar and not a token, and calls nothing
+    outside this process. The words point at the doors that remain:
+    marketing_new_post (waits for the owner's OK on the desk), post_image
+    and post_clip (the connected accounts) and publish_to_site (their own
+    website).
     """
-    from meta_oauth import _publish_facebook, _publish_instagram, _fb_post_url
-
-    biz_id = biz["id"]
-    _, settings = await _fetch_business_settings(client, biz_id)
-    cal = settings.get("content_calendar") if isinstance(settings.get("content_calendar"), dict) else {}
-    planned = list(cal.get("planned_posts") or [])
-    posted_list = list(cal.get("posted") or [])
-
-    if not planned:
-        return _fail("publish_post", "no planned posts to publish")
-
-    # Resolve post — id wins, then fuzzy title match.
-    post_id = (action.get("post_id") or "").strip()
-    post_title_raw = (action.get("post_title") or "").strip().lower()
-    target_idx = -1
-    if post_id:
-        for i, p in enumerate(planned):
-            if p.get("id") == post_id:
-                target_idx = i; break
-    if target_idx < 0 and post_title_raw:
-        for i, p in enumerate(planned):
-            if (p.get("title") or "").strip().lower() == post_title_raw:
-                target_idx = i; break
-        if target_idx < 0:
-            for i, p in enumerate(planned):
-                if post_title_raw in (p.get("title") or "").strip().lower():
-                    target_idx = i; break
-    if target_idx < 0:
-        return _fail("publish_post", f"could not find planned post matching {post_id or post_title_raw or '(none)'}")
-    post = planned[target_idx]
-
-    message = (post.get("body") or post.get("title") or "").strip()
-    if not message:
-        return _fail("publish_post", "post has no body or title to publish")
-
-    # Resolve target Page — connected accounts table.
-    rows = await _sb(client, "GET",
-        f"/social_accounts?business_id=eq.{biz_id}&provider=eq.meta&status=eq.connected"
-        f"&select=page_id,page_name,page_token,ig_user_id&order=connected_at.desc") or []
-    if not rows:
-        return _fail("publish_post", "no Facebook page connected — connect one in Build → Integrations")
-
-    requested_page_name = (action.get("page_name") or "").strip().lower()
-    page = None
-    if requested_page_name:
-        for r in rows:
-            if (r.get("page_name") or "").strip().lower() == requested_page_name:
-                page = r; break
-        if not page:
-            for r in rows:
-                if requested_page_name in (r.get("page_name") or "").strip().lower():
-                    page = r; break
-        if not page:
-            return _fail("publish_post", f"no connected page matches '{action.get('page_name')}'")
-    elif len(rows) == 1:
-        page = rows[0]
-    else:
-        names = ", ".join((r.get("page_name") or r.get("page_id")) for r in rows)
-        return _fail("publish_post", f"multiple pages connected — specify page_name (options: {names})")
-
-    page_token = page.get("page_token")
-    if not page_token:
-        return _fail("publish_post", "page token missing — reconnect needed")
-
-    to_instagram = bool(action.get("to_instagram", False))
-    ig_user_id = page.get("ig_user_id")
-    image_url = post.get("image_url") or None
-
-    # ── The unattended gate ──────────────────────────────────────────
-    # Checked AFTER the Page is resolved, because an approval names a
-    # Page and there is nothing to compare against until this run has
-    # picked one.
-    #
-    # `_unattended` is set by chief_scheduler on every run it makes, and
-    # is overwritten there rather than read from the stored payload — a
-    # schedule that could claim to be prompted would be a schedule that
-    # approves itself.
-    #
-    # The prompted path never reaches this. A practitioner asking for
-    # the post IS the approval, and this must not stand between them and
-    # their own work.
-    if action.get("_unattended"):
-        import post_approval
-        held = post_approval.refusal(post, page_id=page.get("page_id") or "",
-                                     to_instagram=to_instagram)
-        if held:
-            return _fail("publish_post", held)
-
-    if to_instagram and not ig_user_id:
-        return _fail("publish_post", "Instagram not linked to that Page — link IG Business account first")
-    if to_instagram and not image_url:
-        return _fail("publish_post", "Instagram publishing requires an image — add image_url to the post first")
-
-    # ── Facebook publish ──
-    try:
-        fb_result = await _publish_facebook(client, page["page_id"], page_token, message, image_url)
-    except HTTPException as e:
-        # Mark connection expired on auth errors.
-        if "190" in str(e.detail) or "OAuth" in str(e.detail):
-            await _sb(client, "PATCH",
-                f"/social_accounts?business_id=eq.{biz_id}&page_id=eq.{page['page_id']}",
-                {"status": "expired", "last_error": str(e.detail)[:300]})
-        return _fail("publish_post", f"FB publish failed: {e.detail}")
-    fb_url = _fb_post_url(page["page_id"], fb_result)
-
-    # ── Instagram publish (optional) ──
-    ig_url = None
-    if to_instagram:
-        try:
-            await _publish_instagram(client, ig_user_id, page_token, message, image_url)
-        except HTTPException as e:
-            # Partial success — FB went, IG didn't. Surface clearly.
-            return {
-                "type": "publish_post",
-                "result": f"published to {page.get('page_name')} (IG failed)",
-                "label": f"📱 Posted to Facebook — IG failed: {str(e.detail)[:120]}",
-                "ok": False,
-                "facebook_url": fb_url,
-                "nav": _nav("grow", "content"),
-                "frontend_event": {
-                    "name": "solutionist-business-refetch",
-                    "detail": {"reason": "content_published_partial", "post_id": post.get("id")},
-                },
-            }
-
-    # ── Move planned → posted, attach URL ──
-    posted_post = {
-        **post,
-        "status": "posted",
-        "posted_date": datetime.now(timezone.utc).date().isoformat(),
-    }
-    if fb_url:
-        posted_post["published_url"] = fb_url
-    posted_post["published_to_page_id"] = page["page_id"]
-    planned.pop(target_idx)
-    posted_list.append(posted_post)
-    next_settings = {
-        **settings,
-        "content_calendar": {
-            **cal,
-            "planned_posts": planned,
-            "posted": posted_list,
-        },
-    }
-    try:
-        await _sb(client, "PATCH", f"/businesses?id=eq.{biz_id}", {"settings": next_settings})
-    except Exception as e:
-        logger.warning(f"publish_post: post shipped but local update failed: {e}")
-
-    target_label = f"{page.get('page_name')}"
-    if to_instagram:
-        target_label += " + Instagram"
-    return {
-        "type": "publish_post",
-        "result": f"published to {target_label}",
-        "label": f"📱 Published to {target_label}: {post.get('title')}",
-        "ok": True,
-        "facebook_url": fb_url,
-        "instagram_url": ig_url,
-        "nav": _nav("grow", "content"),
-        "frontend_event": {
-            "name": "solutionist-business-refetch",
-            "detail": {"reason": "content_published", "post_id": post.get("id"), "url": fb_url},
-        },
-    }
+    from meta_retired import RETIRED_WORDS
+    return _fail("publish_post", RETIRED_WORDS)
 
 
 async def handle_publish_to_site(client, biz, action) -> Dict:

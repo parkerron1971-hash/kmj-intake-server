@@ -151,7 +151,8 @@ def test_the_user_login_settings_writers_are_the_known_ones():
             found[path.name] = n
     # business_track_done; goals, content_calendar, website_content; website_content,
     # email_templates_v2; events_public, store; track: none of them the server's.
-    assert found == {"business_track_actions.py": 1, "chief_grow_actions.py": 6, "chief_of_staff.py": 3,
+    # chief_grow_actions: five since publish_post was retired (2026-12-07).
+    assert found == {"business_track_actions.py": 1, "chief_grow_actions.py": 5, "chief_of_staff.py": 3,
                      "chief_offering_actions.py": 2, "chief_strategy_actions.py": 1}, found
 
 

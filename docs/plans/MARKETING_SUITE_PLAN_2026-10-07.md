@@ -143,7 +143,7 @@ Backend (kmj-intake-server, `main`):
 - **B13** Autopilot: standing permissions for marketing. Depends on B12, B2.
 - **B14** Launch the copy (pricing rows, features page, FAQ, docs). Depends on the levels opened.
 - **B15** Step 5: Solutionist's own desk on the suite (`MC_MARKETING_SUITE` flag; drain Buffer). Depends on B9, B10, B6.
-- **B16** Retire the Meta path (`publish_post`, Content Plan publish, Image Studio publish). Depends on B5, F8.
+- **B16** Retire the Meta path (`publish_post`, Content Plan publish, Image Studio publish). Depends on B5, F8. Done 2026-12-07 (M-18 step 3, PR 1: meta_retired.py).
 
 Frontend (solutionist-studio, `module-system`):
 - **F1** Extract and generalize the desk components into `src/features/marketing-desk/` (no behaviour change).
