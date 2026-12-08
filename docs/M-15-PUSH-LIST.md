@@ -18,9 +18,18 @@ both services.
 | `CHIEF_ROLE_PLAYBOOKS` | **on** | each role's playbook and "teach me my role" (needs the who's-who) |
 | `CHURCH_APP_PLAYBOOKS` | **on** | "Your role" on the member app's Lead tab and My serving (the playbook; its team questions show only where `CHURCH_GUIDE_ANSWERS` is on) |
 
+**2026-12-07**, on Kevin's yes: rows 3 and 4 below. Code defaults set to `on`; neither is set in Railway on
+either service (checked 2026-12-07), and both pages' own switches (`GROUP_LEADS`, `SUNDAY_HUB`) are on. Rollback:
+`owner` (Kevin's own churches) or `off`, on both services. `CHIEF_FLOW` (row 7) went the same day, in its own PR.
+
+| Variable | Now | Why it went |
+|---|---|---|
+| `CHIEF_GROUP_LEADS` | **on** | Chief names a group's leaders and co-leaders, and who a group answers to (the page was already on everywhere) |
+| `CHIEF_SUNDAY_HUB` | **on** | This Sunday and who does what on Sunday, through Chief (the hub page was already on) |
+
 Not pushed, and not needed for these: `CHURCH_ASSIGNMENTS` (job descriptions: the who's-who and the playbooks
 read the role library, the leaders map and the group leads without it, and the turn's block names `job_of` and
-`whose_job` only where it's on), `CHIEF_GROUP_LEADS`, `CHIEF_SUNDAY_HUB`, `CHIEF_CHURCH_SKILLS` (the written
+`whose_job` only where it's on), `CHIEF_GROUP_LEADS` and `CHIEF_SUNDAY_HUB` (pushed 2026-12-07, above), `CHIEF_CHURCH_SKILLS` (the written
 steps; the five parts carry their own instructions), `CHIEF_GUIDEBOOK`, `CHURCH_GUIDE_ANSWERS`,
 `CHURCH_ROLE_COURSES`. Held as not ready: `CHIEF_FLOW`, `CHIEF_SERVING_SPOTS`.
 

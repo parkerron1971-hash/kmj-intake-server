@@ -183,7 +183,7 @@ VERBS: Dict[str, Tuple[str, ...]] = {
         "remove_testimonial", "add_faq", "view_website", "study_website", "capture_website_references",
         "create_client_form", "update_client_form", "list_client_forms", "marketing_desk", "marketing_new_post",
         "marketing_edit_post", "marketing_skip_post", "marketing_replan", "marketing_post_now", "plan_campaign",
-        "launch_campaign", "pause_campaign", "campaign_status", "plan_content", "capture_idea", "publish_post",
+        "launch_campaign", "pause_campaign", "campaign_status", "plan_content", "capture_idea",
         "post_image", "post_clip")},
     # Office: the phone and email setup's state, the calendar's hours,
     # documents and templates, the church's roles.
@@ -227,6 +227,9 @@ OWNERS = frozenset({
     "change_map", "draft_map", "undo_map_change", "apply_map_change", "discard_map_change", "adopt_template",
     # Reading and answering what the office suggested (church_map_asks), the same.
     "list_asks", "answer_ask", "undo_ask",
+    # The old straight-to-Facebook verb, retired 2026-12-07 (meta_retired.py): it refuses
+    # and posts nothing, so no church area offers it; it stays placed for the dispatch map.
+    "publish_post",
     # A minister's housing allowance: the owner's alone (the handlers refuse admins too).
     "housing_allowance_status", "set_housing_allowance", "log_housing_entry", "delete_housing_entry",
     "find_housing_payments", "attach_housing_payments", "detach_housing_payments",

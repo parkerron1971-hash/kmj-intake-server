@@ -3,9 +3,9 @@ title: A meeting of your own on your calendar at its time, behind OWN_EVENTS (M-
 date: 2026-12-07
 agent: Claude Code (Claude Opus 5.5)
 asked: 'KAI, on Kevin''s yes after his fourteenth test call: build his own timed events as proposed. An own_events table visible only to its owner; Chief''s add, move and cancel on the church''s clock; the Calendar at the real time and Church Home''s next meetings. Every login gets this for itself, at every church. Cover daylight saving changes, a meeting with no end time and two at once. Chief says the day and time back when it adds one and warns about a likely duplicate. Behind a switch, default off. A cross-review on account 1 before merging, since it is private data, and Kevin runs the SQL himself. Do not touch his existing staff-meeting tasks. Say whether a reminder before the meeting is a small addition on the alerts that exist; do not build it yet.'
-status: PR open. Account 1's review, its recheck and the final check each said fix first; all three rounds are fixed here (below), and it waits on account 1 again. Not to merge before that. Kevin applies the SQL by hand
+status: Reviewed at c9ec1cc0; Kevin said yes to the merge 2026-12-08 with OWN_EVENTS off (the app half, solutionist-studio#1818, merges later). The SQL was applied the same day
 prs: [kmj-intake-server (this PR), solutionist-studio#1818 (the Calendar and Church Home half)]
-migrations: [supabase/APPLY-2026-12-07-own-events.sql (NOT APPLIED)]
+migrations: [supabase/APPLY-2026-12-07-own-events.sql (APPLIED 2026-12-08)]
 left_undone:
   - "The app's half is solutionist-studio#1818, also for cross-review: the Calendar at their time (a church calendar kind through useChurchCalendar), the pastor's next meetings on Home, and What's New with needs own_events. Only a church's Calendar draws them, and an office login's Home has no meetings list."
   - "A reminder before the meeting: not built, as asked. It is a small addition: two columns (remind_minutes, reminded_at), a sweep tick on the worker that claims due rows the way academy_reminders does, and push_notifications.send_to_user to the login that made it. chief_scheduler's schedule_action is not the path: it pushes to the business's owner, not the asking login, and is class C."
@@ -98,5 +98,5 @@ Home's next meetings never lists it. He said yes to a calendar of one's own.
   used. With CHIEF_TURNS_BY_LOGIN off, the overnight pass and the weekly list count rows with no login again.
 - `__tests__/test_own_events.py` now has 105 tests, the final check's four among them.
 
-**To apply (Kevin):** run `supabase/APPLY-2026-12-07-own-events.sql` in the SQL editor. Its checks after are in the
-file. Then set `OWN_EVENTS=owner` on both services to try it.
+**Applied 2026-12-08** by a worker in the SQL editor, on Kevin's word: the file as reviewed at c9ec1cc0, then its checks
+after, which all passed. To try it, set `OWN_EVENTS=owner` on both services.

@@ -168,7 +168,9 @@ def test_the_user_login_writers_are_the_known_ones():
         found[file] = found.get(file, 0) + 1
     # settings (Chief's actions), voice_profile (update_voice_profile),
     # settings + brand_kit_history + updated_at and the draft (brand_engine).
-    assert found == {"brand_engine.py": 5, "business_track_actions.py": 1, "chief_grow_actions.py": 6,
+    # chief_grow_actions: five since publish_post was retired (2026-12-07): it
+    # refuses and writes nothing, so its flip from planned to posted is gone.
+    assert found == {"brand_engine.py": 5, "business_track_actions.py": 1, "chief_grow_actions.py": 5,
                      "chief_of_staff.py": 4, "chief_offering_actions.py": 2, "chief_strategy_actions.py": 1,
                      "agents/composer/creative_expression.py": 1}, found
 

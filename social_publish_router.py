@@ -183,6 +183,13 @@ async def publish(business_id: str, body: PublishBody,
                   biz: dict = Depends(business_access("manager")),
                   session: UserSession = Depends(sb_clients.authed_request)):
     _require_pilot(business_id)
+    # At a church, posting straight to its accounts is the posts job's: the
+    # owner, an Admin, or a Manager who does the posts. A Manager whose job
+    # it isn't is told whose it is (403) and nothing is sent, as on the
+    # marketing desk. A business that isn't a church is unchanged: its
+    # owner, Admins and Managers (M-18 review).
+    import church_duties
+    await asyncio.to_thread(church_duties.does_job, business_id, str(session.user.id), "posts", biz)
     caption = (body.caption or "").strip()
     media = [{"url": m.url.strip(), "kind": m.kind} for m in body.media if m.url and m.url.strip()]
     targets = _targets(business_id, body.connection_ids)
@@ -195,6 +202,21 @@ async def publish(business_id: str, body: PublishBody,
 
 
 REFUSED = "The posting service didn't accept the post. Nothing went out; try again in a minute."
+
+
+def _may_cancel(business_id: str, user_id: str, row: Dict[str, Any], biz: Dict[str, Any]) -> None:
+    """At a church, stopping a scheduled post is the posts job's, or the
+    clips job's for a clip (clip_posting keeps the clip's id in the post's
+    media): any other Manager is told whose job it is (403), so nobody
+    cancels a post the pastor scheduled. Anywhere else, unchanged."""
+    import church_duties
+    try:
+        church_duties.does_job(business_id, user_id, "posts", biz)
+    except HTTPException as refused:
+        clip = any(isinstance(m, dict) and m.get("clip_id") for m in (row.get("media") or []))
+        if refused.status_code != 403 or not clip:
+            raise
+        church_duties.does_job(business_id, user_id, "clips", biz)
 
 
 def _publication(business_id: str, publication_id: str) -> Optional[Dict[str, Any]]:
@@ -346,13 +368,15 @@ async def list_publications(business_id: str, biz: dict = Depends(business_acces
 
 @router.post("/social/publications/{publication_id}/cancel")
 async def cancel_publication(business_id: str, publication_id: str,
-                             biz: dict = Depends(business_access("manager"))):
+                             biz: dict = Depends(business_access("manager")),
+                             session: UserSession = Depends(sb_clients.authed_request)):
     rows = sb_clients.sb_get_as_service(
         f"/social_publications?id=eq.{quote(publication_id)}&business_id=eq.{business_id}"
         f"&select={_SELECT}&limit=1") or []
     if not rows:
         raise HTTPException(404, "That post isn't on this business.")
     row = rows[0]
+    await asyncio.to_thread(_may_cancel, business_id, str(session.user.id), row, biz)
     due = row.get("scheduled_at")
     if row.get("status") != "scheduled" or not due \
             or datetime.fromisoformat(str(due).replace("Z", "+00:00")) <= _now():

@@ -38,7 +38,9 @@ from voice_stream import router as voice_stream_router
 from speech_stream import router as speech_stream_router
 from public_site import router as public_site_router
 from email_sender import router as email_router
-from meta_oauth import router as meta_router
+# The old straight-to-Facebook path (meta_oauth) is retired; its addresses
+# answer 410 with one plain sentence (meta_retired.py, 2026-12-07).
+from meta_retired import router as meta_retired_router
 from google_oauth import router as google_router
 from stripe_proxy import router as stripe_router
 from sms_service import router as sms_router
@@ -308,7 +310,7 @@ app.include_router(whisper_router)
 app.include_router(voice_stream_router)
 app.include_router(speech_stream_router)
 app.include_router(email_router)
-app.include_router(meta_router)
+app.include_router(meta_retired_router)
 app.include_router(google_router)
 app.include_router(stripe_router)
 app.include_router(sms_router)
@@ -440,6 +442,10 @@ app.include_router(church_board_router)
 # CHURCH_DOCUMENTS off | owner | on).
 from church_documents import router as church_documents_router
 app.include_router(church_documents_router)
+# Reach, redesigned (M-18 step 3): the one switch, REACH_SOCIAL, and the
+# app's question "is the new Reach on here?" (reach_social.py).
+from reach_social import router as reach_social_router
+app.include_router(reach_social_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).

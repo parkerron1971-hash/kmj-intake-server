@@ -51,7 +51,6 @@ routes:
 - /composer
 - /sites
 - /brand
-- /publish
 - /slots
 - /director
 - /booking-page

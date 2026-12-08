@@ -1029,8 +1029,10 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                     "automatic one"),
     "bulk_approve":         _w("C", "approves and sends every draft matching a filter. Outbound "
                                     "AND bulk — the worst combination in the registry", bulk=True),
-    "publish_post":         _w("C", "publishes to Facebook/Instagram via Meta. There is an unpublish, "
-                                    "but a post that was seen cannot be unseen"),
+    "publish_post":         _w("C", "RETIRED 2026-12-07: posted straight to a Facebook Page, around "
+                                    "the desk's approvals. The handler now refuses and posts nothing "
+                                    "(meta_retired.py); it stays registered, and class C, so an old "
+                                    "queued run or a hardcoded caller is refused by name"),
     "publish_to_site":      _w("C", "publishes to the practitioner's OWN news page. Still C: it is "
                                     "public the moment it lands, and search may index it before "
                                     "anyone reads it twice. It is the one publishing verb the "

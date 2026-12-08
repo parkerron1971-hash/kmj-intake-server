@@ -113,6 +113,63 @@ PROPOSALS: Dict[str, Tuple[str, str, Dict[str, Any]]] = {
 # agent's and never a standing permission's.
 OWNER_DECISION_VERBS = {"adopt_business_rule"}
 
+# A rule suggestion the nightly pass (chief_brain_pass, actor chief:nightly) made from the owner's own
+# conversations is the owner's alone: only the owner sees it in the queue, and only the owner approves or
+# dismisses it. The database marks it (agent_queue.owner_only, supabase/APPLY-2026-12-07-owner-only-
+# suggestions.sql: on insert, and every row from before by the same pattern), and its seat read rule skips it.
+# The server reads as the service role, so its own reads ask owner_only() too: by the column where the row has
+# it, else by the spec line spec_to_body writes, so it works before the SQL is applied. Every other row: no.
+OWNER_ONLY_MARK = '"actor":"chief:nightly","surface":"reflection"'
+
+
+def owner_only(row: Any) -> bool:
+    """Whether a queue row is the business owner's alone (above)."""
+    if not isinstance(row, dict):
+        return False
+    if row.get("owner_only") is True:
+        return True
+    return (str(row.get("channel") or CHANNEL) == CHANNEL and str(row.get("action_type") or ACTION_TYPE) == ACTION_TYPE
+            and OWNER_ONLY_MARK in str(row.get("body") or ""))
+
+
+def for_login(rows: Any, owner: bool) -> List[Dict[str, Any]]:
+    """The queue rows a login may see: every one for the owner (and for a run with nobody signed in, which acts
+    for the owner); without the owner's own suggestions for anyone else."""
+    rows = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+    return rows if owner else [r for r in rows if not owner_only(r)]
+
+
+# Anything other logins can read (a notification, Chief's activity list, History, the daily and weekly briefs)
+# never quotes the owner's own suggestion: it says these words instead. The words stay in the queue, which only
+# the owner reads.
+OWNER_ONLY_WORDS = "A suggested rule for you to look at"
+# The columns a read needs so owner_only can tell (the column itself only once the SQL is in).
+TELL_COLUMNS = "channel,action_type,body"
+
+
+def shared_subject(row: Any, default: str = "") -> str:
+    """A queue row's subject for anything other logins can read."""
+    if owner_only(row):
+        return OWNER_ONLY_WORDS
+    return str((row or {}).get("subject") or default) if isinstance(row, dict) else default
+
+
+def shared_rows(rows: Any, drop: Tuple[str, ...] = ("body",)) -> List[Dict[str, Any]]:
+    """Queue rows for anything other logins can read: the owner's own suggestion says only OWNER_ONLY_WORDS
+    and loses Chief's reason, and every row loses the columns read only to tell (drop)."""
+    out: List[Dict[str, Any]] = []
+    for r in rows if isinstance(rows, list) else []:
+        if not isinstance(r, dict):
+            continue
+        mine = owner_only(r)
+        r = {k: v for k, v in r.items() if k not in drop}
+        if mine:
+            r.pop("ai_reasoning", None)
+            r.pop("body", None)
+            r["subject"] = OWNER_ONLY_WORDS
+        out.append(r)
+    return out
+
 # Arguments a proposal may never carry: a raw recipient. A text goes to
 # a contact on file or it does not go.
 _FORBIDDEN_ARGS = {"to", "phone", "email", "customer_email"}

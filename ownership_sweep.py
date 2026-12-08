@@ -168,9 +168,6 @@ METHODS = ("get", "post", "put", "patch", "delete")
 #       for a year. An entry here is a judgement about a module, and a
 #       module is the wrong unit when one file holds both a webhook and a
 #       session endpoint. Removed 2026-08-26; all six now assert_access.
-#   meta_oauth
-#       the OAuth redirect. It cannot carry a bearer token, which is the
-#       entire reason the connect TICKET exists (#468).
 #
 # This list is a place to record a judgement, not a place to hide a
 # handler. It is pinned by its own test.
@@ -179,7 +176,6 @@ PUBLIC_BY_DESIGN = frozenset({
     "store_router", "store_files",
     "booking_widget_router",
     "events_rsvp_router", "giving_router", "intake_endpoint",
-    "meta_oauth",
     # Per-handler entries. A module name here exempts the whole file; a
     # (module, handler) pair exempts exactly one door. Reach for the pair
     # whenever a file mixes public and session endpoints — which is the

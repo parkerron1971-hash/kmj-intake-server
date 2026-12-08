@@ -11,6 +11,9 @@
   6. Reading the list settles in-flight posts per account: posted, partly
      posted, failed — each with the live link or the network's error.
   7. Only a future scheduled post can be cancelled.
+  9. At a church, posting straight to its accounts and cancelling are the
+     posts job's (a clip's cancel, the clips job's too); a Manager whose job
+     it isn't is refused. Elsewhere, unchanged (M-18 review).
 """
 from __future__ import annotations
 
@@ -281,18 +284,18 @@ def test_only_a_future_scheduled_post_can_be_cancelled(db, sent, monkeypatch):
     monkeypatch.setattr(pfm, "cancel_post", cancel_post)
     _publish(caption="now", connection_ids=["c-x"])
     with pytest.raises(HTTPException) as e:
-        run(spr.cancel_publication(BIZ, db.pubs[0]["id"], biz={}))
+        run(spr.cancel_publication(BIZ, db.pubs[0]["id"], biz={}, session=SESSION))
     assert e.value.status_code == 409 and cancelled == []
     when = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
     _publish(caption="later", connection_ids=["c-x"], scheduled_at=when)
-    run(spr.cancel_publication(BIZ, db.pubs[1]["id"], biz={}))
+    run(spr.cancel_publication(BIZ, db.pubs[1]["id"], biz={}, session=SESSION))
     assert cancelled == ["sp_2"] and db.pubs[1]["status"] == "cancelled"
 
 
 def test_cannot_cancel_another_business_post(db, sent):
     db.pubs.append({"id": "pubX", "business_id": OTHER, "status": "scheduled"})
     with pytest.raises(HTTPException) as e:
-        run(spr.cancel_publication(BIZ, "pubX", biz={}))
+        run(spr.cancel_publication(BIZ, "pubX", biz={}, session=SESSION))
     assert e.value.status_code == 404
 
 
@@ -315,3 +318,76 @@ def test_media_slot_respects_the_pilot_and_hands_out_only_the_slot(db, monkeypat
     with pytest.raises(HTTPException) as e:
         run(spr.media_slot(BIZ, biz={}))
     assert e.value.status_code == 403
+
+
+# ─── 9. a church: the posts job (M-18 review) ─────────────────────────
+# Made-up logins at a made-up church: the pastor owns it, an Admin, Kayla
+# does the posts, Jo the clips, Sam the rooms.
+
+CHURCH = {"id": BIZ, "type": "church", "owner_id": "pastor"}
+JOBS = {
+    "pastor": {"role": "owner", "duties": set()},
+    "admin": {"role": "admin", "duties": set()},
+    "kayla": {"role": "manager", "duties": {"posts"}},
+    "jo": {"role": "manager", "duties": {"clips"}},
+    "sam": {"role": "manager", "duties": {"rooms"}},
+}
+
+
+@pytest.fixture
+def church(monkeypatch):
+    import church_duties
+    monkeypatch.setattr(church_duties, "standing", lambda biz, uid: {"church": True, "lanes": set(), **JOBS[uid]})
+    monkeypatch.setattr(church_duties, "refusal", lambda biz, duty: f"The {duty} job is another login's here.")
+
+
+def _as(uid):
+    return SimpleNamespace(user=SimpleNamespace(id=uid))
+
+
+def _church_publish(uid, **body):
+    return run(spr.publish(BIZ, spr.PublishBody(**body), biz=CHURCH, session=_as(uid)))
+
+
+def test_a_church_manager_whose_job_it_isnt_cannot_post(db, sent, church):
+    with pytest.raises(HTTPException) as e:
+        _church_publish("sam", caption="Sunday at 10", connection_ids=["c-x"])
+    assert e.value.status_code == 403 and "posts" in e.value.detail
+    assert sent == [] and db.pubs == []                             # nothing sent, nothing recorded
+
+
+def test_the_posts_job_an_admin_and_the_owner_still_post(db, sent, church):
+    for uid in ("kayla", "admin", "pastor"):
+        assert _church_publish(uid, caption=f"Sunday at 10 ({uid})", connection_ids=["c-x"])["ok"] is True
+    assert len(sent) == 3 and [p["approved_by"] for p in db.pubs] == ["kayla", "admin", "pastor"]
+
+
+def test_a_manager_at_a_business_that_isnt_a_church_is_unchanged(db, sent, monkeypatch):
+    import church_duties
+    asked = []
+    monkeypatch.setattr(church_duties, "standing", lambda biz, uid: asked.append(uid) or {"role": "manager", "duties": set()})
+    shop = {"id": BIZ, "type": "consulting", "owner_id": "owner"}
+    run(spr.publish(BIZ, spr.PublishBody(caption="Open slots Friday", connection_ids=["c-x"]), biz=shop, session=_as("sam")))
+    assert len(sent) == 1 and asked == []                           # no job asked about
+
+
+def _scheduled(db, media):
+    when = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    db.pubs.append({"id": f"s{len(db.pubs)}", "business_id": BIZ, "status": "scheduled", "scheduled_at": when,
+                    "media": media, "provider_post_id": None, "caption": "Sunday", "targets": [], "results": [],
+                    "created_at": "now", "approved_by": "kayla"})
+    return db.pubs[-1]["id"]
+
+
+def test_cancelling_at_a_church_is_the_posts_job_or_the_clips_job_for_a_clip(db, church):
+    photo = _scheduled(db, [{"kind": "image", "url": IMG}])
+    clip = _scheduled(db, [{"kind": "video", "clip_id": "clip-1", "name": "Sunday"}])
+    for uid, pid in (("sam", photo), ("sam", clip), ("jo", photo)):
+        with pytest.raises(HTTPException) as e:
+            run(spr.cancel_publication(BIZ, pid, biz=CHURCH, session=_as(uid)))
+        assert e.value.status_code == 403, (uid, pid)
+    assert [p["status"] for p in db.pubs] == ["scheduled", "scheduled"]   # the pastor's posts stand
+    run(spr.cancel_publication(BIZ, clip, biz=CHURCH, session=_as("jo")))
+    run(spr.cancel_publication(BIZ, photo, biz=CHURCH, session=_as("kayla")))
+    assert [p["status"] for p in db.pubs] == ["cancelled", "cancelled"]
+

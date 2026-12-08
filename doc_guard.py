@@ -180,7 +180,8 @@ def load_document(queue_id: str, business_id: str) -> Dict[str, Any]:
         "&select=id,business_id,contact_id,subject,body,status,priority,"
         "action_type,channel,data,ai_model,created_at,reviewed_at,sent_at"
         "&limit=1") or []
-    if not rows:
+    import action_proposals   # the owner's own rule suggestion is never a document (owner_only)
+    if not rows or action_proposals.owner_only(rows[0]):
         raise HTTPException(404, "document not found")
     return rows[0]
 

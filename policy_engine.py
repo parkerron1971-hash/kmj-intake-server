@@ -105,8 +105,9 @@ _REGULATED_HINTS = ("law", "therap", "counsel")
 # the value is the plain-words fact the Verdict's reason carries.
 OWNER_AUTHORITIES: Dict[str, str] = {
     # chief_scheduler. Rows are written only by schedule_action (itself
-    # class C, so only a prompted chat turn can file one) and by the
-    # owner approving a post with a time (content_approval).
+    # class C, so only a prompted chat turn can file one). The owner's
+    # approve-with-a-time for a Facebook Page post (content_approval)
+    # went with the old straight-to-Facebook path, 2026-12-07.
     "owner_scheduled": "you scheduled it",
     # workflow_engine. The owner confirmed this step of the run
     # (POST /workflows/runs/{id}/confirm).

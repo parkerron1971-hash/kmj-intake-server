@@ -10,6 +10,11 @@ QuickBooks realm bound to that tenant.
 Both are browser redirects opened with window.open, so they cannot carry
 a bearer token — the check moves to an authenticated /start endpoint
 that mints a short-lived ticket.
+
+/connect/meta was retired on 2026-12-07 with the rest of the old
+straight-to-Facebook path (meta_retired.py answers its addresses with a
+410 and test_meta_path_retired.py holds that); QuickBooks keeps the
+ticket, so the assertions below now walk it alone.
 """
 from __future__ import annotations
 
@@ -84,8 +89,7 @@ class TestTheLegacyPathIsGone:
     and the flag both go.
     """
 
-    REDIRECTS = [("meta_oauth", "meta_connect"),
-                 ("quickbooks_router", "qb_connect")]
+    REDIRECTS = [("quickbooks_router", "qb_connect")]
 
     def test_the_escape_hatch_functions_no_longer_exist(self):
         assert not hasattr(tk, "legacy_business_id_allowed")
@@ -132,53 +136,30 @@ class TestTheLegacyPathIsGone:
             asyncio.run(getattr(mod, fn_name)(ticket=f"{body}.{'0' * 64}"))
         assert e.value.status_code == 400
 
-    def test_a_valid_ticket_still_reaches_facebook(self, monkeypatch):
-        """Guards the guard: a redirect that refused EVERYTHING would
-        pass every assertion above while breaking Connect for everyone."""
-        import asyncio
-        from urllib.parse import parse_qs, urlparse
-
-        import meta_oauth
-        monkeypatch.setenv("META_APP_ID", "test-app-id")
-        monkeypatch.setenv("META_REDIRECT_URI", "https://example.test/cb")
-        monkeypatch.setenv("META_OAUTH_STATE_SECRET", "test-state-secret")
-        resp = asyncio.run(meta_oauth.meta_connect(ticket=tk.mint(BIZ, USER)))
-        assert resp.status_code == 302
-        assert "facebook.com" in resp.headers["location"]
-        # ...carrying the business the TICKET named, not one a caller chose
-        state = parse_qs(urlparse(resp.headers["location"]).query)["state"][0]
-        assert meta_oauth._parse_state(state)["business_id"] == BIZ
-
-
 class TestEndpointsAreWired:
-    def test_both_start_endpoints_exist_and_are_authenticated(self):
-        import meta_oauth
+    def test_the_start_endpoint_exists_and_is_authenticated(self):
         import quickbooks_router
 
         found = {}
-        for mod, attr, path in (
-            (meta_oauth, "router", "/connect/meta/start"),
-            (quickbooks_router, "connect_router", "/connect/quickbooks/start"),
-        ):
-            for r in getattr(mod, attr).routes:
-                if getattr(r, "path", "") == path:
-                    found[path] = r
-        assert set(found) == {"/connect/meta/start", "/connect/quickbooks/start"}
+        for r in quickbooks_router.connect_router.routes:
+            if getattr(r, "path", "") == "/connect/quickbooks/start":
+                found[r.path] = r
+        assert set(found) == {"/connect/quickbooks/start"}
 
         for path, route in found.items():
             names = [d.call.__name__ for d in route.dependant.dependencies
                      if getattr(d, "call", None)]
             assert "require_user" in names, f"{path} is not authenticated"
 
-    def test_the_redirects_stay_unauthenticated(self):
-        """They must remain open — a browser redirect cannot send a
+    def test_the_redirect_stays_unauthenticated(self):
+        """It must remain open — a browser redirect cannot send a
         bearer token, which is the whole reason for the ticket."""
-        import meta_oauth
+        import quickbooks_router
 
-        for r in meta_oauth.router.routes:
-            if getattr(r, "path", "") == "/connect/meta":
+        for r in quickbooks_router.connect_router.routes:
+            if getattr(r, "path", "") == "/connect/quickbooks":
                 names = [d.call.__name__ for d in r.dependant.dependencies
                          if getattr(d, "call", None)]
                 assert "require_user" not in names
                 return
-        pytest.fail("/connect/meta route not found")
+        pytest.fail("/connect/quickbooks route not found")
