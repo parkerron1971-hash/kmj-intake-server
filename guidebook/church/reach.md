@@ -75,6 +75,25 @@ questions:
 not_yet:
 - does: Connect a social account
   page: build:social-media
+reach_social:
+  checked: '2026-12-08'
+  covers: Social media (This week, Create, Calendar, Results and Accounts), posts and flyers, the social accounts,
+    testimonies, getting found, and outreach series on the Messages door
+  spoken: Posts, flyers and outreach starts at Social media, where every post is made, approved and sent, and where
+    your accounts are connected. Outreach to your own people is on the Messages door. I can draft a post or a flyer
+    for you to look at.
+  what: 'How people outside the church hear from you. Social media is one page with five tabs: This week (the posts
+    waiting for an OK, and what went out), Create (Make a post opens it at Start blank; a flyer and Need words? are
+    there too), Calendar, Results and Accounts (connecting the church''s accounts, and where each post went). Then
+    testimonies and getting found. Outreach, the email and text series to your own people, is on the Messages door.'
+  pages:
+  - grow:marketing
+  - grow:campaigns
+  - grow:getfound
+  - grow:reviews
+  not_yet:
+  - does: Connect a social account (on Social media's Accounts tab)
+    page: grow:marketing
 ---
 
 ## What it is

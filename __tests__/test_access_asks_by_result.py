@@ -266,7 +266,12 @@ def test_a_collaborators_token_and_an_invites_email_are_quoted_into_their_paths(
     with pytest.raises(HTTPException) as e:
         bcr.accept(bcr.AcceptBody(token="abc#&status=eq.pending"), _user(OWNER))
     assert e.value.status_code == 404
-    assert seen == ["/business_collaborators?token=eq.abc%23%26status%3Deq.pending&select=*&limit=1"]
+    assert seen == [], "a token that isn't a uuid (as every invitation's is) is refused before any read"
+    tok = "7d1f0c2e-4b3a-4c5d-9e8f-0a1b2c3d4e5f"
+    with pytest.raises(HTTPException) as e:
+        bcr.accept(bcr.AcceptBody(token=tok), _user(OWNER))
+    assert e.value.status_code == 404
+    assert seen == [f"/business_collaborators?token=eq.{tok}&select=*&limit=1"]
     # The team invite's "already invited?" read: an email carrying "&" or "#" stays one value.
     seen.clear()
     monkeypatch.setattr(bur, "require_role", lambda *a, **k: "owner")
