@@ -135,13 +135,21 @@ def test_on_a_type_it_cannot_place_is_today(monkeypatch, on):
     assert not reach_social.open_for(KAYLA, ODD_KIND)
 
 
-@pytest.mark.parametrize("read", [None, RuntimeError("the read failed"), []])
-def test_on_a_failed_read_is_today_and_is_asked_again(monkeypatch, on, read):
+@pytest.mark.parametrize("read", [None, RuntimeError("the read failed")])
+def test_on_a_failed_read_is_a_no_for_this_turn_and_is_asked_again(monkeypatch, on, read):
+    """Chief's turn and What's New: a read that failed is a no for now, never kept."""
     _businesses(monkeypatch, types={HOPE_CHAPEL: read}, owned=())
+    assert reach_social.church_answer(HOPE_CHAPEL) is None
     assert not reach_social.open_for(KAYLA, HOPE_CHAPEL)
     assert HOPE_CHAPEL not in reach_social._CHURCH            # a failed read isn't kept
     _businesses(monkeypatch, types={HOPE_CHAPEL: "church"}, owned=())
     assert reach_social.open_for(KAYLA, HOPE_CHAPEL)          # the next ask reads again
+
+
+def test_on_no_such_business_is_a_no(monkeypatch, on):
+    _businesses(monkeypatch, types={HOPE_CHAPEL: []}, owned=())
+    assert reach_social.church_answer(HOPE_CHAPEL) is False
+    assert not reach_social.open_for(KAYLA, HOPE_CHAPEL)
 
 
 def test_on_an_id_that_isnt_one_is_no_and_reads_nothing(monkeypatch, on):
@@ -213,6 +221,42 @@ def test_status_says_it_for_this_login_at_this_business(monkeypatch, mode, biz, 
     assert r.json() == {"on": want}
 
 
+@pytest.mark.parametrize("read", [None, RuntimeError("the read failed")])
+def test_status_says_it_cant_tell_when_the_read_fails_never_no(monkeypatch, on, read):
+    """The app keeps an OK {"on": false} for the whole visit, so a failed read would hide the page from a church
+    until a reload. It answers 503 instead: the app reads any answer that isn't OK as a no for now, not kept,
+    and asks again (reachSocial.ts askReachSocialOn)."""
+    _businesses(monkeypatch, types={HOPE_CHAPEL: read}, owned=())
+    client = _client(monkeypatch, KAYLA, True)
+    r = client.get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 503
+    _businesses(monkeypatch, types={HOPE_CHAPEL: "church"}, owned=())
+    r = client.get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 200 and r.json() == {"on": True}
+
+
+def test_status_a_failed_type_read_still_opens_what_owner_opens(monkeypatch, on):
+    _businesses(monkeypatch, types={OWNERS_SHOP: None})
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": OWNERS_SHOP})
+    assert r.status_code == 200 and r.json() == {"on": True}
+    r = _client(monkeypatch, PLATFORM_OWNER, True).get("/reach/status", params={"business_id": CORNER_CUTS})
+    assert r.status_code == 200 and r.json() == {"on": True}
+
+
+@pytest.mark.parametrize("mode", ["owner", "off"])
+def test_status_never_says_cant_tell_where_it_reads_no_type(monkeypatch, mode):
+    monkeypatch.setenv("REACH_SOCIAL", mode)
+    _businesses(monkeypatch, types={HOPE_CHAPEL: None}, owned=())
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 200 and r.json() == {"on": False}
+
+
+def test_status_a_bad_id_is_no_not_cant_tell(monkeypatch, on):
+    _businesses(monkeypatch, owned=())
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": "not-an-id"})
+    assert r.status_code == 200 and r.json() == {"on": False}
+
+
 def test_status_checks_the_seat_before_it_answers(monkeypatch):
     """At `on` the answer would be yes at a church; a stranger still hears no."""
     monkeypatch.setenv("REACH_SOCIAL", "on")
@@ -264,6 +308,8 @@ def test_whats_new_shows_the_news_only_where_the_page_changed(monkeypatch, mode,
 
 def test_whats_new_reads_a_failed_check_as_off(monkeypatch, on):
     import platform_updates
+    _businesses(monkeypatch, types={HOPE_CHAPEL: None}, owned=())
+    assert platform_updates.switch_on("reach_social", HOPE_CHAPEL) is False   # a failed read: no, this time
     monkeypatch.setattr(reach_social, "business_open", lambda biz_id: 1 / 0)
     assert platform_updates.switch_on("reach_social", HOPE_CHAPEL) is False
 

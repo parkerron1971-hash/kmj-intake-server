@@ -20,14 +20,16 @@
 # yes), off = nobody. Set it on BOTH services.
 #
 # GET /reach/status?business_id= tells the app for this login at that
-# business ({"on": true|false}); the app draws the new Reach only then. It
+# business ({"on": true|false}); the app draws the new Reach only then. When
+# it can't tell (the church read failed) it answers 503, which the app asks
+# again about; a {"on": false} the app keeps for the visit. It
 # only decides what a page SHOWS: what the redesign adds on the server
 # (approvals, safety) checks open_for again itself.
 from __future__ import annotations
 
 import os
 import time
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -56,11 +58,13 @@ def open_to(user: Any) -> bool:
     return (getattr(user, "email", "") or "").strip().lower() == owner
 
 
-def church_here(biz_id: Any) -> bool:
+def church_answer(biz_id: Any) -> Optional[bool]:
     """Whether this business is a church, by the server's own rule
-    (church_follow_up.is_church: its type resolves to the ministry vertical).
-    Kept ten minutes per replica. An id that isn't one, a read that fails and
-    a type that can't be told are all a no; a failed read isn't kept."""
+    (church_follow_up.is_church: its type resolves to the ministry vertical):
+    True or False when the server can tell, None when the read failed.
+    Kept ten minutes per replica; a failed read isn't kept, so the next ask
+    reads again. An id that isn't one, no such business and a type the
+    server can't place are a no."""
     bid = str(biz_id or "")
     hit = _CHURCH.get(bid)
     if hit and time.monotonic() - hit[0] < CHURCH_CACHE_SECONDS:
@@ -72,13 +76,24 @@ def church_here(biz_id: Any) -> bool:
         if not member_asks.UUID_RE.match(bid):
             return False
         rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{bid}&select=type&limit=1")
-        if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
-            return False
+    except Exception:  # noqa: BLE001 — the read failed: can't tell
+        return None
+    if not isinstance(rows, list):
+        return None                      # sb_clients' failed read
+    if not rows or not isinstance(rows[0], dict):
+        return False                     # no such business
+    try:
         yes = bool(church_follow_up.is_church(rows[0]))
-    except Exception:  # noqa: BLE001 — can't tell: not a church, so today's Reach
-        return False
+    except Exception:  # noqa: BLE001 — a type it can't place: not a church
+        yes = False
     _CHURCH[bid] = (time.monotonic(), yes)
     return yes
+
+
+def church_here(biz_id: Any) -> bool:
+    """church_answer as a yes or no: a read that failed is a no for now (Chief's
+    turn, What's New). /reach/status says can't-tell instead (reach_status)."""
+    return church_answer(biz_id) is True
 
 
 def business_open(biz_id: Any) -> bool:
@@ -114,4 +129,10 @@ def reach_status(business_id: str, user: AuthedUser = Depends(require_user)):
         if e.status_code in (403, 404):
             return {"on": False}
         raise
-    return {"on": open_for(user, business_id)}
+    if open_for(user, business_id):
+        return {"on": True}
+    if mode() == "on" and church_answer(business_id) is None:
+        # The church read failed. The app keeps a "no" for the whole visit, so this is an error it asks
+        # again about (reachSocial.ts: an answer that isn't OK is a no for now, not kept), never a no.
+        raise HTTPException(503, "Reach couldn't be checked just now. Ask again.")
+    return {"on": False}
