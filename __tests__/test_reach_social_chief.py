@@ -26,7 +26,7 @@ from test_church_guide_answers import CHURCH as HC_CHURCH  # noqa: E402
 from test_church_help_center import _session, db  # noqa: E402,F401  (the help center's fixture)
 
 CHURCH = {"id": "c1", "type": "church", "name": "Grace Fellowship"}
-OTHER = {"id": "c2", "type": "church", "name": "Hope Chapel"}
+OTHER = {"id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "type": "church", "name": "Hope Chapel"}  # a well-formed id: on reads its type
 OWNER_EMAIL = "owner@example.test"
 STAFF = SimpleNamespace(id="u-staff", email="staff@example.test")
 PLATFORM_OWNER = SimpleNamespace(id="u-owner", email=OWNER_EMAIL)
@@ -83,10 +83,16 @@ def test_unbound_and_off_is_todays_map_exactly():
 
 @pytest.mark.parametrize("mode", [None, "off", "owner", "on"])
 def test_off_for_this_login_and_church_changes_nothing(monkeypatch, mode):
+    import sb_clients
     if mode:
         monkeypatch.setenv("REACH_SOCIAL", mode)
+    monkeypatch.setattr(reach_social, "_CHURCH", {})
+    # OTHER's type, as the server reads it: on opens every login at a church (reach_social.church_here).
+    monkeypatch.setattr(sb_clients, "sb_get_as_service",
+                        lambda path, *a, **k: [{"type": OTHER["type"]}] if f"id=eq.{OTHER['id']}&select=type" in path
+                        else [])
     open_here = way.reach_for(STAFF, OTHER["id"])
-    assert open_here is (mode == "on")
+    assert open_here is ((mode or reach_social.DEFAULT) == "on")      # unset is the default: on since the launch
     if not open_here:
         assert _with(way.reach_for(STAFF, OTHER["id"]), way.menu_block, OTHER) == way.menu_block(OTHER)
         assert _with(False, way.menu_block, OTHER) is way._menu_text(False)
@@ -135,8 +141,8 @@ def test_one_church_switched_on_never_changes_anothers_answers(monkeypatch):
     out = asyncio.run(both())
     assert "Social media (grow/marketing)" in _line(out["c1"][0], "Reach")
     assert out["c1"][1] == "Reach › Social media › Create" and "Make a post" in out["c1"][2]
-    assert out["c2"][0] == way._menu_text(False) and out["c2"][1] == "Reach › Create"
-    assert "Press New post" in out["c2"][2]
+    assert out[OTHER["id"]][0] == way._menu_text(False) and out[OTHER["id"]][1] == "Reach › Create"
+    assert "Press New post" in out[OTHER["id"]][2]
     assert way.REACH.get() is False       # nothing leaked into the process
 
 
