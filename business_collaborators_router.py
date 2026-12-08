@@ -19,7 +19,7 @@ from pydantic import BaseModel
 import ledger_unlock
 import sb_clients
 import bank_money
-from auth_supabase import AuthedUser, require_user
+from auth_supabase import AuthedUser, optional_user, require_user
 import billing_limits
 
 logger = logging.getLogger("business_collaborators_router")
@@ -164,6 +164,13 @@ async def invite(biz: str, body: InviteBody, request: Request,
     if "@" not in email:
         raise HTTPException(400, "a valid email is required")
 
+    # One working link per person (W10's should-fix 3, the way the team
+    # invite refuses a second): someone who already has access is told so,
+    # and a link still waiting for this address stops working when the new
+    # one is made. A read or write that failed stops here, before a second
+    # working link exists.
+    replaced = _replace_waiting(biz, email)
+
     res = sb_clients.sb_post_as_service("/business_collaborators", {
         "business_id": biz, "invited_email": email, "role": body.role,
         "status": "pending", "invited_by": str(user.id),
@@ -192,7 +199,41 @@ async def invite(biz: str, body: InviteBody, request: Request,
         # the owner can share it manually. Don't fail the invite.
         logger.warning(f"[collaborators] invite email not sent: {e}")
 
-    return {"ok": True, "collaborator": row, "email_sent": email_sent, "accept_url": accept_url}
+    return {"ok": True, "collaborator": row, "email_sent": email_sent, "accept_url": accept_url,
+            "replaced": replaced}
+
+
+def _replace_waiting(biz: str, email: str) -> int:
+    """Before a new invitation to `email`: 409 if that address already has
+    access, and the links still waiting for it cancelled. Returns how many
+    the write cancelled. 503 when a step didn't happen."""
+    rows = sb_clients.sb_get_as_service(
+        f"/business_collaborators?business_id=eq.{biz}&invited_email=eq.{quote(email, safe='@')}"
+        f"&status=in.(pending,active)&select=id,status&limit=50")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "That couldn't be checked. Try again in a moment.")
+    if any(r.get("status") == "active" for r in rows):
+        raise HTTPException(409, "this person already has access")
+    waiting = [str(r.get("id")) for r in rows if r.get("id")]
+    if not waiting:
+        return 0
+    ids = ",".join(quote(i, safe="") for i in waiting)
+    saved = sb_clients.sb_patch_as_service(
+        f"/business_collaborators?business_id=eq.{biz}&id=in.({ids})&status=eq.pending",
+        {"status": "revoked", "revoked_at": _now_iso()})
+    if not isinstance(saved, list):
+        raise HTTPException(503, "That didn't save. Try again.")
+    if len(saved) < len(waiting):
+        # One was taken while this ran (only a waiting link is cancelled): if
+        # the person just accepted, they have access, and no second link goes.
+        again = sb_clients.sb_get_as_service(
+            f"/business_collaborators?business_id=eq.{biz}&invited_email=eq.{quote(email, safe='@')}"
+            f"&status=eq.active&select=id&limit=1")
+        if not isinstance(again, list):
+            raise HTTPException(503, "That couldn't be checked. Try again in a moment.")
+        if again:
+            raise HTTPException(409, "this person already has access")
+    return len(saved)
 
 
 @router.get("")
@@ -218,6 +259,74 @@ class AcceptBody(BaseModel):
 # An invitation's token is a uuid (gen_random_uuid() in the table's migration).
 _TOKEN = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 _USED = "this invitation has already been used; ask for a new one"
+_FOR_THEM = "this link is for the person you invited; send it to them"
+
+
+def _business(biz_id: Any) -> Dict[str, Any]:
+    """The invitation's business (its name and owner), {} when there's none.
+    A read that failed is a 503: who may take the link depends on it."""
+    rows = sb_clients.sb_get_as_service(
+        f"/businesses?id=eq.{quote(str(biz_id or ''), safe='')}&select=name,owner_id&limit=1")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "the invitation couldn't be read just now; try again")
+    return rows[0] if rows and isinstance(rows[0], dict) else {}
+
+
+def _sent_it(inv: Dict[str, Any], biz: Dict[str, Any], user_id: str) -> bool:
+    """The business's owner, or whoever sent the link. Opening it to check it
+    must not take it in their own name (W10's should-fix 2)."""
+    return user_id in {str(biz.get("owner_id") or ""), str(inv.get("invited_by") or "")} - {""}
+
+
+def _state(inv: Dict[str, Any]) -> str:
+    """waiting | used | expired | cancelled, as accept() would treat the row."""
+    status = inv.get("status")
+    if status == "revoked":
+        return "cancelled"
+    if status == "expired":
+        return "expired"
+    if status == "active" or inv.get("user_id") or inv.get("accepted_at"):
+        return "used"
+    if (inv.get("expiration_at") or "") < _now_iso():
+        return "expired"
+    return "waiting"
+
+
+@router.get("/validate")
+def validate_invite(token: str = "", user: Optional[AuthedUser] = Depends(optional_user)) -> Dict[str, Any]:
+    """What an invitation link is for, shown on the app's /accept-invite page
+    before anyone accepts. Reading it changes nothing; accepting is the POST
+    below, after the person presses Accept.
+
+    No sign-in needed: the token is the secret, and the answer repeats what
+    the invitation's email said (the business, the role, the address it went
+    to; the address only while the link is waiting). With a sign-in, `yours`
+    says this login accepted it (then the business id comes too), and
+    `sent_by_you` that this login owns the business or sent the link."""
+    tok = str(token or "").strip()
+    if not _TOKEN.fullmatch(tok):
+        return {"ok": True, "state": "not_found"}
+    rows = sb_clients.sb_get_as_service(
+        f"/business_collaborators?token=eq.{quote(tok, safe='')}"
+        f"&select=business_id,invited_email,role,status,user_id,accepted_at,expiration_at,invited_by&limit=1")
+    if not isinstance(rows, list):
+        raise HTTPException(503, "the invitation couldn't be read just now; try again")
+    if not rows:
+        return {"ok": True, "state": "not_found"}
+    inv = rows[0]
+    biz = _business(inv.get("business_id"))
+    state = _state(inv)
+    out: Dict[str, Any] = {"ok": True, "state": state, "business_name": biz.get("name"), "role": inv.get("role")}
+    if state == "waiting":
+        out["email"] = inv.get("invited_email")
+    if user is not None:
+        yours = (state == "used" and inv.get("status") == "active"
+                 and str(inv.get("user_id") or "") == str(user.id))
+        out["yours"] = yours
+        out["sent_by_you"] = _sent_it(inv, biz, str(user.id))
+        if yours:
+            out["business_id"] = inv.get("business_id")
+    return out
 
 
 @router.post("/accept")
@@ -252,6 +361,8 @@ def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[s
         sb_clients.sb_patch_as_service(
             f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}&status=eq.pending", {"status": "expired"})
         raise HTTPException(409, "this invitation has expired")
+    if _sent_it(inv, _business(inv.get("business_id")), str(user.id)):
+        raise HTTPException(409, _FOR_THEM)    # the link stays waiting for them
     where = f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}"
     sb_clients.sb_patch_as_service(
         f"{where}&status=eq.pending",
@@ -281,7 +392,9 @@ def revoke(collaborator_id: str, biz: str,
     biz = _biz_id(biz)
     row = _row_id(collaborator_id, "collaborator")
     _owner(biz, user)
-    sb_clients.sb_patch_as_service(
+    saved = sb_clients.sb_patch_as_service(
         f"/business_collaborators?business_id=eq.{biz}&id=eq.{row}",
         {"status": "revoked", "revoked_at": _now_iso()})
+    if not isinstance(saved, list):    # None = the write failed: say so, never "ok"
+        raise HTTPException(503, "That didn't save. Try again.")
     return {"ok": True}
