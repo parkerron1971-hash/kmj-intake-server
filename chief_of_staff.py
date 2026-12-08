@@ -16374,6 +16374,12 @@ async def chief_chat(
     _area_scope, _who = await asyncio.to_thread(chief_areas.turn_for, req.business_id, str(user_session.user.id))
     _area_token = chief_areas.TURN.set(_area_scope)
     _who_token = chief_areas.WHO.set(_who)
+    # Reach, redesigned (REACH_SOCIAL, M-18): this turn reads the church's map, its Help Center answers and the
+    # guidebook as the app draws them for this login here (church_findway.REACH). Bound for this turn only, so one
+    # church or login switched on never changes another's directions.
+    import church_findway as _findway_turn
+    _reach_token = _findway_turn.REACH.set(
+        await asyncio.to_thread(_findway_turn.reach_for, user_session.user, req.business_id))
     _asks_read, _asks_told = None, []      # Is this right? (church_map_asks): its lines, and the asks they tell
     _earlier_keep = False                  # a call turn: what it looked up and ran is kept (chief_call_earlier)
     _office_roster = None                  # THE OFFICE (chief_office): None until read
@@ -17869,6 +17875,7 @@ async def chief_chat(
         turn_scope.reset(_build_turn_token)
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
+        _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)
             try:
