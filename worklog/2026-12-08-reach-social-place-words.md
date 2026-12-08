@@ -17,6 +17,7 @@ decisions:
   - "The partly sent post's note (business_marketing_dispatch.outcome_of) is written when the send comes back, for its business: 'Social media's Accounts tab shows why, under Where your posts went.' It has no button, so it says where to look."
   - "The new names: Build, Social Media is Social media's Accounts tab (connecting an account, where each post went, cancelling one still scheduled); Grow → Marketing is Social media, and a post waits for an OK on its This week. The app's buttons still open build/social-media and grow/marketing, which the app lands on those tabs."
   - "chief_marketing_actions picks the Connect button by the words (reach_words.names_accounts), so the new words still open the accounts."
+  - "Mission Control's Chief (W9's review): platform_chief_suite reuses the six marketing handlers and turns their Grow → Marketing into Mission Control → Growth → Marketing (_mc). Solutionist's own business is the platform owner's, so the new page is on there and the new words would stop that working. _b10 runs each handler as it was before the words (functools.wraps' __wrapped__); Chief's own turns keep them. The deeper notes (no account connected, the desk's attention list) only change Build, Social Media, which _mc doesn't touch."
 related: [2026-12-08-reach-social-launch.md, 2026-12-08-reach-social-chief-directions.md]
 ---
 Read first: the launch (#2314) and Chief's directions (#2313) logs. Neither
