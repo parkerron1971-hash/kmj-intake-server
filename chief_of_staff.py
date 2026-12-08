@@ -268,7 +268,7 @@ from chief_bills import handle_bills, handle_add_bill, handle_remove_bill
 from chief_duties import handle_list_duties, handle_move_duty, handle_undo_duty
 import chief_church_assignments as _church_assign  # church assignments: whoever is over people (PR D)
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
-import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default off)
+import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default owner)
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)

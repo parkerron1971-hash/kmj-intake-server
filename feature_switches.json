@@ -351,8 +351,8 @@
         "own_events.py"
       ],
       "intent": "every_church",
-      "owner_since": "",
-      "test": "Waits on its cross-review and Kevin running supabase/APPLY-2026-12-07-own-events.sql; then set owner and ask Chief on a call to put a staff meeting on your calendar tomorrow at 7 PM, then move it to 2 PM, then cancel it, watching the Calendar and Church Home.",
+      "owner_since": "2026-12-08",
+      "test": "On a call, ask Chief to put a staff meeting on your calendar tomorrow at 7 PM, then move it to 2 PM, then cancel it, watching the Calendar and Church Home.",
       "needs": []
     },
     {

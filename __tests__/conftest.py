@@ -147,6 +147,10 @@ os.environ.setdefault("SUNDAY_SPLIT", "off")
 # test_the_switch pins that unset is on.
 os.environ.setdefault("CHURCH_DOCUMENTS", "off")
 
+# A login's own timed events (OWN_EVENTS, M-19), set to owner on 2026-12-08 straight from off (Kevin: "turn on
+# my calendar"): the suite keeps off, as it was written, and test_own_events pins that unset is owner.
+os.environ.setdefault("OWN_EVENTS", "off")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop
