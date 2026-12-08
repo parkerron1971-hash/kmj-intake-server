@@ -10,11 +10,16 @@ left_undone:
   - "Calendar sessions and church events: move_my_event and cancel_my_event still don't look at them. A session can be changed with update_session; a church event (Services & Events) only on its page. Not part of this fix."
   - "A task whose name has an hour without AM or PM (\"Lunch at 12:30\") isn't offered: the time is never guessed."
   - "complete_task still matches any open task in the business by part of its name, not only this login's (seen while reading; not changed here)."
+  - "W9's small notes, for later: the task read takes the first 200 open tasks from today on (at a church with more, a second match could be missed; ask for the day when 200 come back); _tasks_due (the live \"may be the same meeting\" note) still reads tasks with the server's access, and the role check would fit there too."
+  - "W9's fix-soon from #2318's review, its own PR: setting the time zone (chief_offering_actions._save_availability_settings) writes the settings back whole after a read that may have failed."
 decisions:
   - "What the code did: move_my_event and cancel_my_event look only in this login's own_events rows. With only a task called that, Chief was told \"nothing on your calendar from today on is ... Nothing changed\", and no verb could move a task's time (complete_task only closes one; delete_task only a task made in the last day)."
   - "Which tasks: open, due from today on, a clock time with AM or PM (or hh:mm) in the name, and given to this login or to nobody. Chief's create_task records nobody (no created_by), so a task given to nobody counts as theirs, the same rule as the likely-duplicate warning (_tasks_due). Given to another login, or to a person on the roll: never named, offered or closed."
   - "Where: only after no event of theirs has the name; their own event always wins. The day and time they said narrow it. Two that fit: which one, by day, and nothing changes."
-  - "The yes: the offer names the exact action to send (add_my_event or cancel_my_event with from_task). It runs only on a later turn than the offer: each offer is kept in-process for 15 minutes with chief_holds' count of this login's turns here. On the same turn, with no offer (a restart), or with no counted turn, it is asked about again and nothing changes."
+  - "The yes (rebuilt on W9's review at eb50a03f): the offer is kept whole, the action it would run and the question it asked, one per login and business, the newest only (OFFER_S, 15 minutes, in-process). It runs only when the turn is a later one than the offer's and the very next after the reply that asked (chief_holds.last_reply, which must hold the question: the task's name, and on a move its new time and day, in a closing yes-or-no question about closing the task); the words are a yes and nothing more (typed: chief_said_again.go_ahead; on a call: chief_spoken_yes.clear_plain_yes, within its YES_S); and the verb and task sent are the ones offered. What runs is the kept action, never the one sent with the yes. Anything else offers what was sent, in its own words, and changes nothing."
+  - "A yes to the same question asked again by Chief a turn later runs it: Kevin's ninth call looped when a yes to a question asked again counted for nothing."
+  - "On the yes turn the turn's line gives Chief the kept action word for word (own_events.yes_line, from turn_line, which now takes the turn's words and whether it is a call): the next turn's history carries no action results, so the task's id is never left to the model. The offer is needs_confirmation, so the reply's fallback reads its label (the whole question), never the instructions for Chief."
+  - "Who: only a login that may change the church's tasks, as the database's rule says (business_users_router.role_of: owner, admin, manager or member). A Viewer or a login with no seat is never offered a task (it hears the old \"nothing on your calendar\" answer and its tasks are never read), and from_task changes nothing for them. The close is written as the person (sb_patch_as_user with their own token), so the database has the last word; with no token nothing is closed, and a lost answer says it couldn't tell."
   - "On the yes: a move adds the event at the new time (the task's own day and time where not said), then closes that one task (status done, completed_at, filtered by id, business, still open and still theirs); a cancel closes the task. The receipt says the task was closed, or that it couldn't be and is still on their tasks. The task being closed isn't called a likely duplicate."
   - "The switch: off, every one of these refuses before reading a task (_signed)."
 related: [2026-12-08-own-events-every-church.md, 2026-12-08-own-events-owner.md, 2026-12-07-own-timed-events.md]
@@ -23,18 +28,33 @@ Read first: 2026-12-08-own-events-every-church.md (the launch this follows).
 
 Tests: `__tests__/test_own_events.py`, the section "A meeting saved as a
 task before the calendar". It covers:
-- a move offers and runs only on a later turn, closes the task and isn't
-  added twice;
-- a cancel offers to close the task and closes it on a later yes;
+- a move offers, runs on their next message's yes, closes the task as the
+  person and isn't added twice;
+- a cancel offers to close the task and closes it on their yes;
+- the same turn, and anything but a yes ("no", a question, "yes, but make
+  it 3"), change nothing even with from_task sent;
+- a yes two turns later, after a turn with no reply, to a reply that never
+  asked, or on a call after YES_S changes nothing; a yes to the same
+  question asked again a turn later runs it;
+- on a call, only a clear plain yes runs it;
+- a yes to the move never runs as only the close, and what runs is what
+  was offered, whatever is sent with the yes;
+- only the newest offer is kept;
+- a Viewer or a login with no seat is never offered a task, and from_task
+  changes nothing for them;
+- with no token of theirs nothing is closed, and a lost answer is said;
 - someone else's task, or one given to a person, is never offered, named
   or closed;
 - two that fit ask which, and the day picks one;
 - done, past and untimed tasks aren't offered;
 - their own event wins;
 - a move with no new day or time says it's a task;
-- a yes with no offer, or with no counted turn, is asked first;
+- a yes with no offer (a restart), or with no counted turn, changes nothing;
 - off changes no task;
 - the time in a task's name is read correctly.
 
-Rehearsed: with the later-turn rule removed, the move and cancel tests
-fail; with the ownership rule removed, the someone-else's-task test fails.
+Rehearsed (each rule removed in turn, the tests that then fail): the yes
+words, the five anything-but-a-yes tests; the reply asked, two; the very
+next turn after it, and the call's window, one each; the verb, and the kept
+action, one each; the call's clear yes, three; the team seat, one. Before
+the review: the ownership rule, the someone-else's-task test.

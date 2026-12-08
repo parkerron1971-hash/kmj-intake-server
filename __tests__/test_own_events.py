@@ -1204,6 +1204,8 @@ def test_a_zone_set_earlier_in_the_turn_is_the_one_used(store, monkeypatch):
 # ─── A meeting saved as a task before the calendar ────────────────────
 #
 # Kevin's test call (2026-12-08): "it just couldn't adjust what was there before the upgrade". Made-up tasks only.
+# W9's review (2026-12-08): the yes is their very next message, a yes and nothing more, to the reply that asked;
+# what runs is what was offered; only a login on the church's team, and the close is written as the person.
 
 import json as _json
 import re as _re
@@ -1214,75 +1216,266 @@ def _task(tid, title="Staff meeting, 7:00 PM", due="2026-12-08", to=None, contac
             "assigned_to": to, "assigned_contact_id": contact}
 
 
-@pytest.fixture
-def turns(monkeypatch):
-    """This login's turns here, counted as chief_holds counts them; no offer kept from another test."""
-    import chief_holds
-    monkeypatch.setattr(oe, "_OFFERS", {})
+class _Turns:
+    """This login's turns here, counted, ended and answered as chief_chat does: chief_holds counts each and keeps
+    the reply it ended on; the turn's words and whether it is a call are chief_of_staff's; a plain yes heard clearly
+    on a call is chief_spoken_yes's."""
 
-    def at(n):
-        chief_holds.set_this_turn(n)
-    yield at
-    chief_holds.set_this_turn(None)
+    def __init__(self, store):
+        self.store = store
+
+    def begin(self, words="", voice=False, clear=None):
+        import chief_holds
+        import chief_of_staff
+        import chief_spoken_yes
+        chief_holds.turn_began(self.store.who, BIZ["id"])
+        chief_of_staff._TURN_WORDS.set(words)
+        chief_of_staff._TURN_IS_VOICE.set(voice)
+        heard = chief_spoken_yes.plain_yes(words) if clear is None else clear
+        chief_spoken_yes._CLEAR_YES.set(bool(voice and heard))
+
+    def end(self, reply):
+        import chief_holds
+        chief_holds.reply_said(self.store.who, BIZ["id"], reply)
+        chief_holds.turn_ended(self.store.who, BIZ["id"])
+
+    def offer(self, atype="move_my_event", **action):
+        """A turn that asks for the move (or cancel) and ends on Chief asking the offer's question."""
+        self.begin(f"{atype} please")
+        out = run(atype, **(action or {"event": "Staff meeting", "time": "2 PM"}))
+        self.end(out.get("label") or "")
+        return out
+
+
+@pytest.fixture
+def turns(store, monkeypatch):
+    """Counted turns; a team seat (member) and the person's own token, which the store's as-person write honours as
+    the database would; no offer, count or word kept from another test."""
+    import business_users_router
+    import chief_holds
+    import chief_of_staff
+    import chief_spoken_yes
+    monkeypatch.setattr(oe, "_OFFERS", {})
+    chief_holds.clear()
+    store.role, store.jwt = "member", "token-of-the-person"
+    monkeypatch.setattr(business_users_router, "role_of", lambda bid, uid: store.role)
+    monkeypatch.setattr(oe.sb_clients, "get_current_user_jwt", lambda: store.jwt)
+    store.as_person = []
+
+    def patch_as_user(path, body, jwt):
+        store.as_person.append(jwt)
+        if store.role not in ("owner", "admin", "manager", "member"):
+            return []                               # the database's rule for tasks: nothing changes, nothing said
+        return store.patch(path, body)
+    monkeypatch.setattr(oe.sb_clients, "sb_patch_as_user", patch_as_user)
+    yield _Turns(store)
+    chief_holds.clear()
+    chief_of_staff._TURN_WORDS.set("")
+    chief_of_staff._TURN_IS_VOICE.set(False)
+    chief_spoken_yes._CLEAR_YES.set(False)
 
 
 def _send(action):
     return run(action["type"], **{k: v for k, v in action.items() if k != "type"})
 
 
-def _then(out):
-    """The action the offer says to send on their yes."""
-    return _json.loads(_re.search(r"\[ACTION:(\{.*?\})\]", out["result"]).group(1))
+def _line_action(line):
+    """The action the turn's line gives on their yes."""
+    m = _re.search(r"\[ACTION:(\{.*?\})\]", line.split("THEY HAVE JUST SAID YES", 1)[-1])
+    return _json.loads(m.group(1)) if m and "THEY HAVE JUST SAID YES" in line else None
 
 
-def test_a_meeting_saved_as_a_task_is_offered_on_a_move_and_moved_only_on_a_later_yes(store, turns):
+MOVE = {"type": "add_my_event", "title": "Staff meeting", "day": "2026-12-08", "time": "2:00 PM", "from_task": "task-1"}
+CLOSE = {"type": "cancel_my_event", "from_task": "task-1"}
+
+
+def test_a_move_is_offered_and_runs_on_their_next_message_yes(store, turns):
     store.tasks = [_task("task-1")]
-    turns(1)
-    out = run("move_my_event", event="Staff meeting", time="2 PM")
-    assert out["failed"] and "saved as a task" in out["result"] and "Nothing changed" in out["result"]
-    assert "put Staff meeting on your calendar Tuesday, December 8 at 2:00 PM and close the task?" in out["result"]
-    assert "Close the task?" not in out["label"] and "and close the task?" in out["label"]
+    out = turns.offer()
+    assert out["failed"] and out["needs_confirmation"] and "saved as a task" in out["result"]
+    ask = "Want me to put Staff meeting on your calendar Tuesday, December 8 at 2:00 PM and close the task?"
+    assert out["label"].endswith(ask) and "“Staff meeting, 7:00 PM” isn't on your calendar" in out["label"]
+    assert "[ACTION:" not in out["result"] and "from_task" not in out["result"]      # never sent on this turn
     assert store.writes == [] and store.tasks[0]["status"] == "todo"
-    then = _then(out)
-    assert then == {"type": "add_my_event", "title": "Staff meeting", "day": "2026-12-08", "time": "2:00 PM",
-                    "from_task": "task-1"}
-    # The same turn: asked first, nothing written.
-    same = _send(then)
-    assert same["failed"] and "ask them first" in same["result"] and store.writes == []
-    # Their next message, a yes: on the calendar at the new time, the task closed, and not called a duplicate.
-    turns(2)
-    done = _send(then)
+    turns.begin("Yes")
+    line = oe.turn_line(BIZ, ME, "Yes", False)
+    assert _line_action(line) == MOVE and ask in line
+    done = _send(_line_action(line))
     assert not done.get("failed") and "Tuesday, December 8 at 2:00 PM" in done["result"]
     assert "Closed the task “Staff meeting, 7:00 PM”." in done["result"] and "may be the same" not in done["result"]
     assert [(r["title"], r["user_id"]) for r in mine(store)] == [("Staff meeting", ME)]
     assert store.tasks[0]["status"] == "done" and store.tasks[0]["completed_at"]
-    # One yes, one use: sent again, it isn't added twice and the task stays closed.
-    again = _send(then)
+    assert store.as_person == ["token-of-the-person"]                   # written as the person, never the server
+    # One yes, one use: sent again, nothing is added twice and the task stays closed.
+    again = _send(MOVE)
     assert again["failed"] and "already closed" in again["result"] and len(mine(store)) == 1
 
 
-def test_a_cancel_offers_to_close_the_task_and_closes_it_on_a_later_yes(store, turns):
+def test_a_cancel_offers_to_close_the_task_and_closes_it_on_their_yes(store, turns):
     store.tasks = [_task("task-1")]
-    turns(1)
-    out = run("cancel_my_event", event="Staff meeting")
-    assert out["failed"] and "Want me to close that task?" in out["result"] and out["label"].endswith("Close the task?")
-    then = _then(out)
-    assert then == {"type": "cancel_my_event", "from_task": "task-1"}
-    assert _send(then)["failed"] and store.tasks[0]["status"] == "todo"
-    turns(2)
-    done = _send(then)
+    out = turns.offer("cancel_my_event", event="Staff meeting")
+    assert out["needs_confirmation"] and out["label"].endswith("Want me to close that task?")
+    turns.begin("yes please")
+    assert _line_action(oe.turn_line(BIZ, ME, "yes please", False)) == CLOSE
+    done = _send(CLOSE)
     assert not done.get("failed") and "Closed the task “Staff meeting, 7:00 PM”" in done["result"]
     assert done["nav"] == oe.TASKS_NAV and store.tasks[0]["status"] == "done" and store.rows == []
+
+
+def test_the_same_turn_changes_nothing(store, turns):
+    store.tasks = [_task("task-1")]
+    turns.begin("move my staff meeting to 2 PM")
+    run("move_my_event", event="Staff meeting", time="2 PM")
+    for action in (MOVE, CLOSE):
+        out = _send(action)
+        assert out["failed"] and out.get("needs_confirmation")
+    assert store.writes == [] and store.tasks[0]["status"] == "todo"
+
+
+@pytest.mark.parametrize("words", ["no", "No, leave it.", "What time is the service on Sunday?",
+                                   "yes, but make it 3", "Yes and also text Dana"])
+def test_anything_but_a_yes_changes_nothing_even_with_from_task(store, turns, words):
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin(words)
+    assert _line_action(oe.turn_line(BIZ, ME, words, False)) is None
+    for action in (MOVE, dict(MOVE, time="3 PM"), CLOSE):
+        out = _send(action)
+        assert out["failed"] and out.get("needs_confirmation")             # offered again in its own words
+    assert store.rows == [] and store.tasks[0]["status"] == "todo" and store.as_person == []
+
+
+def test_a_yes_two_turns_later_changes_nothing(store, turns):
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin("What else is on today?")
+    turns.end("Nothing else today.")
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) is None
+    assert _send(MOVE)["failed"] and store.rows == [] and store.tasks[0]["status"] == "todo"
+
+
+def test_a_yes_after_a_turn_in_between_or_too_late_on_a_call_changes_nothing(store, turns):
+    import chief_holds
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin("Hold on, someone's at the door")                       # a turn of theirs with no reply yet
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) is None and _send(MOVE)["failed"]
+    oe._OFFERS.clear()
+    turns.offer()
+    key = (ME, BIZ["id"])
+    chief_holds._ended_at[key] = chief_holds._ended_at[key] - 120       # the question ended two minutes ago
+    turns.begin("Yes.", voice=True)
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes.", True)) is None and _send(MOVE)["failed"]
+    assert store.rows == [] and store.tasks[0]["status"] == "todo"
+
+
+def test_a_yes_to_the_same_question_asked_again_a_turn_later_runs_it(store, turns):
+    # Kevin's ninth call: he asked something first, Chief answered and asked again; his yes to that must not loop.
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin("What time is it now?")
+    turns.end("It's 3:00 PM. Should I put Staff meeting on your calendar Tuesday at 2 PM and close the task?")
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
+    assert not _send(MOVE).get("failed") and len(mine(store)) == 1 and store.tasks[0]["status"] == "done"
+
+
+def test_a_yes_to_a_reply_that_never_asked_changes_nothing(store, turns):
+    store.tasks = [_task("task-1")]
+    turns.begin("move my staff meeting to 2 PM")
+    run("move_my_event", event="Staff meeting", time="2 PM")
+    turns.end("It's saved as a task. Let me know what you'd like to do.")     # the question was never asked
+    turns.begin("Yes")
+    assert _send(MOVE)["failed"] and store.rows == [] and store.tasks[0]["status"] == "todo"
+    turns.begin("move my staff meeting to 2 PM")
+    run("move_my_event", event="Staff meeting", time="2 PM")
+    turns.end("Want me to put Staff meeting on your calendar Tuesday at 4:00 PM and close the task?")   # not 2 PM
+    turns.begin("Yes")
+    assert _send(MOVE)["failed"] and store.rows == []
+
+
+@pytest.mark.parametrize("words,clear,runs", [
+    ("Yes.", None, True), ("Yeah, go ahead.", None, True),
+    ("Yes.", False, False),                 # heard unclearly, or said over Chief: chief_spoken_yes says not clear
+    ("We'll see about that.", None, False), ("Yes, but at three.", None, False)])
+def test_on_a_call_only_a_clear_plain_yes_runs_it(store, turns, words, clear, runs):
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin(words, voice=True, clear=clear)
+    assert (_line_action(oe.turn_line(BIZ, ME, words, True)) == MOVE) is runs
+    out = _send(MOVE)
+    assert bool(out.get("failed")) is not runs and (len(mine(store)) == 1) is runs
+    assert (store.tasks[0]["status"] == "done") is runs
+
+
+def test_a_yes_to_the_move_never_runs_as_only_the_close_or_at_another_time(store, turns):
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin("Yes")
+    out = _send(CLOSE)                                                  # the move was offered, not the close
+    assert out["failed"] and out["needs_confirmation"] and store.tasks[0]["status"] == "todo"
+    store.tasks = [_task("task-1")]
+    oe._OFFERS.clear()
+    turns.offer()
+    turns.begin("Yes")
+    done = _send(dict(MOVE, time="5 PM", title="Something else"))       # written differently with the yes
+    assert not done.get("failed") and [(r["title"], oe._ts(r["starts_at"]).astimezone(ET).hour)
+                                       for r in mine(store)] == [("Staff meeting", 14)]
+
+
+def test_only_the_newest_offer_is_kept(store, turns):
+    store.tasks = [_task("task-1"), _task("task-2", "Board meeting, 6:00 PM")]
+    turns.begin("move my staff meeting to 2 PM")
+    run("move_my_event", event="Staff meeting", time="2 PM")
+    out = run("cancel_my_event", event="Board meeting")
+    turns.end(out["label"])
+    turns.begin("Yes")
+    assert _send(MOVE)["failed"] and store.rows == []                   # the older offer is gone
+    assert store.tasks[0]["status"] == "todo"
+
+
+def test_a_viewer_or_a_login_with_no_seat_is_never_offered_a_task(store, turns):
+    store.tasks = [_task("task-1")]
+    for role in ("viewer", None):
+        store.role = role
+        out = turns.offer()
+        assert out["failed"] and not out.get("needs_confirmation") and "saved as a task" not in out["result"]
+        assert "nothing on your calendar from today on" in out["result"] and "Staff meeting, 7" not in out["result"]
+    # Even with an offer kept from when they had a seat, a yes changes nothing once they haven't.
+    store.role = "member"
+    turns.offer()
+    store.role = "viewer"
+    turns.begin("Yes")
+    for action in (MOVE, CLOSE):
+        out = _send(action)
+        assert out["failed"] and "team" in out["result"]
+    assert store.rows == [] and store.tasks[0]["status"] == "todo" and store.as_person == []
+
+
+def test_the_database_has_the_last_word_on_the_close(store, turns, monkeypatch):
+    store.tasks = [_task("task-1")]
+    turns.offer("cancel_my_event", event="Staff meeting")
+    turns.begin("Yes")
+    store.jwt = None                                                    # no token of theirs: never the server's
+    out = _send(CLOSE)
+    assert out["failed"] and "still on your tasks" in out["result"] and store.tasks[0]["status"] == "todo"
+    turns.offer("cancel_my_event", event="Staff meeting")
+    turns.begin("Yes")
+    store.jwt = "token-of-the-person"
+    monkeypatch.setattr(oe.sb_clients, "sb_patch_as_user", lambda path, body, jwt: None)   # the answer lost
+    out = _send(CLOSE)
+    assert out["failed"] and "couldn't tell whether" in out["result"]
 
 
 def test_someone_elses_task_is_never_offered_named_or_closed(store, turns):
     store.tasks = [_task("theirs", "Budget meeting, 7:00 PM", to=YOU), _task("a-persons", "Visit, 9:00 AM",
                                                                              contact="contact-1")]
-    turns(1)
     for event in ("Budget meeting", "Visit"):
-        out = run("move_my_event", event=event, time="2 PM")
+        out = turns.offer(event=event, time="2 PM")
         assert out["failed"] and "saved as a task" not in out["result"] and "from_task" not in out["result"]
-    turns(2)
+    turns.begin("Yes")
     for tid in ("theirs", "a-persons"):
         for atype in ("add_my_event", "cancel_my_event"):
             out = run(atype, title="Budget meeting", day="2026-12-08", time="2 PM", from_task=tid)
@@ -1292,18 +1485,18 @@ def test_someone_elses_task_is_never_offered_named_or_closed(store, turns):
 
 def test_two_tasks_that_fit_ask_which_and_the_day_picks_one(store, turns):
     store.tasks = [_task("tue"), _task("next-tue", due="2026-12-15")]
-    turns(1)
+    turns.begin("move it")
     out = run("move_my_event", event="Staff meeting", time="2 PM")
-    assert out["failed"] and "Ask which one they mean" in out["result"] and "from_task" not in out["result"]
+    assert out["failed"] and "Ask which one they mean" in out["result"] and not out.get("needs_confirmation")
     assert "December 8" in out["result"] and "December 15" in out["result"] and store.writes == []
     out = run("move_my_event", event="Staff meeting", from_day="2026-12-15", time="2 PM")
-    assert _then(out)["from_task"] == "next-tue" and _then(out)["day"] == "2026-12-15"
+    assert out["needs_confirmation"] and "December 15 at 2:00 PM" in out["label"]
+    assert oe._OFFERS[(ME, BIZ["id"])]["task"] == "next-tue"
 
 
 def test_only_an_open_task_from_today_on_with_a_time_in_its_name(store, turns):
     store.tasks = [_task("done", status="done"), _task("past", due="2026-12-06"), _task("no-time", "Staff meeting")]
-    turns(1)
-    out = run("move_my_event", event="Staff meeting", time="2 PM")
+    out = turns.offer()
     assert out["failed"] and "saved as a task" not in out["result"]
     assert "nothing on your calendar from today on" in out["result"]
 
@@ -1311,42 +1504,38 @@ def test_only_an_open_task_from_today_on_with_a_time_in_its_name(store, turns):
 def test_their_own_event_wins_over_a_task_with_the_same_name(store, turns):
     store.tasks = [_task("task-1")]
     run("add_my_event", title="Staff meeting", day="2026-12-09", time="7 PM")
-    turns(1)
-    out = run("move_my_event", event="Staff meeting", time="2 PM")
+    out = turns.offer()
     assert not out.get("failed") and "Moved on your calendar" in out["result"]
     assert store.tasks[0]["status"] == "todo"
 
 
 def test_a_move_needs_the_new_day_or_time_and_says_it_is_a_task(store, turns):
     store.tasks = [_task("task-1")]
-    turns(1)
-    out = run("move_my_event", event="Staff meeting")
+    out = turns.offer(event="Staff meeting")
     assert out["failed"] and "saved as a task" in out["result"] and "new day or time" in out["result"]
-    assert "from_task" not in out["result"] and store.writes == []
+    assert not out.get("needs_confirmation") and store.writes == []
 
 
-def test_a_yes_without_an_offer_or_a_turn_count_is_asked_first(store, turns):
+def test_a_yes_with_no_offer_or_no_turn_count_changes_nothing(store, turns):
     store.tasks = [_task("task-1")]
-    turns(1)
-    then = {"type": "cancel_my_event", "from_task": "task-1"}
-    assert "ask them first" in _send(then)["result"]          # nothing offered before (a restart): asked now
-    turns(2)
-    assert not _send(then).get("failed") and store.tasks[0]["status"] == "done"
-    store.tasks = [_task("task-2")]
-    oe._offer(BIZ["id"], ME, "task-2")
-    turns(None)                                               # a path with no counted turn: never a yes
-    assert run("cancel_my_event", from_task="task-2")["failed"] and store.tasks[0]["status"] == "todo"
+    turns.begin("move it")
+    turns.end("Want me to close that task?")
+    turns.begin("Yes")
+    out = _send(CLOSE)                                         # nothing offered before (a restart): offered now
+    assert out["failed"] and out["needs_confirmation"] and store.tasks[0]["status"] == "todo"
+    import chief_holds
+    turns.offer("cancel_my_event", event="Staff meeting")
+    chief_holds.set_this_turn(None)                            # a path with no counted turn: never a yes
+    assert _send(CLOSE)["failed"] and store.tasks[0]["status"] == "todo"
 
 
 def test_off_changes_no_task(store, turns, monkeypatch):
     store.tasks = [_task("task-1")]
-    turns(1)
-    oe._offer(BIZ["id"], ME, "task-1")
-    turns(2)
+    turns.offer()
+    turns.begin("Yes")
     monkeypatch.setenv("OWN_EVENTS", "off")
-    for out in (run("move_my_event", event="Staff meeting", time="2 PM"),
-                run("cancel_my_event", from_task="task-1"),
-                run("add_my_event", title="Staff meeting", day="2026-12-08", time="2 PM", from_task="task-1")):
+    assert oe.turn_line(BIZ, ME, "Yes", False) == ""
+    for out in (run("move_my_event", event="Staff meeting", time="2 PM"), _send(CLOSE), _send(MOVE)):
         assert out["failed"] and oe.NOT_ON in out["result"]
     assert store.tasks[0]["status"] == "todo" and store.writes == []
 
