@@ -60,6 +60,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 
+import reach_words
 from chief_clip_actions import Refusal, _and, _network, _platform, _quoted, _say_time
 
 logger = logging.getLogger("chief_of_staff")
@@ -355,6 +356,7 @@ def _from_core(e: HTTPException) -> Refusal:
     return Refusal(detail, NOT_POSTED, SOCIAL_NAV)
 
 
+@reach_words.speaks
 async def handle_post_image(client, biz, action) -> Dict[str, Any]:
     """Post a design, a photo or words to the connected accounts, now or at
     a time. See the module docstring for the action shape."""

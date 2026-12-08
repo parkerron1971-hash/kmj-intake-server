@@ -111,6 +111,7 @@ import clip_posting
 import image_posting
 import image_studio as images
 import post_for_me
+import reach_words
 import sb_clients
 import social_publish_router as social
 from business_marketing import NOT_SENT_NOTE, publishing_on
@@ -612,7 +613,7 @@ def _who(results: List[Dict[str, Any]]) -> str:
     return _join(list(dict.fromkeys(names)))
 
 
-def outcome_of(publication: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def outcome_of(publication: Dict[str, Any], business_id: Any = None) -> Optional[Dict[str, Any]]:
     """How the send went, as the post records it, or None while it is still
     on its way. The network's own error text stays on the publication
     (Build, Social Media shows it); the post carries plain words."""
@@ -626,8 +627,9 @@ def outcome_of(publication: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {'status': 'published', 'external_urls': links, 'error': None}
     if status == 'partly_posted':
         return {'status': 'partly_published', 'external_urls': links,
-                'error': (f"It went out on {_who(ok) or 'some accounts'}, but {_who(bad) or 'one account'} did not "
-                          'take it. Open Build, Social Media to see why.')}
+                'error': reach_words.say(f"It went out on {_who(ok) or 'some accounts'}, but "
+                                         f"{_who(bad) or 'one account'} did not take it. Open Build, Social Media "
+                                         "to see why.", business_id)}
     if status == 'failed':
         return {'status': 'failed', 'external_urls': [],
                 'error': (f"{_who(bad) or 'The posting service'} did not take it, so it didn't go out. "
@@ -649,7 +651,7 @@ async def watch(row: Dict[str, Any], at: datetime) -> str:
         return 'unreadable'
     if publication and publication.get('status') in social._IN_FLIGHT and publication.get('provider_post_id'):
         publication = await social._refresh(publication)
-    outcome = outcome_of(publication) if publication else None
+    outcome = outcome_of(publication, biz) if publication else None
     if outcome is None:
         claimed = _when(row.get('claimed_at'))
         if status != 'submitted' or not claimed or at - claimed < IN_FLIGHT_LIMIT:

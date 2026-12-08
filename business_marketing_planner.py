@@ -152,6 +152,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 import business_marketing as bm
+import reach_words
 import business_marketing_clips as clips
 import business_marketing_desk as reading
 import business_marketing_engine as engine
@@ -2840,7 +2841,7 @@ async def run_route(business_id: UUID, user: AuthedUser = Depends(require_user))
     tz = await asyncio.to_thread(bm.business_tz, owner_row)
     at = _now()
     if not await bm.connected(bid):
-        raise HTTPException(409, NO_ACCOUNTS)
+        raise HTTPException(409, reach_words.say(NO_ACCOUNTS, bid))
     if await asyncio.to_thread(_business_over, bid):
         import spend_guard
         raise HTTPException(429, spend_guard.block_message())

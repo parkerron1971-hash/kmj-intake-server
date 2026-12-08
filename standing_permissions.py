@@ -74,6 +74,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import reach_words
 import sb_clients
 from auth_supabase import AuthedUser, require_user
 
@@ -662,6 +663,7 @@ def _turn_is_owner(biz: Dict[str, Any]) -> bool:
     return bool(who) and str(who) == str(biz.get("owner_id") or "")
 
 
+@reach_words.speaks
 async def handle_grant_standing_permission(client, biz, action) -> Dict[str, Any]:
     """Class C: it releases sends. The practitioner's own words are the
     approval; the chat gate stands in front of it."""

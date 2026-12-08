@@ -353,6 +353,23 @@ def test_a_new_post_is_a_chief_draft_on_the_platform_desk(pc, spy):
     assert row['business_id'] == PID and row['source'] == 'chief' and row['status'] == 'draft'
     assert {t['connection_id'] for t in row['targets']} == {PFB}
     assert spy == [('marketing_new_post', PID, spy[0][2])] and '_unattended' not in spy[0][2]
+
+
+def test_mission_controls_words_hold_where_the_new_social_media_page_is_on(pc, monkeypatch):
+    """Solutionist's own business is the platform owner's, so the app's new Social media page is on there
+    (REACH_SOCIAL) and a practitioner's reply names it (reach_words). Mission Control's Chief reuses B10's handlers
+    and turns Grow → Marketing into its own place, so it runs them as they were before those words."""
+    import reach_social
+    import reach_words
+    monkeypatch.setattr(reach_social, 'business_open', lambda biz_id: str(biz_id) == PID)
+    assert reach_words.on_for(PID)
+    [out] = dispatch({'type': 'marketing_new_post', 'caption': 'Your week, in one place.', 'platforms': ['facebook']})
+    shaped(out)
+    assert out['ok'] is True and out['type'] == 'marketing_new_post'
+    assert 'Mission Control → Growth → Marketing' in out['label'] and 'Social media' not in out['label']
+    for verb in suite.NOTHING:
+        # Chief's own turns keep the new words; only Mission Control's desk runs the handler beneath them.
+        assert suite._b10(verb) is getattr(cma, f'handle_{verb}').__wrapped__
     assert all(b.get('business_id') == PID for meth, p, b in pc.db.writes if meth == 'POST')
 
 

@@ -80,6 +80,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
+import reach_words
 from chief_clip_actions import Refusal, _and, _network, _platform, _say_time
 
 logger = logging.getLogger("chief_of_staff")
@@ -292,7 +293,7 @@ def _from_api(e: HTTPException, nothing: str, label: str) -> Refusal:
                        "Post not found", DESK_NAV)
     if not detail or not isinstance(e.detail, str):
         detail = "The marketing desk couldn't be reached just now. Try again in a minute."
-    nav = CONNECT_NAV if "Build, Social Media" in detail else DESK_NAV
+    nav = CONNECT_NAV if reach_words.names_accounts(detail) else DESK_NAV
     return Refusal(_with_nothing(detail, nothing), label, nav)
 
 
@@ -721,6 +722,7 @@ def _fit(out: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+@reach_words.speaks
 async def handle_marketing_desk(client, biz, action) -> Dict[str, Any]:
     """Read the desk. Owner and members alike; nothing changes."""
     verb = "marketing_desk"
@@ -756,6 +758,7 @@ async def handle_marketing_desk(client, biz, action) -> Dict[str, Any]:
 
 # ─── a new post ──────────────────────────────────────────────────────
 
+@reach_words.speaks
 async def handle_marketing_new_post(client, biz, action) -> Dict[str, Any]:
     """Save a draft on the desk (create_idea, the desk's own New post) for
     the owner to approve there."""
@@ -796,6 +799,7 @@ async def handle_marketing_new_post(client, biz, action) -> Dict[str, Any]:
 
 # ─── change a post ───────────────────────────────────────────────────
 
+@reach_words.speaks
 async def handle_marketing_edit_post(client, biz, action) -> Dict[str, Any]:
     """Change a post's words, time, accounts, picture or link (edit_slot,
     the desk's own Change). Any change puts it back to a draft with a new
@@ -874,6 +878,7 @@ async def handle_marketing_edit_post(client, biz, action) -> Dict[str, Any]:
 
 # ─── skip a post ─────────────────────────────────────────────────────
 
+@reach_words.speaks
 async def handle_marketing_skip_post(client, biz, action) -> Dict[str, Any]:
     """Skip a post (the desk's own Skip: POST /slot/cancel's function). It
     never goes out; the row stays."""
@@ -939,6 +944,7 @@ def _level_refusal(asked: str, gives: str, level: Dict[str, Any]) -> Refusal:
                    f"{QUEUED}. Want me to write that?", "Your plan writes something else", DESK_NAV, plan_gives=gives)
 
 
+@reach_words.speaks
 async def handle_marketing_replan(client, biz, action) -> Dict[str, Any]:
     """Queue this week's suggestion, weekly plan or open-chairs week again:
     the owner's own POST /marketing/{id}/engine/run (the route's function),
@@ -1028,6 +1034,7 @@ def _post_now_answer(post: Dict[str, Any], tz, note: Optional[str]) -> Dict[str,
             "label": "Post now: see the desk"}
 
 
+@reach_words.speaks
 async def handle_marketing_post_now(client, biz, action) -> Dict[str, Any]:
     """A post goes out in about two minutes: a post already on the desk
     exactly as Chief read it (post_existing_now, the desk's own Post now),
@@ -1103,13 +1110,14 @@ def wants_desk(message: str, *, mode: Optional[str] = None, tab: Optional[str] =
     return bool(_DESK_WORDS.search(message or ""))
 
 
-def format_block(payload: Dict[str, Any], *, now: Optional[datetime] = None) -> str:
+def format_block(payload: Dict[str, Any], *, now: Optional[datetime] = None, business_id: Any = None) -> str:
     """The desk in a few lines: the level, sending, Chief's read, the
-    posts with what an action needs, and what needs a look."""
+    posts with what an action needs, and what needs a look. The place is
+    named as this business's menu names it (reach_words)."""
     now = now or _now()
     d = desk_digest(payload, now=now)
-    lines = [f"MARKETING DESK, read just now (this business's own posts in {WHERE}; times on its clock, "
-             f"{d['time_zone']}):"]
+    lines = [reach_words.say(f"MARKETING DESK, read just now (this business's own posts in {WHERE}; times on its "
+                             f"clock, {d['time_zone']}):", business_id)]
     plan = f"Plan: {d['plan_gives']}." if d.get("plan_gives") else ""
     if d.get("upgrade") and d["upgrade"].get("adds"):
         plan += f" {d['upgrade']['adds']} comes with {d['upgrade']['plan']}."
@@ -1152,17 +1160,20 @@ async def context_block(biz: Dict[str, Any], message: str, *, mode: Optional[str
         bid = str((biz or {}).get("id") or "")
         if not bid or not wants_desk(message, mode=mode, tab=tab, sub_tab=sub_tab):
             return ""
+        # Where the new Social media page is on here (REACH_SOCIAL), one line so Chief's own words name it, as its
+        # replies do (reach_words). Today's page: nothing added.
+        places = await asyncio.to_thread(reach_words.turn_line, bid)
         import business_marketing_planner as planner
         import platform_suite
         await platform_suite.ready()   # B15b: the platform verdict read off the event loop
         if not planner.desk_on_for(bid):
-            return ""
+            return places
         try:
             payload = await asyncio.wait_for(read_engine(bid), timeout=READ_TIMEOUT)
         except Exception as e:
             logger.warning(f"marketing desk block: the desk couldn't be read for {bid[:8]}: {type(e).__name__}")
-            return UNREAD_BLOCK
-        return format_block(payload)
+            return "\n".join(x for x in (places, UNREAD_BLOCK) if x)
+        return "\n".join(x for x in (places, format_block(payload, business_id=bid)) if x)
     except Exception as e:  # pragma: no cover - a context block never breaks a turn
         logger.warning(f"marketing desk block failed: {e}")
         return ""

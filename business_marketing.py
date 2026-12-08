@@ -87,6 +87,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 import business_marketing_desk as reading
+import reach_words
 import business_marketing_links as links
 import business_marketing_store as store
 import feature_gates
@@ -337,10 +338,11 @@ def _target(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def pick_targets(accounts: List[Dict[str, Any]], desk: Optional[Dict[str, Any]],
-                 connection_ids: Optional[List[Any]]) -> List[Dict[str, Any]]:
+                 connection_ids: Optional[List[Any]], business_id: Any = None) -> List[Dict[str, Any]]:
     """The accounts a post goes to. Named: each must be one of this
     business's connected accounts. Not named: the desk's accounts (those
-    still connected), or every connected account when the desk names none."""
+    still connected), or every connected account when the desk names none.
+    Where to connect one is named as this business's menu names it."""
     by_id = {str(a['id']): a for a in accounts}
     if connection_ids is not None:
         ids = list(dict.fromkeys(str(i) for i in connection_ids))
@@ -351,10 +353,11 @@ def pick_targets(accounts: List[Dict[str, Any]], desk: Optional[Dict[str, Any]],
         desk_ids = [str(i) for i in (desk or {}).get('connection_ids') or []]
         chosen = [by_id[i] for i in dict.fromkeys(desk_ids) if i in by_id] if desk_ids else list(by_id.values())
         if desk_ids and not chosen:
-            raise HTTPException(422, "None of the desk's accounts is still connected. Reconnect one in Build, "
-                                     'Social Media, or choose accounts for this post.')
+            raise HTTPException(422, reach_words.say("None of the desk's accounts is still connected. Reconnect "
+                                                     "one in Build, Social Media, or choose accounts for this post.",
+                                                     business_id))
     if not chosen:
-        raise HTTPException(422, 'Connect an account first, in Build, Social Media.')
+        raise HTTPException(422, reach_words.say('Connect an account first, in Build, Social Media.', business_id))
     return [_target(a) for a in chosen]
 
 
@@ -988,7 +991,7 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
                               artwork_ids=req.artwork_ids)
     kind = media_kind(media)
     caption = (req.caption or '').strip()
-    chosen = pick_targets(accounts, desk, req.connection_ids)
+    chosen = pick_targets(accounts, desk, req.connection_ids, bid)
     _, dropped = fit(chosen, kind)
     site = await asyncio.to_thread(_site, bid)
     landing = await asyncio.to_thread(landing_url, bid, req.landing_url, site)
@@ -1185,7 +1188,7 @@ async def edit_slot(business_id: str, req: SlotEdit, business: Optional[Dict[str
         caption = req.caption.strip() if req.caption is not None else (row.get('caption') or '')
         media = new_media if new_media is not None else (row.get('media') or {})
         kind = media_kind(media)
-        chosen = (pick_targets(accounts, None, req.connection_ids) if accounts is not None
+        chosen = (pick_targets(accounts, None, req.connection_ids, bid) if accounts is not None
                   else list(row.get('targets') or []))
         _, dropped = fit(chosen, kind)
         if sent_landing is not None:
