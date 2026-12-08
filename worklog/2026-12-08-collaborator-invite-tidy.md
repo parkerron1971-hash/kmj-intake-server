@@ -4,7 +4,7 @@ date: 2026-12-08
 agent: Claude Code (Claude Opus 5.5)
 asked: "Via KAI: build the missing accept page for accountant invitations, and in one small server PR W10's should-fixes 2 to 4 for #2310, with plain, low-key text because the repo is public."
 status: in progress
-prs: [kmj-intake-server#TBD]
+prs: [kmj-intake-server#2316]
 migrations: []
 left_undone:
   - "The app's /accept-invite page (solutionist-studio) reads GET /collaborators/validate; it opens after this PR is live."
