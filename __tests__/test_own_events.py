@@ -27,6 +27,7 @@ class Store:
 
     def __init__(self):
         self.rows, self.tasks, self.writes, self.n = [], [], [], 0
+        self.businesses, self.businesses_fail = [], False
 
     @staticmethod
     def _filters(path):
@@ -58,7 +59,10 @@ class Store:
 
     def get(self, path, redact=False):
         table, f = self._filters(path)
-        rows = self.rows if table == "own_events" else self.tasks
+        if table == "businesses":
+            # The switch's own reads (reach_social.church_answer, owner_answer): None is sb_clients' failed read.
+            return None if self.businesses_fail else [dict(r) for r in self.businesses if self._keeps(r, f)]
+        rows = self.rows if table == "own_events" else self.tasks if table == "tasks" else []
         got = [dict(r) for r in rows if self._keeps(r, f)]
         return sorted(got, key=lambda r: str(r.get("starts_at") or "")) if table == "own_events" else got
 
@@ -86,6 +90,16 @@ def store(monkeypatch):
     monkeypatch.setattr(oe.sb_clients, "sb_patch_as_service", s.patch)
     monkeypatch.setattr(oe, "zone_of", lambda biz: ET)
     monkeypatch.setenv("OWN_EVENTS", "on")
+    # BIZ is a church (its made-up id isn't one the server would read, so it is said here); every other business
+    # goes through the real rule, reach_social.church_answer reading the store's businesses. Nothing kept between tests.
+    import member_asks
+    import reach_social
+    monkeypatch.setattr(reach_social, "_CHURCH", {})
+    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {})
+    real_church_here = reach_social.church_here
+    monkeypatch.setattr(reach_social, "church_here", lambda bid: str(bid) == BIZ["id"] or real_church_here(bid))
+    s.owned = {}
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: s.owned.get(str(bid), False))
     import chief_duties
     import chief_of_staff
     s.who = ME
@@ -105,11 +119,12 @@ def mine(store, who=ME):
 
 # ─── The switch ───────────────────────────────────────────────────────
 
-def test_unset_is_owner_and_a_value_it_doesnt_know_is_off(monkeypatch):
-    """Kevin, 2026-12-08: "turn on my calendar". Unset or blank is owner, so the rollback is OWN_EVENTS=off."""
+def test_unset_is_on_and_a_value_it_doesnt_know_is_off(monkeypatch):
+    """Kevin, 2026-12-08: "push the calendar to every church". Unset or blank is on, so the rollback is
+    OWN_EVENTS=owner or OWN_EVENTS=off."""
     monkeypatch.delenv("OWN_EVENTS", raising=False)
-    assert oe.mode() == "owner"
-    for raw, want in (("", "owner"), ("off", "off"), (" ON ", "on"), ("owner", "owner"), ("nonsense", "off")):
+    assert oe.mode() == "on"
+    for raw, want in (("", "on"), ("off", "off"), (" ON ", "on"), ("owner", "owner"), ("nonsense", "off")):
         monkeypatch.setenv("OWN_EVENTS", raw)
         assert oe.mode() == want, raw
 
@@ -136,21 +151,34 @@ def test_owner_mode_is_the_platform_owners_businesses(monkeypatch):
     assert oe.mode() == "off"
 
 
-# The default, owner: one of the platform owner's businesses and another church (made-up ids).
-KEVINS = {"id": "0b1c2d3e-4f50-4a61-8b72-c3d4e5f60718", "name": "A made-up church the platform owner owns"}
-OTHER = {"id": "1c2d3e4f-5061-4b72-8c83-d4e5f6071829", "name": "Someone else's made-up church"}
+# Made-up businesses: a church and a business that isn't one, for the platform owner and for someone else.
+KEVINS = {"id": "0b1c2d3e-4f50-4a61-8b72-c3d4e5f60718", "name": "A made-up church the platform owner owns",
+          "type": "church"}
+OTHER = {"id": "1c2d3e4f-5061-4b72-8c83-d4e5f6071829", "name": "Someone else's made-up church", "type": "church"}
+KEVINS_SHOP = {"id": "2d3e4f50-6172-4c83-9d94-e5f607182930", "name": "A made-up shop the platform owner owns",
+               "type": "barbershop"}
+OTHERS_SHOP = {"id": "3e4f5061-7283-4d94-8ea5-f60718293041", "name": "Someone else's made-up shop",
+               "type": "barbershop"}
+OWNED = {KEVINS["id"]: True, KEVINS_SHOP["id"]: True, OTHER["id"]: False, OTHERS_SHOP["id"]: False}
 
 
 @pytest.fixture
-def at_owner(store, monkeypatch):
-    """Unset (owner), with the platform owner's answer per business as member_asks reads and keeps it."""
+def at_launch(store, monkeypatch):
+    """Unset (on), with the four businesses in the store and the platform owner's answer per business."""
+    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    store.businesses = [{"id": b["id"], "type": b["type"]} for b in (KEVINS, OTHER, KEVINS_SHOP, OTHERS_SHOP)]
+    store.owned = dict(OWNED)
+    return store
+
+
+@pytest.fixture
+def at_owner(at_launch, monkeypatch):
+    """OWN_EVENTS=owner (the rollback, and the default before the launch), the platform owner's answer kept."""
     import time as _time
     import member_asks
-    monkeypatch.delenv("OWN_EVENTS", raising=False)
-    owned = {KEVINS["id"]: True, OTHER["id"]: False}
-    monkeypatch.setattr(member_asks, "platform_church", lambda bid: owned.get(str(bid), False))
-    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {bid: (_time.monotonic(), yes) for bid, yes in owned.items()})
-    return store
+    monkeypatch.setenv("OWN_EVENTS", "owner")
+    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {bid: (_time.monotonic(), yes) for bid, yes in OWNED.items()})
+    return at_launch
 
 
 def _read(biz, who=ME):
@@ -158,53 +186,138 @@ def _read(biz, who=ME):
                                     user_session=SimpleNamespace(user=SimpleNamespace(id=who)), _biz=biz))
 
 
-def test_by_default_a_business_the_platform_owner_owns_gets_the_verbs_and_the_read(at_owner):
-    import chief_of_staff as cos
-    assert oe.open_for(KEVINS["id"]) is True
-    for v in oe.VERBS:
-        assert cos.ACTION_HANDLERS[v].open_here(KEVINS["id"]) is True      # Chief offers the verbs here
-    assert '"type":"add_my_event"' in oe.turn_line(KEVINS, ME)
-    out = oe._run("add_my_event", KEVINS, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
-    assert not out.get("failed") and "7:00 PM" in out["result"]
-    assert [e["title"] for e in _read(KEVINS)["events"]] == ["Staff meeting"]
+def _add(biz, title="Staff meeting"):
+    return oe._run("add_my_event", biz, {"title": title, "day": "2026-12-08", "time": "7 PM"}, NOW)
 
 
-def test_by_default_another_church_gets_neither(at_owner):
+def _is_open(biz, store):
+    """Everything the switch decides, at one business: the verbs Chief is given and offered, the write, the app's
+    read and What's New."""
     import chief_of_staff as cos
-    assert oe.open_for(OTHER["id"]) is False
-    for v in oe.VERBS:
-        assert cos.ACTION_HANDLERS[v].open_here(OTHER["id"]) is False
+    import chief_truth
+    import platform_updates
+    on = oe.open_for(biz["id"])
+    oe.turn_begins()
+    line = oe.turn_line(biz, ME)
+    offered = [not chief_truth._switched_off(cos.ACTION_HANDLERS[v], biz["id"]) for v in oe.VERBS]
+    before = len(store.writes)
+    out = _add(biz)
+    try:
+        read = _read(biz)["events"]
+    except HTTPException as e:
+        read = e.status_code
+    news = platform_updates.switch_on("own_events", biz["id"])
+    return {"on": on, "line": '"type":"add_my_event"' in line, "offered": offered, "wrote": len(store.writes) > before,
+            "refused": bool(out.get("failed")) and oe.NOT_ON in out["result"], "read": read, "news": news}
+
+
+def test_a_church_the_platform_owner_doesnt_own_is_on(at_launch):
+    got = _is_open(OTHER, at_launch)
+    assert got["on"] and got["line"] and all(got["offered"]) and got["wrote"] and not got["refused"]
+    assert [e["title"] for e in got["read"]] == ["Staff meeting"] and got["news"]
+
+
+def test_the_platform_owners_church_and_his_business_that_isnt_one_are_on(at_launch):
+    for biz in (KEVINS, KEVINS_SHOP):
+        got = _is_open(biz, at_launch)
+        assert got["on"] and got["line"] and all(got["offered"]) and got["wrote"], biz["name"]
+        assert [e["title"] for e in got["read"]] == ["Staff meeting"] and got["news"], biz["name"]
+
+
+def test_someone_elses_business_that_isnt_a_church_stays_off(at_launch):
+    got = _is_open(OTHERS_SHOP, at_launch)
+    assert not got["on"] and not got["line"] and not any(got["offered"])
+    assert got["refused"] and not got["wrote"] and got["read"] == 404 and not got["news"]
+
+
+def test_owner_mode_is_the_platform_owners_businesses_only(at_owner):
+    for biz, want in ((KEVINS, True), (KEVINS_SHOP, True), (OTHER, False), (OTHERS_SHOP, False)):
+        got = _is_open(biz, at_owner)
+        assert got["on"] is want and got["line"] is want and all(o is want for o in got["offered"]), biz["name"]
+        assert got["wrote"] is want and got["news"] is want, biz["name"]
+        assert (got["read"] == 404) is (not want), biz["name"]
+
+
+def test_off_still_turns_it_all_off_everywhere(at_launch, monkeypatch):
+    monkeypatch.setenv("OWN_EVENTS", "off")
+    for biz in (KEVINS, OTHER, KEVINS_SHOP, OTHERS_SHOP):
+        got = _is_open(biz, at_launch)
+        assert not got["on"] and not got["line"] and not any(got["offered"]), biz["name"]
+        assert got["refused"] and got["read"] == 404 and not got["news"], biz["name"]
+    assert at_launch.writes == []
+
+
+def test_at_a_church_one_login_never_sees_anothers(at_launch):
+    at_launch.who = YOU
+    _add(OTHER, "Their meeting")
+    at_launch.who = ME
+    _add(OTHER, "My meeting")
+    assert [e["title"] for e in _read(OTHER, ME)["events"]] == ["My meeting"]
+    assert [e["title"] for e in _read(OTHER, YOU)["events"]] == ["Their meeting"]
+    assert "Their meeting" not in oe.ahead(OTHER, ME, NOW)
+    assert oe._run("cancel_my_event", OTHER, {"event": "Their meeting"}, NOW)["failed"]
+    assert oe._run("move_my_event", OTHER, {"event": "Their meeting", "time": "8 PM"}, NOW)["failed"]
+    assert len(mine(at_launch, YOU)) == 1 and mine(at_launch, YOU)[0]["starts_at"] == mine(at_launch, ME)[0]["starts_at"]
+
+
+def test_a_read_that_fails_is_a_503_on_the_read_and_a_no_before_a_write(at_launch, monkeypatch):
+    """The app keeps a 404's empty list without a word (useChurchCalendar: 'not-theirs'); a 503 says "your own
+    events" didn't load, with Retry. So a failed read of whether it's on is never a 404, and never a write."""
+    import member_asks
+    at_launch.businesses_fail = True
+    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {})
+    assert oe.open_for(OTHER["id"]) is False and oe.open_answer(OTHER["id"]) is None
+    with pytest.raises(HTTPException) as e:
+        _read(OTHER)
+    assert e.value.status_code == 503 and e.value.detail == oe.CANT_TELL
+    assert _add(OTHER)["failed"] and at_launch.writes == []
     assert oe.turn_line(OTHER, ME) == ""
-    out = oe._run("add_my_event", OTHER, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
-    assert out["failed"] and oe.NOT_ON in out["result"] and at_owner.writes == []
+    # Off is off, read or no read.
+    monkeypatch.setenv("OWN_EVENTS", "off")
     with pytest.raises(HTTPException) as e:
         _read(OTHER)
     assert e.value.status_code == 404
+    # The read works again: the church is on, and nothing failed was kept.
+    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    at_launch.businesses_fail = False
+    assert oe.open_answer(OTHER["id"]) is True and _read(OTHER)["events"] == []
 
 
-def test_off_still_turns_it_all_off_at_the_platform_owners_business(at_owner, monkeypatch):
+def test_the_read_route_asks_once_more_after_a_no_that_was_a_failed_read(at_launch, monkeypatch):
+    import reach_social
+    calls = {"n": 0}
+    real = reach_social.church_answer
+
+    def first_fails(bid):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real(bid)
+    monkeypatch.setattr(reach_social, "church_answer", first_fails)
+    assert [e["title"] for e in _read(OTHER)["events"]] == []          # asked again: a church, so it's on
+
+
+def test_the_answer_check_backs_the_verbs_for_the_whole_turn_without_a_read(at_launch, monkeypatch):
+    """open_here never reads. A church nobody has asked about yet isn't offered on a guess; once this turn's line
+    gave Chief the verbs, they stay backed for the turn even when the kept answer has gone."""
     import chief_of_staff as cos
-    monkeypatch.setenv("OWN_EVENTS", "off")
-    assert oe.open_for(KEVINS["id"]) is False and oe.turn_line(KEVINS, ME) == ""
-    for v in oe.VERBS:
-        assert cos.ACTION_HANDLERS[v].open_here(KEVINS["id"]) is False
-    out = oe._run("add_my_event", KEVINS, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
-    assert out["failed"] and oe.NOT_ON in out["result"] and at_owner.writes == []
-    with pytest.raises(HTTPException) as e:
-        _read(KEVINS)
-    assert e.value.status_code == 404
-
-
-def test_by_default_at_the_platform_owners_business_one_login_never_sees_anothers(at_owner):
-    at_owner.who = YOU
-    oe._run("add_my_event", KEVINS, {"title": "Their meeting", "day": "2026-12-08", "time": "9 AM"}, NOW)
-    at_owner.who = ME
-    oe._run("add_my_event", KEVINS, {"title": "My meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
-    assert [e["title"] for e in _read(KEVINS, ME)["events"]] == ["My meeting"]
-    assert [e["title"] for e in _read(KEVINS, YOU)["events"]] == ["Their meeting"]
-    assert "Their meeting" not in oe.ahead(KEVINS, ME, NOW)
-    assert oe._run("cancel_my_event", KEVINS, {"event": "Their meeting"}, NOW)["failed"]
-    assert len(mine(at_owner, YOU)) == 1
+    import chief_truth
+    import reach_social
+    handler = cos.ACTION_HANDLERS["add_my_event"]
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda *a, **k: pytest.fail("open_here read"))
+    oe.turn_begins()
+    assert oe.open_here(OTHER["id"]) is False                           # nothing kept, no line yet: not offered
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", at_launch.get)
+    assert '"type":"add_my_event"' in oe.turn_line(OTHER, ME)
+    monkeypatch.setattr(oe.sb_clients, "sb_get_as_service", lambda *a, **k: pytest.fail("open_here read"))
+    assert oe.open_here(OTHER["id"]) is True and not chief_truth._switched_off(handler, OTHER["id"])
+    monkeypatch.setattr(reach_social, "_CHURCH", {})                   # the kept answer gone mid-turn
+    assert oe.open_here(OTHER["id"]) is True
+    assert oe.open_here(OTHERS_SHOP["id"]) is False                    # only the business the line was for
+    oe.turn_begins()                                                    # a new turn: the kept answers only
+    assert oe.open_here(OTHER["id"]) is False
+    reach_social._CHURCH[OTHER["id"]] = (__import__("time").monotonic(), True)
+    assert oe.open_here(OTHER["id"]) is True
+    monkeypatch.setenv("OWN_EVENTS", "owner")
+    assert oe.open_here(OTHER["id"]) is False                           # owner: a church isn't enough
 
 
 # ─── The clock ────────────────────────────────────────────────────────
@@ -837,7 +950,7 @@ def test_asking_about_their_own_calendar_is_private(store, asked):
 
 
 def test_the_backstop_is_only_where_the_switch_is_on(store, monkeypatch):
-    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    monkeypatch.setenv("OWN_EVENTS", "off")
     oe.turn_begins()
     assert oe.turn_line(BIZ, ME) == ""
     assert not oe.private_this_turn("What’s on my calendar Thursday?", "The staff meeting.")
@@ -911,7 +1024,7 @@ def test_the_login_block_wins_over_the_shared_task_line_only_where_on(store, mon
     line = oe.turn_line(BIZ, ME)
     assert '"Put my staff meeting on my calendar Tuesday at 10" (create_task) for this login' in line
     assert "NOT as a task" in line
-    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    monkeypatch.setenv("OWN_EVENTS", "off")
     assert oe.turn_line(BIZ, ME) == ""
 
 

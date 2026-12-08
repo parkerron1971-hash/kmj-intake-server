@@ -91,6 +91,15 @@ def church_answer(biz_id: Any) -> Optional[bool]:
     return yes
 
 
+def church_kept(biz_id: Any) -> Optional[bool]:
+    """church_answer if this replica has it kept, else None: never a read (own_events.open_here, the answer
+    check's list of what Chief can do, which must not wait on one)."""
+    hit = _CHURCH.get(str(biz_id or ""))
+    if hit and time.monotonic() - hit[0] < CHURCH_CACHE_SECONDS:
+        return hit[1]
+    return None
+
+
 def church_here(biz_id: Any) -> bool:
     """church_answer as a yes or no: a read that failed is a no for now (Chief's
     turn, What's New). /reach/status says can't-tell instead (reach_status)."""
