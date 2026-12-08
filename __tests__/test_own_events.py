@@ -105,8 +105,17 @@ def mine(store, who=ME):
 
 # ─── The switch ───────────────────────────────────────────────────────
 
-def test_off_by_default_and_off_is_silent(store, monkeypatch):
+def test_unset_is_owner_and_a_value_it_doesnt_know_is_off(monkeypatch):
+    """Kevin, 2026-12-08: "turn on my calendar". Unset or blank is owner, so the rollback is OWN_EVENTS=off."""
     monkeypatch.delenv("OWN_EVENTS", raising=False)
+    assert oe.mode() == "owner"
+    for raw, want in (("", "owner"), ("off", "off"), (" ON ", "on"), ("owner", "owner"), ("nonsense", "off")):
+        monkeypatch.setenv("OWN_EVENTS", raw)
+        assert oe.mode() == want, raw
+
+
+def test_off_is_silent(store, monkeypatch):
+    monkeypatch.setenv("OWN_EVENTS", "off")
     assert oe.mode() == "off" and oe.open_for("biz-one") is False and oe.open_here("biz-one") is False
     out = run("add_my_event", title="Staff meeting", day="2026-12-08", time="7 PM")
     assert out["failed"] and oe.NOT_ON in out["result"] and out["label"]
@@ -125,6 +134,77 @@ def test_owner_mode_is_the_platform_owners_businesses(monkeypatch):
     assert oe.open_for("kevins") is True and oe.open_for("someone-else") is False
     monkeypatch.setenv("OWN_EVENTS", "nonsense")
     assert oe.mode() == "off"
+
+
+# The default, owner: one of the platform owner's businesses and another church (made-up ids).
+KEVINS = {"id": "0b1c2d3e-4f50-4a61-8b72-c3d4e5f60718", "name": "A made-up church the platform owner owns"}
+OTHER = {"id": "1c2d3e4f-5061-4b72-8c83-d4e5f6071829", "name": "Someone else's made-up church"}
+
+
+@pytest.fixture
+def at_owner(store, monkeypatch):
+    """Unset (owner), with the platform owner's answer per business as member_asks reads and keeps it."""
+    import time as _time
+    import member_asks
+    monkeypatch.delenv("OWN_EVENTS", raising=False)
+    owned = {KEVINS["id"]: True, OTHER["id"]: False}
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: owned.get(str(bid), False))
+    monkeypatch.setattr(member_asks, "_OWNER_CACHE", {bid: (_time.monotonic(), yes) for bid, yes in owned.items()})
+    return store
+
+
+def _read(biz, who=ME):
+    return asyncio.run(oe.read_mine(biz["id"], "2026-12-07T00:00:00Z", "2026-12-14T00:00:00Z",
+                                    user_session=SimpleNamespace(user=SimpleNamespace(id=who)), _biz=biz))
+
+
+def test_by_default_a_business_the_platform_owner_owns_gets_the_verbs_and_the_read(at_owner):
+    import chief_of_staff as cos
+    assert oe.open_for(KEVINS["id"]) is True
+    for v in oe.VERBS:
+        assert cos.ACTION_HANDLERS[v].open_here(KEVINS["id"]) is True      # Chief offers the verbs here
+    assert '"type":"add_my_event"' in oe.turn_line(KEVINS, ME)
+    out = oe._run("add_my_event", KEVINS, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
+    assert not out.get("failed") and "7:00 PM" in out["result"]
+    assert [e["title"] for e in _read(KEVINS)["events"]] == ["Staff meeting"]
+
+
+def test_by_default_another_church_gets_neither(at_owner):
+    import chief_of_staff as cos
+    assert oe.open_for(OTHER["id"]) is False
+    for v in oe.VERBS:
+        assert cos.ACTION_HANDLERS[v].open_here(OTHER["id"]) is False
+    assert oe.turn_line(OTHER, ME) == ""
+    out = oe._run("add_my_event", OTHER, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
+    assert out["failed"] and oe.NOT_ON in out["result"] and at_owner.writes == []
+    with pytest.raises(HTTPException) as e:
+        _read(OTHER)
+    assert e.value.status_code == 404
+
+
+def test_off_still_turns_it_all_off_at_the_platform_owners_business(at_owner, monkeypatch):
+    import chief_of_staff as cos
+    monkeypatch.setenv("OWN_EVENTS", "off")
+    assert oe.open_for(KEVINS["id"]) is False and oe.turn_line(KEVINS, ME) == ""
+    for v in oe.VERBS:
+        assert cos.ACTION_HANDLERS[v].open_here(KEVINS["id"]) is False
+    out = oe._run("add_my_event", KEVINS, {"title": "Staff meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
+    assert out["failed"] and oe.NOT_ON in out["result"] and at_owner.writes == []
+    with pytest.raises(HTTPException) as e:
+        _read(KEVINS)
+    assert e.value.status_code == 404
+
+
+def test_by_default_at_the_platform_owners_business_one_login_never_sees_anothers(at_owner):
+    at_owner.who = YOU
+    oe._run("add_my_event", KEVINS, {"title": "Their meeting", "day": "2026-12-08", "time": "9 AM"}, NOW)
+    at_owner.who = ME
+    oe._run("add_my_event", KEVINS, {"title": "My meeting", "day": "2026-12-08", "time": "7 PM"}, NOW)
+    assert [e["title"] for e in _read(KEVINS, ME)["events"]] == ["My meeting"]
+    assert [e["title"] for e in _read(KEVINS, YOU)["events"]] == ["Their meeting"]
+    assert "Their meeting" not in oe.ahead(KEVINS, ME, NOW)
+    assert oe._run("cancel_my_event", KEVINS, {"event": "Their meeting"}, NOW)["failed"]
+    assert len(mine(at_owner, YOU)) == 1
 
 
 # ─── The clock ────────────────────────────────────────────────────────

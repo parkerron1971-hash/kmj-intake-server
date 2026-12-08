@@ -47,6 +47,7 @@ from uuid import UUID
 
 import business_marketing_store as store
 import marketing_desk as words
+import reach_words
 from marketing_desk import _approved_of, _cap, _join, _plural, _stamp, _word, clock, day_name, span, week_label
 from social_publish_router import post_for_me_label
 
@@ -204,6 +205,7 @@ def facts(state: Dict[str, Any]) -> Dict[str, Any]:
     desk = state['desk']
     connections = state.get('connections')
     return {
+        'business_id': state.get('business_id'),
         'now': now, 'tz': tz, 'latest': latest, 'current': current,
         'kind': run_kind(current or latest),
         'planning': engine.is_planning(latest, now),
@@ -317,7 +319,8 @@ def attention(f: Dict[str, Any]) -> List[Dict[str, Any]]:
                       'detail': ' '.join(s for s in ('Write a post and it takes the next open time, '
                                                      'or ask Chief to draft one.', _next_plan_sentence(f)) if s),
                       'slots': []})
-    return items
+    # A place named as this business's menu names it (REACH_SOCIAL: reach_words), a kept note included.
+    return reach_words.said_all(items, f.get('business_id'))
 
 
 # ── Chief's read and the masthead ─────────────────────────────────────

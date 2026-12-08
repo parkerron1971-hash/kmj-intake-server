@@ -87,6 +87,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 import business_marketing_desk as reading
+import reach_words
 import business_marketing_links as links
 import business_marketing_store as store
 import feature_gates
@@ -337,10 +338,11 @@ def _target(row: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def pick_targets(accounts: List[Dict[str, Any]], desk: Optional[Dict[str, Any]],
-                 connection_ids: Optional[List[Any]]) -> List[Dict[str, Any]]:
+                 connection_ids: Optional[List[Any]], business_id: Any = None) -> List[Dict[str, Any]]:
     """The accounts a post goes to. Named: each must be one of this
     business's connected accounts. Not named: the desk's accounts (those
-    still connected), or every connected account when the desk names none."""
+    still connected), or every connected account when the desk names none.
+    Where to connect one is named as this business's menu names it."""
     by_id = {str(a['id']): a for a in accounts}
     if connection_ids is not None:
         ids = list(dict.fromkeys(str(i) for i in connection_ids))
@@ -351,10 +353,11 @@ def pick_targets(accounts: List[Dict[str, Any]], desk: Optional[Dict[str, Any]],
         desk_ids = [str(i) for i in (desk or {}).get('connection_ids') or []]
         chosen = [by_id[i] for i in dict.fromkeys(desk_ids) if i in by_id] if desk_ids else list(by_id.values())
         if desk_ids and not chosen:
-            raise HTTPException(422, "None of the desk's accounts is still connected. Reconnect one in Build, "
-                                     'Social Media, or choose accounts for this post.')
+            raise HTTPException(422, reach_words.say("None of the desk's accounts is still connected. Reconnect "
+                                                     "one in Build, Social Media, or choose accounts for this post.",
+                                                     business_id))
     if not chosen:
-        raise HTTPException(422, 'Connect an account first, in Build, Social Media.')
+        raise HTTPException(422, reach_words.say('Connect an account first, in Build, Social Media.', business_id))
     return [_target(a) for a in chosen]
 
 
@@ -931,6 +934,45 @@ async def next_slot_route(business_id: UUID, user: AuthedUser = Depends(require_
 
 # ── new posts ─────────────────────────────────────────────────────────
 
+SAVED_DIFFERS = 'An earlier try saved this post before your last changes, so nothing was sent.'
+# What became of that earlier version, by its status. The person may have
+# pressed Post now the first time, so it may be approved or out already:
+# these words never suggest posting again without looking. The app's form
+# says the same (BusinessNewPost.earlierWords).
+EARLIER = {
+    'draft': 'That version is on the desk, waiting for your OK. Change it there, or copy your words into a new post.',
+    'approved': 'That version is already approved and goes out at its time. If you don’t want it, cancel it on '
+                'the desk, then copy your words into a new post.',
+    'dispatching': 'That version is going out now. Look at it on the desk before you post again.',
+    'submitted': 'That version is going out now. Look at it on the desk before you post again.',
+    'published': 'That version has already gone out. Copy your words into a new post only if you want both out.',
+    'partly_published': 'That version has already gone out to some of your accounts. Look at it on the desk before '
+                        'you post again.',
+    'uncertain': 'We couldn’t confirm whether that version went out. Look at it on the desk before you post again.',
+    'failed': 'That version didn’t go out. To post yours, copy your words into a new post.',
+    'cancelled': 'That version was cancelled, so it won’t go out. To post yours, copy your words into a new post.',
+    'pulled': 'That version was cancelled, so it won’t go out. To post yours, copy your words into a new post.',
+}
+
+
+def saved_differs_words(status: Optional[str]) -> str:
+    """The refusal of a Post now whose earlier version differs: what happened
+    to that version, by its status, and what to do with these words."""
+    return f"{SAVED_DIFFERS} {EARLIER.get(str(status or ''), 'Look at it on the desk before you post again.')}"
+
+
+def same_content(saved: Dict[str, Any], fresh: Dict[str, Any], *, timed: bool) -> bool:
+    """Whether a post already saved holds what a new save of it would: its
+    words and link, media and accounts (what an approval binds,
+    store.bound_content), and its time only when one was asked for. A time
+    left to the next open slot, or a Post now's, isn't compared: it moves."""
+    a, b = store.bound_content(saved), store.bound_content(fresh)
+    for key in ('expires_at',) if timed else ('run_at', 'expires_at'):
+        a.pop(key, None)
+        b.pop(key, None)
+    return a == b
+
+
 async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, actor: str,
                       *, source: str = 'owner') -> Dict[str, Any]:
     """Save one post (a draft) for every chosen account; with post_now, also
@@ -949,7 +991,7 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
                               artwork_ids=req.artwork_ids)
     kind = media_kind(media)
     caption = (req.caption or '').strip()
-    chosen = pick_targets(accounts, desk, req.connection_ids)
+    chosen = pick_targets(accounts, desk, req.connection_ids, bid)
     _, dropped = fit(chosen, kind)
     site = await asyncio.to_thread(_site, bid)
     landing = await asyncio.to_thread(landing_url, bid, req.landing_url, site)
@@ -988,7 +1030,16 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
             raise HTTPException(503, STORE_DOWN) from None
     else:
         already = True
+    # Already saved under this id: by a try whose answer never arrived, another
+    # tab, or Chief. If that version isn't what this request holds, say so;
+    # a Post now never sends the version the person isn't looking at.
+    differs = already and not same_content(
+        existing, new_post(bid, post_id, caption=caption, media=media, targets=targets, run_at=run_at,
+                           expires_at=expires_at, landing=landing, source=source, site=site),
+        timed=req.run_at is not None and not req.post_now)
     if req.post_now:
+        if differs:
+            raise HTTPException(409, saved_differs_words(existing.get('status')))
         if already and _aware(existing['run_at']) > now() + POST_NOW_LEAD + timedelta(minutes=1):
             # Saved earlier for a later time, not by a "post now": it stays at its time.
             raise HTTPException(409, 'This post is already on the desk for a later time. Use Approve and post now '
@@ -1002,7 +1053,9 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
         elif existing['status'] != 'approved':
             raise HTTPException(409, STALE)
     return {**out, 'post': reading.public_post(existing), 'run_at': existing['run_at'],
-            'already_saved': already, 'posting': bool(req.post_now)}
+            'already_saved': already, 'posting': bool(req.post_now),
+            # Only on a post already saved: whether that version differs from this one.
+            **({'saved_differs': differs} if already else {})}
 
 
 @router.post('/ideas')
@@ -1135,7 +1188,7 @@ async def edit_slot(business_id: str, req: SlotEdit, business: Optional[Dict[str
         caption = req.caption.strip() if req.caption is not None else (row.get('caption') or '')
         media = new_media if new_media is not None else (row.get('media') or {})
         kind = media_kind(media)
-        chosen = (pick_targets(accounts, None, req.connection_ids) if accounts is not None
+        chosen = (pick_targets(accounts, None, req.connection_ids, bid) if accounts is not None
                   else list(row.get('targets') or []))
         _, dropped = fit(chosen, kind)
         if sent_landing is not None:

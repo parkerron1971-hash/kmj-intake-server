@@ -184,10 +184,15 @@ def _clean(verb: str, action: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _b10(verb: str) -> Callable[..., Awaitable[Dict[str, Any]]]:
+    """B10's own handler, before reach_words names the app's new Social media page in its reply: _mc turns its
+    Grow → Marketing into Mission Control's place, and Solutionist's own business is the platform owner's, so the
+    new page is on there (REACH_SOCIAL) and the app's words would stop _mc finding it."""
     import chief_marketing_actions as cma
-    return {'marketing_desk': cma.handle_marketing_desk, 'marketing_new_post': cma.handle_marketing_new_post,
-            'marketing_edit_post': cma.handle_marketing_edit_post, 'marketing_skip_post': cma.handle_marketing_skip_post,
-            'marketing_replan': cma.handle_marketing_replan, 'marketing_post_now': cma.handle_marketing_post_now}[verb]
+    handler = {'marketing_desk': cma.handle_marketing_desk, 'marketing_new_post': cma.handle_marketing_new_post,
+               'marketing_edit_post': cma.handle_marketing_edit_post,
+               'marketing_skip_post': cma.handle_marketing_skip_post, 'marketing_replan': cma.handle_marketing_replan,
+               'marketing_post_now': cma.handle_marketing_post_now}[verb]
+    return getattr(handler, '__wrapped__', handler)
 
 
 async def platform_row(owner) -> Dict[str, Any]:

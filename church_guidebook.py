@@ -104,9 +104,28 @@ def _parse(text: str) -> Dict[str, Any]:
     return ch
 
 
-@lru_cache(maxsize=1)
+# What a chapter's `reach_social:` part replaces where the Reach redesign is on (REACH_SOCIAL, M-18): the app draws
+# Social media as one page there, Outreach on the Messages door, and Video studio and Clips on Media.
+REACH_KEYS = ("title", "covers", "spoken", "what", "pages", "not_yet", "checked")
+
+
 def chapters() -> Dict[str, Dict[str, Any]]:
-    """Every church chapter by id, in the table of contents' order (its group, then the file's `order`)."""
+    """Every church chapter by id, in the table of contents' order (its group, then the file's `order`). Where the
+    Reach redesign is on for this turn or request (church_findway.REACH), a chapter's `reach_social` part replaces
+    its own words and pages, so the book says what this login's menu shows."""
+    import church_findway as cf
+    return _chapters(cf._reach())
+
+
+def _switched(ch: Dict[str, Any]) -> Dict[str, Any]:
+    over = ch.get("reach_social") or {}
+    return {**ch, **{k: v for k, v in over.items() if k in REACH_KEYS}}
+
+
+@lru_cache(maxsize=2)
+def _chapters(reach: bool = False) -> Dict[str, Dict[str, Any]]:
+    if reach:
+        return {cid: _switched(ch) for cid, ch in _chapters(False).items()}
     out: List[Dict[str, Any]] = []
     for path in sorted(DIR.glob("*.md")):
         try:

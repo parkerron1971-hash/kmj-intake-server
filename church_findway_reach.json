@@ -1,0 +1,261 @@
+{
+ "_": "What REACH_SOCIAL changes on a church's map (M-18), from the app's export with the switch off and on. Written by scripts/reach_social_map.py; never edit it by hand. church_findway lays it over church_findway.json for a login and church where the switch is open.",
+ "made_from": "solutionist-studio module-system 13aeb92c (#1824)",
+ "doors": {
+  "messages": [
+   {
+    "caption": "",
+    "pages": [
+     "operate:queue",
+     "operate:email",
+     "operate:sms",
+     "operate:messaging",
+     "operate:news",
+     "grow:campaigns"
+    ]
+   },
+   {
+    "caption": "Templates and setup",
+    "pages": [
+     "build:email-templates",
+     "operate:notifications",
+     "build:email-setup"
+    ]
+   }
+  ],
+  "reach": [
+   {
+    "caption": "",
+    "pages": [
+     "grow:marketing",
+     "grow:reviews",
+     "grow:getfound"
+    ]
+   }
+  ]
+ },
+ "pages": {
+  "grow:campaigns": {
+   "key": "grow:campaigns",
+   "tab": "grow",
+   "sub": "campaigns",
+   "name": "Outreach",
+   "sees": [
+    "website_outreach"
+   ],
+   "what": "Have Chief draft an email or text series toward a goal, then read it and launch it.",
+   "words": [
+    "outreach",
+    "campaign",
+    "campaigns",
+    "newsletter",
+    "blast"
+   ],
+   "answers": [
+    {
+     "id": "send-an-email-or-text-campaign",
+     "q": "Send an email or text campaign",
+     "a": "Under New campaign type the goal, choose who it goes to and press Draft it with Chief. Read the messages, then press Launch and Confirm launch.",
+     "words": [
+      "email blast",
+      "newsletter",
+      "invite people back",
+      "easter invitation"
+     ]
+    },
+    {
+     "id": "pause-or-delete-a-campaign",
+     "q": "Pause or delete a campaign",
+     "a": "Press Pause on one that is running. To remove one, press Delete and then Yes, delete.",
+     "words": [
+      "stop a campaign",
+      "cancel emails"
+     ]
+    }
+   ]
+  },
+  "grow:marketing": {
+   "key": "grow:marketing",
+   "tab": "grow",
+   "sub": "marketing",
+   "name": "Social media",
+   "sees": [
+    "website_outreach"
+   ],
+   "duties": [
+    "posts"
+   ],
+   "what": "Every post in one place: this week’s, making one, the calendar, what they did, and the accounts they go to.",
+   "words": [
+    "marketing",
+    "promote",
+    "social media",
+    "social",
+    "facebook",
+    "instagram",
+    "tiktok",
+    "youtube",
+    "create",
+    "flyer",
+    "design",
+    "make a post",
+    "posts",
+    "post",
+    "content plan",
+    "accounts"
+   ],
+   "answers": [
+    {
+     "id": "approve-this-weeks-posts",
+     "q": "Approve this week’s posts",
+     "a": "On This week each draft says Waiting for you. Press Approve on one, or the Approve all button, and it goes out at its time.",
+     "words": [
+      "ok the posts",
+      "review drafts",
+      "facebook posts waiting"
+     ]
+    },
+    {
+     "id": "have-chief-plan-the-weeks-posts",
+     "q": "Have Chief plan the week’s posts",
+     "a": "From Growing Church up, press Plan the week now on This week, and Chief writes the posts with their flyers as drafts for your OK in a minute or two. On Small Church, Chief suggests one post a week instead.",
+     "words": [
+      "content calendar",
+      "schedule posts",
+      "weekly plan"
+     ]
+    },
+    {
+     "id": "stop-a-post-from-going-out",
+     "q": "Stop a post from going out",
+     "a": "Press Skip on a draft, or Take back on one you already approved.",
+     "words": [
+      "cancel a post",
+      "unschedule"
+     ]
+    },
+    {
+     "id": "write-a-post",
+     "q": "Write a post",
+     "a": "Press Make a post. It opens Create at Start blank: write what you want to say, add a picture if you like, pick the accounts under Where, and press Save for my OK. It waits on This week until it is approved. A post you haven’t saved stays on this device until you come back to it.",
+     "words": [
+      "post to facebook",
+      "post to instagram",
+      "announce an event online",
+      "social post"
+     ]
+    },
+    {
+     "id": "make-a-flyer",
+     "q": "Make a flyer",
+     "a": "Open Create. Under Or start from something else, type what the flyer is for in A flyer and press Design it with Chief. Chief tells you in the chat when it is ready, and it lands in your library: pick it as the picture in Start blank, or download it to print.",
+     "words": [
+      "event flyer",
+      "graphic",
+      "design a poster"
+     ]
+    },
+    {
+     "id": "connect-our-facebook-or-instagram",
+     "q": "Connect our Facebook or Instagram",
+     "a": "Open Accounts. Under Your social accounts press the network’s button below Connect an account and sign in on the network itself. You come right back here with it connected.",
+     "words": [
+      "link facebook",
+      "add instagram",
+      "connect tiktok",
+      "connect youtube"
+     ]
+    },
+    {
+     "id": "get-help-with-the-words-for-a-post",
+     "q": "Get help with the words for a post",
+     "a": "Open Create. Under Need words? Draft an idea, type what you want to share, pick the Platforms and a Tone and press Draft posts. Press Use these words on the one you like, and the words go into the post above. If you had written some already, it asks first.",
+     "words": [
+      "caption ideas",
+      "what should i post",
+      "write a caption"
+     ]
+    },
+    {
+     "id": "see-where-a-post-went",
+     "q": "See where a post went, or cancel one",
+     "a": "Open Accounts. Under Where your posts went, each post shows how it went on each account, with View to open it there. Press Cancel on one that is still scheduled.",
+     "words": [
+      "did my post go out",
+      "cancel a scheduled post",
+      "stop a post",
+      "where did my post go"
+     ]
+    }
+   ]
+  },
+  "grow:video-clips": {
+   "key": "grow:video-clips",
+   "tab": "grow",
+   "sub": "video-clips",
+   "name": "Clips",
+   "sees": [
+    "website_outreach"
+   ],
+   "duties": [
+    "clips"
+   ],
+   "what": "Upload a sermon recording and get short captioned clips with covers, ready to post.",
+   "words": [
+    "clip",
+    "clips",
+    "reels",
+    "shorts"
+   ],
+   "answers": [
+    {
+     "id": "cut-clips-from-a-sermon-recording",
+     "q": "Cut clips from a sermon recording",
+     "a": "Press Choose a video, tick I have the right to use this recording and press Upload. Then press Find my best clips, and you get a notification when they are ready.",
+     "words": [
+      "sermon clips",
+      "reels",
+      "shorts",
+      "highlights"
+     ]
+    },
+    {
+     "id": "cut-one-clip-yourself",
+     "q": "Cut one clip yourself",
+     "a": "Press Cut one yourself, give the clip a name, type the Start and End in seconds and press Create draft clip.",
+     "words": [
+      "trim a video",
+      "manual clip"
+     ]
+    }
+   ]
+  },
+  "grow:video-studio": {
+   "key": "grow:video-studio",
+   "tab": "grow",
+   "sub": "video-studio",
+   "name": "Video studio",
+   "sees": [
+    "worship_media",
+    "website_outreach"
+   ],
+   "what": "Describe a video, shape the scenes with Chief, add your photos and make an MP4.",
+   "words": [
+    "video",
+    "make a video"
+   ],
+   "answers": [
+    {
+     "id": "make-a-short-video-with-chief",
+     "q": "Make a short video with Chief",
+     "a": "Press New video, name it, type your idea, pick the shape and press Create with Chief. Review the scenes, then press Create video and download the MP4 when it is ready.",
+     "words": [
+      "promo video",
+      "announcement video",
+      "event video"
+     ]
+    }
+   ]
+  }
+ }
+}

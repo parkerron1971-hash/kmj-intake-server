@@ -211,22 +211,36 @@ def chapter_page(biz: Dict[str, Any], uid: str, me: Dict[str, Any], ch: Dict[str
 @router.get("")
 def guidebook_front(business_id: str, session: UserSession = Depends(sb_clients.authed_request),
                     biz: Dict[str, Any] = Depends(business_access("viewer"))):
+    import church_findway as cf
     if not _gate(biz):
         return {"on": False}
     uid = str(session.user.id)
-    return front_page(biz, _me(biz, uid))
+    # The book as the app draws this login's menu here (REACH_SOCIAL: church_findway.REACH), for this request only.
+    token = cf.bind_reach(session.user, biz.get("id"))
+    try:
+        return front_page(biz, _me(biz, uid))
+    finally:
+        cf.REACH.reset(token)
 
 
 @router.get("/{chapter}")
 def guidebook_chapter(chapter: str, business_id: str, session: UserSession = Depends(sb_clients.authed_request),
                       biz: Dict[str, Any] = Depends(business_access("viewer"))):
-    import church_guidebook as gb
+    import church_findway as cf
     if not _gate(biz):
         raise HTTPException(404, "The guidebook isn't switched on here yet.")
+    token = cf.bind_reach(session.user, biz.get("id"))
+    try:
+        return _chapter_route(chapter, biz, str(session.user.id))
+    finally:
+        cf.REACH.reset(token)
+
+
+def _chapter_route(chapter: str, biz: Dict[str, Any], uid: str) -> Dict[str, Any]:
+    import church_guidebook as gb
     ch = gb.chapters().get(str(chapter or "").split("#", 1)[0])
     if not ch:
         raise HTTPException(404, "No chapter by that id.")
-    uid = str(session.user.id)
     me = _me(biz, uid)
     if not gb.readable(ch, me.get("scope"), me.get("duties")):
         raise HTTPException(403, f"“{ch['title']}” isn't part of your areas. The pastor or an Admin handles it.")

@@ -157,6 +157,16 @@ def switch_on(key: Any, business_id: Any) -> bool:
     """Whether the switch an update waits on is on for this business. A read
     that fails is a no (the update waits), never a yes."""
     m = switch_mode(key)
+    if m != "off" and business_id:
+        # A feature that says itself which businesses it is open for (reach_social.business_open: on is every
+        # church and the platform owner's own businesses, not every business) is asked, so its news shows there.
+        try:
+            import importlib
+            own = getattr(importlib.import_module(SWITCHES[str(key)]), "business_open", None)
+            if callable(own):
+                return bool(own(business_id))
+        except Exception:  # noqa: BLE001: can't tell is off
+            return False
     if m == "on":
         return bool(business_id)
     if m == "owner" and business_id:
