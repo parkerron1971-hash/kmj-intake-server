@@ -647,6 +647,13 @@ _TIME_IN = re.compile(r"(?<![\d:])\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![
 _YES_NO_ASK = re.compile(r"^\W*(?:should|shall|do\s+you\s+want|want|would\s+you\s+like|can|may|ok(?:ay)?|"
                          r"is\s+that|does\s+that|sound|ready|good\s+to|go\s+ahead|all\s+right|alright)\b", re.I)
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# Months by number; "may" is left out, since a question can start "May I".
+_MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "", "june", "july", "august",
+                                       "september", "october", "november", "december"), 1) if m}
+# A day of the month said in a question, once its times are taken out (never the 8 of "8 PM"); not a length.
+_DATE_NO = re.compile(r"(?<![\d:])(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?!\s*(?:minutes?|mins?|hours?|hrs?)\b)", re.I)
+# A question about the calendar, not only the task: never the yes to a kept close.
+_CALENDAR_ASK = re.compile(r"\b(?:put|puts|putting|add|adds|adding|move|moves|moving|resched\w*|calendar)\b", re.I)
 
 
 def task_time(title: Any) -> Tuple[Optional[time], str]:
@@ -706,46 +713,78 @@ def _on_the_team(bid: str, uid: str) -> bool:
 
 
 def _offer(bid: str, uid: str, task: Dict[str, Any], then: Dict[str, Any], ask: str, tz,
-           start: Optional[datetime], now: datetime) -> None:
+           start: Optional[datetime], end: Optional[datetime], now: datetime) -> None:
     """Keep this offer whole, the newest for this login here: what runs on their yes is `then`, as offered."""
     at = monotonic()
     for k in [k for k, v in list(_OFFERS.items()) if at - v["at"] >= OFFER_S]:
         _OFFERS.pop(k, None)
-    local = start.astimezone(tz) if start else None
+
+    def clock(moment: Optional[datetime]) -> Optional[time]:
+        return moment.astimezone(tz).time().replace(second=0, microsecond=0) if moment else None
     _OFFERS[(uid, bid)] = {"at": at, "turn": _this_turn(), "then": dict(then), "ask": ask,
-                           "task": str(task["id"]), "name": task["_name"],
-                           "clock": local.time().replace(second=0, microsecond=0) if local else None,
-                           "day": local.date() if local else None, "today": now.astimezone(tz).date()}
+                           "task": str(task["id"]), "name": task["_name"], "title": _plain(task.get("title"), 200),
+                           "clock": clock(start), "end": clock(end), "was": task.get("_clock"),
+                           "day": start.astimezone(tz).date() if start else None, "today": now.astimezone(tz).date()}
 
 
 def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
-    """Did this reply ask what was offered, and end on that one yes-or-no question? It names the task, the last
-    sentence asks yes or no about closing it, with no choice in it, and on a move it says the offered time and its
-    day (the weekday, the date's number, today or tomorrow). Words only: anything else is not the question."""
+    """Did this reply ask what was offered, and nothing else, ending on that one yes-or-no question? Chief's own
+    words are fine; a question that asks for something else is not this one (W9's recheck, 2026-12-08: a kept close
+    and then the move asked about, or a kept move and then another day, must never run the kept one):
+      - it names the task, and its last sentence asks yes or no about closing it, with no choice in it;
+      - a kept close: that sentence says nothing of putting, adding, moving or the calendar;
+      - a kept move: it says the new start; every time in it is the new start, its end or the task's old time; it
+        says the new day; and every weekday, month, date (never the 8 of "8 PM"), today or tomorrow in it is that
+        day.
+    The task's name is taken out before the reply is cut into sentences, so a "Dr." or a "?" in it ends none.
+    Words only: anything else is not the question, nothing runs, and Chief asks again."""
     text = re.sub(r"\s+", " ", str(reply or "")).strip()
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+", text) if s.strip()]
+    if not set(_words(offer.get("name"))) <= set(_words(text)):
+        return False
+    bare = text
+    for name in sorted({str(offer.get("title") or ""), str(offer.get("name") or "")}, key=len, reverse=True):
+        if name.strip():
+            bare = re.sub(re.escape(name), " NAMED ", bare, flags=re.I)
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", bare.strip()) if s.strip()]
     if not sentences or not sentences[-1].rstrip().endswith("?"):
         return False
     last = sentences[-1]
-    plain = last.lower().replace(str(offer.get("name") or "").lower(), " ")
-    if not _YES_NO_ASK.search(last) or re.search(r"\bor\b", plain) or not re.search(r"\bclos", plain) \
-            or not re.search(r"\btasks?\b", plain):
-        return False
-    if not set(_words(offer.get("name"))) <= set(_words(text)):
+    low = last.lower()
+    if not _YES_NO_ASK.search(last) or re.search(r"\bor\b", low) or not re.search(r"\bclos", low) \
+            or not re.search(r"\btasks?\b", low):
         return False
     if offer["then"].get("type") != "add_my_event":
-        return True
-    clocks = {clock_of(m.group(0)) for m in _TIME_IN.finditer(last)}
-    if offer.get("clock") not in clocks:
+        return not _CALENDAR_ASK.search(low)
+    times = [clock_of(m.group(0)) for m in _TIME_IN.finditer(last)]
+    allowed = {offer.get("clock"), offer.get("end"), offer.get("was")} - {None}
+    if offer.get("clock") not in times or any(t not in allowed for t in times):
         return False
     day, today = offer.get("day"), offer.get("today")
     if not day:
         return False
-    low = last.lower()
-    return bool(_WEEKDAYS[day.weekday()] in low
-                or re.search(rf"(?<![\d:]){day.day}(?:st|nd|rd|th)?(?![\d:])", low)
-                or (day == today and re.search(r"\b(?:today|tonight)\b", low))
-                or (today and day == today + timedelta(days=1) and "tomorrow" in low))
+    dateless = _TIME_IN.sub(" ", low)
+    said = False
+    for i, weekday in enumerate(_WEEKDAYS):
+        if re.search(rf"\b{weekday}\b", dateless):
+            if i != day.weekday():
+                return False
+            said = True
+    for month, n in _MONTHS.items():
+        if re.search(rf"\b{month}\b", dateless) and n != day.month:
+            return False
+    for m in _DATE_NO.finditer(dateless):
+        if int(m.group(1)) != day.day:
+            return False
+        said = True
+    if re.search(r"\b(?:today|tonight)\b", dateless):
+        if day != today:
+            return False
+        said = True
+    if re.search(r"\btomorrow\b", dateless):
+        if not today or day != today + timedelta(days=1):
+            return False
+        said = True
+    return said
 
 
 def kept_yes(bid: str, uid: str, words: Any = None, voice: Optional[bool] = None) -> Optional[Dict[str, Any]]:
@@ -801,7 +840,7 @@ def _offer_for(atype: str, bid: str, uid: str, tz, task: Dict[str, Any], action:
     title, was = _plain(task.get("title"), 80), say_when(_task_start(task, tz), None, tz)
     saved = (f"“{title}” isn't on your calendar: it was saved as a task, due {was}, before the calendar had "
              "meetings of your own.")
-    start = None
+    start = end = None
     if atype == "cancel_my_event":
         ask = "Want me to close that task?"
         then: Dict[str, Any] = {"type": "cancel_my_event", "from_task": str(task["id"])}
@@ -818,7 +857,7 @@ def _offer_for(atype: str, bid: str, uid: str, tz, task: Dict[str, Any], action:
             if action.get(k):
                 then[k] = _plain(action.get(k), 300)
         ask = f"Want me to put {task['_name']} on your calendar {say_when(start, end, tz)} and close the task?"
-    _offer(bid, uid, task, then, ask, tz, start, now)
+    _offer(bid, uid, task, then, ask, tz, start, end, now)
     # Held for their yes: the label is what they read or hear (the reply when the model's is lost), whole.
     return {"type": atype, "failed": True, "needs_confirmation": True, "nav": NAV, "label": f"{saved} {ask}",
             "result": f"Failed: {saved} Nothing changed. Ask them: “{ask}” and nothing else. Only if their next "

@@ -1382,6 +1382,53 @@ def test_a_yes_to_the_same_question_asked_again_a_turn_later_runs_it(store, turn
     assert not _send(MOVE).get("failed") and len(mine(store)) == 1 and store.tasks[0]["status"] == "done"
 
 
+@pytest.mark.parametrize("kept,asked_now", [
+    # The close kept; they changed their mind, and Chief asked the move in its own words with no action sent.
+    ("cancel_my_event", "Want me to put Staff meeting on your calendar Tuesday at 2 PM and close the task?"),
+    # The move to December 8 kept; Chief asked about the 15th at the same time.
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, December 15 at 2:00 PM and close the "
+                      "task?"),
+    # The move to 2 PM kept; the time changed, the offered one still in the question.
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, December 8 from 1 PM to 2 PM and close "
+                      "the task?"),
+    ("move_my_event", "Want me to put Staff meeting on your calendar today at 2 PM and close the task?"),   # the 8th is tomorrow
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, January 8 at 2 PM and close the task?")])
+def test_a_yes_to_a_changed_question_never_runs_the_kept_offer(store, turns, kept, asked_now):
+    store.tasks = [_task("task-1")]
+    turns.offer(kept, **({"event": "Staff meeting"} if kept == "cancel_my_event" else
+                         {"event": "Staff meeting", "time": "2 PM"}))
+    turns.begin("Actually, change it")
+    turns.end(asked_now)
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) is None
+    for action in (MOVE, CLOSE):
+        assert _send(action)["failed"]
+    assert store.rows == [] and store.tasks[0]["status"] == "todo"
+
+
+@pytest.mark.parametrize("asked_now", [
+    "Should I move Staff meeting from 7:00 PM to 2:00 PM on Tuesday, December 8th and close the task?",
+    "Okay, want me to put it on Tuesday the 8th at 2:00 PM and close the Staff meeting task?"])
+def test_the_same_move_in_chiefs_own_words_is_still_the_question(store, turns, asked_now):
+    store.tasks = [_task("task-1")]
+    turns.offer()
+    turns.begin("Hold on, what was it?")
+    turns.end(asked_now)
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
+
+
+def test_a_name_with_a_full_stop_in_it_can_be_moved(store, turns):
+    store.tasks = [_task("task-1", "Lunch with Dr. Example, 12:30 PM")]
+    out = turns.offer(event="Lunch with Dr. Example", time="2 PM")
+    assert out["needs_confirmation"]
+    turns.begin("Yes")
+    action = _line_action(oe.turn_line(BIZ, ME, "Yes", False))
+    assert action and action["title"] == "Lunch with Dr. Example" and action["time"] == "2:00 PM"
+    done = _send(action)
+    assert not done.get("failed") and store.tasks[0]["status"] == "done" and len(mine(store)) == 1
+
+
 def test_a_yes_to_a_reply_that_never_asked_changes_nothing(store, turns):
     store.tasks = [_task("task-1")]
     turns.begin("move my staff meeting to 2 PM")
