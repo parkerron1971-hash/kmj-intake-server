@@ -15,6 +15,8 @@ decisions:
   - "The business's owner, or whoever sent the link, can't take it: 409, the link stays waiting. A failed read of the business is a 503."
   - "A new invitation to the same address cancels the waiting ones first; an address that already has access is refused (cancel it, then invite). A read or cancel that failed is a 503, before a second link exists."
   - "Cancelling answers ok only when the write came back; a failed write is a 503, as the team route does."
+  - "W9's review: the request log and error reports hide an invitation link's secret (access_log_redaction: ?token=, a query string on its own, and a failed read's token=eq.); this covers the team invitation's look-up too."
+  - "W9's review: a new invitation reports how many links the write really cancelled; if fewer than it found, it checks again and refuses when the person has just accepted, so no second link goes to someone with access."
 related: [2026-12-07-collaborator-link-once.md]
 ---
 Server half of the accept page for accountant invitations. No SQL. Tests in

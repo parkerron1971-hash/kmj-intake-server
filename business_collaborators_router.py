@@ -206,7 +206,7 @@ async def invite(biz: str, body: InviteBody, request: Request,
 def _replace_waiting(biz: str, email: str) -> int:
     """Before a new invitation to `email`: 409 if that address already has
     access, and the links still waiting for it cancelled. Returns how many
-    were cancelled. 503 when either step didn't happen."""
+    the write cancelled. 503 when a step didn't happen."""
     rows = sb_clients.sb_get_as_service(
         f"/business_collaborators?business_id=eq.{biz}&invited_email=eq.{quote(email, safe='@')}"
         f"&status=in.(pending,active)&select=id,status&limit=50")
@@ -223,7 +223,17 @@ def _replace_waiting(biz: str, email: str) -> int:
         {"status": "revoked", "revoked_at": _now_iso()})
     if not isinstance(saved, list):
         raise HTTPException(503, "That didn't save. Try again.")
-    return len(waiting)
+    if len(saved) < len(waiting):
+        # One was taken while this ran (only a waiting link is cancelled): if
+        # the person just accepted, they have access, and no second link goes.
+        again = sb_clients.sb_get_as_service(
+            f"/business_collaborators?business_id=eq.{biz}&invited_email=eq.{quote(email, safe='@')}"
+            f"&status=eq.active&select=id&limit=1")
+        if not isinstance(again, list):
+            raise HTTPException(503, "That couldn't be checked. Try again in a moment.")
+        if again:
+            raise HTTPException(409, "this person already has access")
+    return len(saved)
 
 
 @router.get("")

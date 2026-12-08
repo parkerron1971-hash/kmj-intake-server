@@ -5,6 +5,7 @@ says ok once it's saved. Made-up business and logins throughout."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import pathlib
 import sys
 import types
@@ -50,14 +51,19 @@ def _waiting(**over):
 
 @pytest.fixture
 def db(monkeypatch):
-    from test_i2_gl_sync import FakeSB
+    from test_i2_gl_sync import FakeSB, _parse
     import sb_clients
     fb = FakeSB()
     fb.writes = []
 
     def patch(path, body):
+        """Answers with the rows it changed, as PostgREST's return=representation does."""
         fb.writes.append((path, body))
-        return FakeSB.patch(fb, path, body)
+        table, cons = _parse(path)
+        hit = fb._match(table, cons)
+        for r in hit:
+            r.update(body)
+        return [dict(r) for r in hit]
 
     monkeypatch.setattr(sb_clients, "sb_get_as_service", fb.get)
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", patch)
@@ -149,6 +155,42 @@ def test_a_failed_read_sends_nothing(db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _invite(monkeypatch)
     assert e.value.status_code == 503 and db.rows("business_collaborators") == []
+
+
+def test_it_counts_the_links_it_really_cancelled(db, monkeypatch):
+    """Two waiting; the owner cancels one by hand at the same moment. The
+    count is what the write cancelled, and the new link still goes."""
+    import sb_clients
+    db.rows("business_collaborators").extend([_waiting(id="c1"), _waiting(id="c2", token=NEW)])
+    real = sb_clients.sb_patch_as_service
+
+    def cancelled_by_hand_first(path, body):
+        if body.get("status") == "revoked" and "id=in." in path:
+            _row(db, 1).update({"status": "revoked"})
+        return real(path, body)
+
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", cancelled_by_hand_first)
+    out = _invite(monkeypatch)
+    assert out["replaced"] == 1 and len(db.rows("business_collaborators")) == 3
+
+
+def test_accepting_while_a_new_link_is_made_sends_no_second(db, monkeypatch):
+    """The person accepts the waiting link between the read and the cancel:
+    they have access now, so no second link is made."""
+    import sb_clients
+    db.rows("business_collaborators").append(_waiting())
+    real = sb_clients.sb_patch_as_service
+
+    def accepted_first(path, body):
+        if body.get("status") == "revoked":
+            _row(db).update({"status": "active", "user_id": "acct-user", "accepted_at": _past()})
+        return real(path, body)
+
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", accepted_first)
+    with pytest.raises(HTTPException) as e:
+        _invite(monkeypatch)
+    assert e.value.status_code == 409 and "already has access" in e.value.detail
+    assert len(db.rows("business_collaborators")) == 1 and _row(db)["status"] == "active"
 
 
 def test_a_cancel_that_didnt_save_sends_nothing(db, monkeypatch):
@@ -249,3 +291,37 @@ def test_the_address_answers_without_a_sign_in_and_changes_nothing(db):
     app.include_router(bc.router)
     r = TestClient(app).get(f"/collaborators/validate?token={TOK}")
     assert r.status_code == 200 and r.json()["state"] == "waiting" and db.writes == []
+
+
+# ── The request log and error reports keep a link's secret out ──────────
+
+@pytest.mark.parametrize("line,kept", [
+    (f'1.2.3.4 - "GET /collaborators/validate?token={TOK} HTTP/1.1" 200',
+     '"GET /collaborators/validate?token=<redacted> HTTP/1.1" 200'),
+    (f"token={TOK}", "token=<redacted>"),
+    (f"/business_collaborators?token=eq.{TOK}&select=*&limit=1",
+     "/business_collaborators?token=eq.<redacted>&select=*&limit=1"),
+    (f"/team/validate?token={TOK}&x=1", "/team/validate?token=<redacted>&x=1"),
+])
+def test_the_request_log_hides_an_invitation_link(line, kept):
+    import access_log_redaction as alr
+    out = alr.redact(line)
+    assert TOK not in out and kept in out
+
+
+def test_other_query_values_are_left_alone():
+    import access_log_redaction as alr
+    line = "/auth/v1/token?grant_type=refresh_token&x_token=1&tokens=2"
+    assert alr.redact(line) == line
+
+
+def test_the_access_log_line_and_an_error_report_hide_it():
+    import access_log_redaction as alr
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d',
+                               ("1.2.3.4", "GET", f"/collaborators/validate?token={TOK}", "1.1", 503), None)
+    alr.RedactCredentialPaths().filter(record)
+    assert TOK not in record.getMessage()
+    event = {"request": {"url": f"https://api.example.com/collaborators/validate?token={TOK}",
+                         "query_string": f"token={TOK}"},
+             "transaction": "/collaborators/validate"}
+    assert TOK not in str(alr.scrub_sentry_event(event))
