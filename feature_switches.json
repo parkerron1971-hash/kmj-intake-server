@@ -818,7 +818,7 @@
     },
     {
       "name": "REACH_SOCIAL",
-      "words": "Reach, redesigned: Social media in one place, posts that wait for a yes",
+      "words": "Reach, redesigned: Social media in one place, posts that wait for a yes (every church, and the platform owner's own businesses)",
       "modules": [
         "reach_social.py"
       ],
