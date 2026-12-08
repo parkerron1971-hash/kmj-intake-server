@@ -1392,7 +1392,18 @@ def test_a_yes_to_the_same_question_asked_again_a_turn_later_runs_it(store, turn
     ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, December 8 from 1 PM to 2 PM and close "
                       "the task?"),
     ("move_my_event", "Want me to put Staff meeting on your calendar today at 2 PM and close the task?"),   # the 8th is tomorrow
-    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, January 8 at 2 PM and close the task?")])
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday, January 8 at 2 PM and close the task?"),
+    # W9's second recheck: other wordings of the move after a kept close, and of another week after a kept move.
+    ("cancel_my_event", "Want me to schedule Staff meeting for Tuesday at 2 PM and close the task?"),
+    ("cancel_my_event", "Want me to set Staff meeting for Tuesday at 2 PM and close the task?"),
+    ("cancel_my_event", "Should I change Staff meeting to 2 PM and close the task?"),
+    ("cancel_my_event", "Want me to do that and close the task?"),
+    ("move_my_event", "Want me to put Staff meeting on your calendar next Tuesday at 2 PM and close the task?"),
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday the fifteenth at 2 PM and close the "
+                      "task?"),
+    ("move_my_event", "Want me to put Staff meeting on your calendar the following Tuesday at 2 PM and close the "
+                      "task?"),
+    ("move_my_event", "Want me to put Staff meeting on your calendar Tuesday at 2 PM or close the task?")])
 def test_a_yes_to_a_changed_question_never_runs_the_kept_offer(store, turns, kept, asked_now):
     store.tasks = [_task("task-1")]
     turns.offer(kept, **({"event": "Staff meeting"} if kept == "cancel_my_event" else
@@ -1408,7 +1419,8 @@ def test_a_yes_to_a_changed_question_never_runs_the_kept_offer(store, turns, kep
 
 @pytest.mark.parametrize("asked_now", [
     "Should I move Staff meeting from 7:00 PM to 2:00 PM on Tuesday, December 8th and close the task?",
-    "Okay, want me to put it on Tuesday the 8th at 2:00 PM and close the Staff meeting task?"])
+    "Okay, want me to put it on Tuesday the 8th at 2:00 PM and close the Staff meeting task?",
+    "Want me to put Staff meeting on your calendar tomorrow at 2 PM and close the task?"])     # the 8th is tomorrow
 def test_the_same_move_in_chiefs_own_words_is_still_the_question(store, turns, asked_now):
     store.tasks = [_task("task-1")]
     turns.offer()
@@ -1416,6 +1428,36 @@ def test_the_same_move_in_chiefs_own_words_is_still_the_question(store, turns, a
     turns.end(asked_now)
     turns.begin("Yes")
     assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == MOVE
+
+
+@pytest.mark.parametrize("asked_now", ["Should I go ahead and close the Staff meeting task?",
+                                       "Okay, do you want me to close that task?"])
+def test_the_same_close_in_chiefs_own_words_still_closes(store, turns, asked_now):
+    store.tasks = [_task("task-1")]
+    turns.offer("cancel_my_event", event="Staff meeting")
+    turns.begin("Which one was it?")
+    turns.end(f"It's “Staff meeting, 7:00 PM”, due tomorrow. {asked_now}")
+    turns.begin("Yes")
+    assert _line_action(oe.turn_line(BIZ, ME, "Yes", False)) == CLOSE
+    assert not _send(CLOSE).get("failed") and store.tasks[0]["status"] == "done"
+
+
+@pytest.mark.parametrize("said,start,end", [
+    ({"time": "1 PM", "end_time": "2:30 PM"}, (13, 0), (14, 30)),            # an end in the same half of the day
+    ({"time": "2 PM", "minutes": "90"}, (14, 0), (15, 30)),                   # a length in minutes
+    ({"time": "11 PM", "end_time": "1 AM"}, (23, 0), (1, 0))])               # an end after midnight
+def test_a_move_with_an_end_runs_on_the_yes_to_the_servers_own_question(store, turns, said, start, end):
+    store.tasks = [_task("task-1")]
+    out = turns.offer(event="Staff meeting", **said)
+    assert out["needs_confirmation"]
+    turns.begin("Yes")
+    action = _line_action(oe.turn_line(BIZ, ME, "Yes", False))
+    assert action and action["from_task"] == "task-1"
+    done = _send(action)
+    assert not done.get("failed") and store.tasks[0]["status"] == "done"
+    row = mine(store)[0]
+    s, e = oe._ts(row["starts_at"]).astimezone(ET), oe._ts(row["ends_at"]).astimezone(ET)
+    assert (s.hour, s.minute) == start and (e.hour, e.minute) == end
 
 
 def test_a_name_with_a_full_stop_in_it_can_be_moved(store, turns):

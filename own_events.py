@@ -647,13 +647,23 @@ _TIME_IN = re.compile(r"(?<![\d:])\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?![
 _YES_NO_ASK = re.compile(r"^\W*(?:should|shall|do\s+you\s+want|want|would\s+you\s+like|can|may|ok(?:ay)?|"
                          r"is\s+that|does\s+that|sound|ready|good\s+to|go\s+ahead|all\s+right|alright)\b", re.I)
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-# Months by number; "may" is left out, since a question can start "May I".
-_MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "", "june", "july", "august",
-                                       "september", "october", "november", "december"), 1) if m}
-# A day of the month said in a question, once its times are taken out (never the 8 of "8 PM"); not a length.
-_DATE_NO = re.compile(r"(?<![\d:])(\d{1,2})(?:st|nd|rd|th)?(?![\d:])(?!\s*(?:minutes?|mins?|hours?|hrs?)\b)", re.I)
-# A question about the calendar, not only the task: never the yes to a kept close.
-_CALENDAR_ASK = re.compile(r"\b(?:put|puts|putting|add|adds|adding|move|moves|moving|resched\w*|calendar)\b", re.I)
+# Months by number, written out or cut short. "may" is read as a month only past a sentence's first word ("May I").
+_MONTHS = {m: i for i, m in enumerate(("january", "february", "march", "april", "may", "june", "july", "august",
+                                       "september", "october", "november", "december"), 1)}
+_MONTHS.update({"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "sept": 9, "oct": 10,
+                "nov": 11, "dec": 12})
+# A close in Chief's own words: the whole question asks to close the task and nothing else (the name taken out).
+_CLOSE_ONLY = re.compile(r"(?:ok(?:ay)?\s+)?(?:do you want me to|would you like me to|want me to|should i|shall i|can i)"
+                         r"\s+(?:go ahead and\s+)?close\s+(?:(?:that|the|your)\s+(?:named\s+)?task|named(?:\s+task)?)")
+# A move in Chief's own words may say only these besides the task, its times and its day: any other word ("next",
+# "following", "week", "fifteenth", "instead", "or") makes it another question.
+_MOVE_WORDS = frozenset("""ok okay do you want would like me to should shall can i go ahead and put move schedule set it
+on onto your calendar at for from the close task that this named then""".split())
+
+
+def _norm_q(text: Any) -> str:
+    """A question as compared word for word: quote marks, case and spacing aside."""
+    return re.sub(r"\s+", " ", re.sub(r"[“”\"‘’']", "", str(text or ""))).strip().lower()
 
 
 def task_time(title: Any) -> Tuple[Optional[time], str]:
@@ -728,19 +738,23 @@ def _offer(bid: str, uid: str, task: Dict[str, Any], then: Dict[str, Any], ask: 
 
 
 def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
-    """Did this reply ask what was offered, and nothing else, ending on that one yes-or-no question? Chief's own
-    words are fine; a question that asks for something else is not this one (W9's recheck, 2026-12-08: a kept close
-    and then the move asked about, or a kept move and then another day, must never run the kept one):
-      - it names the task, and its last sentence asks yes or no about closing it, with no choice in it;
-      - a kept close: that sentence says nothing of putting, adding, moving or the calendar;
-      - a kept move: it says the new start; every time in it is the new start, its end or the task's old time; it
-        says the new day; and every weekday, month, date (never the 8 of "8 PM"), today or tomorrow in it is that
-        day.
+    """Did this reply end on the question that was kept, and ask nothing else? (W9's rechecks, 2026-12-08: a kept
+    close and then the move asked about, or a kept move and then another day, must never run the kept one.)
+      - The reply names the task, and ends on the kept question word for word (quote marks, case and spacing aside):
+        always the question, whatever its times and lengths say.
+      - Or Chief asked it in its own words, and the last sentence asks only that, by what is ACCEPTED, never by a
+        list of what is refused (which another wording always gets past):
+          - a kept close: the whole sentence is "Want me to / Should I ... (go ahead and) close that task" (_CLOSE_ONLY);
+          - a kept move: it says the new start, and each time in it is the new start, its end or the task's old time;
+            it says the new day, and each weekday, month, date, year, today or tomorrow in it is that day; and every
+            other word is one of _MOVE_WORDS.
     The task's name is taken out before the reply is cut into sentences, so a "Dr." or a "?" in it ends none.
-    Words only: anything else is not the question, nothing runs, and Chief asks again."""
+    Anything else is not the question: nothing runs, and Chief asks again."""
     text = re.sub(r"\s+", " ", str(reply or "")).strip()
     if not set(_words(offer.get("name"))) <= set(_words(text)):
         return False
+    if offer.get("ask") and _norm_q(text).endswith(_norm_q(offer["ask"])):
+        return True
     bare = text
     for name in sorted({str(offer.get("title") or ""), str(offer.get("name") or "")}, key=len, reverse=True):
         if name.strip():
@@ -749,12 +763,10 @@ def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
     if not sentences or not sentences[-1].rstrip().endswith("?"):
         return False
     last = sentences[-1]
-    low = last.lower()
-    if not _YES_NO_ASK.search(last) or re.search(r"\bor\b", low) or not re.search(r"\bclos", low) \
-            or not re.search(r"\btasks?\b", low):
-        return False
     if offer["then"].get("type") != "add_my_event":
-        return not _CALENDAR_ASK.search(low)
+        return bool(_CLOSE_ONLY.fullmatch(" ".join(re.findall(r"\w+", last.lower()))))
+    if not _YES_NO_ASK.search(last):
+        return False
     times = [clock_of(m.group(0)) for m in _TIME_IN.finditer(last)]
     allowed = {offer.get("clock"), offer.get("end"), offer.get("was")} - {None}
     if offer.get("clock") not in times or any(t not in allowed for t in times):
@@ -762,28 +774,37 @@ def _asked(reply: Any, offer: Dict[str, Any]) -> bool:
     day, today = offer.get("day"), offer.get("today")
     if not day:
         return False
-    dateless = _TIME_IN.sub(" ", low)
+    words = re.findall(r"\w+", _TIME_IN.sub(" ", last.lower()))
+    if "close" not in words or "task" not in words:
+        return False
     said = False
-    for i, weekday in enumerate(_WEEKDAYS):
-        if re.search(rf"\b{weekday}\b", dateless):
-            if i != day.weekday():
+    for i, w in enumerate(words):
+        if w in _MOVE_WORDS or (i == 0 and w == "may"):
+            continue
+        if w in _WEEKDAYS:
+            if _WEEKDAYS.index(w) != day.weekday():
                 return False
             said = True
-    for month, n in _MONTHS.items():
-        if re.search(rf"\b{month}\b", dateless) and n != day.month:
-            return False
-    for m in _DATE_NO.finditer(dateless):
-        if int(m.group(1)) != day.day:
-            return False
-        said = True
-    if re.search(r"\b(?:today|tonight)\b", dateless):
-        if day != today:
-            return False
-        said = True
-    if re.search(r"\btomorrow\b", dateless):
-        if not today or day != today + timedelta(days=1):
-            return False
-        said = True
+        elif w in _MONTHS:
+            if _MONTHS[w] != day.month:
+                return False
+        elif re.fullmatch(r"\d{1,2}(?:st|nd|rd|th)?", w):
+            if int(re.match(r"\d+", w).group(0)) != day.day:
+                return False
+            said = True
+        elif re.fullmatch(r"\d{4}", w):
+            if int(w) != day.year:
+                return False
+        elif w in ("today", "tonight"):
+            if day != today:
+                return False
+            said = True
+        elif w == "tomorrow":
+            if not today or day != today + timedelta(days=1):
+                return False
+            said = True
+        else:
+            return False                    # a word this question doesn't use: another question
     return said
 
 
