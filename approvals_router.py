@@ -91,13 +91,17 @@ def _require_manager(business_id: str, user: AuthedUser) -> str:
     return require_role(business_id, str(user.id), "manager")
 
 
-def _load_draft(business_id: str, queue_id: str) -> Dict[str, Any]:
+def _load_draft(business_id: str, queue_id: str, owner: bool = True) -> Dict[str, Any]:
     """Load the queue item SCOPED TO THIS BUSINESS — a queue id that
     belongs to another tenant is indistinguishable from a missing one
-    (404), which is the point. 409 when it isn't a draft anymore."""
+    (404), which is the point. 409 when it isn't a draft anymore. The
+    owner's own rule suggestions (action_proposals.owner_only) are missing
+    the same way for anyone but the owner."""
+    import action_proposals
     rows = sb_clients.sb_get_as_service(
         f"/agent_queue?id=eq.{queue_id}&business_id=eq.{business_id}"
         f"&limit=1&{_QUEUE_SELECT}") or []
+    rows = action_proposals.for_login(rows, owner)
     if not rows:
         raise HTTPException(404, "draft not found")
     item = rows[0]
@@ -105,6 +109,11 @@ def _load_draft(business_id: str, queue_id: str) -> Dict[str, Any]:
     if status != "draft":
         raise HTTPException(409, f"already {status}")
     return item
+
+
+def _unquoted(delivery: Dict[str, Any]) -> Dict[str, Any]:
+    """What running the owner's own suggestion said, without its words (its label and message can quote it)."""
+    return {k: v for k, v in delivery.items() if k not in ("action_label", "message")}
 
 
 def _standing_offer(biz: Dict[str, Any], item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -136,7 +145,12 @@ async def approve_draft_endpoint(
 ) -> Dict[str, Any]:
     biz = _load_biz(business_id)
     _require_manager(business_id, user)
-    item = _load_draft(business_id, queue_id)
+    item = _load_draft(business_id, queue_id, str(biz.get("owner_id") or "") == str(user.id))
+    # Whether it is the owner's own suggestion, and the words History may hold, from the row as loaded: an edit
+    # below can replace the text that tells it.
+    import action_proposals
+    mine = action_proposals.owner_only(item)
+    shared = action_proposals.shared_subject(item)
 
     payload = payload or ApproveBody()
 
@@ -185,7 +199,11 @@ async def approve_draft_endpoint(
                                   or {"error": "document_blocked"}))
 
     ok = error is None and bool(delivery.get("ok"))
-    label = chief_of_staff._approve_label(item.get("subject"), delivery or {})
+    # History can never be edited and every login reads it: the owner's own suggestion is never quoted there
+    # (mine and shared, above), and what running it said stays out. An ordinary draft keeps its edited subject.
+    if not mine:
+        shared = action_proposals.shared_subject(item)
+    label = chief_of_staff._approve_label(shared, _unquoted(delivery or {}) if mine else (delivery or {}))
 
     audit_log.record(
         business_id,
@@ -194,11 +212,11 @@ async def approve_draft_endpoint(
         verb="approve_draft",
         ok=ok,
         error=error,
-        summary=label if ok else f"Approve failed: {item.get('subject') or queue_id}",
+        summary=label if ok else f"Approve failed: {shared or queue_id}",
         payload={"queue_id": queue_id, "agent": item.get("agent"),
-                 "subject": item.get("subject"),
+                 "subject": shared or None,
                  **({"edited": True} if edits else {})},
-        result=delivery,
+        result=None if mine else delivery,
         target_type="agent_queue",
         target_id=queue_id,
         source=_source(payload.source),
@@ -231,9 +249,9 @@ async def dismiss_draft_endpoint(
     payload: Optional[DismissBody] = None,
     user: AuthedUser = Depends(require_user),
 ) -> Dict[str, Any]:
-    _load_biz(business_id)
+    biz = _load_biz(business_id)
     _require_manager(business_id, user)
-    item = _load_draft(business_id, queue_id)
+    item = _load_draft(business_id, queue_id, str(biz.get("owner_id") or "") == str(user.id))
 
     payload = payload or DismissBody()
 
@@ -244,19 +262,21 @@ async def dismiss_draft_endpoint(
     import turn_linkage
     turn_linkage.mark_reviewed(queue_id, str(user.id))
 
+    import action_proposals   # never the owner's own suggestion's words in History (shared_subject)
+    shared = action_proposals.shared_subject(item)
     audit_log.record(
         business_id,
         actor_type="user",
         actor_id=str(user.id),
         verb="dismiss_draft",
         ok=True,
-        summary=f"Dismissed: {item.get('subject') or 'draft'}",
+        summary=f"Dismissed: {shared or 'draft'}",
         payload={"queue_id": queue_id, "agent": item.get("agent"),
-                 "subject": item.get("subject")},
+                 "subject": shared or None},
         target_type="agent_queue",
         target_id=queue_id,
         source=_source(payload.source),
     )
 
     return {"ok": True, "status": "dismissed",
-            "label": f"Dismissed: {item.get('subject') or 'draft'}"}
+            "label": f"Dismissed: {shared or 'draft'}"}

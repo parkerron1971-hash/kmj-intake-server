@@ -129,6 +129,7 @@ SWITCHES: Dict[str, str] = {
     "sermon_pictures": "sermon_pictures",       # SERMON_PICTURES: a series' cover, a sermon's picture (M-13)
     "church_library": "sermon_pictures",        # the same switch: the Library arrives with them (M-13)
     "live_flow": "stream_hold",                 # LIVE_FLOW: the Live room as one flow (M-14)
+    "own_events": "own_events",                 # OWN_EVENTS: a login's own timed events on its calendar
     "reach_social": "reach_social",             # REACH_SOCIAL: Social media as one place (M-18)
 }
 

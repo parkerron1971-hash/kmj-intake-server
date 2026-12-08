@@ -268,6 +268,7 @@ from chief_bills import handle_bills, handle_add_bill, handle_remove_bill
 from chief_duties import handle_list_duties, handle_move_duty, handle_undo_duty
 import chief_church_assignments as _church_assign  # church assignments: whoever is over people (PR D)
 import chief_church_schedule as _church_schedule  # the leaders schedule: who is away, asks, what repeats
+import own_events as _own_events  # a login's own timed events on its calendar (OWN_EVENTS, default off)
 import chief_serving_spots as _serving_spots  # an open serving spot: ask, offer, take back, fill (the page's routes)
 import chief_group_leads as _group_leads  # a group's lead, co-leaders, who it answers to (the leaders page's save)
 import chief_whos_who as _whos_who  # who does what at a church, one read (M-15)
@@ -443,6 +444,7 @@ _ACTION_PHRASES = {
     "list_duties": "reading who does what",
     **_church_assign.PROGRESS,
     **_church_schedule.PROGRESS,
+    **_own_events.PROGRESS,
     **_event_volunteers.PROGRESS,
     **_sunday_hub_chief.PROGRESS,
     **_serving_spots.PROGRESS,
@@ -2451,6 +2453,116 @@ def _queue_kinds_path(biz_id: str) -> str:
             f"&select=agent,action_type&limit={_QUEUE_KINDS_LIMIT}")
 
 
+def _queue_marked(rows: Any) -> List[Dict[str, Any]]:
+    """The snapshot's queue rows without the body read only to tell the owner's own suggestion, which keeps
+    owner_only: True instead (action_proposals.owner_only reads it). Every login's Chief, the owner's too, gets
+    the rows as they were before (the answer check reads them whole)."""
+    import action_proposals
+    out = []
+    for r in rows if isinstance(rows, list) else []:
+        if isinstance(r, dict):
+            row = {k: v for k, v in r.items() if k != "body"}
+            if action_proposals.owner_only(r):
+                row["owner_only"] = True
+            out.append(row)
+    return out
+
+
+def _queue_for_login(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """The snapshot's queue for a login that isn't the owner: without the owner's own rule suggestions
+    (action_proposals.owner_only), and the waiting total less the ones taken off the page. The queue rows lose
+    the body read only to tell (chief_areas' lane trim reads a body when there is one), so every other row is
+    exactly as before."""
+    import action_proposals
+    queue = ctx.get("queue") or []
+    kept = [{k: v for k, v in r.items() if k != "body"} for r in action_proposals.for_login(queue, False)]
+    out: Dict[str, Any] = {"queue": kept,
+                           "recent_queue_24h": action_proposals.for_login(ctx.get("recent_queue_24h") or [], False)}
+    gone = len(queue) - len(kept)
+    if gone and isinstance(ctx.get("queue_total"), int):
+        out["queue_total"] = max(len(kept), ctx["queue_total"] - gone)
+    if gone:
+        out["queue_kinds"] = None      # counted with them; says nothing rather than one too many
+    return out
+
+
+async def _queue_total_for_login(client, biz: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """The waiting total for a login that isn't the owner, when drafts run past the page: the total less every
+    waiting rule suggestion of the owner's (one count, by the same spec line action_proposals.owner_only reads).
+    None (unknown) when that count can't be read. {} when the page holds every draft (_queue_for_login's total
+    is then exact)."""
+    total, page = ctx.get("queue_total"), ctx.get("queue") or []
+    if not isinstance(total, int) or total <= len(page):
+        return {}
+    import action_proposals
+    from urllib.parse import quote
+    marked = await sb_clients.sb_count_as_current_context(
+        client, f"/agent_queue?{_waiting_drafts_filter(biz['id'])}&channel=eq.{action_proposals.CHANNEL}"
+                f"&action_type=eq.{action_proposals.ACTION_TYPE}"
+                f"&body=like.{quote('*' + action_proposals.OWNER_ONLY_MARK + '*', safe='*')}&select=id",
+        allow_service_fallback=True)
+    if not isinstance(marked, int):
+        return {"queue_total": None}
+    return {"queue_total": max(len(action_proposals.for_login(page, False)), total - marked)}
+
+
+def _turn_is_owner(biz: Dict[str, Any]) -> bool:
+    """Whether this turn's login is the business's owner. A run with nobody signed in acts for the owner."""
+    uid = _TURN_USER_ID.get()
+    return not uid or str(uid) == str((biz or {}).get("owner_id") or "")
+
+
+def _owner_signed_in(biz: Dict[str, Any]) -> bool:
+    """Whether the owner is on this turn themselves: never a run with nobody signed in (a schedule keeps no one,
+    so one a staff login made would act as the owner) and never another login. Only then may the owner's own
+    suggestion be approved: a rule is the owner's decision."""
+    uid = str(_TURN_USER_ID.get() or "")
+    return bool(uid) and uid == str((biz or {}).get("owner_id") or "")
+
+
+async def _approvable_rows(client, biz: Dict[str, Any], path: str) -> List[Dict[str, Any]]:
+    """_queue_rows for an approval: the owner's own suggestions only with the owner signed in (_owner_signed_in)."""
+    import action_proposals
+    return action_proposals.for_login(await _sb(client, "GET", path), _owner_signed_in(biz))
+
+
+def _receipt_subject(item: Dict[str, Any], default: str = "draft") -> str:
+    """A receipt's subject. Receipts go to History and the activity list, which every login reads, so the owner's
+    own suggestion is never quoted (action_proposals.shared_subject)."""
+    import action_proposals
+    return action_proposals.shared_subject(item, default) or default
+
+
+def _receipt_delivery(item: Dict[str, Any], delivery: Dict[str, Any]) -> Dict[str, Any]:
+    """What running the owner's own suggestion said, without its words, for a receipt's label."""
+    import action_proposals
+    if not action_proposals.owner_only(item):
+        return delivery
+    return {k: v for k, v in (delivery or {}).items() if k not in ("action_label", "message")}
+
+
+NO_EDIT_SUGGESTION = "I can't edit a suggested rule. Tell me the rule the way you want it, and I'll save it."
+
+
+def _refuse_suggestion_edit(atype: str, item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The owner's own suggestion is never edited in place: new text would take off its mark (the reminder, the
+    expiry, the briefs and the work report tell it by its text) and could no longer be read back, so approving it
+    would save no rule. The owner says the rule in their own words instead (adopt_business_rule)."""
+    import action_proposals
+    if not action_proposals.owner_only(item):
+        return None
+    return {"type": atype, "result": NO_EDIT_SUGGESTION, "label": f"Not edited: {action_proposals.OWNER_ONLY_WORDS}",
+            "failed": True, "nav": _nav("operate", "queue")}
+
+
+async def _queue_rows(client, biz: Dict[str, Any], path: str) -> List[Dict[str, Any]]:
+    """A read of queue rows for one of Chief's queue verbs: the owner's own rule suggestions only when this
+    turn's login is the owner (action_proposals.owner_only). For anyone else such a row isn't there, so it is
+    never shown, approved, dismissed or edited from their chat."""
+    import action_proposals
+    return action_proposals.for_login(await _sb(client, "GET", path), _turn_is_owner(biz))
+
+
 def _queue_total(page, kept, drafts) -> Optional[int]:
     """How many drafts wait for review, the welcome note aside. A page that
     came back under the read's limit is every draft; a full page needs the
@@ -2595,7 +2707,9 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
         # be recognised and dropped (onboarding_welcome, after the gather).
         _sb(client, "GET",
             f"/agent_queue?business_id=eq.{biz_id}&status=eq.draft"
-            f"&select=id,agent,action_type,subject,priority,contact_id,created_at,ai_reasoning"
+            # body rides along only so the owner's own suggestions can be kept from other logins
+            # (_queue_for_login); the prompt shows the subject.
+            f"&select=id,agent,action_type,subject,priority,contact_id,created_at,ai_reasoning,body"
             f"&order=priority.asc,created_at.desc&limit={_LIST_LIMITS['queue']}"),
         _sb(client, "GET",
             f"/events?business_id=eq.{biz_id}&order=created_at.desc&limit=20"
@@ -2876,7 +2990,7 @@ async def _gather_context(client: httpx.AsyncClient, biz_id: str,
     # welcome note is dropped: a full page (limit rows, one of them the
     # welcome note) is still a page, not every draft.
     queue_read = queue
-    queue = onboarding_welcome.without_welcome(queue)
+    queue = _queue_marked(onboarding_welcome.without_welcome(queue))
     recent_queue = onboarding_welcome.without_welcome(recent_queue)
     if not biz_rows:
         return {}
@@ -5320,6 +5434,10 @@ async def handle_create_session(client, biz, action) -> Dict:
         if contact_name:
             return _fail("create_session", f"nobody named “{str(contact_name).strip()[:80]}” is in your contacts, "
                                            "so nothing was added to the calendar.")
+        # With their own calendar on here (own_events, OWN_EVENTS), a meeting of their own goes there, at its time.
+        if await asyncio.to_thread(_own_events.open_for, biz.get("id")):
+            return _fail("create_session", SESSION_NEEDS_A_PERSON.split(" A meeting of your own")[0]
+                         + " A meeting of your own goes on your own calendar at its time: add_my_event.")
         return _fail("create_session", SESSION_NEEDS_A_PERSON)
 
     title = action.get("title") or "New session"
@@ -8048,6 +8166,9 @@ async def _process_autopilot_for_draft(
     If it auto-approves, kicks off the standard approval pipeline and
     emits a chief_auto_approved event. Returns the delivery result for
     callers to inspect, or None when held for review."""
+    import action_proposals
+    if action_proposals.owner_only(draft_row):
+        return None        # a rule is the owner's decision: never Autopilot's, whatever it is set to
     agent_name = (draft_row.get("agent") or "").strip().lower()
     if not agent_name:
         return None
@@ -8649,20 +8770,20 @@ async def handle_approve_draft(client, biz, action) -> Dict:
     # this business. Lets the Chief chain a draft + "approve it" across
     # turns without needing to know the UUID it just created.
     if qid == "latest":
-        latest = await _sb(client, "GET",
+        latest = await _approvable_rows(client, biz,
             f"/agent_queue?business_id=eq.{biz['id']}&status=eq.draft"
-            f"&order=created_at.desc&limit=1&select=id")
+            f"&order=created_at.desc&limit=50&select=id,channel,action_type,body")
         if not latest:
             return {"type": "approve_draft", "result": "no drafts found", "label": "No pending drafts", "nav": _nav("operate", "queue")}
         qid = latest[0]["id"]
 
-    rows = await _sb(client, "GET",
+    rows = await _approvable_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("approve_draft", f"Draft {qid} not found")
     item = rows[0]
     if item.get("status") != "draft":
-        return {"type": "approve_draft", "result": f"already {item.get('status')}", "label": item.get("subject") or qid, "nav": None}
+        return {"type": "approve_draft", "result": f"already {item.get('status')}", "label": _receipt_subject(item, qid), "nav": None}
     delivery = await _do_approve_one(client, biz, item)
 
     # THE ONE OUTCOME THAT WAS NARRATED AS ITS OPPOSITE.
@@ -8688,7 +8809,7 @@ async def handle_approve_draft(client, biz, action) -> Dict:
     return {
         "type": "approve_draft",
         "result": result_str,
-        "label": _approve_label(item.get("subject"), delivery),
+        "label": _approve_label(_receipt_subject(item), _receipt_delivery(item, delivery)),
         "nav": _nav("operate", "queue"),
         "email_sent": bool(delivery.get("sent")),
         "to_email": delivery.get("to_email"),
@@ -8699,7 +8820,7 @@ async def handle_dismiss_draft(client, biz, action) -> Dict:
     qid = action.get("queue_id")
     if not qid:
         return _fail("dismiss_draft", "queue_id required")
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("dismiss_draft", f"Draft {qid} not found")
@@ -8710,12 +8831,12 @@ async def handle_dismiss_draft(client, biz, action) -> Dict:
     })
     if not saved:
         return _fail("dismiss_draft",
-                     f"Couldn't dismiss {item.get('subject') or 'the draft'}; it is still waiting")
+                     f"Couldn't dismiss {_receipt_subject(item, 'the draft')}; it is still waiting")
     await _mark_draft_reviewed(qid)
     return {
         "type": "dismiss_draft",
         "result": "dismissed",
-        "label": f"Dismissed: {item.get('subject') or 'draft'}",
+        "label": f"Dismissed: {_receipt_subject(item)}",
         "nav": _nav("operate", "queue"),
     }
 
@@ -8727,11 +8848,14 @@ async def handle_edit_draft(client, biz, action) -> Dict:
         return _fail("edit_draft", "queue_id required")
     if not new_body:
         return _fail("edit_draft", "new_body required")
-    rows = await _sb(client, "GET",
+    rows = await _approvable_rows(client, biz,      # an edit here approves too
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("edit_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("edit_draft", item)
+    if refused:
+        return refused
     await _keep_draft_original(qid, item)
     await _sb(client, "PATCH", f"/agent_queue?id=eq.{qid}", {"body": new_body})
     delivery = await _do_approve_one(client, biz, {**item, "body": new_body})
@@ -8747,9 +8871,9 @@ async def handle_edit_draft(client, biz, action) -> Dict:
     return {
         "type": "edit_draft",
         "result": result_str,
-        "label": f"Edited + {_approve_label(item.get('subject'), delivery).lstrip('📧 ').lstrip('✓ ').strip()}"
+        "label": f"Edited + {_approve_label(_receipt_subject(item), _receipt_delivery(item, delivery)).lstrip('📧 ').lstrip('✓ ').strip()}"
                  if delivery.get("sent") or (delivery.get("reason") == "no_email")
-                 else f"Edited + approved: {item.get('subject') or 'draft'}",
+                 else f"Edited + approved: {_receipt_subject(item)}",
         "nav": _nav("operate", "queue"),
         "draft_preview": new_body[:300],
         "email_sent": bool(delivery.get("sent")),
@@ -8775,11 +8899,14 @@ async def handle_save_draft(client, biz, action) -> Dict:
         return _fail("save_draft", "queue_id required")
     if not new_body:
         return _fail("save_draft", "new_body required")
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("save_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("save_draft", item)
+    if refused:
+        return refused
 
     # Same guard as rewrite_draft, for the same reason: the original is
     # overwritten and there is no version history, so a body that arrives
@@ -8797,7 +8924,7 @@ async def handle_save_draft(client, biz, action) -> Dict:
     return {
         "type": "save_draft",
         "result": "saved (still a draft, not sent)",
-        "label": f"Saved: {item.get('subject') or 'draft'}",
+        "label": f"Saved: {_receipt_subject(item)}",
         "nav": _nav("operate", "queue"),
         "draft_preview": new_body[:300],
         "queue_id": qid,
@@ -8812,11 +8939,14 @@ async def handle_rewrite_draft(client, biz, action) -> Dict:
     if not instruction:
         return _fail("rewrite_draft", "instruction required")
 
-    rows = await _sb(client, "GET",
+    rows = await _queue_rows(client, biz,
         f"/agent_queue?id=eq.{qid}&business_id=eq.{biz['id']}&limit=1&select=*")
     if not rows:
         return _fail("rewrite_draft", f"Draft {qid} not found")
     item = rows[0]
+    refused = _refuse_suggestion_edit("rewrite_draft", item)
+    if refused:
+        return refused
     old_body = item.get("body") or ""
 
     voice = biz.get("voice_profile") or {}
@@ -8896,7 +9026,7 @@ async def handle_rewrite_draft(client, biz, action) -> Dict:
     return {
         "type": "rewrite_draft",
         "result": "rewritten (not yet approved)",
-        "label": f"Rewrote: {item.get('subject') or 'draft'}",
+        "label": f"Rewrote: {_receipt_subject(item)}",
         "nav": None,
         "draft_preview": rewritten[:600],
         "queue_id": qid,
@@ -8920,7 +9050,10 @@ async def _query_queue_by_filter(client, biz_id: str, filter_str: str) -> List[D
 
 async def handle_bulk_approve(client, biz, action) -> Dict:
     filter_str = action.get("filter", "all")
-    items = await _query_queue_by_filter(client, biz["id"], filter_str)
+    # The owner's own rule suggestions only with the owner signed in (_approvable_rows).
+    import action_proposals
+    items = action_proposals.for_login(await _query_queue_by_filter(client, biz["id"], filter_str),
+                                       _owner_signed_in(biz))
     if not items:
         return {"type": "bulk_approve", "result": "no matching drafts", "label": "Bulk approve", "nav": None}
     approved: List[str] = []
@@ -8938,7 +9071,7 @@ async def handle_bulk_approve(client, biz, action) -> Dict:
             blocked_subjects.append(str(item.get("subject") or item.get("id")))
             continue
         if delivery.get("ok"):
-            approved.append(item.get("subject") or item.get("id"))
+            approved.append(_receipt_subject(item, str(item.get("id") or "")))
             await _mark_draft_reviewed(item.get("id"))
             if delivery.get("sent"):
                 sent_count += 1
@@ -8966,7 +9099,10 @@ async def handle_bulk_approve(client, biz, action) -> Dict:
 
 async def handle_bulk_dismiss(client, biz, action) -> Dict:
     filter_str = action.get("filter", "all")
-    items = await _query_queue_by_filter(client, biz["id"], filter_str)
+    # The owner's own rule suggestions only on the owner's turn (_queue_rows).
+    import action_proposals
+    items = action_proposals.for_login(await _query_queue_by_filter(client, biz["id"], filter_str),
+                                       _turn_is_owner(biz))
     if not items:
         return {"type": "bulk_dismiss", "result": "no matching drafts", "label": "Bulk dismiss", "nav": None}
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -8980,7 +9116,7 @@ async def handle_bulk_dismiss(client, biz, action) -> Dict:
             if not saved:       # still a draft: not counted, nobody's name on it
                 continue
             await _mark_draft_reviewed(qid)
-            dismissed.append(item.get("subject") or qid)
+            dismissed.append(_receipt_subject(item, str(qid)))
     return {
         "type": "bulk_dismiss",
         "result": f"dismissed {len(dismissed)} of {len(items)}",
@@ -12894,6 +13030,8 @@ ACTION_HANDLERS = {
     **_church_assign.HANDLERS,
     # The leaders schedule (chief_church_schedule): who is away, asking and answering, what repeats, the week.
     **_church_schedule.HANDLERS,
+    # A login's own timed events (own_events): add, move and cancel one on the business's own clock.
+    **_own_events.HANDLERS,
     # An event's volunteers (chief_event_volunteers): how full one event is, both kinds.
     **_event_volunteers.HANDLERS,
     # The one Sunday hub (chief_sunday_hub, M-7): its summary, roles, parts and live changes, as the signed-in login.
@@ -16032,19 +16170,23 @@ def _conversation_row(business_id: str, message: str, reply: str,
         summary += f" — Chief: {rep[:_ARCHIVE_SUMMARY_CHARS - len(summary) - 10]}"
     kinds: List[str] = []
     compact: List[Dict[str, Any]] = []
+    private = False
     for t in (taken or []):
         if not isinstance(t, dict):
             continue
         kind = str(t.get("type") or "").strip()
         if kind and kind not in kinds:
             kinds.append(kind)
+        # A private verb ran or was tried (own_events): the turn is its login's alone (chief_turns_by_login).
+        import action_registry
+        private = private or action_registry.is_private(kind)
         compact.append({k: (str(t.get(k))[:200] if t.get(k) is not None else None)
                         for k in ("type", "label", "result")})
         # Whether it failed, said by the door's own test (2026-11-24): most refusals carry no
         # "Failed:" in their words, so the words alone can't say it later (chief_team_conversations).
         compact[-1]["failed"] = bool(_action_failed(t))
     now = datetime.now(timezone.utc).isoformat()
-    return {
+    row = {
         "business_id": business_id,
         "messages": [{"role": "user", "content": msg},
                      {"role": "assistant", "content": rep}],
@@ -16055,6 +16197,10 @@ def _conversation_row(business_id: str, message: str, reply: str,
         "ended_at": now,
         "message_count": 2,
     }
+    if private:
+        import chief_turns_by_login
+        row["metadata"] = dict(chief_turns_by_login.PRIVATE)
+    return row
 
 
 async def _archive_turn(client, biz: Dict[str, Any], message: str, reply: str,
@@ -16074,6 +16220,10 @@ async def _archive_turn(client, biz: Dict[str, Any], message: str, reply: str,
                        "failed": False} if isinstance(t, dict) and t.get("type") == _team.ATYPE else t)
                      for t in (taken or [])]
         row = _conversation_row(str(biz["id"]), message, reply, taken)
+        # Their own calendar (own_events): a turn that named one of their own events is theirs alone too.
+        if "metadata" not in row and _own_events.private_this_turn(message, reply):
+            import chief_turns_by_login
+            row["metadata"] = dict(chief_turns_by_login.PRIVATE)
         import schema_probe
         if turn_context.turn_id() and await schema_probe.has_columns_async(
                 "chief_conversations", ("turn_id",)):
@@ -16188,6 +16338,7 @@ async def chief_chat(
     _uid_token = _TURN_USER_ID.set(str(user_session.user.id))
     import chief_team_conversations as _team_words
     _team_words.turn_begins()
+    _own_events.turn_begins()
     # A message that isn't a go-ahead lets whatever waited for this person's go-ahead lapse
     # (chief_said_again): here, before every reply path, so a shortcut answer lapses it too.
     import chief_said_again
@@ -16452,8 +16603,12 @@ async def chief_chat(
             # The standing playbook (chief_playbook) sums up the owner's own memories, so it is the owner's alone,
             # like the overnight notes: on chat and on a call, at a church or any other business. No owner on the
             # row: nobody gets it. Other logins' snapshot is then its own cached version, without it.
+            # The owner's own rule suggestions in the queue are theirs alone too (action_proposals.owner_only); no
+            # login's Chief, the owner's included, gets the body read only to tell them (_queue_marked).
+            ctx = {**ctx, "queue": _queue_marked(ctx.get("queue"))}
             if str(biz.get("owner_id") or "") != str(user_session.user.id):
-                ctx = {**ctx, "playbook_block": ""}
+                ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx),
+                       **await _queue_total_for_login(client, biz, ctx)}
             # A login kept to its lane reads only its own (chief_areas).
             if chief_areas.TURN.get() is not None:
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())
@@ -16842,6 +16997,13 @@ async def chief_chat(
                 if _whos_line:
                     chief_truth.record('context:whos_who', _whos_line, kind='context')
                     _login_block += _whos_line
+            # Their own calendar (own_events): where OWN_EVENTS is open here, any login, any business: the verbs
+            # and their own next week. The tail, never a cached segment (it is one login's). The week is proof for
+            # the answer check, like a lookup's receipt. A read that fails adds the verbs without the week.
+            _own_line = await asyncio.to_thread(_own_events.turn_line, biz, str(user_session.user.id))
+            if _own_line:
+                chief_truth.record('context:own_events', _own_line, kind='context')
+                _login_block += _own_line
             # NEEDS A LOOK (inbound_hold): cards held before anything ran, with their plain reasons, so Chief
             # never suggests welcoming one. Only where the switch is on and someone waits; the tail, never a
             # cached segment. A read that fails adds nothing.

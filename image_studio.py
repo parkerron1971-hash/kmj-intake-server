@@ -109,6 +109,8 @@ class CreateImage(BaseModel):
 class PublishImage(BaseModel):
     business_id: UUID
     request_id: UUID
+    # facebook and instagram are still accepted here so an old app gets the
+    # plain refusal below instead of a validation error; they never post.
     destination: Literal['website', 'facebook', 'instagram']
     title: str = Field(min_length=1, max_length=180)
     caption: str = Field(min_length=1, max_length=2200)
@@ -549,6 +551,13 @@ async def delivery_jpeg(client, business_id, row):
 
 @router.post('/{image_id}/publish')
 async def publish(image_id: UUID, req: PublishImage, session: UserSession = Depends(sb_clients.authed_request)):
+    if req.destination != 'website':
+        # Facebook and Instagram went straight to a Page token, around the
+        # desk's approvals; that path is retired (meta_retired.py). A design
+        # goes to social accounts through post_image or the desk instead.
+        # Refused before the claim and before a public copy is made.
+        from meta_retired import RETIRED_WORDS
+        raise HTTPException(410, RETIRED_WORDS)
     async with httpx.AsyncClient(timeout=120) as client:
         biz = await business(client, req.business_id)
         row = await artwork(client, req.business_id, image_id)
@@ -565,9 +574,8 @@ async def publish(image_id: UUID, req: PublishImage, session: UserSession = Depe
         saved = await db(client, 'POST', '/rpc/prepare_image_post', {'p_business_id': str(req.business_id), 'p_post': post})
         if not req.publish:
             return {'status': 'prepared', 'post': saved, 'message': 'Saved to the Content calendar as a draft. The delivery image now has a public link.'}
-        from chief_grow_actions import handle_publish_post, handle_publish_to_site
-        action = {'post_id': post['id'], 'page_name': req.page_name, 'to_instagram': req.destination == 'instagram'}
-        result = await (handle_publish_to_site(client, biz, action) if req.destination == 'website' else handle_publish_post(client, biz, action))
+        from chief_grow_actions import handle_publish_to_site
+        result = await handle_publish_to_site(client, biz, {'post_id': post['id']})
         state = publication_status(result)
         await db(client, 'PATCH', f'/image_publications?id=eq.{req.request_id}', {'status': state, 'result': result}, server_write=True)
         return {'status': state, 'result': result}

@@ -104,16 +104,15 @@ def test_whitespace_only_change_is_not_an_edit():
 
 def test_the_scheduler_marks_every_run_unattended():
     """The gate hangs on action['_unattended']. If the scheduler ever
-    stops setting it, publish_post silently returns to posting whatever
-    it is handed — so the assignment is pinned here, not just trusted."""
+    stops setting it, publish_to_site silently returns to putting
+    whatever it is handed on the owner's website — so the assignment is
+    pinned here, not just trusted. (publish_post, the Facebook Page
+    verb this gate was first written for, is retired and refuses.)"""
     import inspect
     import chief_scheduler
     src = inspect.getsource(chief_scheduler)
     assert 'action["_unattended"] = True' in src
 
     import chief_of_staff
-    handler = inspect.getsource(chief_of_staff.handle_publish_post)
+    handler = inspect.getsource(chief_of_staff.handle_publish_to_site)
     assert '_unattended' in handler and "post_approval" in handler
-    # And it is checked only after the Page is known, or it would be
-    # comparing the approval against nothing.
-    assert handler.index("page_token") < handler.index("post_approval")

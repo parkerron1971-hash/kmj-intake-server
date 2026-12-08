@@ -694,6 +694,19 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                   "church_schedule_repeats.drop_commitment (theirs; the owner and whoever oversees "
                                   "the office anyone's); adding it again tells whoever is over them again"),
                         "chief_only": True},
+    # A login's own timed events (own_events, OWN_EVENTS): only the login that asked ever sees them, nobody is told,
+    # and cancel keeps the row (cancelled_at), so each is undone by another of the three.
+    # private: the History ledger keeps fixed words for it (audit_log.record_chief_turn) and its turn is the
+    # login's alone (chief_turns_by_login.is_private).
+    "add_my_event": {**_w("A", "puts a meeting of the signed-in login's own on its own calendar at its time "
+                               "(own_events), on the business's clock; only that login sees it, nobody is told; "
+                               "cancel_my_event takes it off"), "chief_only": True, "private": True},
+    "move_my_event": {**_w("A", "moves one of the signed-in login's own calendar events to another day or time "
+                                "(own_events); only that login sees it; moving it back undoes it"),
+                      "chief_only": True, "private": True},
+    "cancel_my_event": {**_w("A", "takes one of the signed-in login's own calendar events off its calendar "
+                                  "(own_events; the row is kept as cancelled); add_my_event puts it back"),
+                        "chief_only": True, "private": True},
     # Church job descriptions (chief_church_jobs): everyone's job, in the church's own words, and whose job new
     # work is. Each needs the signed-in person (who may read or write whose is church_over's), so Chief's alone.
     "whose_job": {**_r("reads every person's job at a church (written job descriptions and titles, duties, "
@@ -1016,8 +1029,10 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
                                     "automatic one"),
     "bulk_approve":         _w("C", "approves and sends every draft matching a filter. Outbound "
                                     "AND bulk — the worst combination in the registry", bulk=True),
-    "publish_post":         _w("C", "publishes to Facebook/Instagram via Meta. There is an unpublish, "
-                                    "but a post that was seen cannot be unseen"),
+    "publish_post":         _w("C", "RETIRED 2026-12-07: posted straight to a Facebook Page, around "
+                                    "the desk's approvals. The handler now refuses and posts nothing "
+                                    "(meta_retired.py); it stays registered, and class C, so an old "
+                                    "queued run or a hardcoded caller is refused by name"),
     "publish_to_site":      _w("C", "publishes to the practitioner's OWN news page. Still C: it is "
                                     "public the moment it lands, and search may index it before "
                                     "anyone reads it twice. It is the one publishing verb the "
@@ -1281,6 +1296,12 @@ def may_expose_to_agent(verb: str, allow_writes: bool = False) -> bool:
     if kind == WRITE and allow_writes:
         return reversibility(verb) in ("A", "B")
     return False
+
+
+def is_private(verb: str) -> bool:
+    """A verb whose turn and History row are the login's alone (own_events): the ledger keeps fixed words for
+    it, and its saved turn is marked private (chief_turns_by_login)."""
+    return bool((REGISTRY.get(str(verb or "")) or {}).get("private"))
 
 
 def is_bulk(verb: str) -> bool:

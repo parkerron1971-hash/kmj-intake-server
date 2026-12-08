@@ -143,8 +143,9 @@ def _find_contract_draft(business_id: str, action: Dict[str, Any],
     if qid and qid != "latest":
         rows = sb_clients.sb_get_as_service(
             f"/agent_queue?id=eq.{qid}&business_id=eq.{business_id}"
-            f"&select=id,subject,body,contact_id&limit=1") or []
-        if not rows:
+            f"&select=id,subject,body,contact_id,channel,action_type&limit=1") or []
+        import action_proposals   # the owner's own rule suggestion is never a contract (owner_only)
+        if not rows or action_proposals.owner_only(rows[0]):
             return {"error": "I couldn't find that draft."}
         return {"row": rows[0]}
 

@@ -38,7 +38,9 @@ from voice_stream import router as voice_stream_router
 from speech_stream import router as speech_stream_router
 from public_site import router as public_site_router
 from email_sender import router as email_router
-from meta_oauth import router as meta_router
+# The old straight-to-Facebook path (meta_oauth) is retired; its addresses
+# answer 410 with one plain sentence (meta_retired.py, 2026-12-07).
+from meta_retired import router as meta_retired_router
 from google_oauth import router as google_router
 from stripe_proxy import router as stripe_router
 from sms_service import router as sms_router
@@ -308,7 +310,7 @@ app.include_router(whisper_router)
 app.include_router(voice_stream_router)
 app.include_router(speech_stream_router)
 app.include_router(email_router)
-app.include_router(meta_router)
+app.include_router(meta_retired_router)
 app.include_router(google_router)
 app.include_router(stripe_router)
 app.include_router(sms_router)
@@ -508,6 +510,10 @@ app.include_router(church_schedule_limits_router)
 # tables (church_away_commitments is in that file).
 from church_schedule_repeats import router as church_schedule_repeats_router
 app.include_router(church_schedule_repeats_router)
+# A login's own timed events, for the calendar and Church Home (own_events.py; GET /own-events/mine, its own rows
+# only, 404 while OWN_EVENTS is off there). BEFORE public_site_router.
+from own_events import router as own_events_router
+app.include_router(own_events_router)
 # The week (/church/week, /church/week/status; church_week.py): every
 # department's volunteers for one week, with hours, read only, for whoever
 # keeps Who serves when (2026-11-19; CHURCH_WEEK off | owner | on, owner when unset).
