@@ -21,7 +21,7 @@
 #
 # GET /reach/status?business_id= tells the app for this login at that
 # business ({"on": true|false}); the app draws the new Reach only then. When
-# it can't tell (the church read or the owner read failed) it answers 503,
+# it can't tell (a read failed: the login check, the church or the owner) it answers 503,
 # which the app asks again about; a {"on": false} the app keeps for the visit. It
 # only decides what a page SHOWS: what the redesign adds on the server
 # (approvals, safety) checks open_for again itself.
@@ -40,6 +40,7 @@ SWITCH = "REACH_SOCIAL"
 DEFAULT = "on"
 MODES = ("off", "owner", "on")
 CHURCH_CACHE_SECONDS = 600
+CANT_TELL = "Reach couldn't be checked just now. Ask again."
 _CHURCH: Dict[str, Tuple[float, bool]] = {}
 
 
@@ -151,20 +152,35 @@ router = APIRouter(prefix="/reach", tags=["reach"])
 def reach_status(business_id: str, user: AuthedUser = Depends(require_user)):
     """Whether the new Reach is on for this login at this business. A login
     with no seat there hears no, the same as off: never a 403 the app has to
-    tell apart."""
+    tell apart.
+
+    Never a no it can't stand behind. The app keeps a {"on": false} for the
+    whole visit, so where a read failed it answers 503, which the app asks
+    again about (reachSocial.ts: an answer that isn't OK is a no for now, not
+    kept). Otherwise one failed read would hide the page from a church, or
+    from the staff at a business the platform owner owns, until a reload."""
+    import sb_clients
+    m = mode()
+    failed = sb_clients.failures()
     try:
         business_access.assert_access(business_id, user, "viewer")
     except HTTPException as e:
         if e.status_code in (403, 404):
+            # assert_access answers 404 when one of its own reads fails, too. This thread's sb_clients
+            # failures tell the two apart (the endpoint is sync: one request, one thread).
+            if m != "off" and sb_clients.failures() != failed:
+                raise HTTPException(503, CANT_TELL) from e
             return {"on": False}
         raise
     if open_for(user, business_id):
         return {"on": True}
-    m = mode()
-    if m != "off" and ((m == "on" and church_answer(business_id) is None) or owner_answer(business_id) is None):
-        # The church read or the owner read failed. The app keeps a "no" for the whole visit, so this is an
-        # error it asks again about (reachSocial.ts: an answer that isn't OK is a no for now, not kept), never
-        # a no: one failed read would otherwise hide the page from a church, or from the staff at a business
-        # the platform owner owns, until a reload.
-        raise HTTPException(503, "Reach couldn't be checked just now. Ask again.")
+    if m != "off":
+        # Each once more: a read that failed inside open_for is read again, and a yes now is a yes. An answer
+        # already kept isn't read again.
+        church = church_answer(business_id) if m == "on" else False
+        owner = owner_answer(business_id)
+        if church or owner:
+            return {"on": True}
+        if church is None or owner is None:
+            raise HTTPException(503, CANT_TELL)
     return {"on": False}

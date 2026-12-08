@@ -98,8 +98,10 @@ class _Reads(list):
 def _businesses(monkeypatch, types=None, owned=(GRACE_GROVE, OWNERS_SHOP), owner_fails=None):
     """Each business's type as the server would read it, and the ones the platform owner owns. owner_fails
     maps a business to how its owner read fails: "row" (sb_clients' None), "raise", or "email" (the owner's
-    email can't be read); platform_church reads each of those as a no, as the real one does. Returns the
-    reads made, so a test can see what was kept."""
+    email can't be read); platform_church reads each of those as a no, as the real one does. A type or an
+    owner_fails value can be an iterator, one answer per read (a read that fails once, then works). A read
+    that fails counts in sb_clients.failures(), as the real helper's does. Returns the reads made, so a test
+    can see what was kept."""
     import member_asks
     import messaging_router
     import sb_clients
@@ -112,15 +114,23 @@ def _businesses(monkeypatch, types=None, owned=(GRACE_GROVE, OWNERS_SHOP), owner
         if "select=owner_id" in path:
             reads.owner.append(path)
             how = owner_fails.get(bid)
+            how = next(how) if hasattr(how, "__next__") else how
             if how == "raise":
                 raise RuntimeError("the read failed")
-            return None if how == "row" else [{"owner_id": f"owner:{bid}"}]
+            if how == "row":
+                sb_clients._failed()
+                return None
+            return [{"owner_id": f"owner:{bid}"}]
         reads.append(path)
         got = types.get(bid)
+        got = next(got) if hasattr(got, "__next__") else got
         if isinstance(got, Exception):
             raise got
-        if got is None or got == []:
-            return got                          # the read failed (None), or no such business ([])
+        if got is None:
+            sb_clients._failed()
+            return None                         # the read failed
+        if got == []:
+            return got                          # no such business
         return [{"type": got}]
 
     def email_of(owner_id):
@@ -294,6 +304,65 @@ def test_status_says_it_cant_tell_when_the_owner_read_fails_never_no(monkeypatch
     _businesses(monkeypatch)
     r = client.get("/reach/status", params={"business_id": OWNERS_SHOP})
     assert r.status_code == 200 and r.json() == {"on": True}
+
+
+def test_status_a_church_read_that_fails_once_then_works_is_yes(monkeypatch, on):
+    """open_for's read fails; the status reads once more, and a yes then is a yes, never a no (W9's review)."""
+    reads = _businesses(monkeypatch, types={HOPE_CHAPEL: iter([None, "church"])}, owned=())
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 200 and r.json() == {"on": True}
+    assert len(reads) == 2
+
+
+def test_status_an_owner_read_that_fails_once_then_works_is_yes(monkeypatch, on):
+    """The real platform_church reads a failed owner read as no inside open_for; the status reads once more,
+    and the platform owner's business that isn't a church is a yes (W9's review)."""
+    import member_asks
+    reads = _businesses(monkeypatch, owner_fails={OWNERS_SHOP: iter(["row", None])})
+    monkeypatch.setattr(member_asks, "platform_church", _REAL_PLATFORM_CHURCH)
+    r = _client(monkeypatch, KAYLA, True).get("/reach/status", params={"business_id": OWNERS_SHOP})
+    assert r.status_code == 200 and r.json() == {"on": True}
+    assert len(reads.owner) == 2
+
+
+@pytest.mark.parametrize("mode,want", [("on", 503), ("owner", 503), ("off", 200)])
+def test_status_a_failed_read_in_the_login_check_is_cant_tell(monkeypatch, mode, want):
+    """assert_access answers 404 when one of its own reads fails, the same as no seat. The real login check, with
+    the database out of reach: can't tell, never a kept no. Off is still a plain no: nothing to show anyway."""
+    import httpx
+    import sb_clients
+    monkeypatch.setenv("REACH_SOCIAL", mode)
+    monkeypatch.setenv("SUPABASE_URL", "https://db.example.test")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "made-up-key")
+
+    def down(*a, **k):
+        raise httpx.ConnectError("the database can't be reached")
+    monkeypatch.setattr(sb_clients, "_send", down)
+    app = FastAPI()
+    app.include_router(reach_social.router)
+    app.dependency_overrides[require_user] = lambda: KAYLA
+    r = TestClient(app).get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == want
+    if want == 200:
+        assert r.json() == {"on": False}
+
+
+def test_status_no_seat_and_nothing_failed_is_still_no(monkeypatch, on):
+    """The real login check, with every read answering: a login with no seat hears no, not can't-tell."""
+    import sb_clients
+
+    def get(path, *a, **k):
+        if path.startswith("/businesses?id=eq.") and "select=id&" in path:
+            return [{"id": HOPE_CHAPEL}]
+        if "select=id,owner_id" in path:
+            return [{"id": HOPE_CHAPEL, "owner_id": "00000000-0000-4000-8000-000000000999"}]
+        return []                                  # no business_users row: no seat
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", get)
+    app = FastAPI()
+    app.include_router(reach_social.router)
+    app.dependency_overrides[require_user] = lambda: KAYLA
+    r = TestClient(app).get("/reach/status", params={"business_id": HOPE_CHAPEL})
+    assert r.status_code == 200 and r.json() == {"on": False}
 
 
 def test_status_a_church_needs_no_owner_read(monkeypatch, on):
