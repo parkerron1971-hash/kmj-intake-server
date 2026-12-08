@@ -31,6 +31,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -181,7 +182,14 @@ def _owners_own(bid: str) -> str:
     rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{bid}&select=owner_id&limit=1")
     if not isinstance(rows, list):
         raise ReadFailed("businesses")
-    return chief_turns_by_login.owners_own((rows[0] if rows else {}).get("owner_id"))
+    owner = str((rows[0] if rows else {}).get("owner_id") or "")
+    # While the server saves every turn under its login (CHIEF_TURNS_BY_LOGIN on), the owner's are the rows with the
+    # owner's login: a row with none is the app's own second copy of a chat the server already saved, and that copy
+    # carries no private mark (own_events). With it off, the owner's turns are saved with no login again, so those
+    # count too, as before.
+    if not chief_turns_by_login.on():
+        return chief_turns_by_login.owners_own(owner or None)
+    return f"&user_id=eq.{quote(owner, safe='')}" if owner else chief_turns_by_login.owners_own(None)
 
 
 def gather(bid: str, since: datetime) -> Dict[str, Any]:
@@ -192,7 +200,10 @@ def gather(bid: str, since: datetime) -> Dict[str, Any]:
     # business, and an office login's words are not the owner's (they are saved too since
     # 2026-11-24, each under its login).
     convos = _must(f"/chief_conversations?business_id=eq.{bid}&started_at=gte.{s}{_owners_own(bid)}"
-                  "&select=messages,started_at&order=started_at.asc&limit=80")
+                  "&select=messages,started_at,metadata&order=started_at.asc&limit=80")
+    # A turn that is the login's alone (their own calendar) never feeds the note every login's Chief reads.
+    import chief_turns_by_login
+    convos = [c for c in convos or [] if not chief_turns_by_login.is_private(c)]
     queue_cols = "subject,body,status,channel,action_type,reviewed_at"
     if business_brain.has_columns("agent_queue", ("original_body",)):
         queue_cols += ",original_subject,original_body"

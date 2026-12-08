@@ -318,6 +318,10 @@ def _turn_ai() -> Dict[str, Any]:
         return {}
 
 
+PRIVATE_SAID = "Changed their own calendar"
+PRIVATE_NOT_CHANGED = "Their own calendar wasn't changed"
+
+
 def record_chief_turn(*, user_id: Optional[str], business_id: Optional[str],
                       source: Optional[str], taken: List[Dict[str, Any]],
                       action_failed) -> int:
@@ -327,12 +331,17 @@ def record_chief_turn(*, user_id: Optional[str], business_id: Optional[str],
     in to keep one source of truth for what 'failed' means."""
     if not business_id or not taken:
         return 0
+    import action_registry
     n = 0
     for t in taken:
         if not isinstance(t, dict):
             continue
         verb = t.get("type") or "unknown"
         failed = bool(action_failed(t))
+        # A private verb (own_events: a login's own calendar) keeps fixed words only, on success and on failure:
+        # History is read by every seat, accountants, auditor links and the report, and its rows can't be taken
+        # back. The person still got the full receipt; the ledger says only that it happened.
+        private = action_registry.is_private(verb)
         wrote = record(
             business_id,
             actor_type="chief",
@@ -345,10 +354,10 @@ def record_chief_turn(*, user_id: Optional[str], business_id: Optional[str],
             # business entirely. A handler's result dict routinely
             # carries contact PII and invoice bodies. The result stays
             # in `result`, which no surface selects.
-            error=(_error_text(t) if failed else None),
-            summary=t.get("label") or verb,
-            payload={k: t.get(k) for k in ("label", "nav") if t.get(k)},
-            result=t.get("result"),
+            error=((PRIVATE_NOT_CHANGED if private else _error_text(t)) if failed else None),
+            summary=((PRIVATE_NOT_CHANGED if failed else PRIVATE_SAID) if private else (t.get("label") or verb)),
+            payload=({} if private else {k: t.get(k) for k in ("label", "nav") if t.get(k)}),
+            result=(None if private else t.get("result")),
             source=source if source in ("mobile", "desktop", "voice", "system") else "desktop",
             # Stage 3: the policy verdict _execute_actions stamped on the
             # result. Field 6 stops being empty on the busiest path.
