@@ -75,7 +75,8 @@ VERBS: Dict[str, Tuple[str, ...]] = {
     # Every office login's own work: tasks, notes, reminders, goals,
     # projects, the calendar, finding their way around, and writing to people.
     **{v: (ALL,) for v in (
-        "create_task", "delete_task", "complete_task", "list_tasks", "create_note", "save_note", "add_reminder",
+        "create_task", "delete_task", "complete_task", "list_tasks", "add_my_event", "move_my_event",
+        "cancel_my_event", "create_note", "save_note", "add_reminder",
         "set_timer", "create_goal", "check_goals", "create_project", "update_project", "list_projects",
         "create_session", "update_session", "create_booking", "reschedule_booking", "cancel_booking",
         "create_recurring_booking", "cancel_recurring_booking", "list_availability", "open_calendar",

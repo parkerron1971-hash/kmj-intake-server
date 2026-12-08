@@ -98,6 +98,7 @@ HTTP_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
 # belong here with a reason.
 
 EXPORT_EXCLUDED: Dict[str, str] = {
+    "own_events": "one login's own calendar events (own_events.py): private to the login that made them, so never handed to the business's owner in an export, and keyed by a sign-in user id that means nothing in another business; a restored business's people add their own again. The rows go with the business and with the person (cascade)",
     "church_role_courses": "which course was made from which role's playbook (church_role_courses.py): a role key and a course id, which a restore gives new ids, so it can't point anywhere in another business; the courses themselves are exported as ordinary classes with their lessons and enrollments, and the next person given a role at a restored church gets a fresh course. Cascade on business and course deletion",
     "plan_pauses": "the window a paused church is read-only for (plan_pause.py): Solutionist's own billing state, written by the server only and meaningless in another business; a restored business is not paused. The row goes with the business (cascade)",
     "plan_cancellations": "why a plan was cancelled, paused or made smaller (plan_cancel.py): Solutionist's own record of its customer, read only by the platform owner in Mission Control, never the church's own records. It carries no foreign key on purpose, so the reason outlives the business's row: a delete leaves it, holding the business's name, the plan, the reason picked and the note the owner chose to write",
@@ -848,6 +849,7 @@ async def export_account(user: AuthedUser = Depends(require_user)):
                                       "incomplete_tables": []}
             for table in BUSINESS_CHILD_TABLES:
                 rows, complete = await _fetch_table(client, table, biz["id"])
+                rows = _not_theirs_left_out(table, rows, user.id)
                 if rows:
                     bundle["tables"][table] = rows
                     # Counts ride along so a recipient can check what
@@ -860,6 +862,23 @@ async def export_account(user: AuthedUser = Depends(require_user)):
             out["businesses"].append(bundle)
     logger.info(f"export user={user.id} businesses={len(out['businesses'])}")
     return out
+
+
+def _not_theirs_left_out(table: str, rows: List[Dict[str, Any]], exporter: Any) -> List[Dict[str, Any]]:
+    """Another login's private turns stay theirs in the owner's file (own_events, 2026-12-07): a saved turn marked
+    private (chief_turns_by_login.is_private) is left out, and an activity row for a private verb keeps fixed
+    words, as History does. The exporter's own are kept whole. Pure."""
+    me = str(exporter or "")
+    if table == "chief_conversations":
+        import chief_turns_by_login
+        return [r for r in rows or [] if not (chief_turns_by_login.is_private(r) and str(r.get("user_id") or "") != me)]
+    if table == "chief_activity":
+        import action_registry
+        import audit_log
+        return [({**r, "label": audit_log.PRIVATE_SAID, "summary": None, "nav": None}
+                 if action_registry.is_private(r.get("action_type")) and str(r.get("user_id") or "") != me else r)
+                for r in rows or []]
+    return rows
 
 
 # ─── Import ─────────────────────────────────────────────────────────────
