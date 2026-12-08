@@ -750,27 +750,52 @@ async def handle_list_offerings(client, biz, action) -> Dict:
 
 _VALID_DAY_KEYS = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
 
-def _load_availability_settings(business_id: str) -> Dict[str, Any]:
-    """Load business settings; return the availability sub-dict (empty
-    dict when missing). Read via service role."""
-    rows = sb_clients.sb_get_as_service(
-        f"/businesses?id=eq.{business_id}&select=settings&limit=1"
-    ) or []
-    if not rows:
-        return {}
-    settings = rows[0].get("settings") or {}
-    return dict(settings.get("availability") or {})
+# A failed read must never be taken for "nothing saved yet" (review of the own-events launch, 2026-12-08). The save
+# writes the business's whole settings back, so a read that failed and a write that worked wiped every other setting;
+# and a load that failed handed the verb an empty schedule, so saving one day wiped the rest of the hours. Now a read
+# that isn't a list, finds no row, or holds settings that aren't an object stops the verb with nothing written, and
+# a write is "updated" only when the database answers with the changed row.
+_NOT_READ = ("Nothing was saved: I couldn't read your settings just now, so I left them as they were. "
+             "Try again in a moment.")
+_NOT_SAVED = "I couldn't confirm that saved. Look at your booking hours before trying again."
 
-def _save_availability_settings(business_id: str, availability: Dict[str, Any]) -> None:
-    """Merge availability back into settings JSON. Service-role write."""
+
+def _read_settings(business_id: str) -> Optional[Dict[str, Any]]:
+    """The business's whole settings, or None when they couldn't be read. A row whose settings are empty is {}:
+    there is nothing there to lose."""
     rows = sb_clients.sb_get_as_service(
         f"/businesses?id=eq.{business_id}&select=settings&limit=1"
-    ) or []
-    settings = dict((rows[0].get("settings") or {}) if rows else {})
+    )
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        return None
+    settings = rows[0].get("settings")
+    if settings is None:
+        return {}
+    return dict(settings) if isinstance(settings, dict) else None
+
+
+def _load_availability_settings(business_id: str) -> Optional[Dict[str, Any]]:
+    """The availability part of the business's settings ({} when none is saved), or None when the settings couldn't
+    be read: never an empty schedule standing in for a failed read. Read via service role."""
+    settings = _read_settings(business_id)
+    if settings is None:
+        return None
+    av = settings.get("availability")
+    return dict(av) if isinstance(av, dict) else {}
+
+
+def _save_availability_settings(business_id: str, availability: Dict[str, Any]) -> Optional[str]:
+    """Put availability back into the business's settings, keeping every other setting. Service-role write. None
+    when it saved; otherwise what to tell them (_NOT_READ: nothing was written; _NOT_SAVED: the write's answer
+    wasn't the changed row)."""
+    settings = _read_settings(business_id)
+    if settings is None:
+        return _NOT_READ
     settings["availability"] = availability
-    sb_clients.sb_patch_as_service(
+    saved = sb_clients.sb_patch_as_service(
         f"/businesses?id=eq.{business_id}", {"settings": settings},
     )
+    return None if isinstance(saved, list) and saved else _NOT_SAVED
 
 _AVAILABILITY_FRONTEND_EVENT = {"name": "solutionist-availability-changed"}
 
@@ -793,10 +818,14 @@ async def handle_set_availability_day(client, biz, action) -> Dict:
         return _fail("set_availability_day", f"invalid hours: {e}")
 
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("set_availability_day", _NOT_READ)
     weekly = dict(av.get("weekly") or {})
     weekly[day] = norm_hours
     av["weekly"] = weekly
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("set_availability_day", not_saved)
 
     if not norm_hours:
         label = f"📅 {day.title()} → closed"
@@ -890,12 +919,16 @@ async def handle_set_availability_override(client, biz, action) -> Dict:
         return _fail("set_availability_override", f"invalid override: {e}")
 
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("set_availability_override", _NOT_READ)
     overrides = [o for o in (av.get("overrides") or [])
                  if (o or {}).get("date") != date_s]  # remove existing for this date
     overrides.append(norm)
     overrides.sort(key=lambda o: o.get("date", ""))
     av["overrides"] = overrides
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("set_availability_override", not_saved)
 
     if not norm["hours"]:
         label = f"📅 {date_s} → closed (override)"
@@ -927,6 +960,8 @@ async def handle_add_block_range(client, biz, action) -> Dict:
         return _fail("add_block_range", f"invalid block: {e}")
 
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("add_block_range", _NOT_READ)
     blocks = list(av.get("blocks") or [])
     # De-dupe by (start, end) — replace prior with same range.
     blocks = [b for b in blocks
@@ -935,7 +970,9 @@ async def handle_add_block_range(client, biz, action) -> Dict:
     blocks.append(norm)
     blocks.sort(key=lambda b: b.get("start", ""))
     av["blocks"] = blocks
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("add_block_range", not_saved)
 
     if norm["start"] == norm["end"]:
         rng = norm["start"]
@@ -958,13 +995,17 @@ async def handle_remove_block_range(client, biz, action) -> Dict:
     if not start:
         return _fail("remove_block_range", "start date required")
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("remove_block_range", _NOT_READ)
     before = list(av.get("blocks") or [])
     after = [b for b in before if (b or {}).get("start") != start]
     if len(after) == len(before):
         return _fail("remove_block_range",
                      f"no block found with start={start!r}")
     av["blocks"] = after
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("remove_block_range", not_saved)
     return {
         "type": "remove_block_range",
         "result": "removed",
@@ -984,8 +1025,12 @@ async def handle_set_slot_granularity(client, biz, action) -> Dict:
         return _fail("set_slot_granularity",
                      "minutes must be between 5 and 240")
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("set_slot_granularity", _NOT_READ)
     av["slot_granularity_min"] = minutes
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("set_slot_granularity", not_saved)
     return {
         "type": "set_slot_granularity",
         "result": "updated",
@@ -1005,8 +1050,12 @@ async def handle_set_lead_time(client, biz, action) -> Dict:
     if minutes < 0:
         return _fail("set_lead_time", "minutes must be >= 0")
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("set_lead_time", _NOT_READ)
     av["lead_time_min"] = minutes
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("set_lead_time", not_saved)
     if minutes == 0:
         label = "⏱️ Lead-time cleared (instant bookings allowed)"
     else:
@@ -1041,8 +1090,12 @@ async def handle_set_business_timezone(client, biz, action) -> Dict:
                      f"unknown timezone {tz!r}; use an IANA name like "
                      f"'America/New_York'")
     av = _load_availability_settings(biz["id"])
+    if av is None:
+        return _fail("set_business_timezone", _NOT_READ)
     av["timezone"] = tz
-    _save_availability_settings(biz["id"], av)
+    not_saved = _save_availability_settings(biz["id"], av)
+    if not_saved:
+        return _fail("set_business_timezone", not_saved)
     return {
         "type": "set_business_timezone",
         "result": "updated",
@@ -1055,6 +1108,8 @@ async def handle_set_business_timezone(client, biz, action) -> Dict:
 async def handle_list_availability(client, biz, action) -> Dict:
     """Return the current availability config in human-readable form."""
     av = _load_availability_settings(biz["id"])
+    if av is None:      # a failed read is never "no hours set, open by default"
+        return _fail("list_availability", "I couldn't read your booking hours just now. Try again in a moment.")
     if not av:
         return {
             "type": "list_availability",
