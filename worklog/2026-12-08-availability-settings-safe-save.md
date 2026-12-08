@@ -4,7 +4,7 @@ date: 2026-12-08
 agent: Claude Code (Claude Opus 5.5)
 asked: "In both, stop when the read isn't a list or finds no row. Nothing is written, and Chief says it wasn't saved and to try again."
 status: waiting on Kevin
-prs: []
+prs: [kmj-intake-server#2320]
 migrations: []
 left_undone: ["the same read-then-write-everything pattern elsewhere (listed below), for Kevin to decide; not in this PR", "every read-then-write of the whole settings can still lose a change made between the read and the write; only a database-side merge would close that"]
 decisions: ["one PR, only chief_offering_actions.py's two availability functions and the verbs that use them", "a row whose settings are empty saves as before: there is nothing to lose", "a write that doesn't answer with the changed row says \"I couldn't confirm that saved\", because a write can land before an error", "reviewed on the other account and merged only on Kevin's OK"]
