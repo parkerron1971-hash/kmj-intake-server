@@ -931,6 +931,22 @@ async def next_slot_route(business_id: UUID, user: AuthedUser = Depends(require_
 
 # ── new posts ─────────────────────────────────────────────────────────
 
+SAVED_DIFFERS = ('An earlier try saved this post before your last changes, so nothing was sent. That version '
+                 'is on the desk, waiting for your OK: change it there, or save these words as a new post.')
+
+
+def same_content(saved: Dict[str, Any], fresh: Dict[str, Any], *, timed: bool) -> bool:
+    """Whether a post already saved holds what a new save of it would: its
+    words and link, media and accounts (what an approval binds,
+    store.bound_content), and its time only when one was asked for. A time
+    left to the next open slot, or a Post now's, isn't compared: it moves."""
+    a, b = store.bound_content(saved), store.bound_content(fresh)
+    for key in ('expires_at',) if timed else ('run_at', 'expires_at'):
+        a.pop(key, None)
+        b.pop(key, None)
+    return a == b
+
+
 async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, actor: str,
                       *, source: str = 'owner') -> Dict[str, Any]:
     """Save one post (a draft) for every chosen account; with post_now, also
@@ -988,7 +1004,16 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
             raise HTTPException(503, STORE_DOWN) from None
     else:
         already = True
+    # Already saved under this id: by a try whose answer never arrived, another
+    # tab, or Chief. If that version isn't what this request holds, say so;
+    # a Post now never sends the version the person isn't looking at.
+    differs = already and not same_content(
+        existing, new_post(bid, post_id, caption=caption, media=media, targets=targets, run_at=run_at,
+                           expires_at=expires_at, landing=landing, source=source, site=site),
+        timed=req.run_at is not None and not req.post_now)
     if req.post_now:
+        if differs:
+            raise HTTPException(409, SAVED_DIFFERS)
         if already and _aware(existing['run_at']) > now() + POST_NOW_LEAD + timedelta(minutes=1):
             # Saved earlier for a later time, not by a "post now": it stays at its time.
             raise HTTPException(409, 'This post is already on the desk for a later time. Use Approve and post now '
@@ -1002,7 +1027,9 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
         elif existing['status'] != 'approved':
             raise HTTPException(409, STALE)
     return {**out, 'post': reading.public_post(existing), 'run_at': existing['run_at'],
-            'already_saved': already, 'posting': bool(req.post_now)}
+            'already_saved': already, 'posting': bool(req.post_now),
+            # Only on a post already saved: whether that version differs from this one.
+            **({'saved_differs': differs} if already else {})}
 
 
 @router.post('/ideas')
