@@ -216,7 +216,16 @@ class AcceptBody(BaseModel):
 
 @router.post("/accept")
 def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[str, Any]:
-    """Invitee accepts via the token link (must be signed in)."""
+    """Invitee accepts via the token link (must be signed in).
+
+    A link works once, as the team invite's does (business_users_router.accept).
+    Before 2026-12-07 a used link was accepted again: whoever opened it within
+    its 7 days became the collaborator in the accountant's place, and after
+    them an expired link set an active accountant's record to expired. Now a
+    used link changes nothing: the person who accepted it is told they're
+    already in, anyone else is refused. Only a link still waiting is taken,
+    and only once (the write names status pending), so two people opening it
+    at the same moment can't both have it."""
     rows = sb_clients.sb_get_as_service(
         f"/business_collaborators?token=eq.{quote(str(body.token or ''), safe='')}&select=*&limit=1") or []
     if not rows:
@@ -224,13 +233,21 @@ def accept(body: AcceptBody, user: AuthedUser = Depends(require_user)) -> Dict[s
     inv = rows[0]
     if inv.get("status") == "revoked":
         raise HTTPException(409, "this invitation was revoked")
+    if inv.get("status") == "active" or inv.get("user_id") or inv.get("accepted_at"):
+        if inv.get("user_id") and str(inv.get("user_id")) == str(user.id):
+            return {"ok": True, "already": True, "business_id": inv.get("business_id"), "role": inv.get("role")}
+        raise HTTPException(409, "this invitation has already been used")
     if (inv.get("expiration_at") or "") < _now_iso():
         sb_clients.sb_patch_as_service(
-            f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}", {"status": "expired"})
+            f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}&status=eq.pending", {"status": "expired"})
         raise HTTPException(409, "this invitation has expired")
-    sb_clients.sb_patch_as_service(
-        f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}",
+    won = sb_clients.sb_patch_as_service(
+        f"/business_collaborators?id=eq.{quote(str(inv['id']), safe='')}&status=eq.pending",
         {"status": "active", "user_id": str(user.id), "accepted_at": _now_iso()})
+    if won is None:
+        raise HTTPException(503, "the invitation couldn't be accepted just now; try the link again")
+    if not won:
+        raise HTTPException(409, "this invitation has already been used")
     return {"ok": True, "business_id": inv.get("business_id"), "role": inv.get("role")}
 
 
