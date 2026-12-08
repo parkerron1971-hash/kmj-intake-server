@@ -919,6 +919,17 @@
       "owner_since": null,
       "test": "",
       "needs": []
+    },
+    {
+      "name": "CLASS_LEADS",
+      "words": "Someone over teachers (an Admin, or a Manager who works in Groups & classes) starts classes, publishes them, enrolls people, puts teachers on and grades, the way the owner does; a class with a price stays the owner's and Admins'",
+      "modules": [
+        "academy_lead.py"
+      ],
+      "intent": "every_church",
+      "owner_since": null,
+      "test": "Apply supabase/APPLY-2026-12-08-academy-lead.sql, set the default to owner, then sign in as a Manager login whose areas include Groups & classes (a Teachers Leader): start a class, add a lesson, enroll someone found by name, put a teacher on, publish it. Then try the same as a Manager without Groups & classes and see the plain no.",
+      "needs": []
     }
   ]
 }

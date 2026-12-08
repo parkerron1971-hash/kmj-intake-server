@@ -8,7 +8,7 @@ for:
 - pastor
 - office
 owner: church-office
-checked: '2026-12-02'
+checked: '2026-12-08'
 spoken: This chapter is who does what. Each login has its areas, each person their roles and duties, and every role
   has a playbook. Ask me who leads something, or what you're responsible for.
 pages:
@@ -96,6 +96,10 @@ not_yet:
 Who does what: each login and the areas it has, the leaders and roles at the church, the office's duties, job descriptions, departments, the leaders map, and each role's playbook.
 
 When someone is given a role (a leader role they said yes to, a group to lead, or a serving place), they get a short course made from that role's playbook in Classes: the role, their week, where it's done, one real thing with a first-week checklist, who to go to, and three easy questions. It's made once per role, so the next person given the same role takes the same course. Change any of it in Course Studio; it's never written over. Finishing a serving place's course marks them trained on that place.
+
+Over teachers: where the church has it turned on, an Admin, or a Manager whose areas include Groups & classes, runs
+the church's classes as the pastor does (see Groups and classes). A Teachers Leader job with Groups & classes is
+exactly that.
 
 ## Off-limits
 

@@ -514,6 +514,10 @@ app.include_router(church_schedule_repeats_router)
 # only, 404 while OWN_EVENTS is off there). BEFORE public_site_router.
 from own_events import router as own_events_router
 app.include_router(own_events_router)
+# Someone over teachers runs the church's classes as the owner does (academy_lead.py; /academy-lead/{business_id}/...;
+# M-21 step 2; 404 while CLASS_LEADS is off there, the default). BEFORE public_site_router.
+from academy_lead import router as academy_lead_router
+app.include_router(academy_lead_router)
 # The week (/church/week, /church/week/status; church_week.py): every
 # department's volunteers for one week, with hours, read only, for whoever
 # keeps Who serves when (2026-11-19; CHURCH_WEEK off | owner | on, owner when unset).
