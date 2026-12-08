@@ -798,8 +798,44 @@ def test_a_post_now_never_sends_an_earlier_version_than_the_one_asked_for(s, fir
     pid = bm.idea_post_id(BIZ, idea)
     before = copy.deepcopy(s.db.posts[pid])
     r = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome until 6 today.', 'post_now': True})
-    assert r.status_code == 409 and r.json()['detail'] == bm.SAVED_DIFFERS
+    status = 'approved' if first == 'posted now' else 'draft'
+    assert r.status_code == 409 and r.json()['detail'] == bm.saved_differs_words(status)
     assert s.db.posts[pid] == before and len(s.db.posts) == 1          # nothing approved, moved or changed
+
+
+# What became of the earlier version decides what the refusal says: that try
+# may itself have been a Post now, approved or out by now (W9). It never says
+# the post is waiting when it isn't, and never offers a button the app lacks.
+EARLIER_SAYS = {
+    'draft': 'waiting for your OK', 'approved': 'already approved and goes out at its time',
+    'dispatching': 'going out now', 'submitted': 'going out now', 'published': 'already gone out',
+    'partly_published': 'gone out to some of your accounts', 'uncertain': 'couldn’t confirm whether',
+    'failed': 'didn’t go out', 'cancelled': 'was cancelled', 'pulled': 'was cancelled',
+}
+LOOK_FIRST = ('dispatching', 'submitted', 'partly_published', 'uncertain')
+
+
+@pytest.mark.parametrize('status', list(EARLIER_SAYS))
+def test_a_refused_post_now_says_what_became_of_the_earlier_version(s, status):
+    idea = str(uuid4())
+    call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome today.', 'post_now': True})
+    pid = bm.idea_post_id(BIZ, idea)
+    s.db.posts[pid]['status'] = status                                  # as the sender or the desk left it
+    before = copy.deepcopy(s.db.posts[pid])
+    r = call(s, 'POST', '/ideas', {'id': idea, 'caption': 'Walk-ins welcome until 6 today.', 'post_now': True})
+    assert r.status_code == 409, r.text
+    words = r.json()['detail']
+    assert words.startswith(bm.SAVED_DIFFERS) and EARLIER_SAYS[status] in words
+    assert ('waiting for your OK' in words) == (status == 'draft')
+    assert 'save these words as a new post' not in words
+    assert ('Look at it on the desk before you post again' in words) == (status in LOOK_FIRST)
+    if status not in LOOK_FIRST:
+        assert 'copy your words into a new post' in words.lower()
+    assert s.db.posts[pid] == before and len(s.db.posts) == 1          # nothing approved, moved or changed
+
+
+def test_every_status_a_post_can_have_has_its_own_words():
+    assert set(bm.EARLIER) == set(store.POST_STATUSES) == set(EARLIER_SAYS)
 
 
 @pytest.mark.parametrize('change', [

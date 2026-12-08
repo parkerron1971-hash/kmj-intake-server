@@ -931,8 +931,31 @@ async def next_slot_route(business_id: UUID, user: AuthedUser = Depends(require_
 
 # ── new posts ─────────────────────────────────────────────────────────
 
-SAVED_DIFFERS = ('An earlier try saved this post before your last changes, so nothing was sent. That version '
-                 'is on the desk, waiting for your OK: change it there, or save these words as a new post.')
+SAVED_DIFFERS = 'An earlier try saved this post before your last changes, so nothing was sent.'
+# What became of that earlier version, by its status. The person may have
+# pressed Post now the first time, so it may be approved or out already:
+# these words never suggest posting again without looking. The app's form
+# says the same (BusinessNewPost.earlierWords).
+EARLIER = {
+    'draft': 'That version is on the desk, waiting for your OK. Change it there, or copy your words into a new post.',
+    'approved': 'That version is already approved and goes out at its time. If you don’t want it, cancel it on '
+                'the desk, then copy your words into a new post.',
+    'dispatching': 'That version is going out now. Look at it on the desk before you post again.',
+    'submitted': 'That version is going out now. Look at it on the desk before you post again.',
+    'published': 'That version has already gone out. Copy your words into a new post only if you want both out.',
+    'partly_published': 'That version has already gone out to some of your accounts. Look at it on the desk before '
+                        'you post again.',
+    'uncertain': 'We couldn’t confirm whether that version went out. Look at it on the desk before you post again.',
+    'failed': 'That version didn’t go out. To post yours, copy your words into a new post.',
+    'cancelled': 'That version was cancelled, so it won’t go out. To post yours, copy your words into a new post.',
+    'pulled': 'That version was cancelled, so it won’t go out. To post yours, copy your words into a new post.',
+}
+
+
+def saved_differs_words(status: Optional[str]) -> str:
+    """The refusal of a Post now whose earlier version differs: what happened
+    to that version, by its status, and what to do with these words."""
+    return f"{SAVED_DIFFERS} {EARLIER.get(str(status or ''), 'Look at it on the desk before you post again.')}"
 
 
 def same_content(saved: Dict[str, Any], fresh: Dict[str, Any], *, timed: bool) -> bool:
@@ -1013,7 +1036,7 @@ async def create_idea(business_id: str, business: Dict[str, Any], req: Idea, act
         timed=req.run_at is not None and not req.post_now)
     if req.post_now:
         if differs:
-            raise HTTPException(409, SAVED_DIFFERS)
+            raise HTTPException(409, saved_differs_words(existing.get('status')))
         if already and _aware(existing['run_at']) > now() + POST_NOW_LEAD + timedelta(minutes=1):
             # Saved earlier for a later time, not by a "post now": it stays at its time.
             raise HTTPException(409, 'This post is already on the desk for a later time. Use Approve and post now '
