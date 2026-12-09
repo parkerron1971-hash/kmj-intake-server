@@ -109,6 +109,10 @@ OWNER_AUTHORITIES: Dict[str, str] = {
     # approve-with-a-time for a Facebook Page post (content_approval)
     # went with the old straight-to-Facebook path, 2026-12-07.
     "owner_scheduled": "you scheduled it",
+    # chief_scheduler, a row someone other than the owner set (M-23). It runs as them: their seat, read again
+    # at run time and unchanged since they set it, with its areas applied, and only what that seat may set for
+    # later (chief_strategy_actions.run_refusal).
+    "seat_scheduled": "someone on your team scheduled it, and their seat still allows it",
     # workflow_engine. The owner confirmed this step of the run
     # (POST /workflows/runs/{id}/confirm).
     "confirmed_step": "you confirmed this workflow step",

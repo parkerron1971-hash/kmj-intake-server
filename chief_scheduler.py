@@ -133,6 +133,9 @@ async def _execute_row(row: Dict[str, Any]) -> None:
 
     recurrence_raw = str(row.get("recurrence") or "").strip().lower()
     asker = _asker(biz, row)
+    # Set by someone other than the owner (M-23, part 2): it runs as them, under their seat now, or not at all.
+    for_someone_else = bool(asker) and asker != str(biz.get("owner_id") or "")
+    scope: Optional[Dict[str, Any]] = None
 
     # LEDGER STAGE 0 (2026-08-03) — the scheduler consults the registry.
     # It used to run ANY handler verb at its due time with only a 5-verb
@@ -172,7 +175,8 @@ async def _execute_row(row: Dict[str, Any]) -> None:
             import policy_engine
             verdict = policy_engine.evaluate(
                 str(biz.get("id") or ""), verb=atype, surface="scheduled",
-                prompted=False, biz_row=biz, owner_authority="owner_scheduled")
+                prompted=False, biz_row=biz, user_id=(asker if for_someone_else else None),
+                owner_authority=("seat_scheduled" if for_someone_else else "owner_scheduled"))
             # Cadence is NOT appended to the rule: "scheduled" already
             # implies unattended, and payload.recurrence carries the
             # once-vs-recurring fact in a queryable field.
@@ -183,10 +187,11 @@ async def _execute_row(row: Dict[str, Any]) -> None:
             logger.warning(f"[scheduler] policy check failed for {atype}: {e}")
             gate_refusal = "action safety check unavailable"
         if not gate_refusal:
-            # Who may set it for later is read again when it runs (M-23), a mission's steps included.
+            # Who may set it for later is read again when it runs (M-23), a mission's steps included, and so is
+            # the seat of whoever set it, if not the owner.
             try:
                 import chief_strategy_actions
-                gate_refusal = await asyncio.to_thread(chief_strategy_actions.later_refusal, biz, action, asker)
+                gate_refusal, scope = await asyncio.to_thread(chief_strategy_actions.run_refusal, biz, action, asker)
             except Exception as e:
                 logger.warning(f"[scheduler] who-asked check failed for {atype}: {e}")
                 gate_refusal = "the check of who set this could not be made"
@@ -226,13 +231,23 @@ async def _execute_row(row: Dict[str, Any]) -> None:
                 # ignore it; publish_post uses it to demand a recorded
                 # human approval before posting in public.
                 # A copy without who asked: the verb runs for that login (run_for), it doesn't read it.
-                action = {k: v for k, v in action.items() if k != "_asked_by"}
+                action = {k: v for k, v in action.items() if k not in ("_asked_by", "_seat")}
                 action["_unattended"] = True
                 token = _RUN_FOR.set(asker)
+                # Someone other than the owner: the run is theirs, as a chat turn of theirs is: their login and
+                # their areas. The owner's own keeps no login, as before, so nothing reads a run as the owner
+                # being there in person (chief_of_staff._owner_signed_in).
+                turn: list = []
+                if for_someone_else:
+                    import chief_areas
+                    from chief_of_staff import _TURN_USER_ID
+                    turn = [(_TURN_USER_ID, _TURN_USER_ID.set(asker)), (chief_areas.TURN, chief_areas.TURN.set(scope))]
                 try:
                     async with httpx.AsyncClient() as client:
                         result = await handler(client, biz, action)
                 finally:
+                    for var, tok in reversed(turn):
+                        var.reset(tok)
                     _RUN_FOR.reset(token)
                 res_text = str((result or {}).get("result") or "")
                 # "failed": True is the machine-readable failure seam

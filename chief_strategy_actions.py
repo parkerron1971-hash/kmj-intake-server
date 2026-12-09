@@ -41,7 +41,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import sb_clients
 import business_profile_agent
@@ -270,20 +270,29 @@ _UNSCHEDULABLE = {"navigate", "set_timer", "schedule_action",
 # is: its outcome goes to that login, and the owner-only rule below is read again when it runs. Server-set only: a
 # value arriving with the action is dropped.
 ASKED_BY = "_asked_by"
-_SERVER_KEYS = (ASKED_BY, "_unattended")
+# THE ASKER'S SEAT (M-23, part 2): kept beside who asked, for anyone but the owner. A run later goes ahead only while
+# that login holds the same seat (role, areas and money tick), and it runs as that login, its areas applied.
+SEAT = "_seat"
+_SERVER_KEYS = (ASKED_BY, SEAT, "_unattended")
 
-# ONLY THE OWNER SETS THESE FOR LATER (M-23). Everyone else does them now, under their own access: approvals,
-# invoices and balances, a search of past chats, deletes and forgetting, standing permissions, releasing a paused
-# automation, undo, and work orders.
+# ONLY THE OWNER SETS THESE FOR LATER (M-23). Everyone else does them now, under their own access: approvals and
+# suggestions, invoices and balances, deletes, Chief's notes (remember, forget), standing permissions, releasing a
+# paused automation, undo, work orders and enrollments. Who may do these rests on the login's own sign-in, which a
+# run later doesn't have, so they stay the owner's until it does. A search of past chats isn't here: a run later
+# for someone else searches their own chats only (chief_of_staff._recall_whose, with the login set).
 OWNER_ONLY_LATER = frozenset({
     "enroll_student",
-    "approve_draft", "dismiss_draft",
+    "approve_draft", "dismiss_draft", "save_draft", "rewrite_draft",
     "create_invoice", "send_invoice", "mark_invoice_paid", "void_invoice", "delete_invoice",
     "consume_balance", "grant_balance",
-    "recall_conversation",
-    "delete_contact", "delete_module_entry", "forget",
+    "delete_contact", "delete_module_entry", "remember", "forget",
     "grant_standing_permission",
     "confirm_workflow_step", "undo_last", "submit_work_order", "respond_work_order",
+})
+# Only the owner or an Admin sets these for later: the business's own settings, site, store, goals and plans.
+OWNER_OR_ADMIN_LATER = frozenset({
+    "add_testimonial", "remove_testimonial", "update_voice_profile", "set_site_capability", "setup_store",
+    "create_goal", "add_reminder", "plan_content", "capture_idea", "complete_strategy_track",
 })
 # A mission started later runs its steps the same way, so it follows its steps: for anyone but the owner it has to be
 # named, and hold none of the verbs above, both when it's scheduled and when it runs.
@@ -320,6 +329,84 @@ def later_refusal(biz: Dict[str, Any], inner: Dict[str, Any], asker: str) -> Opt
     if verbs & OWNER_ONLY_LATER:
         return "That mission has a step only the owner can set for later, so nothing was scheduled. Start it now instead."
     return None
+
+
+def read_seat(biz: Dict[str, Any], user_id: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], str]:
+    """This login's seat here now: (seat, areas scope, ""), or (None, None, why) with why "gone" (no active seat) or
+    "unread" (it couldn't be told). seat = {role, areas, money}: what a schedule keeps and a run compares. The scope
+    is chief_areas' (None: every area). Blocking: call it off the event loop."""
+    owner = str((biz or {}).get("owner_id") or "")
+    uid, bid = str(user_id or ""), str((biz or {}).get("id") or "")
+    if uid and uid == owner:
+        return {"role": "owner", "areas": None, "money": None}, None, ""
+    import business_users_router
+    if not business_users_router.safe_id(uid) or not business_users_router.safe_id(bid):
+        return None, None, "gone"
+    try:
+        rows = sb_clients.sb_get_as_service(
+            f"/business_users?business_id=eq.{bid}&user_id=eq.{uid}&status=eq.active&select=role&limit=1")
+    except Exception:  # noqa: BLE001 — a seat that can't be read is never taken as one that can
+        rows = None
+    if rows is None:
+        return None, None, "unread"
+    if not rows:
+        return None, None, "gone"
+    import chief_areas
+    scope = chief_areas.scope_for(bid, uid, owner)
+    seat = {"role": str(rows[0].get("role") or "").strip().lower(),
+            "areas": list(scope["areas"]) if scope else None,
+            "money": dict(scope["money"]) if scope and scope.get("money") else None}
+    return seat, scope, ""
+
+
+def seat_refusal(biz: Dict[str, Any], inner: Dict[str, Any], seat: Dict[str, Any]) -> Optional[str]:
+    """Why this seat may not have this action done for it later, or None: a login that only looks sets nothing that
+    changes anything; settings and plans are the owner's or an Admin's; and a church login Chief can't place in its
+    areas yet sets only reads. Blocking (the church read): call it off the event loop."""
+    role = str((seat or {}).get("role") or "")
+    if role == "owner":
+        return None
+    import action_registry
+    itype = str((inner or {}).get("type") or "").strip()
+    reads = (action_registry.classification(itype) or {}).get("effect") in ("read", "ui")
+    if reads:
+        return None
+    if role not in ("admin", "manager", "member"):
+        return "This login looks but doesn't change anything, so nothing was scheduled."
+    if itype in OWNER_OR_ADMIN_LATER and role != "admin":
+        return "Only the owner or an admin can set this for later, so nothing was scheduled. Do it now instead."
+    import church_areas
+    if role not in church_areas.KEEPS_ALL and (seat or {}).get("areas") is None and church_areas.mode() == "on":
+        import church_follow_up
+        if church_follow_up.is_church(biz):
+            return ("Chief can't tell which areas are this login's yet, so nothing was scheduled. "
+                    "Do it now instead.")
+    return None
+
+
+def run_refusal(biz: Dict[str, Any], action: Dict[str, Any], asker: str
+                ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Read when a scheduled action runs: (why it may not, or None; the asker's areas scope to run under). The owner's
+    own, and a row the server made, need only the owner-only rule. Anyone else's needs the seat kept with it, the
+    same seat now, and the rules it was set under. Blocking: call it off the event loop."""
+    owner = str((biz or {}).get("owner_id") or "")
+    if not asker or asker == owner:
+        return later_refusal(biz, action, asker or owner), None
+    seat, scope, why = read_seat(biz, asker)
+    if not seat:
+        if why == "gone":
+            return "The person who set this no longer has a seat here, so it didn't run.", None
+        return "the check of who set this could not be made", None
+    kept = (action or {}).get(SEAT)
+    if not isinstance(kept, dict):
+        return "This was set before Chief kept the seat with it, so it didn't run. It can be set again.", None
+    if kept != seat:
+        return "The seat of the person who set this has changed since, so it didn't run. It can be set again.", None
+    why_not = later_refusal(biz, action, asker) or seat_refusal(biz, action, seat)
+    if not why_not:
+        import chief_areas
+        why_not = chief_areas.refusal(str((action or {}).get("type") or ""), action, scope)
+    return why_not, scope
 
 
 # What a scheduled action is, said to the person who asked for it.
@@ -415,6 +502,16 @@ async def handle_schedule_action(client, biz, action) -> Dict:
     why_not = await asyncio.to_thread(later_refusal, biz, inner, asker)
     if why_not:
         return _fail("schedule_action", why_not)
+    seat: Optional[Dict[str, Any]] = None
+    if asker and asker != str((biz or {}).get("owner_id") or ""):
+        seat, _scope, why = await asyncio.to_thread(read_seat, biz, asker)
+        if not seat:
+            return _fail("schedule_action", "This login holds no seat here, so nothing was scheduled." if why == "gone"
+                         else "I couldn't check this login's seat just now, so nothing was scheduled. Try again in a "
+                              "minute.")
+        why_not = await asyncio.to_thread(seat_refusal, biz, inner, seat)
+        if why_not:
+            return _fail("schedule_action", why_not)
     if itype == "send_sms":
         # A scheduled "text me" (chief_text_me) is settled NOW into the asker's own record: the run that
         # sends it later has nobody signed in, so "me" would be nobody.
@@ -455,6 +552,8 @@ async def handle_schedule_action(client, biz, action) -> Dict:
     inner = {k: v for k, v in inner.items() if k not in _SERVER_KEYS}
     if asker:
         inner[ASKED_BY] = asker
+    if seat:
+        inner[SEAT] = seat
 
     row = await asyncio.to_thread(sb_clients.sb_post_as_service,
         "/chief_scheduled_actions", {

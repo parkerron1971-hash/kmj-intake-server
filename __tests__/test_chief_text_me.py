@@ -163,7 +163,8 @@ def test_a_scheduled_text_me_with_nobody_to_text_schedules_nothing(world):
             "in_minutes": 60, "action": {"type": "send_sms", "to": "me", "message": "hi"}}))
     finally:
         cos._TURN_USER_ID.reset(token)
-    assert res.get("failed") is True and "Nothing was scheduled." in res["result"]
+    # A login with no seat here is turned away before "me" is looked up (M-23: the seat is checked first).
+    assert res.get("failed") is True and "nothing was scheduled" in res["result"].lower()
     assert world["scheduled"] == []
 
 
