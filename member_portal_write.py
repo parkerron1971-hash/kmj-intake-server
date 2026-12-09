@@ -27,7 +27,8 @@ church. like an admin."
     and the post goes up without ringing
 
   GET  /my/news/write[?edit=<id>|?done=<id>]   (member_portal_news.serve)
-  POST /my/news/write                           a post, or an edit
+  POST /my/news/write                           a post, or an edit; from Home's sheet
+                                                (member_home_post) it answers JSON
   POST /my/news/signup                          Sign me up, from a post
 The owner's preview shows the page; nothing saves.
 """
@@ -173,6 +174,9 @@ if(card){card.querySelector('[data-a=yes]').addEventListener('click',function(){
 var go=f.querySelector('.sh-go');function label(){if(!go||go.getAttribute('data-edit'))return;var w=f.querySelector('input[name=when]:checked');var a=f.querySelector('input[name=to]:checked');
  go.textContent=(w&&w.value==='sunday')?'Schedule for Sunday':'Post to '+(a?a.getAttribute('data-to'):'the church');}
 f.addEventListener('change',label);label();
+// Words started in Home's sheet (member_home_post) come along once.
+try{var c=sessionStorage.getItem('lm-post-carry');sessionStorage.removeItem('lm-post-carry');
+ if(c&&msg&&!msg.value&&!f.querySelector('input[name=edit]')){msg.value=c;check();}}catch(e){}
 f.addEventListener('submit',function(){if(go){go.disabled=true;go.textContent=go.getAttribute('data-edit')?'Saving…':'Posting…';}});
 })();</script>""".replace("%RE%", SIGNUP_RE.pattern.replace("/", "\\/"))
 
@@ -269,6 +273,21 @@ def _mine(biz_id: str, me_id: str, post_id: str) -> Optional[Dict[str, Any]]:
     return rows[0] if rows else {}
 
 
+def _already(biz_id: str, me_id: str, title: str, body: str) -> Optional[str]:
+    """The id of this person's post with these same words from the last ten
+    minutes: a retry after a lost answer (the post may have been saved) never
+    posts twice. '' when there is none; None on a failed read."""
+    import member_instant_send as mis
+    import sb_clients
+    since = (cn._now() - mis.RETRY_WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = sb_clients.sb_get_as_service(
+        f"/church_posts?business_id=eq.{_q(biz_id)}&posted_by=eq.{_q(me_id)}&source=eq.leader&removed_at=is.null"
+        f"&created_at=gte.{since}&select=id,title,body&order=created_at.desc&limit=10")
+    if rows is None:
+        return None
+    return next((str(r["id"]) for r in rows if (r.get("title") or "") == title and (r.get("body") or "") == body), "")
+
+
 async def write(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any], photos: List[bytes]) -> Tuple[bool, str, str]:
     """(ok, code, post_id): a new post, or an edit of their own."""
     import sb_clients
@@ -323,8 +342,15 @@ async def write(biz: Dict[str, Any], me: Dict[str, Any], form: Dict[str, Any], p
     led = {str(g["id"]) for g in rights.get("groups") or []}
     if not ((to == "all" and rights.get("church")) or to in led):
         return False, "write_who", ""
-    kind = str(form.get("kind") or "announcement")
+    # Home's sheet asks for no kind: what the post carries says it.
+    kind = str(form.get("kind") or ("event" if ev else "photos" if photos else "announcement"))
     kind = kind if kind in KIND_KEYS else "announcement"
+    if str(form.get("retry") or "") == "1":
+        again = await asyncio.to_thread(_already, biz_id, me_id, title, body)
+        if again is None:
+            return False, "error", ""
+        if again:
+            return True, "posted", again
     if photos:
         pics, code = await _photos(biz_id, photos)
         if pics is None:
@@ -531,21 +557,56 @@ def _go(path: str = "/my/news/write", **q: str):
     return RedirectResponse(path + (f"?{qs}" if qs else ""), status_code=303, headers=_SECURE_HEADERS)
 
 
-@router.post("/my/news/write", include_in_schema=False)
-async def write_route(request: Request):
+FIELDS = ("title", "body", "link", "event", "signup", "sermon", "comments", "edit", "to", "kind", "when", "pin", "important",
+          "retry")
+
+
+async def _form(form: Any) -> Tuple[Dict[str, Any], List[bytes]]:
     import member_photos
-    import member_portal_news as mpn
-    church, me, form, stop = await mpn._who(request, "/my/news/write")
-    if stop:
-        return stop
     files: List[bytes] = []
     for up in form.getlist("photos"):
         if hasattr(up, "read"):
             raw = await up.read(member_photos.MAX_BYTES + 1)
             if raw:
                 files.append(raw)
-    data = {k: form.get(k) for k in ("title", "body", "link", "event", "signup", "sermon", "comments", "edit", "to", "kind",
-                                      "when", "pin", "important")}
+    return {k: form.get(k) for k in FIELDS}, files
+
+
+async def _write_json(request: Request):
+    """A post from Home's sheet (member_home_post): the form post's own
+    checks and write, answered as JSON so a refusal keeps the words and the
+    photos on the screen. {ok: true, id, later} or {ok: false, code, error}."""
+    import member_instant_send as mis
+    import member_portal_church as mpc
+    import member_portal_news as mpn
+    from fastapi.responses import JSONResponse
+    own = {**mpn.ERRORS, **ERRORS, "error": "That didn't post. Please try again."}
+    church, me, unavailable = await mpc._signed_in(request)
+    if unavailable:
+        return mis.refused("preview" if unavailable == "preview" else "error", 403 if unavailable == "preview" else 503, own=own)
+    if not me:
+        return JSONResponse({"ok": False, "code": "signed_out", "error": "Please sign in again, then post."}, status_code=401)
+    if not mpc._allowed(church, me):
+        return mis.refused("slow", 429, own=own)
+    data, files = await _form(await request.form())
+    data["edit"] = ""                                  # a new post only
+    ok, code, pid = await write(church["business"], me, data, files)
+    if not ok:
+        return mis.refused(code, 403 if code == "write_who" else 503 if code in ("error", "photo_busy") else 400, own=own)
+    later = str(data.get("when") or "") == "sunday" and sunday_at_7(church["business"]) > cn._now()
+    return JSONResponse({"ok": True, "id": pid, "later": later}, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/my/news/write", include_in_schema=False)
+async def write_route(request: Request):
+    import member_instant_send as mis
+    import member_portal_news as mpn
+    if mis.wants_json(request):
+        return await _write_json(request)
+    church, me, form, stop = await mpn._who(request, "/my/news/write")
+    if stop:
+        return stop
+    data, files = await _form(form)
     ok, code, pid = await write(church["business"], me, data, files)
     edit = str(form.get("edit") or "")
     if not ok:

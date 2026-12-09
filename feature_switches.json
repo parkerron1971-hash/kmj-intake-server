@@ -323,6 +323,17 @@
       "needs": []
     },
     {
+      "name": "CHURCH_HOME_POST",
+      "words": "Post to the whole church from the member app's Home: a box under the greeting and a sheet over Home, for pastors and the people picked to post",
+      "modules": [
+        "member_home_post.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-08",
+      "test": "In the member app at Love City as a pastor (or someone picked to post), tap \"Post to your church…\" on Home, write a line, add a photo and an event, Post: Home says \"It's up\" and the post is first in the feed. Then tap Moment on the same box.",
+      "needs": []
+    },
+    {
       "name": "CHURCH_KEYS",
       "words": "Keepers and keys",
       "modules": [

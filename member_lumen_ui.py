@@ -513,9 +513,10 @@ def templates() -> Tuple[Template, ...]:
     member_lumen_devotional.CSS: the devotional on the Bible tab and its
     day; member_lumen_plans.CSS: the Bible tab's Plans and a plan's page; member_lumen_plan_day.CSS: the day in steps; member_pastor.CSS: Meet the pastor; member_lumen_connect.CSS: Connect and a group's page, Look 5.1;
     member_lumen_watch.CSS: Watch, a series and a message, Look 5.1; member_lumen_stories.CSS: Home's moments
-    and their viewer; member_moments.CSS: a leader's own moment and its composer; member_lumen_share.CSS: the share sheet; member_mini.CSS: the mini player), and
+    and their viewer; member_moments.CSS: a leader's own moment and its composer; member_home_post.CSS: post to the whole church from Home; member_lumen_share.CSS: the share sheet; member_mini.CSS: the mini player), and
     last the type (member_lumen_fonts: the faces and the church's pairing, which set every block's fonts).
     member_app_ui.sheet("lumen") serves them as one file."""
+    import member_home_post
     import member_lumen_bible
     import member_lumen_classes
     import member_lumen_connect
@@ -539,7 +540,8 @@ def templates() -> Tuple[Template, ...]:
             member_lumen_people.CSS_PEOPLE, member_lumen_motion.CSS, member_lumen_moments.CSS, member_lumen_feed.CSS,
             member_lumen_home.CSS, Template(member_lumen_devotional.CSS), Template(member_lumen_plans.CSS),
             Template(member_lumen_plan_day.CSS), member_pastor.CSS, member_lumen_connect.CSS,
-            member_lumen_watch.CSS, member_lumen_stories.CSS, Template(member_moments.CSS), member_lumen_share.CSS,
+            member_lumen_watch.CSS, member_lumen_stories.CSS, Template(member_moments.CSS), Template(member_home_post.CSS),
+            member_lumen_share.CSS,
             member_mini.CSS,
             member_lumen_fonts.template())
 
