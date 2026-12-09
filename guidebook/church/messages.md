@@ -8,7 +8,7 @@ for:
 - pastor
 - office
 owner: messaging
-checked: '2026-12-02'
+checked: '2026-12-09'
 spoken: Texting and email is how you reach people. Texts go only to people who said yes, and I show you anything
   before it goes out. I can draft a text or an email for you to look at.
 pages:
@@ -94,6 +94,8 @@ not_yet:
 ## What it is
 
 Texts and email: one person or everyone who said yes, church email and addresses, approvals before anything goes out, and texting setup and hours.
+
+Who reads the church's texts: the owner, an Admin, People & care, the Office, whoever does the weekly text or the first-time guests, and whoever is over the lanes. Worship & media see their volunteers' conversations on the Texts page (the people on a Sunday serving team), and no one else's. Replies to the church's email are read by the owner, an Admin, People & care, the Office and Messages & safety, and whoever does the church's email. A login with no area picked yet still sees everything.
 
 ## Off-limits
 

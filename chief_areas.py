@@ -68,6 +68,8 @@ CLASSES = ("groups_classes",)
 OFFICE = ("office",)
 # Who works with the church's people, its inbox and its drafts.
 WITH_PEOPLE = ("people_care", "office", "messages_safety")
+# Whose the church's texts are (church_texts_reach.TEXTS_AREAS; the database's rule says the same).
+TEXTS = ("people_care", "office")
 # Who writes to the congregation in bulk.
 BULK = ("people_care", "office", "website_outreach")
 
@@ -167,7 +169,8 @@ VERBS: Dict[str, Tuple[str, ...]] = {
     # The drafts waiting for a yes, the inbox, and bulk mail.
     **{v: WITH_PEOPLE for v in (
         "approve_draft", "dismiss_draft", "edit_draft", "rewrite_draft", "bulk_approve", "bulk_dismiss",
-        "mark_reply_read", "mark_sms_read")},
+        "mark_reply_read")},
+    "mark_sms_read": TEXTS,
     "batch_email": BULK,
     # Groups & classes.
     **{v: CLASSES for v in (
@@ -467,9 +470,113 @@ MONEY_UNKNOWN_LINE = ("Whether this login can read the money records couldn't be
                       "figure looks empty or zero, say you couldn't read it, never that it's zero.")
 
 
+# ─── When the texts or the email replies don't open for this login ───
+# M-23 step 3, group 2: at a church a login's texts and email replies open in
+# the database by area (church_texts_reach says who, reading what the rule
+# reads). Chief's reads of them in a chat turn go out as the login (_sb), so
+# for a login they don't open for they come back empty, and an empty list
+# reads like "nobody texted". Asked once a minute per login: HIDDEN, and the
+# rows come out of the context, Chief is told they're hidden (not none), and
+# mark_sms_read / mark_reply_read are refused in words. Set once per chat turn
+# (INBOX); None everywhere else.
+
+INBOX: contextvars.ContextVar[Optional[Dict[str, Optional[str]]]] = contextvars.ContextVar("chief_inbox", default=None)
+_INBOX_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Optional[str]]]]] = {}
+_INBOX_VERBS = {"mark_sms_read": "texts", "mark_reply_read": "replies"}
+
+
+def inbox_view(business_id: Any, user_id: Any) -> Optional[Dict[str, Optional[str]]]:
+    """{texts, replies}, each HIDDEN when the database keeps this login out
+    of them, UNKNOWN when that couldn't be read, None when it reads them; None
+    in whole when Chief reads both as it always has: no login or no token
+    (the server's own reads), the owner, a business behind no church wall,
+    or a login both open for. Kept a minute a replica; an UNKNOWN isn't kept."""
+    if not business_id or not user_id:
+        return None
+    key = (str(business_id), str(user_id))
+    hit = _INBOX_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    view = _read_inbox_view(*key)
+    if not (isinstance(view, dict) and UNKNOWN in view.values()):
+        _INBOX_CACHE[key] = (time.monotonic(), view)
+    return view
+
+
+def _read_inbox_view(business_id: str, user_id: str) -> Optional[Dict[str, Optional[str]]]:
+    import sb_clients
+    if not sb_clients.get_current_user_jwt():
+        return None                      # the server's own reads see every row
+    import church_texts_reach
+    try:
+        st = church_texts_reach.standing(business_id, user_id)
+    except Exception:  # noqa: BLE001 — couldn't tell: Chief says so rather than "none"
+        logger.warning("chief areas: inbox view read failed (business %s)", business_id[:8])
+        return {"texts": UNKNOWN, "replies": UNKNOWN}
+    if st is None:
+        return None
+    texts = None if church_texts_reach.texts_open(st) else HIDDEN
+    replies = None if church_texts_reach.replies_open(st) else HIDDEN
+    return None if texts is None and replies is None else {"texts": texts, "replies": replies}
+
+
+def _inbox(part: str) -> Optional[str]:
+    return (INBOX.get() or {}).get(part)
+
+
+def inbox_closed() -> bool:
+    """The database keeps this turn's login out of the texts or the email replies."""
+    return HIDDEN in (INBOX.get() or {}).values()
+
+
+def texts_shown(scope: Optional[Dict[str, Any]]) -> bool:
+    """This turn's Chief reads the church's texts: the login's lane has them, and the database lets it in."""
+    return has(scope, *TEXTS) and _inbox("texts") != HIDDEN
+
+
+def replies_shown(scope: Optional[Dict[str, Any]]) -> bool:
+    """This turn's Chief reads the email replies: the login's lane has them, and the database lets it in."""
+    return has(scope, *WITH_PEOPLE) and _inbox("replies") != HIDDEN
+
+
+def _inbox_verb(verb: str, action: Optional[Dict[str, Any]]) -> Optional[str]:
+    if verb in _INBOX_VERBS:
+        return _INBOX_VERBS[verb]
+    if verb == "schedule_action":
+        inner = (action or {}).get("action")
+        return _inbox_verb(str(inner.get("type") or ""), inner) if isinstance(inner, dict) else None
+    return None
+
+
+INBOX_REFUSAL = {
+    "texts": ("The church's texts aren't open to this login, so Chief doesn't read or mark them for it. People & care, "
+              "the Office, the owner or an Admin can do this."),
+    "replies": ("The church's email replies aren't open to this login, so Chief doesn't read or mark them for it. "
+                "People & care, the Office, Messages & safety, the owner or an Admin can do this."),
+}
+INBOX_UNKNOWN_LINE = ("Whether this login can read the church's texts and email replies couldn't be checked this turn: "
+                      "if they look empty, say you couldn't read them, never that nobody texted or wrote.")
+
+
+def _inbox_line(scope: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The prompt's word when the texts or the replies are out of this login's context."""
+    texts, replies = not texts_shown(scope), not replies_shown(scope)
+    if not (texts or replies):
+        return None
+    what = ("The church's texts and email replies aren't" if texts and replies
+            else "The church's texts aren't" if texts else "The church's email replies aren't")
+    line = (f"{what} open to this login, so they don't show for it: if they look empty, they're hidden from this "
+            "login, not missing. Never say nobody texted or wrote. If asked, say whose they are (texts: People & "
+            "care and the Office; email replies: those two and Messages & safety), and that the owner or an Admin "
+            "can open them in Logins & areas.")
+    if texts and scope is not None and "worship_media" in scope["areas"]:
+        line += " The Texts page shows this login its volunteers' conversations."
+    return line
+
+
 def forget(business_id: Any = None) -> None:
     """Drop the kept scopes and speakers (a test, or a pick just saved)."""
-    for cache in (_CACHE, _WHO_CACHE, _MONEY_CACHE):
+    for cache in (_CACHE, _WHO_CACHE, _MONEY_CACHE, _INBOX_CACHE):
         for k in [k for k in cache if business_id is None or k[0] == str(business_id)]:
             cache.pop(k, None)
 
@@ -523,6 +630,9 @@ def refusal(verb: str, action: Optional[Dict[str, Any]], scope: Optional[Dict[st
     when it may."""
     if money_hidden() and _money_verb(verb, action):
         return MONEY_HIDDEN_REFUSAL      # the database keeps this login out of money, whatever its areas
+    part = _inbox_verb(verb, action)
+    if part and _inbox(part) == HIDDEN:
+        return INBOX_REFUSAL[part]       # the database keeps this login out of them, whatever its areas
     if scope is None:
         return None
     needs = areas_of(verb, action)
@@ -630,11 +740,18 @@ def _moneyish(row: Any) -> bool:
 
 def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The context with only what this login's Chief may read. Unchanged
-    with no scope, unless the money rows don't open for this login
-    (money_hidden): then only its money comes out."""
-    if (scope is None and not money_hidden()) or not isinstance(ctx, dict):
+    with no scope, unless the money rows, the texts or the email replies
+    don't open for this login (money_hidden, inbox_closed): then only those
+    come out."""
+    if (scope is None and not money_hidden() and not inbox_closed()) or not isinstance(ctx, dict):
         return ctx
     out = dict(ctx)
+    if not texts_shown(scope):
+        out["sms_messages"] = []
+        out["sms_hidden"] = True
+    if not replies_shown(scope):
+        out["email_replies"] = []
+        out["email_replies_withheld"] = 0
     money = not _no_money(scope)
     if not money:
         for k in ("open_invoices", "products", "offerings"):
@@ -652,6 +769,8 @@ def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[s
                 out["queue_kinds"] = None
             out["queue"] = queue
             return out
+    if scope is None:
+        return out                       # only the texts or the replies came out
     people = has(scope, *WITH_PEOPLE)
     # The owner's own memory and the owner's desk: their standing
     # instructions still bind every login, the rest is theirs.
@@ -665,10 +784,7 @@ def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[s
     if people:
         queue = [q for q in out.get("queue") or [] if money or not _moneyish(q)]
     else:
-        queue = []
-        out["email_replies"] = []
-        out["email_replies_withheld"] = 0
-        out["sms_messages"] = []
+        queue = []                       # its texts and replies came out above
     if len(queue) != len(out.get("queue") or []) or not people:
         out["queue_total"] = len(queue)
         out["queue_kinds"] = None
@@ -774,6 +890,12 @@ def block(scope: Optional[Dict[str, Any]], who: Optional[Dict[str, Any]] = None,
             lines.append(MONEY_HIDDEN_LINE)
         elif MONEY_HIDDEN.get() == UNKNOWN:
             lines.append(MONEY_UNKNOWN_LINE)
+    # The texts and the email replies, when they're out of this login's context (its lane, or the database).
+    inbox = _inbox_line(scope)
+    if inbox:
+        lines.append(inbox)
+    elif UNKNOWN in (INBOX.get() or {}).values():
+        lines.append(INBOX_UNKNOWN_LINE)
     if who is not None and _turns_saved():
         # Every login that isn't the owner's (a lane login, an Admin, a seat at any business), and only
         # once it is true: the owner reads the team's conversations with Chief (chief_team_conversations).

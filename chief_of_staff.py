@@ -4034,6 +4034,10 @@ def _format_sms_block(ctx: Dict[str, Any]) -> str:
     ← inbound. Unread inbound messages get an [UNREAD] flag so
     questions like 'did anyone text me?' resolve naturally."""
     msgs = ctx.get("sms_messages") or []
+    if ctx.get("sms_hidden"):
+        # Out of this login's context (chief_areas.trim_context): hidden from it, which isn't "none".
+        return ("TEXT MESSAGES (not open to this login: hidden from it, not none. Never say nobody texted; "
+                "People & care and the Office read the church's texts):\n")
     if not msgs:
         return "TEXT MESSAGES (none yet):\n"
 
@@ -11998,21 +12002,62 @@ async def handle_mark_reply_read(client, biz, action) -> Dict:
     return _fail("mark_reply_read", "Need reply_id, contact_id, or contact_name.")
 
 
+def _texts_refusal(business_id: str) -> Optional[str]:
+    """Why this turn's login doesn't mark the church's texts read, in words;
+    None when it does. The check POST /sms/read makes (a Member seat and up,
+    and at a church whoever the texts open for). No login (the scheduler,
+    the owner's own standing actions) is the server's own work: None."""
+    uid = _TURN_USER_ID.get()
+    if not uid:
+        return None
+    import church_texts_reach
+    from auth_supabase import AuthedUser
+    try:
+        view = church_texts_reach.view(business_id, AuthedUser(id=uid, email=None, role="authenticated"), "member")
+    except HTTPException as e:
+        if e.status_code == 403:
+            return str(e.detail)
+        if e.status_code == 503:
+            return "The texts couldn't be checked just now. Try again in a minute."
+        return "Marking texts read takes a Member seat or above here."
+    if view != church_texts_reach.ALL:
+        return ("Chief marks texts read for a login with the church's texts. A volunteer's text is marked read "
+                "on the Texts page.")
+    return None
+
+
 async def handle_mark_sms_read(client, biz, action) -> Dict:
     """SMS arc (2026-07-10) — flip sms_messages.read to true, the text
     twin of mark_reply_read. Until now NOTHING could clear an unread
     text server-side, so 'anything new?' kept re-surfacing the same
     messages. Resolution: sms_id → that row; contact_id/contact_name →
     all unread inbound from that contact; neither → ALL unread inbound
-    for the business ("mark my texts read")."""
+    for the business ("mark my texts read").
+
+    M-23 step 3, group 2: the write goes through the server, after the
+    texts' own check (church_texts_reach, the same as POST /sms/read): as
+    the login it only ever changed anything for the owner, and said "marked"
+    for everyone else."""
+    import uuid as _uuid_mod
     sms_id = (action.get("sms_id") or "").strip()
     contact_name = (action.get("contact_name") or "").strip()
     contact_id = (action.get("contact_id") or "").strip()
+    for value in (sms_id, contact_id):
+        if value:
+            try:
+                _uuid_mod.UUID(value)
+            except ValueError:
+                return _fail("mark_sms_read", "That text or person isn't one Chief can find.")
+    refused = await asyncio.to_thread(_texts_refusal, str(biz["id"]))
+    if refused:
+        return _fail("mark_sms_read", refused)
+
+    async def mark(path: str) -> bool:
+        return await asyncio.to_thread(sb_clients.sb_patch_as_service, path, {"read": True}) is not None
 
     if sms_id:
-        await _sb(client, "PATCH",
-            f"/sms_messages?id=eq.{sms_id}&business_id=eq.{biz['id']}",
-            {"read": True})
+        if not await mark(f"/sms_messages?id=eq.{sms_id}&business_id=eq.{biz['id']}"):
+            return _fail("mark_sms_read", "The text couldn't be marked read just now. Try again in a minute.")
         return {"type": "mark_sms_read", "result": "marked_read",
                 "label": "💬 Text marked as read", "sms_id": sms_id}
 
@@ -12027,10 +12072,8 @@ async def handle_mark_sms_read(client, biz, action) -> Dict:
             return _fail("mark_sms_read", f"no contact matching '{contact_name}'")
 
     scope = f"&contact_id=eq.{contact_id}" if contact_id else ""
-    await _sb(client, "PATCH",
-        f"/sms_messages?business_id=eq.{biz['id']}&direction=eq.inbound"
-        f"&read=eq.false{scope}",
-        {"read": True})
+    if not await mark(f"/sms_messages?business_id=eq.{biz['id']}&direction=eq.inbound&read=eq.false{scope}"):
+        return _fail("mark_sms_read", "The texts couldn't be marked read just now. Try again in a minute.")
     return {"type": "mark_sms_read", "result": "marked_read",
             "label": ("💬 Texts from this contact marked as read"
                       if contact_id else "💬 All unread texts marked as read"),
@@ -16396,6 +16439,10 @@ async def chief_chat(
     # reads of money come back empty for it, so it's told that's hidden, not zero (chief_areas.money_view).
     _money_hidden_token = chief_areas.MONEY_HIDDEN.set(
         await asyncio.to_thread(chief_areas.money_view, req.business_id, str(user_session.user.id)))
+    # The same for the church's texts and email replies (church_texts_reach, asked once a minute per login):
+    # they come out of the context and Chief is told they're hidden, not none (chief_areas.inbox_view).
+    _inbox_token = chief_areas.INBOX.set(
+        await asyncio.to_thread(chief_areas.inbox_view, req.business_id, str(user_session.user.id)))
     # Reach, redesigned (REACH_SOCIAL, M-18): this turn reads the church's map, its Help Center answers and the
     # guidebook as the app draws them for this login here (church_findway.REACH). Bound for this turn only, so one
     # church or login switched on never changes another's directions.
@@ -16638,8 +16685,8 @@ async def chief_chat(
                 ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx),
                        **await _queue_total_for_login(client, biz, ctx)}
             # A login kept to its lane reads only its own (chief_areas), and one the money rows don't open
-            # for reads no money.
-            if chief_areas.TURN.get() is not None or chief_areas.money_hidden():
+            # for reads no money (nor the texts or replies they don't open for).
+            if chief_areas.TURN.get() is not None or chief_areas.money_hidden() or chief_areas.inbox_closed():
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())
                 view_detail = chief_areas.trim_view(view_detail, chief_areas.TURN.get())
             # Only after the scoped context read: share delivery preferences, never records.
@@ -17907,6 +17954,7 @@ async def chief_chat(
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
         chief_areas.MONEY_HIDDEN.reset(_money_hidden_token)
+        chief_areas.INBOX.reset(_inbox_token)
         _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)

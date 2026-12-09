@@ -1477,8 +1477,12 @@ async def card_send(code: str, request: Request):
 # ─── the room (Text, New here) ────────────────────────────────────────
 
 def _may_read(business_id: str, user: AuthedUser) -> None:
+    """Any seat, and at a church whoever the texts open for (church_texts_reach): New here is the guests'
+    texts, the whole church's, so Worship & media's volunteers' view doesn't open it."""
     import business_access
+    import church_texts_reach
     business_access.assert_access(business_id, user, "viewer")
+    church_texts_reach.require(business_id, user, whole=True)
 
 
 def _may_edit(business_id: str, user: AuthedUser) -> bool:

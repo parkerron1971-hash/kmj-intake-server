@@ -69,6 +69,7 @@ Everything members see in the app: turning it on, its look and sign-in, news and
 ## Off-limits
 
 - Member chat follows its safety rules.
+- A teen's parent is linked, or the link taken off, by the owner, an Admin or a safety officer, on Member messaging.
 
 ## Common questions
 
