@@ -85,6 +85,9 @@ TICKS = {
     # Role courses: what it reads goes through drop_samples before any course is made or anyone enrolled.
     "role_courses": "church_role_courses:sweep_tick",
     "member_push_sweep": "member_push:sweep_tick",
+    # Every adult with a birthday can message (messaging_everyone): writes
+    # msg_members switches only, never sends; drops sample churches.
+    "messaging_everyone_sweep": "messaging_everyone:sweep_tick",
     "stream_relay_sweep": "stream_relay_router:sweep_stale",
     # A church plan's storage: the church rows and held recordings go through drop_samples.
     "church_storage": "church_storage:storage_tick",
