@@ -666,6 +666,7 @@ GROUP_CSS = """
 .gs-row .gs-t span{font-size:13.5px;color:var(--fg2);}
 .gs-disc{width:42px;height:42px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--teal-deep);color:var(--teal-ink);}
 .gs-disc.gold{background:var(--gold-deep);color:var(--gold-ink);}
+.gs-add .gs-t b{color:var(--teal-ink);}
 .gs-disc.violet{background:var(--violet-deep);color:var(--violet-ink);}
 .gs-disc.coral{background:var(--coral-deep);color:var(--coral-ink);}
 .gs-acts{display:flex;gap:8px;flex-wrap:wrap;}
@@ -824,6 +825,17 @@ def _lumen_face(g: Dict[str, Any]):
     return lambda p: _face(p, "gs-av", mode)
 
 
+def add_href(g: Dict[str, Any], leader: bool) -> str:
+    """Where a leader adds someone to this group (group_add's page, opened
+    from here so its Cancel comes back here), or '' when they can't: not a
+    leader, a youth group, or Messages not redesigned (member_messages_look)."""
+    import group_add
+    import member_messages_look as mml
+    if not leader or not group_add.addable(g) or not mml.here():
+        return ""
+    return f"/my/lead/groups/{g['id']}/add?from=group"
+
+
 def _lumen_top(biz: Dict[str, Any], site, me: Dict[str, Any], data: Dict[str, Any], chat: bool) -> str:
     """A member's view in the new look: the cover with Back and More, the
     name, Members only and when, faces and names, Joined and Chat."""
@@ -832,6 +844,9 @@ def _lumen_top(biz: Dict[str, Any], site, me: Dict[str, Any], data: Dict[str, An
     g, people, leaders, role = data["group"], data["people"], data["leaders"], data.get("role")
     gid = _e(g["id"])
     menu = f'<a href="{_base(g["id"], "people")}">Members</a>'
+    add = add_href(g, role == "leader")
+    if add:
+        menu += f'<a href="{_e(add)}">Add someone</a>'
     if role != "leader":
         menu += (f'<form method="post" action="/my/groups"><input type="hidden" name="group_id" value="{gid}">'
                  f'<input type="hidden" name="action" value="leave"><button class="warn" type="submit">Leave this group</button></form>')
@@ -1253,7 +1268,19 @@ def render(biz: Dict[str, Any], site, request: Request, me: Dict[str, Any], data
             f'<div class="gs-row">{_face(p, "gs-av m", mode)}<span class="gs-t"><b>{_e(display_name(p, mode))}'
             f'{" (you)" if p["id"] == me_id else ""}</b><span>{_e(_since(p.get("joined_on")))}</span></span></div>'
             for p in people if p["role"] != "leader")
-        members = f'<div class="gs-list">{rows}</div>' if rows else '<p class="gs-empty">No one else has joined yet.</p>'
+        # A leader adds someone from the top of the list (Kevin, 2026-12-09), as
+        # well as from My group on the Lead tab (group_add).
+        add = add_href(g, leader)
+        if add:
+            import member_messages_look as mml
+            add = (f'<a class="gs-row gs-add" href="{_e(add)}"><span class="gs-disc">{mml.ic("user-plus", 20)}</span>'
+                   f'<span class="gs-t"><b>Add someone</b><span>Any adult at church. They’ll be told.</span></span></a>')
+        if rows or add:
+            members = f'<div class="gs-list">{add}{rows}</div>'
+            if not rows:
+                members += '<p class="gs-empty">No one else has joined yet.</p>'
+        else:
+            members = '<p class="gs-empty">No one else has joined yet.</p>'
         names = ""
         if leader:
             names = (f'<div class="gs-card"><div class="gs-ph"><span class="gs-t"><b>Names in this group</b>'

@@ -966,8 +966,10 @@ async def serve_add(request: Request, biz: Dict[str, Any], site, me: Dict[str, A
     v = await asyncio.to_thread(group_add.view, biz, me, group_id, str(request.query_params.get("added") or ""))
     if v is None:
         from member_portal import _shell
+        back = ((f"/my/groups/{group_id}/people", "Group") if request.query_params.get("from") == "group"
+                else (f"/my/lead/groups/{group_id}", "My group"))
         return _shell(biz, site, "Add someone", '<p class="mp-err" role="alert">The people couldn’t load just now. Please try again '
-                      'in a moment.</p>', tab="lead", who=me, back=(f"/my/lead/groups/{group_id}", "My group")), 503
+                      'in a moment.</p>', tab="lead", who=me, back=back), 503
     if not v:
         return await serve_groups(request, biz, site, me, group_id)
     return group_add.page(biz, site, request, me, v["g"], v["people"], flash=mpc._flash(request)), 200
@@ -1484,22 +1486,24 @@ async def add_someone(request: Request):
     if not _FID.match(gid):
         return _go("/my/lead/groups")
     back = f"/my/lead/groups/{gid}/add"
+    # Opened from the group's own page: back to the search keeps it so (group_add.page).
+    src = {"from": "group"} if form.get("from") == "group" else {}
     if sess and sess.get("unavailable"):
-        return _go(back, err="error")
+        return _go(back, err="error", **src)
     if sess and sess.get("preview"):
-        return _go(back, err="preview")
+        return _go(back, err="preview", **src)
     if not sess or not sess.get("me"):
         return _go("/my")
     biz = church["business"]
     if not await mml.decide({"business": biz, "session": sess}):
         return _go(f"/my/lead/groups/{gid}")
     if not _FID.match(cid):
-        return _go(back)
+        return _go(back, **src)
     me = sess["me"]
     if not await asyncio.to_thread(_allowed, church, me):
-        return _go(back, err="slow")
+        return _go(back, err="slow", **src)
     code, g, _name = await asyncio.to_thread(group_add.add, biz, me, gid, cid)
-    more = {"q": quote(q, safe="")} if q else {}
+    more = {**({"q": quote(q, safe="")} if q else {}), **src}
     if code == "added":
         import member_portal_groups as mpg
         await group_add.tell(biz, g, cid, mpg.display_name(me, g.get("name_display") or "full") or "A leader")
