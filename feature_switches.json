@@ -73,6 +73,17 @@
       "needs": []
     },
     {
+      "name": "CHIEF_CALL_WARMUP",
+      "words": "Chief's brief warmed when a call opens, only when it is cold",
+      "modules": [
+        "chief_call_warmup.py"
+      ],
+      "intent": "not_yet",
+      "owner_since": "2026-12-02",
+      "test": "The first call after a deploy: the log says the warm-up wrote the brief, and the first turn reads it.",
+      "needs": []
+    },
+    {
       "name": "CHIEF_GROUP_LEADS",
       "words": "Chief names a group's leaders",
       "modules": [

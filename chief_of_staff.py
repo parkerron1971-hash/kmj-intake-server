@@ -1787,6 +1787,14 @@ async def _call_claude(client: httpx.AsyncClient, system: str, messages: List[Di
         _diag = None
     if _diag is not None:
         payload["diagnostics"] = _diag
+    # A call's warm-up still writing this same cached brief (chief_call_warmup): wait for it, so this
+    # turn reads that copy instead of writing a second one at the same moment.
+    if timing_role == "chief_main" and isinstance(sys_payload, list):
+        try:
+            import chief_call_warmup
+            await chief_call_warmup.settle(payload, _beta_headers(_extended))
+        except Exception as e:  # never let the warm-up touch the turn
+            logger.warning("call warm-up settle failed: %s", e)
     started_ms = int(time.time() * 1000)
 
     # Voice streaming arc — SSE from Anthropic, text deltas forwarded to
@@ -18451,6 +18459,13 @@ async def chief_prewarm_endpoint(
             if req.refresh_style:
                 # Refresh only the authorized delivery profile after settings change.
                 return {"ok": True, "warmed": 0, "style_refreshed": True}
+            # A call opens with this prewarm. If Chief's cached brief is cold, it is written now, in the
+            # background, while the hello plays; when it is warm nothing is sent (chief_call_warmup).
+            try:
+                import chief_call_warmup
+                chief_call_warmup.start(biz, user_id)
+            except Exception as e:  # never let it cost the prewarm
+                logger.warning(f"call warm-up not started: {e}")
             sources = _context_sources(client, biz)
             names = list(sources.keys())
             # CHIEF_FLOW: who owns this church, read now so the call's first opener knows the flow
