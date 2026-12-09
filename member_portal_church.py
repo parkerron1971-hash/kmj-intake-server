@@ -78,6 +78,9 @@ DONE = {
     "ignored": "Request ignored. They aren't told.",
     "blocked": "Blocked. They can't message you, and they aren't told.",
     "muted": "Muted. You won't get alerts for this chat; it still shows in Messages.",
+    # A leader's Add someone (group_add).
+    "group_added": "Added. They’ve been told, and can leave the group any time.",
+    "group_already": "They’re already in the group.",
     "unmuted": "Alerts are back on for this chat.",
     "reported": "Thanks. The church's safety officers will look at it. The sender isn't told who reported it.",
     "welcome_msgs": "Welcome to messaging.",
@@ -143,6 +146,10 @@ DONE = {
 }
 ERRORS = {
     "co_leader_full": "A group has at most 4 co-leaders.",
+    # A leader's Add someone (group_add).
+    "cant_add": "That person can’t be added here. The church office adds children, teens and anyone without a birthday on file.",
+    "not_your_group": "Only the group’s leaders add people to it.",
+    "youth_group": "In a youth group, the church office adds people.",
     "co_leader_error": "That didn’t save. Please try again.",
     "full": "That one is full now.",
     "role": "That role was just filled, or isn't on this event any more.",

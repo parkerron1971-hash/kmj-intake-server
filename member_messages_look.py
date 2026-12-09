@@ -62,12 +62,15 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import logging
 import os
 import re
 from html import escape
 from string import Template
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import quote, urlencode
+
+logger = logging.getLogger(__name__)
 
 MODES = ("off", "preview", "owner", "on")
 CURRENT: contextvars.ContextVar[bool] = contextvars.ContextVar("member_messages_look", default=False)
@@ -142,6 +145,9 @@ def _e(s: Any) -> str:
 _PATHS = {
     "search": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     "plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "check": '<path d="M20 6 9 17l-5-5"/>',
+    "user-plus": ('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>'
+                  '<path d="M19 8v6"/><path d="M22 11h-6"/>'),
     "x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     "chev": '<path d="m9 18 6-6-6-6"/>',
     "bell-off": ('<path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/>'
@@ -689,6 +695,18 @@ def home_note(biz: Dict[str, Any], me: Dict[str, Any]) -> str:
             f'</form></div></section>')
 
 
+def home_notes(biz: Dict[str, Any], me: Dict[str, Any]) -> str:
+    """Home's notes under the redesign: "You're in <group>" for each group a
+    leader added them to (group_add), then the directory's one-time note."""
+    import group_add
+    try:
+        added = group_add.home_cards(biz, me)
+    except Exception:
+        logger.warning("messages look: Home's group cards didn't draw", exc_info=True)
+        added = ""
+    return added + home_note(biz, me)
+
+
 def details_block(biz: Dict[str, Any], me_row: Dict[str, Any]) -> str:
     """The directory's part of My details, redesigned: one choice, in or out
     (listed unless they said no). Never a child: the caller has checked."""
@@ -904,6 +922,17 @@ body.lm.mx-holding .lm-cmp{z-index:5;}
   font:700 16.5px/1 var(--mb-ui);text-decoration:none;box-shadow:0 18px 40px var(--lm-shadow);}
 .lm .mx-dnote-acts{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:0 14px 14px;}
 .lm .mx-dnote-acts form{margin:0;}
+.lm .mx-dnote+.mx-dnote{margin-top:10px;}
+/* Add someone (group_add): New message's sheet, a person's row with Add */
+.lm .mx-to-g{margin:-2px 0 6px;text-align:center;font:500 13.5px/1.3 var(--mb-ui);color:var(--fg2);}
+.lm .mx-to-g b{font-weight:650;color:var(--fg);}
+.lm .mx-arow{grid-template-columns:44px minmax(0,1fr) auto;padding-right:30px;}
+.lm .mx-arow form{margin:0;}
+.lm .mx-addb{min-height:38px;min-width:64px;padding:0 16px;border-radius:19px;border:0;background:var(--acc-fill);color:var(--on-acc);
+  font:650 14px/1 var(--mb-ui);cursor:pointer;}
+.lm .mx-addb:focus-visible{outline:2px solid var(--acc);outline-offset:3px;}
+.lm .mx-added{display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:0 6px;color:var(--fg2);font:600 14px/1 var(--mb-ui);}
+.lm .mx-added svg{color:var(--acc);}
 @media (min-width:700px){
   .lm .mx-sheetm{left:50%;right:auto;width:400px;transform:translateX(-50%);bottom:32px;}
   .lm .mx-new{max-width:560px;margin:0 auto;padding:0 0 80px;}
