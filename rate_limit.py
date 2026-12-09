@@ -215,6 +215,14 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "class_join_ip": (int(os.environ.get("RL_CLASS_JOIN_PER_HOUR", "60")), 3600),
     "class_join_email_minute": (1, 60),
     "class_join_email_day": (int(os.environ.get("RL_CLASS_JOIN_EMAIL_PER_DAY", "6")), 86400),
+    # The "you're teaching" email when someone over teachers puts a teacher on a class (academy_lead._may_email):
+    # per login and per church each day, per church each hour, per church and address each day, once a week for
+    # one class, address and role.
+    "class_teacher_email_login_day": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_LOGIN_PER_DAY", "15")), 86400),
+    "class_teacher_email_church_hour": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_CHURCH_PER_HOUR", "10")), 3600),
+    "class_teacher_email_church_day": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_CHURCH_PER_DAY", "30")), 86400),
+    "class_teacher_email_address_day": (2, 86400),
+    "class_teacher_email_class": (1, 7 * 86400),
     # Check-in stations (kids_station.py), all strict: pairing codes per
     # network, PIN tries per station, and mobile-number lookups per
     # self check-in kiosk — so neither a code nor a family can be guessed.
@@ -428,8 +436,16 @@ def rearm_shared() -> None:
     _shared_ok = True
 
 
-def purge_shared(older_than_sec: int = 86400) -> int:
-    """Delete rows nobody has touched in a day. Called hourly on the
+def longest_window() -> int:
+    """The longest limit in seconds, never under a day: how long an idle
+    shared row must be kept so no limit forgets early."""
+    return max([86400, _DEFAULT[1]] + [int(w) for _, w in _LIMITS.values()])
+
+
+def purge_shared(older_than_sec: Optional[int] = None) -> int:
+    """Delete rows nobody has touched for as long as the longest limit
+    (at least a day; asking for less still keeps them that long), so a
+    once-a-week limit isn't forgotten after a day. Called hourly on the
     scheduler leader; re-arms the shared path first so a migration
     applied after boot is picked up. Never raises."""
     rearm_shared()
@@ -437,8 +453,9 @@ def purge_shared(older_than_sec: int = 86400) -> int:
         return 0
     try:
         import sb_clients
+        keep = max(int(older_than_sec or 0), longest_window())
         out = sb_clients.sb_post_as_service("/rpc/rate_purge",
-                                            {"p_older_than_sec": int(older_than_sec)})
+                                            {"p_older_than_sec": keep})
         return int(out) if isinstance(out, int) else 0
     except Exception as e:
         _log_shared_down(e)

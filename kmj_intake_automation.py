@@ -515,7 +515,7 @@ app.include_router(church_schedule_repeats_router)
 from own_events import router as own_events_router
 app.include_router(own_events_router)
 # Someone over teachers runs the church's classes as the owner does (academy_lead.py; /academy-lead/{business_id}/...;
-# M-21 step 2; 404 while CLASS_LEADS is off there, the default). BEFORE public_site_router.
+# M-21 step 2; 404 where CLASS_LEADS is off). BEFORE public_site_router.
 from academy_lead import router as academy_lead_router
 app.include_router(academy_lead_router)
 # The week (/church/week, /church/week/status; church_week.py): every
@@ -2833,8 +2833,8 @@ async def startup():
                           "interval", minutes=1, id="standing_release")
     except Exception as e:
         print(f"   [warn] standing release tick not scheduled: {e}")
-    # Shared rate windows (2026-09-04): drop rows nobody touched in a
-    # day, and re-arm the shared path so a migration applied after boot
+    # Shared rate windows (2026-09-04): drop rows nobody touched for as
+    # long as the longest limit (at least a day), and re-arm the shared path so a migration applied after boot
     # is picked up without a restart.
     try:
         import rate_limit as _rl
