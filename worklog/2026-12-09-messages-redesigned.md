@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"we need to upgrade the members message area. for example if I want to start a conversation with another member, I can''t because it doesn''t give me the ability to do that. so lets make by default that the members are in the directory and they can opt out in their settings. and we need to allow for group leaders to add people from the group in the church app." His answers: list everyone now, with a note; leaders can add any adult at church; straight in, and told; show the page first. Then, on the first page: "really make the message area look top tier. keep the message someone and have it be a search for chats that they already have and have the circle plus icon use to start new converations at the bottom right ... the directory shouldn''t be seen like this really only thing is when someone is wanting to start a conversation and they trying to find someone that would pull up their directory." On the second: "love the upgrades! this is awesome. and yes that is okay." (retiring the phone / email / household sharing choices with the directory page).'
 status: preview (the platform owner at their own church) until Kevin says push to everyone
-prs: []
+prs: [kmj-intake-server#2335]
 migrations: []
 left_undone:
   - "Group leaders' Add someone (the Lead tab: any adult on the church's records, names only, straight in and told; kids and teens still by the office): the next PR."
