@@ -146,3 +146,13 @@ def test_no_saved_zone_or_a_bad_one_is_new_york(monkeypatch):
     for s in ({}, {"timezone": "Mars/Olympus"}, {"availability": None}):
         assert er.church_today({"settings": s}) == date.fromisoformat(DAY)
     assert er.church_today(None) == er.church_today("") == date.fromisoformat(DAY)
+
+
+def test_lives_coming_up_keeps_tomorrows_event_that_evening(church):
+    import member_portal_live as mpl
+    biz = {"id": BIZ, "settings": church.settings}
+    occ = mpc.upcoming_for(BIZ, ME)
+    tomorrow = {**occ[0], "title": "Wednesday Bible Study", "date": "2026-12-09"}
+    html = mpl._upcoming(biz, occ + [tomorrow])
+    assert "Wednesday Bible Study" in html, "the server's day is already the 9th"
+    assert "Night of Prayer" not in html, "the ones after today"
