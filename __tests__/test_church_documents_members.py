@@ -399,9 +399,9 @@ def test_connect_and_me_show_the_way_in_only_with_something_there(db, monkeypatc
     _shelf(db)
     got = mpd.entry(_biz(db), _me(db, BEN))
     assert got == {"total": 3, "waiting": 2}
-    row = lc.more_rows(_biz(db), pastor=None, week_events=None, directory=False, documents=got)
+    row = lc.more_rows(_biz(db), pastor=None, events=False, directory=False, documents=got)
     assert 'href="/my/documents"' in row and "2 waiting on you" in row
-    assert lc.more_rows(_biz(db), pastor=None, week_events=None, directory=False, documents=None) == ""
+    assert lc.more_rows(_biz(db), pastor=None, events=False, directory=False, documents=None) == ""
     stranger = "cccccccc-0000-4000-8000-000000000008"
     db.t["contacts"].append({"id": stranger, "business_id": BIZ, "name": "New Person"})
     assert mpd.entry(_biz(db), _me(db, stranger)) == {"total": 1, "waiting": 0}     # the bylaws

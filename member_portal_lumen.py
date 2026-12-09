@@ -947,8 +947,8 @@ async def connect_data(biz: Dict[str, Any], me: Dict[str, Any], *, preview: bool
 
 def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data: Dict[str, Any],
                    *, new_card: str = "") -> str:
-    """Connect in Look 5.1 (member_lumen_connect): the title, your groups,
-    serving, classes, prayer, find your people, your next step, more."""
+    """Connect in Look 5.1 (member_lumen_connect): the title, events, your
+    groups, serving, classes, prayer, find your people, your next step, more."""
     import member_app_photos as photos
     import member_directory
     import member_lumen_connect as lc
@@ -961,7 +961,8 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     used: set = set()
     groups = data.get("groups")
     now = church_now(biz)
-    parts = [lc.sub(church), mpc._flash(request, data.get("occasions"))]
+    events = lc.events_list(data.get("occasions"), now)
+    parts = [lc.sub(church), mpc._flash(request, data.get("occasions")), events]
     mine = (groups or {}).get("mine") or []
     if groups is None:
         parts.append('<p class="mp-err" role="alert" style="margin-top:24px">Your groups couldn\'t load just now. '
@@ -989,7 +990,7 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     ctx = msp.CURRENT.get() or {}
     directory = (member_directory.church_on(biz) and (ctx.get("space") or "church") == "church"
                  and not ctx.get("youth"))
-    parts.append(lc.more_rows(biz, pastor=data.get("pastor"), week_events=lc.week_count(data.get("occasions"), now.date()),
-                              directory=directory, documents=data.get("documents")))
+    parts.append(lc.more_rows(biz, pastor=data.get("pastor"), events=not events, directory=directory,
+                              documents=data.get("documents")))
     body = f'<div class="lm-cx">{"".join(p for p in parts if p)}</div>'
     return _shell(biz, site, "Connect", body, tab="connect", who=me, lumen_top=lc.top(biz))
