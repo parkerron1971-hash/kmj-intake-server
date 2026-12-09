@@ -944,13 +944,13 @@
     },
     {
       "name": "CONNECT_LOOK",
-      "words": "Connect and Find a group, redesigned: This week by day with each thing's own button, the member's groups as colour crests, and a group finder with search, kinds and days",
+      "words": "Connect, Coming up and Find a group, redesigned: This week by day with each thing's own button and small flyers, Coming up with flyers and Add to calendar, the member's groups as colour crests, and a group finder with search, kinds and days (every church)",
       "modules": [
         "member_connect_look.py"
       ],
       "intent": "every_church",
       "owner_since": "2026-12-09",
-      "test": "In the member app at Love City (Preview as a member, or your own sign-in), open Connect: This week shows the next seven days; tap a day on the strip, tap I'm coming on an event. Then Find a group: search \"coffee\", tap a kind chip and a day, then Show every group.",
+      "test": "In the member app at Love City, open Connect: This week shows the next seven days, an event's flyer small beside its time; tap a day on the strip, tap Show more, tap I'm coming. Tap All events, tap a flyer, then Add to calendar. Then Find a group: search \"coffee\", tap a kind chip and a day, then Show every group.",
       "needs": [
         "MEMBER_LUMEN"
       ]
