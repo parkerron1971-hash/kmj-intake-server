@@ -160,6 +160,11 @@ os.environ.setdefault("CLASS_LEADS", "owner")
 # keeps off, as it was written, and test_own_events pins that unset is on.
 os.environ.setdefault("OWN_EVENTS", "off")
 
+# Post to the whole church from the member app's Home (CHURCH_HOME_POST), owner on 2026-12-08, then on for
+# every church the same night (Kevin: "push for everyone"): the suite keeps off, as Home's other tests were
+# written (a pastor's moment card, the members' box), and test_member_home_post pins that unset is on.
+os.environ.setdefault("CHURCH_HOME_POST", "off")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop

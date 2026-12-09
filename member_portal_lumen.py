@@ -722,7 +722,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     # pastors' first, then the word above (unless it joined its pastor's
     # circle), then the other leaders'. A moment's button is drawn from This
     # week's own records, for this member.
-    can_post, lead_love = "", False
+    can_post, lead_love, to_all = "", False, False
     if leaders:
         import member_moments as mmo
 
@@ -744,7 +744,11 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
             derived_who=derived_who, owner=leaders_owner,
             owner_contact=str((biz.get("settings") or {}).get("church_owner_contact_id") or ""))
         moments.extend(first_c + ([derived] if derived and not took else []) + after_c)
-        can_post = "" if mmo.own_showing(leaders, me) else mmo.home_rights(leaders, me, groups)
+        may = mmo.home_rights(leaders, me, groups)
+        can_post = "" if mmo.own_showing(leaders, me) else may
+        # Someone who posts to the whole church writes from Home (member_home_post).
+        import member_home_post as mhp
+        to_all = mhp.shows(biz, may)
         lead_love = any(not c.get("mine") and c.get("slides") for c in first_c + after_c)
     sun_msg = ""
     if svc and not samples.is_sample(svc_o or {}):
@@ -834,7 +838,15 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
                         new=new)
     mine_pic = ph.src(me)
     face = f'<img src="{_e(mine_pic)}" alt="">' if mine_pic else _e(ui.initials(me.get("name")))
-    tip = mmo.soft_card(can_post) if can_post else ""
+    # Post to the whole church: the box in place of the moment's card and of
+    # the members' box, and its sheet (member_home_post).
+    composer, sheet = lh.composer(face), ""
+    if to_all:
+        events = mhp.events_for(occ, now)
+        tip, sheet = mhp.box(face, events=bool(events)), mhp.sheet(me, face, church=church, events=events)
+        composer = lh.BAND
+    else:
+        tip = mmo.soft_card(can_post) if can_post else ""
     # The asks to serve and the celebrations (each wants an answer) after
     # This week, then the composer and the feed.
     under = "".join(x for x in (serving, celebrate) if x)
@@ -852,7 +864,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     import member_push
     alerts_card = member_push.lumen_home_card(biz)
     top = (f'{editbar}{flash}{stories_html}{lh.live_bar(live) if live else ""}{hello}{alerts_card}{tip}{doors_html}{week_html}{after}'
-           f'{f"<div class=lm-cards>{under}</div>" if under else ""}{desk_html}{lh.composer(face)}')
+           f'{f"<div class=lm-cards>{under}</div>" if under else ""}{desk_html}{composer}{sheet}')
     # The feed (`news`: the church's and the groups' posts), then the
     # church's own cards (Kevin's Home plan, 2026-11-21: its newest message,
     # Pick up where you left off and the class, its events after this week,

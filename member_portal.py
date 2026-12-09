@@ -2305,11 +2305,13 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             editbar = (f'<div class="mb-editbar" role="status"><span class="mb-editbar-ic">{_ui.icon("camera", 18)}</span>'
                        f'<span class="mb-editbar-t"><strong>Changing pictures</strong><span>Only you see these buttons.</span></span>'
                        f'<a class="mb-editbar-a" href="/my/pictures">All</a><a class="mp-go mb-editbar-done" href="/my">Done</a></div>')
+        import member_home_post as mhp
         import member_portal_checkin as mpk
         return _page(mlp.render_home(
             biz, site, me=me, occasions=occ, groups=groups, library=lib, live=live, bible=bible, where=where,
             plan_today=today, plan_done=done, devotional=devotional, checkin=checkin, serving=serving,
-            celebrate=celebrate, flash=mpc._flash(request, occ) or mpr._flash(request) or mmo.flash(request),
+            celebrate=celebrate, flash=mpc._flash(request, occ) or mpr._flash(request) or mmo.flash(request)
+            or mhp.flash(request, (biz.get("name") or "").strip() or "your church"),
             news=news_html,
             news_n=mpn.home_bell(news), edit=edit, editbar=editbar,
             ck=ck, ck_err=bool(mpk.ERRS.get(str(request.query_params.get("ck") or ""))), serving_info=serving_info,
