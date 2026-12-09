@@ -155,6 +155,19 @@ def _e(s: Any) -> str:
     return html.escape(str(s or ""), quote=True)
 
 
+def sheet_number(count: Dict[str, Any], sheet: int) -> str:
+    """The number printed at the top right of a sheet, the way a check
+    carries its own (Kevin, 2026-12-09: "keeps the numbering in the right
+    top corner as a way to keep different. like how check numbers have
+    it"): the day, the service, the sheet. 261213-5E00-2 is sheet 2 of the
+    service 5e00… on 2026-12-13. A count is one service on one day, so a
+    sheet printed ahead carries the same number as the one printed from
+    its count on the day. Pure."""
+    day = re.sub(r"[^0-9]", "", str(count.get("service_date") or ""))[2:8] or "000000"
+    key = re.sub(r"[^0-9A-Fa-f]", "", str(count.get("service_id") or count.get("id") or ""))[:4].upper() or "0000"
+    return f"{day}-{key}-{sheet}"
+
+
 def sheet_page(business: Dict[str, Any], count: Dict[str, Any], *, sheet: int = 1, of: int = 1,
                lines: int = SHEET_LINES, app_lines: int = APP_LINES) -> str:
     """One printed page: sheet `sheet` of `of` for one service day. Its
@@ -179,7 +192,7 @@ def sheet_page(business: Dict[str, Any], count: Dict[str, Any], *, sheet: int = 
         for i in range(1, app_lines + 1))
     denoms = "".join(f'<tr><th>{e(label)}</th><td class="m"></td></tr>' for label, _ in DENOMS)
     day = e(dayLabel_long(str(count.get('service_date'))[:10]))
-    code = e(str(count.get('id'))[:8].upper()) if count.get('id') else 'Printed ahead of the day'
+    code = e(sheet_number(count, sheet))
     one = of == 1
     # The cash is counted once for the whole plate: on the last sheet.
     if sheet == of:
@@ -193,7 +206,7 @@ def sheet_page(business: Dict[str, Any], count: Dict[str, Any], *, sheet: int = 
     return f"""<section class="page">
 <div class="bar"><div><h1>{name}</h1>
 <p class="sub">{e(count.get('name'))} · {day}</p></div>
-<div class="code">Count sheet<br><strong>Sheet {sheet} of {of}</strong><br>{code}</div></div>
+<div class="code">Count sheet<br><strong>No. {code}</strong><br>Sheet {sheet} of {of}</div></div>
 <p class="funds"><strong>Funds:</strong> {funds}. Write one per line; leave Fund empty for {e(fund_names[0])}.</p>
 <h2>In the plate</h2>
 <table><thead><tr><th>#</th><th>Name (or "Loose offering")</th><th>Fund</th><th class="m">Cash</th><th class="m">Check</th><th>Check #</th></tr></thead>
@@ -299,7 +312,8 @@ def coming_sheet(business_id: str, service_id: str, date: str, user: AuthedUser 
     if not meets:
         raise HTTPException(404, "That service isn't coming up on that day.")
     return _sheet_response(sheet_html({**biz, "name": _church_name(business_id)},
-                                      {"name": meets[0]["name"], "service_date": day.isoformat()}, sheets=n))
+                                      {"name": meets[0]["name"], "service_date": day.isoformat(),
+                                       "service_id": meets[0]["service_id"]}, sheets=n))
 
 
 # Printing a month at once (Kevin, 2026-12-09: "allow for printing of
@@ -340,7 +354,8 @@ def sheets_for_days(business_id: str, start: str, end: str, user: AuthedUser = D
         raise HTTPException(422, f"That's {len(days) * n} pages. Print up to {MAX_PAGES} at a time: "
                                  "choose fewer days, or fewer sheets for each service.")
     church = {**biz, "name": _church_name(business_id)}
-    pages = [sheet_page(church, {"name": o["name"], "service_date": o["date"].isoformat()}, sheet=k, of=n)
+    pages = [sheet_page(church, {"name": o["name"], "service_date": o["date"].isoformat(),
+                                 "service_id": o["service_id"]}, sheet=k, of=n)
              for o in days for k in range(1, n + 1)]
     span = (dayLabel_long(first.isoformat()) if first == last
             else f"{dayLabel_long(first.isoformat())} to {dayLabel_long(last.isoformat())}")
@@ -388,6 +403,9 @@ SHEET_TOOL = {
             "sheet_number": {"type": "integer", "description": "N from the printed 'Sheet N of M' at the top right, if shown."},
             "sheet_of": {"type": "integer", "description": "M from the printed 'Sheet N of M' at the top right, if shown."},
             "sheets_in_photo": {"type": "integer", "description": "How many separate sheets or pages the photo shows."},
+            "sheet_code": {"type": "string", "description": (
+                "The sheet's own number printed at the top right after 'No.', exactly as printed "
+                "(e.g. 261213-5E00-2); empty if there is none.")},
             "readable": {"type": "boolean", "description": "False when the picture isn't a list of gifts at all, or can't be read."},
         },
         "required": ["lines", "printed_sheet", "readable"],
@@ -401,7 +419,7 @@ _READ_SYSTEM = (
     "totals boxes and the counters' printed names when they are filled. The sheet has two sections: "
     "'In the plate' (cash and checks) goes in lines; 'Given by app' (Cash App, Zelle and the like) goes in "
     "app_lines, each with the app that is ticked or written. Say whether the photo is the church's printed "
-    "count sheet (printed_sheet) and read its 'Sheet N of M' when it shows one. A photo of something else that "
+    "count sheet (printed_sheet) and read its number (No. …) and its 'Sheet N of M' when it shows them. A photo of something else that "
     "lists gifts (a hand-written list, a notebook page, another form) is still read the same way, gifts in the "
     "plate in lines and gifts by app in app_lines, with printed_sheet false. If the picture isn't a list of "
     "gifts at all, or can't be read, set readable false.")
@@ -414,6 +432,22 @@ NOT_THE_SHEET = ("This isn't the printed count sheet. Its rows are read below, b
                  "Next time, print the count sheet for this service and fill that in.")
 TOO_MANY_LINES = ("This photo has more lines than one printed sheet holds. If it shows more than one sheet, take "
                   "one photo of each sheet. Check every row against the photo before saving.")
+
+
+def other_day(code: str) -> str:
+    return (f"This sheet's number (No. {code}) belongs to a different service or day than this count. Check "
+            "that you're adding it to the right service before saving.")
+
+
+def same_sheet(code: str) -> str:
+    return (f"A photo of this same sheet (No. {code}) is already in this count. Use the rows of only one of "
+            "them, so its gifts aren't recorded twice.")
+
+
+def _code(raw: Any) -> Optional[str]:
+    """A sheet number as read: 261213-5E00-2, any case, spaces dropped."""
+    t = re.sub(r"[^0-9A-Z-]", "", str(raw or "").upper().replace("NO.", ""))
+    return t if re.fullmatch(r"\d{6}-[0-9A-F]{4}-\d{1,2}", t) else None
 
 
 def _small_int(v: Any) -> Optional[int]:
@@ -482,16 +516,19 @@ def _other_method(raw: Any) -> Optional[str]:
 
 
 def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[str],
-               apps: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+               apps: Optional[List[Dict[str, str]]] = None,
+               count: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The tool's reading → the draft the screen shows. Pure. A line with
     both cash and a check becomes two rows. An app line becomes one row
     whose method is the church's app (its menu id), flagged when the app
-    isn't one of the church's. A photo that isn't the printed sheet, or
-    holds more lines than one, keeps its rows with a warning."""
+    isn't one of the church's. A photo that isn't the printed sheet, holds
+    more lines than one, or carries another day's sheet number keeps its
+    rows with a warning."""
     apps = apps if apps is not None else list(DEFAULT_APPS)
     rows: List[Dict[str, Any]] = []
     fund_by = {f.lower(): f for f in funds}
-    sheet_no = _small_int(got.get("sheet_number"))
+    code = _code(got.get("sheet_code"))
+    sheet_no = _small_int(got.get("sheet_number")) or (int(code.rsplit("-", 1)[1]) if code else None) or None
     sheet_of = _small_int(got.get("sheet_of"))
     if sheet_no and sheet_of and sheet_of < sheet_no:
         sheet_no = sheet_of = None
@@ -557,13 +594,16 @@ def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[
     app_count = sum(1 for ln in (got.get("app_lines") or []) if isinstance(ln, dict))
     crowded = (plate_lines > SHEET_LINES or app_count > APP_LINES
                or (_small_int(got.get("sheets_in_photo")) or 1) > 1)
-    warning = NOT_THE_SHEET if not printed else (TOO_MANY_LINES if crowded else None)
+    said = [NOT_THE_SHEET if not printed else (TOO_MANY_LINES if crowded else "")]
+    if code and count and not code.startswith(sheet_number(count, 0).rsplit("-", 1)[0] + "-"):
+        said.append(other_day(code))
+    warning = " ".join(s for s in said if s) or None
     counted_all = _money_c(got.get("counted_cash_total")) if several else 0
     return {"rows": rows, "cash_cents": cash_sum, "checks_cents": check_sum, "apps_cents": apps_sum,
             "checks": checks, "agrees": all(c["agrees"] for c in checks), "counters": counters,
             "unsure": sum(1 for r in rows if r["unsure"] or r["name_match"] in ("several", "none")
                           or not r["fund_known"] or not r["app_known"]),
-            "printed_sheet": printed, "sheet": sheet_no, "sheet_of": sheet_of, "warning": warning,
+            "printed_sheet": printed, "sheet": sheet_no, "sheet_of": sheet_of, "sheet_code": code, "warning": warning,
             "counted_cash_all_sheets_cents": counted_all or None}
 
 
@@ -652,6 +692,20 @@ async def _mark_unread(pid: str, msg: str) -> None:
         print(f"[giving_sheets] photo {pid} couldn't be marked unread", flush=True)
 
 
+def _say_if_photographed_before(business_id: str, count_id: str, pid: str, draft: Dict[str, Any]) -> None:
+    """The same sheet (by its number) photographed twice into one count: its
+    gifts could go in twice, so the newer draft says so. A failed read of
+    the others says nothing (the draft is still right as read)."""
+    try:
+        others = _need(f"/giving_count_photos?business_id=eq.{_q(business_id)}&count_id=eq.{_q(count_id)}"
+                       f"&select=id,draft&limit=50")
+    except HTTPException:
+        return
+    if any(str(r.get("id")) != pid and ((r.get("draft") or {}).get("sheet_code") == draft["sheet_code"])
+           for r in others or []):
+        draft["warning"] = " ".join(s for s in (draft.get("warning"), same_sheet(draft["sheet_code"])) if s)
+
+
 @router.post("/giving/{business_id}/counts/{count_id}/photos")
 async def upload_photo(business_id: str, count_id: str, photo: UploadFile = File(...),
                        user: AuthedUser = Depends(require_user)):
@@ -680,7 +734,9 @@ async def upload_photo(business_id: str, count_id: str, photo: UploadFile = File
                                      "again from straight above, in good light.")
         contacts = await asyncio.to_thread(
             _need, f"/contacts?business_id=eq.{_q(business_id)}&select=id,name&limit=10000")
-        draft = draft_from(got, contacts, _funds(biz), sheet_apps(biz))
+        draft = draft_from(got, contacts, _funds(biz), sheet_apps(biz), count)
+        if draft.get("sheet_code"):
+            await asyncio.to_thread(_say_if_photographed_before, business_id, count_id, pid, draft)
     except HTTPException as e:
         msg = e.detail.get("message") if isinstance(e.detail, dict) else str(e.detail)
         await _mark_unread(pid, str(msg))

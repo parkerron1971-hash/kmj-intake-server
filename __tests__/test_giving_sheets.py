@@ -253,16 +253,23 @@ def test_a_coming_service_prints_its_sheet_before_its_day(coming):
     resp = sh.coming_sheet(BIZ, SUNDAY, day.isoformat(), USER)
     page = resp.body.decode()
     assert "Love City Church" in page and "Sunday Worship" in page and sh.dayLabel_long(day.isoformat()) in page
-    assert "Printed ahead of the day" in page
+    assert f"No. {day.strftime('%y%m%d')}-5E00-1" in page                # its own number, top right
     assert page.count('<td class="n">') == sh.SHEET_LINES + sh.APP_LINES and "Tithes · Building · Missions" in page
     assert resp.headers["cache-control"] == "no-store"
     # It is paper only: no count is made and nothing is recorded.
     assert coming.t["giving_counts"] == before
 
 
-def test_the_sheet_of_a_count_still_carries_the_counts_code(coming):
-    page = sh.count_sheet(BIZ, COUNT, USER).body.decode()
-    assert COUNT[:8].upper() in page and "Printed ahead of the day" not in page
+def test_a_sheet_printed_ahead_carries_the_same_number_as_its_count(coming):
+    # A count is one service on one day: the paper printed a week ahead and
+    # the paper printed from the count on the day are the same sheet.
+    day = _next(6)
+    coming.t["giving_counts"][0].update(service_id=SUNDAY, service_date=day.isoformat())
+    ahead = sh.coming_sheet(BIZ, SUNDAY, day.isoformat(), USER, sheets=2).body.decode()
+    on_the_day = sh.count_sheet(BIZ, COUNT, USER, sheets=2).body.decode()
+    for n in (1, 2):
+        number = f"No. {day.strftime('%y%m%d')}-5E00-{n}"
+        assert number in ahead and number in on_the_day
 
 
 @pytest.mark.parametrize("which", ["another weekday", "past the days listed", "yesterday"])
@@ -328,7 +335,8 @@ def test_only_one_to_six_sheets_for_a_service(db, n):
 
 def test_a_coming_service_prints_several_sheets(coming):
     page = sh.coming_sheet(BIZ, SUNDAY, _next(6).isoformat(), USER, sheets=3).body.decode()
-    assert "Sheet 3 of 3" in page and '<td class="n">45</td>' in page and "Printed ahead of the day" in page
+    assert "Sheet 3 of 3" in page and '<td class="n">45</td>' in page
+    assert all(f"-5E00-{n}</strong>" in page for n in (1, 2, 3))
 
 
 def test_a_month_of_sheets_prints_at_once_and_records_nothing(coming):
@@ -451,3 +459,50 @@ def test_a_photo_of_something_else_is_kept_and_read_with_its_warning(db, monkeyp
     row = db.t["giving_count_photos"][0]
     assert row["status"] == "read" and row["draft"]["warning"] == sh.NOT_THE_SHEET and len(row["draft"]["rows"]) == 19
     assert db.t["invoices"] == []
+
+
+# ─── The sheet's own number, top right, like a check's (Kevin, 2026-12-09) ──
+
+def test_the_sheet_number_is_the_day_the_service_and_the_sheet():
+    assert sh.sheet_number({"service_date": "2026-12-13", "service_id": SUNDAY}, 2) == "261213-5E00-2"
+    assert sh.sheet_number({"service_date": "2026-12-13", "id": COUNT}, 1) == "261213-C000-1"   # no service: the count
+
+
+def test_every_page_of_a_month_has_its_own_number(coming):
+    import re
+    from datetime import timedelta
+    today = _church_now()
+    page = sh.sheets_for_days(BIZ, today.isoformat(), (today + timedelta(days=27)).isoformat(), USER,
+                              sheets=2).body.decode()
+    numbers = re.findall(r"No\. (\d{6}-[0-9A-F]{4}-\d+)", page)
+    assert len(numbers) == page.count('<section class="page">') and len(set(numbers)) == len(numbers)
+
+
+@pytest.mark.parametrize("raw,want", [("261213-5E00-2", "261213-5E00-2"), ("No. 261213-5e00-2", "261213-5E00-2"),
+                                      (" 261213 - 5E00 - 2 ", "261213-5E00-2"), ("", None), ("1234", None),
+                                      ("87C8D02B", None)])
+def test_a_sheet_number_reads_only_in_its_own_shape(raw, want):
+    assert sh._code(raw) == want
+
+
+def test_a_sheet_for_another_day_is_said():
+    count = {"service_date": "2026-12-13", "service_id": SUNDAY}
+    ok = sh.draft_from({"lines": _plate(1), "sheet_code": "261213-5E00-1"}, PEOPLE, ["General"], count=count)
+    assert ok["warning"] is None and ok["sheet_code"] == "261213-5E00-1" and ok["sheet"] == 1
+    late = sh.draft_from({"lines": _plate(1), "sheet_code": "261206-5E00-1"}, PEOPLE, ["General"], count=count)
+    assert late["warning"] == sh.other_day("261206-5E00-1")
+    both = sh.draft_from({"lines": _plate(1), "printed_sheet": False, "sheet_code": "261206-5E00-2"}, PEOPLE,
+                         ["General"], count=count)
+    assert sh.NOT_THE_SHEET in both["warning"] and "261206-5E00-2" in both["warning"] and both["sheet"] == 2
+
+
+def test_the_same_sheet_photographed_twice_is_said(db, monkeypatch):
+    db.t["giving_counts"][0].update(service_id=SUNDAY)
+    async def read(biz, raw, mt):
+        return {"readable": True, "printed_sheet": True, "sheet_code": "261101-5E00-1", "lines": _plate(2)}
+    monkeypatch.setattr(sh, "read_photo", read)
+    first = asyncio.run(sh.upload_photo(BIZ, COUNT, _upload(), USER))
+    assert first["draft"]["warning"] is None
+    second = asyncio.run(sh.upload_photo(BIZ, COUNT, _upload(), USER))
+    assert second["draft"]["warning"] == sh.same_sheet("261101-5E00-1")
+    assert db.t["giving_count_photos"][1]["draft"]["warning"] == sh.same_sheet("261101-5E00-1")
