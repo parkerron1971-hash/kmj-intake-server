@@ -3,7 +3,7 @@ title: Add someone on the group's own page, as well as on the Lead tab
 date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"yes add the Add someone button on the group page too"'
-status: shipped (behind MSG_LOOK, like Add someone itself)
+status: on for every church since 2026-12-09, with Messages, redesigned (2026-12-09-messages-every-church.md)
 prs: [kmj-intake-server#2338]
 migrations: []
 left_undone:

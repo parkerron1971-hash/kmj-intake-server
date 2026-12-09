@@ -114,6 +114,9 @@ class Fake:
             one = _q(path, "id")
             if one:
                 rows = [c for c in rows if c["id"] == one.removeprefix("eq.")]
+            statuses = _in(path, "status")
+            if statuses:
+                rows = [c for c in rows if c["status"] in statuses]
             cs = _q(path, "metadata")
             if cs.startswith("cs."):
                 want = json.loads(cs[3:])
@@ -660,3 +663,64 @@ def test_signed_out_never_sees_it(fake, monkeypatch):
     fake.add(ANA, "Ana Rivers", directory=_yes())
     r = _app(fake, monkeypatch, None).get("/my/directory", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/my"
+
+
+# ─── Messages, redesigned, for the whole church (MSG_LOOK on, 2026-12-09) ──
+# Kevin: "turn new message on for everyone". Every adult member is in the
+# directory (New message) unless they said no; the office's view lists the
+# same people, so Take out works on anyone members can find.
+
+def _everyone(monkeypatch, msg="on", look="on"):
+    monkeypatch.setenv("MSG_LOOK", msg)
+    monkeypatch.setenv("MEMBER_LUMEN", look)
+
+
+def test_the_office_sees_who_members_find_when_everyone_is_listed_by_default(fake, monkeypatch):
+    _everyone(monkeypatch)
+    fake.turn_on()
+    fake.add(ANA, "Ana Rivers")                                                       # listed by default
+    fake.add(BEN, "Ben Teen", birthdate=TEEN)                                         # a teen: never listed or counted
+    fake.add(CARA, "Cara Nodate", birthdate=None)                                     # no birthdate on file
+    fake.add(DEV, "Dev Said No", directory={"listed": False})                         # took themselves out
+    fake.add(ELI, "Eli Out", directory={"listed": False, "removed": {"reason": "Asked us", "at": "2026-12-01"}})
+    fake.add(FAY, "Fay Visitor", status="lead")                                       # a visitor
+    fake.add(GUS, "Gus Yes", directory=_yes(phone=True))                              # said yes before
+    fake.add(HAL, "Hal Yes Nodate", birthdate=None, directory=_yes())                 # said yes, no birthdate
+    fake.add(IVY, "Ivy Elsewhere", biz=OTHER)
+    out = md.office_view(fake.business(), can_switch=True)
+    assert out["by_default"] is True
+    assert {p["name"]: p["hidden"] for p in out["listed"]} == {"Ana Rivers": "", "Gus Yes": "", "Hal Yes Nodate": "no_birthdate"}
+    assert all(p["shows"] == [] for p in out["listed"])                               # name and photo only now
+    assert (out["shown"], out["said_no"], out["no_birthdate"]) == (2, 1, 1)
+    assert [p["name"] for p in out["removed"]] == ["Eli Out"]
+    # The same people New message offers (shown by default).
+    rows = md.members(BIZ)
+    flags = md.flagged(BIZ, [r["id"] for r in rows])
+    assert sorted(r["name"] for r in rows if md.shown(r, flags, default=True)) == sorted(
+        p["name"] for p in out["listed"] if not p["hidden"])
+
+
+def test_the_office_takes_out_someone_listed_by_default(fake, monkeypatch):
+    _everyone(monkeypatch)
+    fake.turn_on()
+    fake.add(ANA, "Ana Rivers")
+    fake.add(GUS, "Gus Rivers")
+    md.office_remove(BIZ, ANA, "Asked us to", "office-user")
+    out = md.office_view(fake.business(), can_switch=True)
+    assert [p["name"] for p in out["listed"]] == ["Gus Rivers"]
+    assert [(p["name"], p["reason"]) for p in out["removed"]] == [("Ana Rivers", "Asked us to")]
+    assert not md.shown(fake.contacts[ANA], default=True)
+
+
+def test_the_office_view_is_todays_until_every_member_has_the_redesign(fake, monkeypatch):
+    import member_lumen as ml
+    fake.turn_on()
+    fake.add(ANA, "Ana Rivers")
+    for msg, look in (("preview", "on"), ("off", "on"), ("on", "off"), ("on", "preview")):
+        _everyone(monkeypatch, msg, look)
+        out = md.office_view(fake.business(), can_switch=True)
+        assert out["by_default"] is False and out["listed"] == [] and out["said_no"] == 0, (msg, look)
+    _everyone(monkeypatch, "owner", "on")
+    monkeypatch.setattr(ml, "_platform_church", lambda b: b == BIZ)
+    assert md.office_view(fake.business(), can_switch=True)["by_default"] is True
+    assert md.office_view(fake.business(OTHER), can_switch=True)["by_default"] is False
