@@ -20,6 +20,12 @@ The sheet
     - two counters' signatures.
   The funds the church uses are printed as a key, so a hand-written fund
   reads back as one of them.
+  ?sheets=N (1 to MAX_SHEETS) prints N pages for the one day, "Sheet 1 of
+  N" to "Sheet N of N", the lines carrying on (sheet 2 holds 16 to 30 and
+  A7 to A12); the cash counted is on the last (Kevin, 2026-12-09: "if it
+  can't fit on one sheet allow for two plus sheets for one sunday").
+  GET /giving/{id}/sheets?start=&end= prints every day a service meets
+  between two days at once (a month of sheets), each with its N sheets.
 
 The photo
   POST /giving/{id}/counts/{count}/photos takes a photo of a filled-in
@@ -28,7 +34,13 @@ The photo
   the sheet's written totals:
     - each name is matched to the church's people (exact, else unique by
       first and last name, else left for the treasurer);
-    - the rows and the written totals are checked against each other.
+    - the rows and the written totals are checked against each other;
+    - a photo of something other than the printed sheet (a hand-written
+      list, a notebook page, another form) is still kept and read, with a
+      warning in its draft: its lines and totals can't be checked the way
+      the printed sheet's can (Kevin, 2026-12-09, after a church's
+      hand-made list was read as if it were the sheet). So is a photo with
+      more lines than one printed sheet holds.
   The rows become a DRAFT, never gifts. The screen puts them in the count's
   add-gifts grid beside the photo, and the treasurer checks each one
   against the photo before Save. Handwriting misreads (a $170 read as
@@ -70,6 +82,9 @@ TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 SHEET_LINES = 15          # the plate: cash and checks counted at the service
 APP_LINES = 6             # gifts by app, copied from the app's activity (Kevin, 2026-11-01)
 APP_BOXES = 5             # app checkboxes on a line; more apps: "Other ____" (one page)
+MAX_SHEETS = 6            # sheets for one service day, printed together (Kevin, 2026-12-09)
+MAX_PAGES = 60            # pages in one print (a month of sheets at once)
+PRINT_AHEAD_DAYS = 62     # how far ahead a batch of sheets prints
 DEFAULT_APPS = [{"id": "cashapp", "label": "Cash App"}, {"id": "zelle", "label": "Zelle"},
                 {"id": "paypal", "label": "PayPal"}, {"id": "venmo", "label": "Venmo"}]
 DEFAULT_MODEL = "claude-sonnet-5-5"
@@ -102,60 +117,84 @@ def sheet_apps(business: Dict[str, Any]) -> List[Dict[str, str]]:
     return menu or list(DEFAULT_APPS)
 
 
-def sheet_html(business: Dict[str, Any], count: Dict[str, Any], *, lines: int = SHEET_LINES,
-               app_lines: int = APP_LINES) -> str:
-    """The printable sheet for one count. Pure."""
-    e = lambda s: html.escape(str(s or ""), quote=True)  # noqa: E731
+_SHEET_CSS = """
+* { box-sizing: border-box; }
+body { font: 12px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; padding: 16px; background: #fff; }
+.bar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 2px solid #111; padding-bottom: 8px; }
+h1 { font-size: 18px; margin: 0; }
+.sub { font-size: 14px; margin: 2px 0 0; }
+.code { font: 11px ui-monospace, Menlo, monospace; color: #444; text-align: right; }
+.code strong { font-size: 13px; color: #111; }
+.funds { margin: 8px 0; font-size: 11px; color: #333; }
+table { width: 100%; border-collapse: collapse; }
+th, td { border: 1px solid #555; padding: 0 6px; height: 22px; text-align: left; }
+th { font-size: 11px; background: #f2f2f2; }
+td.n { width: 28px; text-align: center; color: #666; }
+.m { width: 90px; }
+.grid { display: grid; grid-template-columns: 1fr 220px; gap: 14px; margin-top: 12px; align-items: start; }
+.sign { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 14px; }
+.sign div { border-top: 1px solid #111; padding-top: 4px; font-size: 11px; }
+.note { font-size: 10px; color: #555; margin-top: 10px; }
+.later { font-size: 11px; color: #333; border: 1px dashed #777; padding: 8px; margin: 0; }
+h2 { font-size: 13px; margin: 10px 0 2px; }
+.why { font-size: 10px; color: #444; margin: 0 0 4px; }
+td.apps { font-size: 10px; line-height: 1.25; }
+.box { display: inline-block; white-space: nowrap; }
+.box { margin-right: 6px; }
+.appt th:nth-child(2) { width: 30%; }
+.grid th, .grid td { height: 17px; }
+.page + .page { break-before: page; page-break-before: always; }
+@page { size: letter; margin: 10mm; }
+.print { margin: 0 0 12px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+@media screen { .page + .page { margin-top: 28px; padding-top: 20px; border-top: 2px dashed #bbb; } }
+@media print { .print { display: none; } body { padding: 0; } }
+"""
+
+
+def _e(s: Any) -> str:
+    return html.escape(str(s or ""), quote=True)
+
+
+def sheet_page(business: Dict[str, Any], count: Dict[str, Any], *, sheet: int = 1, of: int = 1,
+               lines: int = SHEET_LINES, app_lines: int = APP_LINES) -> str:
+    """One printed page: sheet `sheet` of `of` for one service day. Its
+    lines carry on from the sheet before (sheet 2: 16 to 30 and A7 to A12),
+    so a line number names one line in the whole count. Pure."""
+    e = _e
     name = e(business.get("name") or "Church")
-    funds = " · ".join(e(f) for f in _funds(business))
+    fund_names = _funds(business)
+    funds = " · ".join(e(f) for f in fund_names)
+    first = (sheet - 1) * lines
     rows = "".join(
-        f'<tr><td class="n">{i}</td><td></td><td></td><td class="m"></td><td class="m"></td><td></td></tr>'
+        f'<tr><td class="n">{first + i}</td><td></td><td></td><td class="m"></td><td class="m"></td><td></td></tr>'
         for i in range(1, lines + 1))
     apps = sheet_apps(business)
     shown = apps[:APP_BOXES]
     boxes = " ".join(f'<span class="box">&#9744; {e(a["label"][:24])}</span>' for a in shown)
     if len(apps) > APP_BOXES:
         boxes += ' <span class="box">&#9744; Other ______</span>'
+    app_first = (sheet - 1) * app_lines
     app_rows = "".join(
-        f'<tr><td class="n">A{i}</td><td></td><td class="apps">{boxes}</td><td></td><td class="m"></td><td></td></tr>'
+        f'<tr><td class="n">A{app_first + i}</td><td></td><td class="apps">{boxes}</td><td></td><td class="m"></td><td></td></tr>'
         for i in range(1, app_lines + 1))
     denoms = "".join(f'<tr><th>{e(label)}</th><td class="m"></td></tr>' for label, _ in DENOMS)
-    return f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Count sheet: {e(count.get('name'))}, {e(dayLabel_long(str(count.get('service_date'))[:10]))}</title>
-<style>
-* {{ box-sizing: border-box; }}
-body {{ font: 12px/1.35 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #111; margin: 0; padding: 16px; background: #fff; }}
-.bar {{ display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; border-bottom: 2px solid #111; padding-bottom: 8px; }}
-h1 {{ font-size: 18px; margin: 0; }}
-.sub {{ font-size: 14px; margin: 2px 0 0; }}
-.code {{ font: 11px ui-monospace, Menlo, monospace; color: #444; text-align: right; }}
-.funds {{ margin: 8px 0; font-size: 11px; color: #333; }}
-table {{ width: 100%; border-collapse: collapse; }}
-th, td {{ border: 1px solid #555; padding: 0 6px; height: 22px; text-align: left; }}
-th {{ font-size: 11px; background: #f2f2f2; }}
-td.n {{ width: 28px; text-align: center; color: #666; }}
-.m {{ width: 90px; }}
-.grid {{ display: grid; grid-template-columns: 1fr 220px; gap: 14px; margin-top: 12px; align-items: start; }}
-.sign {{ display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 14px; }}
-.sign div {{ border-top: 1px solid #111; padding-top: 4px; font-size: 11px; }}
-.note {{ font-size: 10px; color: #555; margin-top: 10px; }}
-h2 {{ font-size: 13px; margin: 10px 0 2px; }}
-.why {{ font-size: 10px; color: #444; margin: 0 0 4px; }}
-td.apps {{ font-size: 10px; line-height: 1.25; }}
-.box {{ display: inline-block; white-space: nowrap; }}
-.box {{ margin-right: 6px; }}
-.appt th:nth-child(2) {{ width: 30%; }}
-.grid th, .grid td {{ height: 17px; }}
-@page {{ size: letter; margin: 10mm; }}
-.print {{ margin: 0 0 12px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }}
-@media print {{ .print {{ display: none; }} body {{ padding: 0; }} }}
-</style></head><body>
-<button class="print" onclick="window.print()">Print</button>
+    day = e(dayLabel_long(str(count.get('service_date'))[:10]))
+    code = e(str(count.get('id'))[:8].upper()) if count.get('id') else 'Printed ahead of the day'
+    one = of == 1
+    # The cash is counted once for the whole plate: on the last sheet.
+    if sheet == of:
+        cash = (f'<table><thead><tr><th colspan="2">{"Cash counted" if one else "Cash counted (the whole plate, every sheet)"}'
+                f'</th></tr></thead><tbody>{denoms}<tr><th>Cash total</th><td class="m"></td></tr></tbody></table>')
+    else:
+        cash = f'<p class="later">The cash counted for the whole plate goes on sheet {of}.</p>'
+    more = ("More gifts than lines? Print 2 or more sheets for this service (Print sheets, then how many), "
+            "and take one photo of each: every photo goes into the same count." if one else
+            f"This service has {of} sheets: take one photo of each sheet. Every photo goes into the same count.")
+    return f"""<section class="page">
 <div class="bar"><div><h1>{name}</h1>
-<p class="sub">{e(count.get('name'))} · {e(dayLabel_long(str(count.get('service_date'))[:10]))}</p></div>
-<div class="code">Count sheet<br>{e(str(count.get('id'))[:8].upper()) if count.get('id') else 'Printed ahead of the day'}</div></div>
-<p class="funds"><strong>Funds:</strong> {funds}. Write one per line; leave Fund empty for {e(_funds(business)[0])}.</p>
+<p class="sub">{e(count.get('name'))} · {day}</p></div>
+<div class="code">Count sheet<br><strong>Sheet {sheet} of {of}</strong><br>{code}</div></div>
+<p class="funds"><strong>Funds:</strong> {funds}. Write one per line; leave Fund empty for {e(fund_names[0])}.</p>
 <h2>In the plate</h2>
 <table><thead><tr><th>#</th><th>Name (or "Loose offering")</th><th>Fund</th><th class="m">Cash</th><th class="m">Check</th><th>Check #</th></tr></thead>
 <tbody>{rows}</tbody></table>
@@ -164,16 +203,37 @@ td.apps {{ font-size: 10px; line-height: 1.25; }}
 <table class="appt"><thead><tr><th>#</th><th>Name</th><th>App</th><th>Fund</th><th class="m">Amount</th><th>Note (e.g. last 4)</th></tr></thead>
 <tbody>{app_rows}</tbody></table>
 <div class="grid">
-<table><thead><tr><th colspan="2">Totals</th></tr></thead><tbody>
+<table><thead><tr><th colspan="2">{"Totals" if one else "This sheet's totals"}</th></tr></thead><tbody>
 <tr><th>Cash (from the lines)</th><td class="m"></td></tr><tr><th>Checks (from the lines)</th><td class="m"></td></tr>
 <tr><th>Plate total</th><td class="m"></td></tr>
 <tr><th>Apps (from the app lines)</th><td class="m"></td></tr></tbody></table>
-<table><thead><tr><th colspan="2">Cash counted</th></tr></thead><tbody>{denoms}
-<tr><th>Cash total</th><td class="m"></td></tr></tbody></table>
+{cash}
 </div>
 <div class="sign"><div>Counted by (print and sign)</div><div>Counted by (print and sign)</div></div>
-<p class="note">More gifts than lines? Print another sheet for this service: every photo goes into the same count. Online gifts are recorded on their own: don't write them here. Take a clear photo of this sheet from straight above, in good light, and upload it to this service's count.</p>
+<p class="note">{more} Online gifts are recorded on their own: don't write them here. Take a clear photo of this sheet from straight above, in good light, and upload it to this service's count.</p>
+</section>"""
+
+
+def sheet_doc(title: str, pages: List[str]) -> str:
+    """The printable document: one Print button, the pages one after another
+    (each starts a new sheet of paper). Pure."""
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_e(title)}</title>
+<style>{_SHEET_CSS}</style></head><body>
+<button class="print" onclick="window.print()">Print</button>
+{"".join(pages)}
 </body></html>"""
+
+
+def sheet_html(business: Dict[str, Any], count: Dict[str, Any], *, sheets: int = 1, lines: int = SHEET_LINES,
+               app_lines: int = APP_LINES) -> str:
+    """The printable sheets for one service day: `sheets` pages, numbered
+    1 of N to N of N. Pure."""
+    pages = [sheet_page(business, count, sheet=n, of=sheets, lines=lines, app_lines=app_lines)
+             for n in range(1, sheets + 1)]
+    title = f"Count sheet: {count.get('name') or 'Service'}, {dayLabel_long(str(count.get('service_date'))[:10])}"
+    return sheet_doc(title, pages)
 
 
 def dayLabel_long(day: str) -> str:
@@ -184,13 +244,32 @@ def dayLabel_long(day: str) -> str:
     return f"{d.strftime('%A')}, {d.strftime('%B')} {d.day}, {d.year}"
 
 
-@router.get("/giving/{business_id}/counts/{count_id}/sheet", response_class=HTMLResponse)
-def count_sheet(business_id: str, count_id: str, user: AuthedUser = Depends(require_user)):
-    biz = _gate(business_id, user)
-    count = _count(business_id, count_id)
+def _how_many(sheets: Any) -> int:
+    """Sheets for one service day: 1 to MAX_SHEETS (15 plate lines each)."""
+    try:
+        n = int(sheets)
+    except (TypeError, ValueError):
+        n = 0
+    if not 1 <= n <= MAX_SHEETS:
+        raise HTTPException(422, f"Print 1 to {MAX_SHEETS} sheets for a service.")
+    return n
+
+
+def _church_name(business_id: str) -> Optional[str]:
     names = sb_clients.sb_get_as_service(f"/businesses?id=eq.{_q(business_id)}&select=name&limit=1") or []
-    page = sheet_html({**biz, "name": (names[0] if names else {}).get("name")}, count)
+    return (names[0] if names else {}).get("name")
+
+
+def _sheet_response(page: str) -> HTMLResponse:
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+
+
+@router.get("/giving/{business_id}/counts/{count_id}/sheet", response_class=HTMLResponse)
+def count_sheet(business_id: str, count_id: str, user: AuthedUser = Depends(require_user), sheets: int = 1):
+    biz = _gate(business_id, user)
+    n = _how_many(sheets)
+    count = _count(business_id, count_id)
+    return _sheet_response(sheet_html({**biz, "name": _church_name(business_id)}, count, sheets=n))
 
 
 # A service that hasn't come yet has no count: a count is made when its day
@@ -201,10 +280,12 @@ def count_sheet(business_id: str, count_id: str, user: AuthedUser = Depends(requ
 # count and records nothing; on the day, its photo goes into that day's count
 # as any other does.
 @router.get("/giving/{business_id}/services/{service_id}/sheet", response_class=HTMLResponse)
-def coming_sheet(business_id: str, service_id: str, date: str, user: AuthedUser = Depends(require_user)):
+def coming_sheet(business_id: str, service_id: str, date: str, user: AuthedUser = Depends(require_user),
+                 sheets: int = 1):
     """The printable sheet for one coming day of a service: ?date=YYYY-MM-DD,
     a day this service meets from today through the days listed as coming up."""
     biz = _gate(business_id, user)
+    n = _how_many(sheets)
     if not UUID_RE.match(str(service_id or "")):
         raise HTTPException(404, "Service not found")
     try:
@@ -217,10 +298,53 @@ def coming_sheet(business_id: str, service_id: str, date: str, user: AuthedUser 
     meets = [o for o in occurrences(mine, tz, today, today + timedelta(days=COMING_DAYS)) if o["date"] == day]
     if not meets:
         raise HTTPException(404, "That service isn't coming up on that day.")
-    names = sb_clients.sb_get_as_service(f"/businesses?id=eq.{_q(business_id)}&select=name&limit=1") or []
-    page = sheet_html({**biz, "name": (names[0] if names else {}).get("name")},
-                      {"name": meets[0]["name"], "service_date": day.isoformat()})
-    return HTMLResponse(page, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+    return _sheet_response(sheet_html({**biz, "name": _church_name(business_id)},
+                                      {"name": meets[0]["name"], "service_date": day.isoformat()}, sheets=n))
+
+
+# Printing a month at once (Kevin, 2026-12-09: "allow for printing of
+# multiple sheets. like people to print all the entire month of sheets out at
+# once"). Every day a service meets between two days, each with its own set
+# of sheets, in one document. Paper only, like the coming sheet: no count is
+# made and nothing is recorded.
+@router.get("/giving/{business_id}/sheets", response_class=HTMLResponse)
+def sheets_for_days(business_id: str, start: str, end: str, user: AuthedUser = Depends(require_user),
+                    sheets: int = 1, service: Optional[str] = None):
+    """?start=YYYY-MM-DD&end=YYYY-MM-DD, from today up to PRINT_AHEAD_DAYS
+    ahead; &sheets= for each service day; &service= one service, else all."""
+    biz = _gate(business_id, user)
+    n = _how_many(sheets)
+    try:
+        first, last = _date.fromisoformat(str(start)[:10]), _date.fromisoformat(str(end)[:10])
+    except ValueError:
+        raise HTTPException(422, "The days should read like 2026-12-06.")
+    tz = zone_of(biz)
+    today = datetime.now(tz).date()
+    if last < first:
+        raise HTTPException(422, "The last day comes before the first.")
+    if first < today:
+        raise HTTPException(422, "Sheets print for today and the days ahead.")
+    if last > today + timedelta(days=PRINT_AHEAD_DAYS):
+        raise HTTPException(422, f"Sheets print up to {PRINT_AHEAD_DAYS} days ahead.")
+    mine = _services(business_id)
+    if service:
+        if not UUID_RE.match(str(service)):
+            raise HTTPException(404, "Service not found")
+        mine = [s for s in mine if str(s.get("id")) == str(service)]
+        if not mine:
+            raise HTTPException(404, "Service not found")
+    days = occurrences(mine, tz, first, last)
+    if not days:
+        raise HTTPException(404, "No service meets between those days.")
+    if len(days) * n > MAX_PAGES:
+        raise HTTPException(422, f"That's {len(days) * n} pages. Print up to {MAX_PAGES} at a time: "
+                                 "choose fewer days, or fewer sheets for each service.")
+    church = {**biz, "name": _church_name(business_id)}
+    pages = [sheet_page(church, {"name": o["name"], "service_date": o["date"].isoformat()}, sheet=k, of=n)
+             for o in days for k in range(1, n + 1)]
+    span = (dayLabel_long(first.isoformat()) if first == last
+            else f"{dayLabel_long(first.isoformat())} to {dayLabel_long(last.isoformat())}")
+    return _sheet_response(sheet_doc(f"Count sheets: {span}", pages))
 
 
 # ─── The photo ────────────────────────────────────────────────────────
@@ -256,9 +380,17 @@ SHEET_TOOL = {
             "written_total": {"type": "number", "description": "The 'Plate total' box (cash and checks), if filled."},
             "counted_cash_total": {"type": "number", "description": "The 'Cash counted' box total, if filled."},
             "counters": {"type": "array", "items": {"type": "string"}},
-            "readable": {"type": "boolean", "description": "False when this isn't a count sheet or can't be read."},
+            "printed_sheet": {"type": "boolean", "description": (
+                "True only when the photo is the church's printed count sheet: the printed words 'Count sheet' at "
+                "the top right, and the printed tables 'In the plate' and 'Given by app (not in the plate)' with "
+                "numbered lines. False for anything else that lists gifts: a hand-written list, a notebook or "
+                "ledger page, a different form, a screenshot.")},
+            "sheet_number": {"type": "integer", "description": "N from the printed 'Sheet N of M' at the top right, if shown."},
+            "sheet_of": {"type": "integer", "description": "M from the printed 'Sheet N of M' at the top right, if shown."},
+            "sheets_in_photo": {"type": "integer", "description": "How many separate sheets or pages the photo shows."},
+            "readable": {"type": "boolean", "description": "False when the picture isn't a list of gifts at all, or can't be read."},
         },
-        "required": ["lines", "readable"],
+        "required": ["lines", "printed_sheet", "readable"],
     },
 }
 _READ_SYSTEM = (
@@ -268,8 +400,24 @@ _READ_SYSTEM = (
     "amount and no name is a giver whose name wasn't written: name ''. Leave blank lines out. Read the "
     "totals boxes and the counters' printed names when they are filled. The sheet has two sections: "
     "'In the plate' (cash and checks) goes in lines; 'Given by app' (Cash App, Zelle and the like) goes in "
-    "app_lines, each with the app that is ticked or written. If the picture isn't a count "
-    "sheet or can't be read, set readable false.")
+    "app_lines, each with the app that is ticked or written. Say whether the photo is the church's printed "
+    "count sheet (printed_sheet) and read its 'Sheet N of M' when it shows one. A photo of something else that "
+    "lists gifts (a hand-written list, a notebook page, another form) is still read the same way, gifts in the "
+    "plate in lines and gifts by app in app_lines, with printed_sheet false. If the picture isn't a list of "
+    "gifts at all, or can't be read, set readable false.")
+
+# Said on a draft whose photo can't be checked the way the printed sheet can
+# (Kevin, 2026-12-09: a church's own hand-made list was read as if it were
+# the sheet). The photo and its rows are kept; the warning says why to look.
+NOT_THE_SHEET = ("This isn't the printed count sheet. Its rows are read below, but its lines and totals can't be "
+                 "checked the way the printed sheet's are: check every row against the photo before saving. "
+                 "Next time, print the count sheet for this service and fill that in.")
+TOO_MANY_LINES = ("This photo has more lines than one printed sheet holds. If it shows more than one sheet, take "
+                  "one photo of each sheet. Check every row against the photo before saving.")
+
+
+def _small_int(v: Any) -> Optional[int]:
+    return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 99 else None
 
 
 def _money_c(v: Any) -> int:
@@ -338,10 +486,17 @@ def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[
     """The tool's reading → the draft the screen shows. Pure. A line with
     both cash and a check becomes two rows. An app line becomes one row
     whose method is the church's app (its menu id), flagged when the app
-    isn't one of the church's."""
+    isn't one of the church's. A photo that isn't the printed sheet, or
+    holds more lines than one, keeps its rows with a warning."""
     apps = apps if apps is not None else list(DEFAULT_APPS)
     rows: List[Dict[str, Any]] = []
     fund_by = {f.lower(): f for f in funds}
+    sheet_no = _small_int(got.get("sheet_number"))
+    sheet_of = _small_int(got.get("sheet_of"))
+    if sheet_no and sheet_of and sheet_of < sheet_no:
+        sheet_no = sheet_of = None
+    plate_first = ((sheet_no or 1) - 1) * SHEET_LINES      # sheet 2's lines start at 16
+    app_first = ((sheet_no or 1) - 1) * APP_LINES          # and its app lines at A7
     for i, ln in enumerate(got.get("lines") or []):
         if not isinstance(ln, dict):
             continue
@@ -349,7 +504,7 @@ def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[
         loose = _norm(name) in ("loose offering", "loose", "plate", "loose cash")
         fund_raw = " ".join(str(ln.get("fund") or "").split())[:40]
         fund = fund_by.get(fund_raw.lower()) or (fund_raw or funds[0])
-        base = {"line": ln.get("line") if isinstance(ln.get("line"), int) else i + 1,
+        base = {"line": ln.get("line") if isinstance(ln.get("line"), int) else plate_first + i + 1,
                 "name": "" if loose else name, "loose": loose, "fund": fund,
                 "fund_known": not fund_raw or fund_raw.lower() in fund_by, "unsure": ln.get("unsure") is True}
         cash, check = _money_c(ln.get("cash")), _money_c(ln.get("check"))
@@ -366,7 +521,7 @@ def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[
             continue
         fund_raw = " ".join(str(ln.get("fund") or "").split())[:40]
         app = _app_of(ln.get("app"), apps)
-        rows.append({"line": str(ln.get("line") or f"A{i + 1}")[:6],
+        rows.append({"line": str(ln.get("line") or f"A{app_first + i + 1}")[:6],
                      "name": " ".join(str(ln.get("name") or "").split())[:120], "loose": False,
                      "fund": fund_by.get(fund_raw.lower()) or (fund_raw or funds[0]),
                      "fund_known": not fund_raw or fund_raw.lower() in fund_by,
@@ -384,20 +539,32 @@ def draft_from(got: Dict[str, Any], contacts: List[Dict[str, Any]], funds: List[
     cash_sum = sum(r["amount_cents"] for r in rows if r["method"] == "cash")
     check_sum = sum(r["amount_cents"] for r in rows if r["method"] == "check")
     apps_sum = sum(r["amount_cents"] for r in rows if r["method"] not in ("cash", "check"))
+    # One sheet of several: its cash counted box is the whole plate's, every
+    # sheet's cash, so it isn't checked against this sheet's lines alone.
+    several = bool(sheet_of and sheet_of > 1)
     checks = []
     for label, written, ours in (("cash", got.get("written_cash_total"), cash_sum),
                                  ("checks", got.get("written_checks_total"), check_sum),
                                  ("plate total", got.get("written_total"), cash_sum + check_sum),
                                  ("apps", got.get("written_apps_total"), apps_sum),
-                                 ("counted cash", got.get("counted_cash_total"), cash_sum)):
+                                 ("counted cash", None if several else got.get("counted_cash_total"), cash_sum)):
         if written is not None and _money_c(written):
             checks.append({"what": label, "written_cents": _money_c(written), "lines_cents": ours,
                            "agrees": _money_c(written) == ours})
     counters = [" ".join(str(c or "").split())[:60] for c in (got.get("counters") or []) if str(c or "").strip()][:4]
+    printed = got.get("printed_sheet") is not False
+    plate_lines = sum(1 for ln in (got.get("lines") or []) if isinstance(ln, dict))
+    app_count = sum(1 for ln in (got.get("app_lines") or []) if isinstance(ln, dict))
+    crowded = (plate_lines > SHEET_LINES or app_count > APP_LINES
+               or (_small_int(got.get("sheets_in_photo")) or 1) > 1)
+    warning = NOT_THE_SHEET if not printed else (TOO_MANY_LINES if crowded else None)
+    counted_all = _money_c(got.get("counted_cash_total")) if several else 0
     return {"rows": rows, "cash_cents": cash_sum, "checks_cents": check_sum, "apps_cents": apps_sum,
             "checks": checks, "agrees": all(c["agrees"] for c in checks), "counters": counters,
             "unsure": sum(1 for r in rows if r["unsure"] or r["name_match"] in ("several", "none")
-                          or not r["fund_known"] or not r["app_known"])}
+                          or not r["fund_known"] or not r["app_known"]),
+            "printed_sheet": printed, "sheet": sheet_no, "sheet_of": sheet_of, "warning": warning,
+            "counted_cash_all_sheets_cents": counted_all or None}
 
 
 async def read_photo(business_id: str, raw: bytes, media_type: str) -> Dict[str, Any]:

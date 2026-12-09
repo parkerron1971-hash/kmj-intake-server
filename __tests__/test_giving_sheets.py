@@ -290,3 +290,164 @@ def test_the_coming_sheet_is_behind_the_same_gate(coming, monkeypatch):
     with pytest.raises(HTTPException) as e:
         sh.coming_sheet(BIZ, SUNDAY, _next(6).isoformat(), USER)
     assert e.value.status_code == 404
+
+
+# ─── More than one sheet, a month at once, and a photo of something else ──
+# (Kevin, 2026-12-09: "allow for two plus sheets for one sunday ... allow for
+# printing of multiple sheets. like people to print all the entire month of
+# sheets out at once" and, after a church's own hand-made list was read as if
+# it were the sheet, "keep the photo with a warning".)
+
+def test_two_sheets_number_their_pages_and_carry_the_lines_on(db):
+    page = sh.count_sheet(BIZ, COUNT, USER, sheets=2).body.decode()
+    assert page.count('<section class="page">') == 2 and page.count('class="print"') == 1
+    assert "Sheet 1 of 2" in page and "Sheet 2 of 2" in page
+    assert page.count('<td class="n">') == 2 * (sh.SHEET_LINES + sh.APP_LINES)
+    for label in ("1", "15", "16", "30", "A1", "A6", "A7", "A12"):
+        assert f'<td class="n">{label}</td>' in page
+    assert '<td class="n">31</td>' not in page and '<td class="n">A13</td>' not in page
+    # The cash is counted once, for the whole plate, on the last sheet.
+    assert page.count("Cash counted (the whole plate, every sheet)") == 1
+    assert page.count("goes on sheet 2") == 1
+    assert page.index("goes on sheet 2") < page.index("Cash counted (the whole plate")
+    assert page.count("This sheet's totals") == 2
+
+
+def test_one_sheet_is_sheet_1_of_1_with_its_cash_counted(db):
+    page = sh.count_sheet(BIZ, COUNT, USER).body.decode()
+    assert "Sheet 1 of 1" in page and "Sheet 2 of" not in page and page.count('<section class="page">') == 1
+    assert ">Cash counted<" in page and "every sheet" not in page
+
+
+@pytest.mark.parametrize("n", [0, sh.MAX_SHEETS + 1, "two"])
+def test_only_one_to_six_sheets_for_a_service(db, n):
+    with pytest.raises(HTTPException) as e:
+        sh.count_sheet(BIZ, COUNT, USER, sheets=n)
+    assert e.value.status_code == 422
+
+
+def test_a_coming_service_prints_several_sheets(coming):
+    page = sh.coming_sheet(BIZ, SUNDAY, _next(6).isoformat(), USER, sheets=3).body.decode()
+    assert "Sheet 3 of 3" in page and '<td class="n">45</td>' in page and "Printed ahead of the day" in page
+
+
+def test_a_month_of_sheets_prints_at_once_and_records_nothing(coming):
+    from datetime import timedelta
+    today = _church_now()
+    end = today + timedelta(days=27)
+    before = [dict(c) for c in coming.t["giving_counts"]]
+    resp = sh.sheets_for_days(BIZ, today.isoformat(), end.isoformat(), USER, sheets=2)
+    page = resp.body.decode()
+    sundays = [today + timedelta(days=i) for i in range(28) if (today + timedelta(days=i)).weekday() == 6]
+    assert page.count('<section class="page">') == 2 * len(sundays)
+    for d in sundays:
+        assert page.count(sh.dayLabel_long(d.isoformat())) >= 2        # its two sheets
+    assert page.count("Sheet 2 of 2") == len(sundays) and page.count('class="print"') == 1
+    assert resp.headers["cache-control"] == "no-store"
+    assert coming.t["giving_counts"] == before                          # paper only
+
+
+def test_the_month_can_be_one_service(coming):
+    from datetime import timedelta
+    other = "5e000000-0000-4000-8000-000000000002"
+    coming.t["giving_services"].append({**coming.t["giving_services"][0], "id": other, "name": "Wednesday Bible Study",
+                                        "weekday": 2})
+    today = _church_now()
+    end = (today + timedelta(days=13)).isoformat()
+    both = sh.sheets_for_days(BIZ, today.isoformat(), end, USER).body.decode()
+    assert "Wednesday Bible Study" in both and "Sunday Worship" in both
+    one = sh.sheets_for_days(BIZ, today.isoformat(), end, USER, service=other).body.decode()
+    assert "Wednesday Bible Study" in one and "Sunday Worship" not in one
+
+
+@pytest.mark.parametrize("which,code", [("backwards", 422), ("yesterday", 422), ("too far", 422),
+                                        ("not a day", 422), ("no service meets", 404), ("not theirs", 404),
+                                        ("too many pages", 422)])
+def test_the_month_print_says_what_it_cant_do(coming, monkeypatch, which, code):
+    from datetime import timedelta
+    today = _church_now()
+    start, end, kw = today, today + timedelta(days=27), {}
+    if which == "backwards":
+        start, end = end, today
+    elif which == "yesterday":
+        start = today - timedelta(days=1)
+    elif which == "too far":
+        end = today + timedelta(days=sh.PRINT_AHEAD_DAYS + 1)
+    elif which == "no service meets":
+        start = _next(0)
+        end = start + timedelta(days=4)                                   # Monday to Friday
+    elif which == "not theirs":
+        kw["service"] = "5e000000-0000-4000-8000-0000000000ff"
+    elif which == "too many pages":
+        monkeypatch.setattr(sh, "MAX_PAGES", 3)
+        kw["sheets"] = 2
+    s, e_ = (start.isoformat(), end.isoformat()) if which != "not a day" else ("this month", "next")
+    with pytest.raises(HTTPException) as e:
+        sh.sheets_for_days(BIZ, s, e_, USER, **kw)
+    assert e.value.status_code == code
+    if which == "too many pages":
+        assert "fewer" in e.value.detail
+
+
+def test_the_month_print_is_behind_the_same_gate(coming, monkeypatch):
+    from datetime import timedelta
+    monkeypatch.setattr(giving_ways, "switched_on", lambda b: False)
+    today = _church_now()
+    with pytest.raises(HTTPException) as e:
+        sh.sheets_for_days(BIZ, today.isoformat(), (today + timedelta(days=7)).isoformat(), USER)
+    assert e.value.status_code == 404
+
+
+def _plate(n):
+    return [{"name": f"Giver {i}", "cash": 10, "check": 0} for i in range(1, n + 1)]
+
+
+def test_a_photo_of_something_else_keeps_its_rows_with_a_warning():
+    d = sh.draft_from({"readable": True, "printed_sheet": False, "lines": _plate(3)}, PEOPLE, ["General"])
+    assert d["warning"] == sh.NOT_THE_SHEET and d["printed_sheet"] is False
+    assert len(d["rows"]) == 3 and d["cash_cents"] == 3000              # still read, for checking
+
+
+@pytest.mark.parametrize("got", [{"lines": _plate(sh.SHEET_LINES + 4)},
+                                 {"lines": _plate(2), "app_lines": [{"name": "X", "app": "Zelle", "amount": 5}] * (sh.APP_LINES + 1)},
+                                 {"lines": _plate(2), "sheets_in_photo": 2}])
+def test_more_than_one_sheet_holds_is_said(got):
+    d = sh.draft_from({"readable": True, "printed_sheet": True, **got}, PEOPLE, ["General"])
+    assert d["warning"] == sh.TOO_MANY_LINES
+
+
+@pytest.mark.parametrize("printed", [True, None])
+def test_the_printed_sheet_has_no_warning(printed):
+    got = {"readable": True, "lines": _plate(sh.SHEET_LINES)}
+    if printed is not None:
+        got["printed_sheet"] = printed
+    d = sh.draft_from(got, PEOPLE, ["General"])
+    assert d["warning"] is None and d["printed_sheet"] is True
+
+
+def test_sheet_two_carries_its_line_numbers_and_leaves_the_whole_plate_cash_alone():
+    got = {"readable": True, "printed_sheet": True, "sheet_number": 2, "sheet_of": 2,
+           "lines": [{"name": "Ann Lee", "cash": 10, "check": 0}, {"name": "Bo Price", "cash": 5, "check": 0}],
+           "app_lines": [{"name": "Grace Holloway", "app": "Zelle", "amount": 20}],
+           "written_cash_total": 15, "counted_cash_total": 340}
+    d = sh.draft_from(got, PEOPLE, ["General"])
+    assert [r["line"] for r in d["rows"]] == [16, 17, "A7"]
+    assert d["sheet"] == 2 and d["sheet_of"] == 2
+    assert [c["what"] for c in d["checks"]] == ["cash"] and d["agrees"] is True
+    assert d["counted_cash_all_sheets_cents"] == 34000
+
+
+def test_a_sheet_number_past_its_count_is_ignored():
+    d = sh.draft_from({"lines": _plate(1), "sheet_number": 3, "sheet_of": 2}, PEOPLE, ["General"])
+    assert d["sheet"] is None and d["sheet_of"] is None and d["rows"][0]["line"] == 1
+
+
+def test_a_photo_of_something_else_is_kept_and_read_with_its_warning(db, monkeypatch):
+    async def read(biz, raw, mt):
+        return {"readable": True, "printed_sheet": False, "lines": _plate(19)}
+    monkeypatch.setattr(sh, "read_photo", read)
+    out = asyncio.run(sh.upload_photo(BIZ, COUNT, _upload(), USER))
+    assert out["ok"] and out["draft"]["warning"] == sh.NOT_THE_SHEET
+    row = db.t["giving_count_photos"][0]
+    assert row["status"] == "read" and row["draft"]["warning"] == sh.NOT_THE_SHEET and len(row["draft"]["rows"]) == 19
+    assert db.t["invoices"] == []
