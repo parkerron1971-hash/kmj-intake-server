@@ -23,9 +23,12 @@
 #     view, the first day always, the rest behind Show N more (a <details>
 #     the strip opens); an event's flyer, tiny, to the right of its time.
 #   - Coming up (/my/events): the days going down under a strip of them,
-#     month by month, each event with its time, its flyer (opened large by
-#     the page's viewer), the same forms and ids as today's card; off, and
-#     with nothing to show, today's page.
+#     month by month, each event with its time and line, its flyer at the
+#     old card's size, the same forms and ids as today's card; off, and with
+#     nothing to show, today's page (Kevin, 2026-12-09, second look).
+#   - Add to calendar: a tap on the flyer, or the link on every event, opens
+#     one sheet (the calendar file, Google Calendar); the file is only for
+#     an event this person can see, only where the redesign is on.
 #   - The styles: under .lm, tokens only, no $ (string.Template).
 
 import pathlib
@@ -363,16 +366,71 @@ def test_coming_up_redesigned(church, fake, monkeypatch):  # noqa: F811
     forms = re.findall(r'<form method="post" action="/my/rsvp">.*?</form>', html, re.S)
     assert forms and all('name="back" value="/my/events"' in f for f in forms)
     assert "Sign up to serve" in html                                    # the roles, as today's card offers
-    assert f'data-fly="{FLY["url"]}"' in html and 'src="https://x.test/t.jpg"' in html
-    assert '<dialog class="ev-dlg" id="ev-dlg"' in html and mcx.EV_JS in html
+    # the flyer at the old card's size (the 480 thumb at its own shape), a tap opening the sheet
+    assert (f'<a class="ev-fly" href="{FLY["url"]}" data-fly="{FLY["url"]}" '
+            'aria-label="The flyer for Food Drive: see it larger, or add it to your calendar">'
+            '<img src="https://x.test/t.jpg" alt="" width="480" height="600"') in html
+    item = html[html.index('data-title="Food Drive"') - 200:html.index('id="mp-occ-00000000-0000-4000-8000-000000000402"')]
+    assert item.index('class="cx-time"') < item.index('class="ev-fly"')  # the time and line beside it
+    assert '<dialog class="ev-dlg" id="ev-dlg" aria-labelledby="ev-dlg-t">' in html and mcx.EV_JS in html
     assert 'class="lm-evc"' not in html
 
 
-def test_coming_up_without_flyers_has_no_viewer(church, fake, monkeypatch):  # noqa: F811
+def test_every_event_offers_add_to_calendar(church, fake, monkeypatch):  # noqa: F811
     monkeypatch.setenv("CONNECT_LOOK", "on")
-    _events_scene(monkeypatch, flyer=False)
+    occ = _events_scene(monkeypatch, flyer=False)
     html = _client(fake, monkeypatch).get("/my/events").text
-    assert '<h1 class="gf-t">Coming up</h1>' in html and "ev-dlg" not in html.split("</style>")[-1]
+    for o in occ:
+        eid = o["entry_id"]
+        assert (f'<a class="ev-cal" href="/my/events/{eid}.ics" data-cal aria-describedby="mp-occ-{eid}">') in html
+        assert f'data-ics="/my/events/{eid}.ics" data-g="https://calendar.google.com/calendar/render?' in html
+    assert 'class="ev-fly"' not in html and '<dialog class="ev-dlg"' in html   # the sheet, without a flyer
+    serve = html[html.index('<div class="ev-more">', html.index('data-title="Food Drive"')):]
+    assert serve.index('class="ev-cal"') < serve.index('class="lm-serve"')   # opening the roles moves nothing
+
+
+def test_google_calendar_link_is_on_the_churchs_clock():
+    o = {"title": "Food Drive", "date": "2026-12-13", "time": "09:00", "location": "Fellowship Hall"}
+    g = mcx.google_calendar({"name": "Grace"}, o, "America/Chicago")
+    assert g.startswith("https://calendar.google.com/calendar/render?action=TEMPLATE&")
+    assert "text=Food+Drive+%C2%B7+Grace" in g and "dates=20261213T090000%2F20261213T100000" in g
+    assert "ctz=America%2FChicago" in g and "location=Fellowship+Hall" in g
+    allday = mcx.google_calendar({"name": "Grace"}, {**o, "time": ""}, "America/Chicago")
+    assert "dates=20261213%2F20261214" in allday
+    assert mcx.google_calendar({}, {**o, "date": ""}, "America/Chicago") == ""
+
+
+def test_an_event_goes_to_the_phones_calendar(church, fake, monkeypatch):  # noqa: F811
+    import church_checkin as cc  # noqa: F401
+    monkeypatch.setenv("CONNECT_LOOK", "on")
+    occ = _events_scene(monkeypatch)
+    c = _client(fake, monkeypatch)
+    r = c.get(f"/my/events/{occ[0]['entry_id']}.ics", follow_redirects=False)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
+    assert r.headers["content-disposition"] == 'inline; filename="sunday-worship.ics"'
+    body = r.text
+    assert body.startswith("BEGIN:VCALENDAR\r\n") and body.endswith("END:VCALENDAR\r\n")
+    assert "BEGIN:VTIMEZONE" in body and "DURATION:PT1H" in body
+    assert re.search(r"DTSTART;TZID=[A-Za-z_/+-]+:" + occ[0]["date"].replace("-", "") + r"T103000\r\n", body)
+    zone = re.search(r"DTSTART;TZID=([^:]+):", body).group(1)
+    assert "TZID:" + zone + "\r\n" in body                       # the zone's own rules ride along
+    assert f"UID:event-{occ[0]['entry_id']}-{occ[0]['date'].replace('-', '')}@mysolutionist.app" in body
+    if occ[0].get("location"):
+        assert f"LOCATION:{occ[0]['location']}" in body
+    assert re.search(r"SUMMARY:Sunday Worship \u00b7 .+\r\n", body)
+    allday = c.get(f"/my/events/{occ[2]['entry_id']}.ics", follow_redirects=False).text
+    d = date.fromisoformat(occ[2]["date"])
+    assert f"DTSTART;VALUE=DATE:{d:%Y%m%d}\r\n" in allday and f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}" in allday
+    assert "VTIMEZONE" not in allday
+
+
+@pytest.mark.parametrize("look,eid", [("on", "00000000-0000-4000-8000-000000000499"),   # not one they can see
+                                      ("on", "..%2Fsecrets"), ("off", "00000000-0000-4000-8000-000000000401")])
+def test_no_calendar_file_for_anything_else(church, fake, monkeypatch, look, eid):  # noqa: F811
+    monkeypatch.setenv("CONNECT_LOOK", look)
+    _events_scene(monkeypatch)
+    r = _client(fake, monkeypatch).get(f"/my/events/{eid}.ics", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/my/events"
 
 
 @pytest.mark.parametrize("look,occ", [("off", "some"), ("on", "none")])

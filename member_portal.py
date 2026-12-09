@@ -1801,6 +1801,17 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         if isinstance(out, tuple):
             return _page(out[0], out[1])
         return out
+    if sub.startswith("/my/events/") and sub.endswith(".ics"):
+        # One event for the phone's calendar (Coming up's Add to calendar,
+        # member_connect_look): only one this person can see, only where the
+        # redesign links to it; anything else goes back to Coming up.
+        import member_connect_look as mcx
+        if mcx.here():
+            occ = fill(await asyncio.to_thread(mpc.upcoming_for, biz["id"], me), "occasions")
+            out = mcx.ics_response(biz, occ, sub[len("/my/events/"):-len(".ics")], _SECURE_HEADERS)
+            if out is not None:
+                return out
+        return RedirectResponse("/my/events", status_code=303, headers=_SECURE_HEADERS)
     if sub == "/my/events":
         occ = fill(await asyncio.to_thread(mpc.upcoming_for, biz["id"], me), "occasions")
         return _page(mpc.render_events(biz, site, request, occ, who=me))

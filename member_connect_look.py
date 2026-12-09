@@ -33,8 +33,14 @@ CONNECT (/my/connect)
 
 COMING UP (/my/events)
   The same days going down, month by month, under a strip of the days with
-  something on; each event with its time, its flyer (a tap opens it large),
-  what and where, its Share, and the same answers as today's card.
+  something on; each event with its time and its line in the margin, its
+  flyer at the old card's own size, what and where, its Share, the same
+  answers as today's card, then Add to calendar and Sign up to serve.
+  A tap on the flyer, or on Add to calendar, opens one sheet: the flyer
+  large (when there is one), the day and time, Add to calendar (the
+  calendar file, GET /my/events/<id>.ics, only for an event this person
+  can see) and Google Calendar (first on Android). An event keeps no end
+  time, so the calendar's copy runs an hour, or the whole day.
 
 FIND A GROUP (/my/groups)
   Find your people: search, kind chips, "When are you free?" day buttons
@@ -77,10 +83,11 @@ import asyncio
 import contextvars
 import os
 import re
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from html import escape
 from string import Template
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlencode
 
 MODES = ("off", "preview", "owner", "on")
 CURRENT: contextvars.ContextVar[bool] = contextvars.ContextVar("member_connect_look", default=False)
@@ -841,11 +848,93 @@ def finder(biz: Dict[str, Any], site, data: Dict[str, List[Dict[str, Any]]], now
 
 # ─── Coming up (All events) ──────────────────────────────────────────
 
-def _event_item(biz: Dict[str, Any], site, o: Dict[str, Any], t: Optional[time]) -> str:
-    """One event on Coming up: its time, its flyer (a tap opens it large),
-    what and where, its Share, then the same answers as today's card
-    (member_portal_church.lumen_occasion_parts: I'm coming, Can't make it,
-    Sign up to serve, the sign-up block, what they said, the kids note)."""
+def _when_line(o: Dict[str, Any], t: Optional[time]) -> str:
+    """'Sunday, December 13 · 9:00 AM · Fellowship Hall' for the calendar sheet."""
+    clock = " ".join(_clock(datetime.combine(date(2000, 1, 1), t))) if t else "All day"
+    return " · ".join(x for x in (o.get("date_label") or "", clock, o.get("location") or "") if x)
+
+
+def google_calendar(biz: Dict[str, Any], o: Dict[str, Any], zone: str) -> str:
+    """Google Calendar's own add-an-event link for this occasion (for phones
+    whose calendar is Google's, where a calendar file doesn't open): on the
+    church's clock, an hour from its start (an event keeps no end time), or
+    the whole day. '' without a date."""
+    try:
+        d = date.fromisoformat(str(o.get("date"))[:10])
+    except ValueError:
+        return ""
+    t = _hm(o.get("time"))
+    if t:
+        start = datetime.combine(d, t)
+        dates = f"{start:%Y%m%dT%H%M%S}/{start + timedelta(hours=1):%Y%m%dT%H%M%S}"
+    else:
+        dates = f"{d:%Y%m%d}/{d + timedelta(days=1):%Y%m%d}"
+    church = (biz.get("name") or "").strip()
+    title = " · ".join(x for x in (str(o.get("title") or "Event"), church) if x)
+    q = {"action": "TEMPLATE", "text": title, "dates": dates, "ctz": zone}
+    if o.get("location"):
+        q["location"] = str(o["location"])
+    return "https://calendar.google.com/calendar/render?" + urlencode(q)
+
+
+def event_ics(biz: Dict[str, Any], o: Dict[str, Any], zone: str, now: Optional[datetime] = None) -> str:
+    """One occasion as a calendar file (GET /my/events/<id>.ics), the way
+    member_lumen_watch writes the weekly service: on the church's clock with
+    its zone's rules, an hour from its start (an event keeps no end time),
+    or the whole day when it has no time."""
+    import member_lumen_watch as lw
+    now = now or datetime.now(timezone.utc)
+    d = date.fromisoformat(str(o.get("date"))[:10])
+    t = _hm(o.get("time"))
+    church = (biz.get("name") or "").strip()
+    title = " · ".join(x for x in (str(o.get("title") or "Event"), church) if x)
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Solutionist//Member app//EN", "CALSCALE:GREGORIAN",
+             "METHOD:PUBLISH"]
+    if t:
+        lines += lw.vtimezone(zone, d.year)
+    lines += ["BEGIN:VEVENT", f"UID:event-{o.get('entry_id')}-{d:%Y%m%d}@mysolutionist.app",
+              f"DTSTAMP:{now.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"]
+    if t:
+        lines += [f"DTSTART;TZID={zone}:{d:%Y%m%d}T{t:%H%M}00", "DURATION:PT1H"]
+    else:
+        lines += [f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}"]
+    lines.append(f"SUMMARY:{lw._ics_text(title)}")
+    if o.get("location"):
+        lines.append(f"LOCATION:{lw._ics_text(o['location'])}")
+    lines += ["END:VEVENT", "END:VCALENDAR"]
+    return "\r\n".join(lw._fold(x) for x in lines) + "\r\n"
+
+
+_EID = re.compile(r"[0-9A-Za-z_-]{1,80}")
+
+
+def ics_response(biz: Dict[str, Any], occasions: Optional[List[Dict[str, Any]]], eid: str, headers: Dict[str, str]):
+    """GET /my/events/<id>.ics: the calendar file for an occasion this person
+    can see (upcoming_for already holds only those), or None (the caller
+    sends them back to Coming up)."""
+    if not _EID.fullmatch(eid or ""):
+        return None
+    o = next((x for x in occasions or [] if str(x.get("entry_id")) == eid), None)
+    try:
+        date.fromisoformat(str((o or {}).get("date"))[:10])
+    except ValueError:
+        return None
+    import church_checkin as cc
+    from fastapi.responses import Response
+    name = re.sub(r"[^A-Za-z0-9]+", "-", str(o.get("title") or "event")).strip("-").lower()[:60] or "event"
+    return Response(event_ics(biz, o, cc.church_zone_name(biz)), media_type="text/calendar; charset=utf-8",
+                    headers={**headers, "Content-Disposition": f'inline; filename="{name}.ics"',
+                             "Cache-Control": "private, no-store"})
+
+
+def _event_item(biz: Dict[str, Any], site, o: Dict[str, Any], t: Optional[time], zone: str) -> str:
+    """One event on Coming up, the old card's flyer with the new time and line
+    (Kevin, 2026-12-09: "the original design size flyer look ... but have the
+    hybrid look of how you have the date time and the line"): its time in
+    the margin, the flyer at its own size (a tap opens it large, with Add to
+    calendar), what and where, its Share, the same answers as today's card
+    (member_portal_church.lumen_occasion_parts), then Add to calendar and
+    Sign up to serve (opening beneath, so nothing moves)."""
     import member_portal_church as mpc
     p = mpc.lumen_occasion_parts(o, "/my/events")
     share = mpc._lumen_share(biz, site, o)
@@ -858,13 +947,22 @@ def _event_item(biz: Dict[str, Any], site, o: Dict[str, Any], t: Optional[time])
     f = o.get("flyer")
     if isinstance(f, dict) and f.get("thumb"):
         full = f.get("url") or f["thumb"]
-        fly = (f'<a class="ev-fly" href="{_e(full)}" data-fly="{_e(full)}" aria-label="See the flyer for {p["title"]}">'
-               f'<img src="{_e(f["thumb"])}" alt="" loading="lazy" decoding="async"></a>')
-    acts = f'{p["said"]}{p["signup"]}{p["row"]}{p["serve"]}{p["kids"]}'
-    acts_html = f'<div class="ev-acts">{acts}</div>' if acts else ""
-    return (f'<article class="ev-it cx-k-acc{" has-share" if share else ""}" aria-labelledby="{p["title_id"]}">'
-            f'<div class="ev-top">{when}{fly}<div class="ev-main"><h4 id="{p["title_id"]}">{p["title"]}{p["sample"]}</h4>'
-            f'{p["line"]}</div>{share}</div>{acts_html}</article>')
+        try:
+            dims = f' width="480" height="{max(1, round(480 * int(f["h"]) / int(f["w"])))}"'
+        except (KeyError, TypeError, ValueError, ZeroDivisionError):
+            dims = ""
+        fly = (f'<a class="ev-fly" href="{_e(full)}" data-fly="{_e(full)}" '
+               f'aria-label="The flyer for {p["title"]}: see it larger, or add it to your calendar">'
+               f'<img src="{_e(f["thumb"])}" alt=""{dims} loading="lazy" decoding="async"></a>')
+    g = google_calendar(biz, o, zone)
+    cal = (f'<a class="ev-cal" href="/my/events/{p["eid"]}.ics" data-cal aria-describedby="{p["title_id"]}">'
+           f'{ic("calendar", 17)}Add to calendar</a>') if g else ""
+    more = f'<div class="ev-more">{cal}{p["serve"]}</div>' if p["serve"] or cal else ""
+    data = (f' data-ics="/my/events/{p["eid"]}.ics" data-g="{_e(g)}" data-title="{p["title"]}" '
+            f'data-when="{_e(_when_line(o, t))}"') if g else ""
+    return (f'<article class="ev-it cx-k-acc{" has-share" if share else ""}" aria-labelledby="{p["title_id"]}"{data}>'
+            f'{when}<div class="ev-main">{fly}<div class="ev-th"><h4 id="{p["title_id"]}">{p["title"]}{p["sample"]}</h4>'
+            f'{share}</div>{p["line"]}{p["said"]}{p["signup"]}{p["row"]}{more}{p["kids"]}</div></article>')
 
 
 def events_page(biz: Dict[str, Any], site, occasions: List[Dict[str, Any]], now: datetime, *, flash: str = "") -> str:
@@ -876,7 +974,9 @@ def events_page(biz: Dict[str, Any], site, occasions: List[Dict[str, Any]], now:
     import church_event_signups
     import member_app_samples as samples
     import member_app_ui as ui
+    import church_checkin as cc
     today = now.date()
+    zone = cc.church_zone_name(biz)
     rows = []
     for o in occasions or []:
         try:
@@ -902,7 +1002,7 @@ def events_page(biz: Dict[str, Any], site, occasions: List[Dict[str, Any]], now:
         cells.append(f'<a class="cx-sd has{" is-today" if d == today else ""}" href="#ev-d-{d.isoformat()}" '
                      f'aria-label="{_e(label)}"><small>{"Today" if d == today else d.strftime("%a")}</small>'
                      f'<b>{d.day}</b><span class="cx-dots" aria-hidden="true">{dots}</span></a>')
-        items = "".join(_event_item(biz, site, o, t) for t, o in by_day[d])
+        items = "".join(_event_item(biz, site, o, t, zone) for t, o in by_day[d])
         parts.append(f'<div class="cx-day ev-day" id="ev-d-{d.isoformat()}"><h3 class="cx-dh">{_e(_day_label(d, today))}'
                      f'<small>{_e(_short(d))}</small></h3>{items}</div>')
     head = ('<div class="gf-head"><h1 class="gf-t">Coming up</h1>'
@@ -910,19 +1010,30 @@ def events_page(biz: Dict[str, Any], site, occasions: List[Dict[str, Any]], now:
     hint = ui.sample_hint(samples.WHERE["events"]) if any(samples.is_sample(o) for _, _, o in rows) else ""
     strip = f'<nav class="ev-strip" aria-label="Days with something on">{"".join(cells)}</nav>' if len(by_day) > 1 else ""
     css = church_event_signups.MEMBER_CSS if any(o.get("signup") for _, _, o in rows) else ""
-    flyers = any(isinstance(o.get("flyer"), dict) and o["flyer"].get("thumb") for _, _, o in rows)
-    viewer = (f'<dialog class="ev-dlg" id="ev-dlg" aria-label="Flyer"><form method="dialog">'
+    viewer = (f'<dialog class="ev-dlg" id="ev-dlg" aria-labelledby="ev-dlg-t"><form method="dialog">'
               f'<button class="ev-x" type="submit" aria-label="Close">{ic("x", 20)}</button></form>'
-              f'<img id="ev-dlg-img" alt=""></dialog>{EV_JS}') if flyers else ""
+              f'<img id="ev-dlg-img" alt="" hidden><div class="ev-dp"><h2 id="ev-dlg-t"></h2><p id="ev-dlg-w"></p>'
+              f'<div class="ev-dbtns"><a class="lm-btn" id="ev-dlg-ics" href="/my/events">{ic("calendar", 18)}Add to calendar</a>'
+              f'<a class="lm-btn ghost" id="ev-dlg-g" href="/my/events" target="_blank" rel="noopener">Google Calendar</a>'
+              f'</div></div></dialog>{EV_JS}') if rows else ""
     return f'{css}<div class="ev" id="ev">{head}{flash}{hint}{strip}{"".join(parts)}</div>{viewer}'
 
 
-# A flyer opens large over the page (a native <dialog>); without the script,
-# or a browser without <dialog>, the link opens the flyer itself.
+# A tap on a flyer, or on Add to calendar, opens one sheet over the page (a
+# native <dialog>): the flyer large when there is one, the event's day and
+# time, Add to calendar (the calendar file: iPhone, Outlook, most phones)
+# and Google Calendar (first on Android, where Google's calendar doesn't
+# open a calendar file). Without the script, or without <dialog>, the
+# flyer link opens the flyer and Add to calendar the file.
 EV_JS = """<script>(function(){var d=document.getElementById('ev-dlg');if(!d||!d.showModal)return;
-var im=document.getElementById('ev-dlg-img');
-[].forEach.call(document.querySelectorAll('a[data-fly]'),function(a){a.addEventListener('click',function(e){
-e.preventDefault();im.src=a.getAttribute('data-fly');im.alt=a.getAttribute('aria-label').replace('See the flyer','The flyer');d.showModal();});});
+var im=document.getElementById('ev-dlg-img'),t=document.getElementById('ev-dlg-t'),w=document.getElementById('ev-dlg-w'),
+a=document.getElementById('ev-dlg-ics'),g=document.getElementById('ev-dlg-g');
+if(/Android/i.test(navigator.userAgent)){a.parentNode.insertBefore(g,a);g.className='lm-btn';a.className='lm-btn ghost';}
+document.addEventListener('click',function(e){var el=e.target.closest&&e.target.closest('a[data-fly],a[data-cal]');
+var it=el&&el.closest('[data-ics]');if(!it)return;e.preventDefault();var f=el.getAttribute('data-fly');
+if(f){im.src=f;im.alt='The flyer for '+it.getAttribute('data-title');im.hidden=false;}else{im.hidden=true;im.removeAttribute('src');}
+t.textContent=it.getAttribute('data-title');w.textContent=it.getAttribute('data-when');
+a.href=it.getAttribute('data-ics');g.href=it.getAttribute('data-g');d.showModal();});
 d.addEventListener('click',function(e){if(e.target===d)d.close();});
 d.addEventListener('close',function(){im.removeAttribute('src');});})();</script>"""
 
@@ -1146,31 +1257,48 @@ CSS = Template("""
   font:600 12px/1 var(--mb-ui);color:var(--fg2);}
 .lm .ev-mh{margin:30px 0 0;font:400 28px/1.1 var(--mb-serif);letter-spacing:-.01em;color:var(--fg);}
 .lm .ev-day{scroll-margin-top:72px;}
-.lm .ev-it{position:relative;padding:14px 0 14px 14px;border-bottom:1px solid var(--lm-line);}
-.lm .ev-it::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:3px;border-radius:2px;background:var(--cx-h);}
+.lm .ev-it{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;
+  padding:16px 0 16px 14px;border-bottom:1px solid var(--lm-line);}
+.lm .ev-it::before{content:"";position:absolute;left:0;top:18px;bottom:18px;width:3px;border-radius:2px;background:var(--cx-h);}
 .lm .ev-day .ev-it:last-child{border-bottom:0;}
-.lm .ev-top{display:flex;align-items:flex-start;gap:12px;}
-.lm .ev-top .cx-time{padding-top:2px;}
-.lm .ev-fly{flex:none;display:block;width:52px;height:66px;border-radius:9px;overflow:hidden;background:var(--s1);box-shadow:0 0 0 1px var(--lm-line);}
-.lm .ev-fly img{display:block;width:100%;height:100%;object-fit:cover;}
+.lm .ev-it .cx-time{padding-top:2px;}
+.lm .ev-main{min-width:0;}
+.lm .ev-fly{display:block;max-width:420px;margin:2px 0 12px;border-radius:14px;overflow:hidden;background:var(--s1);
+  box-shadow:0 0 0 1px var(--lm-line);}
+.lm .ev-fly img{display:block;width:100%;height:auto;}
 .lm .ev-fly:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
-.lm .ev-main{flex:1;min-width:0;}
-.lm .ev-main h4{margin:0;font:650 16.5px/1.3 var(--mb-ui);color:var(--fg);text-wrap:pretty;}
+.lm .ev-th{position:relative;}
+.lm .ev-th h4{margin:0;font:650 16.5px/1.3 var(--mb-ui);color:var(--fg);text-wrap:pretty;}
+.lm .ev-it.has-share .ev-th{padding-right:36px;}
+.lm .ev-th .lm-evshare{top:-11px;right:-10px;}
 .lm .ev-main .lm-evp{margin-top:3px;}
-.lm .ev-it.has-share .ev-main{padding-right:34px;}
-.lm .ev-it .lm-evshare{top:-6px;right:-10px;}
-.lm .ev-acts{padding-left:58px;}
-.lm .ev-acts .lm-evrow{margin-top:12px;}
-.lm .ev-acts .mpe{margin-top:12px;}
-.lm .ev-acts>.lm-evst:first-child{margin-top:10px;}
-.lm .ev-dlg{max-width:min(92vw,520px);max-height:92vh;padding:0;border:0;border-radius:18px;background:var(--bg);overflow:visible;}
-/* the dim behind a flyer is dark in every look, as a photo viewer's is */
+.lm .ev-main .lm-evrow{margin-top:12px;}
+.lm .ev-main .mpe{margin-top:12px;}
+.lm .ev-main .lm-evst{margin-top:8px;}
+.lm .ev-more{display:flex;flex-wrap:wrap;align-items:center;gap:2px 20px;margin-top:8px;}
+.lm .ev-more .lm-serve{margin:0;}
+.lm .ev-more .lm-serve[open]{flex-basis:100%;}
+.lm .ev-cal{display:inline-flex;align-items:center;gap:6px;min-height:40px;font:650 13.5px/1 var(--mb-ui);color:var(--fg2);
+  text-decoration:none;}
+.lm .ev-cal:hover{color:var(--fg);}
+.lm .ev-cal:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px;}
+.lm .ev-dlg{width:min(92vw,440px);max-height:94vh;padding:0;border:0;border-radius:20px;background:var(--bg);color:var(--fg);
+  overflow:visible;}
+/* the dim behind the sheet is dark in every look, as a photo viewer's is */
 .lm .ev-dlg::backdrop{background:color-mix(in srgb,black 64%,transparent);}
-.lm .ev-dlg img{display:block;max-width:100%;max-height:88vh;border-radius:18px;}
+.lm .ev-dlg img{display:block;width:100%;height:auto;max-height:min(62vh,560px);object-fit:contain;background:var(--s1);
+  border-radius:20px 20px 0 0;}
+.lm .ev-dlg img[hidden]{display:none;}
+.lm .ev-dp{padding:18px 20px 20px;}
+.lm .ev-dp h2{margin:0;padding-right:28px;font:400 24px/1.15 var(--mb-serif);color:var(--fg);text-wrap:pretty;}
+.lm .ev-dp p{margin:6px 0 0;font:500 14px/1.4 var(--mb-ui);color:var(--fg2);}
+.lm .ev-dbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;}
+.lm .ev-dbtns .lm-btn{flex:1 1 160px;}
+.lm .ev-dbtns .lm-btn:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
 .lm .ev-x{position:absolute;top:-14px;right:-14px;width:44px;height:44px;border:0;border-radius:50%;display:grid;place-items:center;
   background:var(--bg);color:var(--fg);box-shadow:0 0 0 1px var(--lm-line);cursor:pointer;}
 .lm .ev-x:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
-@media (max-width:350px){.lm .ev-acts{padding-left:0;}.lm .ev-fly{width:44px;height:56px;}}
+@media (max-width:420px){.lm .ev-x{top:8px;right:8px;}}
 @media (prefers-reduced-motion:no-preference){.lm .cx-wkmore>summary .lm-ic{transition:transform .2s ease;}}
 @media (min-width:560px){.lm .gf-grid{grid-template-columns:1fr 1fr;gap:14px;}.lm .gf-n{font-size:21px;}}
 @media (max-width:350px){.lm .gf-dbtns{gap:3px;}.lm .gf-day{width:32px;height:32px;}.lm .cx-time{width:40px;}.lm .cx-gc{width:136px;}
