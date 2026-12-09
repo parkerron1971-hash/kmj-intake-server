@@ -229,3 +229,57 @@ def test_told_on_their_phone_or_else_by_email(env, monkeypatch):  # noqa: F811
     assert asyncio.run(real(env.biz, g, DANA, "Ben Cole")) == "email"
     assert mailed[0]["to_email"] == "dana@example.org" and "Ben Cole added you to Tuesday Night." in mailed[0]["subject"]
     assert asyncio.run(real(env.biz, g, KEISHA, "Ben Cole")) == ""     # no app, no email: Home's card tells them
+
+
+# ─── from the group's own page (Kevin, 2026-12-09: "yes add the Add someone button on the group page too") ──
+
+PAGE = f"/my/groups/{GRP}/people"
+FROM = f"{ADD}?from=group"
+
+
+def test_the_groups_people_list_starts_with_add_someone_for_its_leader(env):  # noqa: F811
+    h = _app(env).get(PAGE).text
+    row = h.index(f'<a class="gs-row gs-add" href="{FROM}">')
+    assert "<b>Add someone</b>" in h[row:row + 600]
+    assert h.index('<div class="gs-list">') + len('<div class="gs-list">') == row      # first, above the people in it
+    assert h.count('class="gs-row') > 1
+
+
+def test_the_groups_more_menu_has_add_someone_for_its_leader(env):  # noqa: F811
+    h = _app(env).get(f"/my/groups/{GRP}").text
+    menu = h[h.index('class="lm-gmenu"'):]
+    assert f'<a href="{FROM}">Add someone</a>' in menu[:menu.index("</div>")]
+
+
+def test_someone_in_the_group_who_doesnt_lead_it_sees_no_add(env):  # noqa: F811
+    c = _app(env, ANA)
+    assert "Add someone" not in c.get(PAGE).text and "Add someone" not in c.get(f"/my/groups/{GRP}").text
+
+
+def test_no_add_on_the_group_page_when_switched_off_or_a_youth_group(env, monkeypatch):  # noqa: F811
+    for g in env.t["groups"]:
+        if g["id"] == YOUTH:
+            g["youth"] = True
+    assert "Add someone" not in _app(env, CARL).get(f"/my/groups/{YOUTH}/people").text
+    monkeypatch.setenv("MSG_LOOK", "off")
+    assert "Add someone" not in _app(env).get(PAGE).text
+
+
+def test_opened_from_the_group_page_its_way_back_is_the_group_page(env):  # noqa: F811
+    c = _app(env)
+    h = c.get(FROM).text
+    assert f'class="mx-cancel" href="{PAGE}"' in h
+    assert h.count('<input type="hidden" name="from" value="group">') >= 2      # the search, and each Add
+    assert f'href="{FROM}" aria-label="Clear the search"' in h
+    r = c.post("/my/lead/groups/add", data={"group_id": GRP, "contact_id": DANA, "q": "", "from": "group"},
+               headers=tmm.ORIGIN, follow_redirects=False)
+    loc = r.headers["location"]
+    assert loc.startswith(f"{ADD}?") and "done=group_added" in loc and "from=group" in loc and _in_group(env, GRP, DANA)
+    assert f'class="mx-cancel" href="{PAGE}"' in c.get(loc).text
+
+
+def test_opened_from_lead_its_way_back_stays_my_group(env):  # noqa: F811
+    c = _app(env)
+    assert f'class="mx-cancel" href="/my/lead/groups/{GRP}"' in c.get(ADD).text
+    loc = _add(c, DANA).headers["location"]
+    assert "from=group" not in loc
