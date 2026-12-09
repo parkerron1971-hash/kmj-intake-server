@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"turn new message on for everyone"'
 status: shipped (every church; rollback MSG_LOOK=preview|owner|off on both services)
-prs: []
+prs: [kmj-intake-server#2340]
 migrations: []
 left_undone:
   - "Only adult members with a birthdate on file are listed (about 1 in 5 records at the churches with the directory on, 12/09), and New message shows only people who can use member messaging. My details now takes a birthday (kmj-intake-server#2337), so the list grows as members add theirs."
