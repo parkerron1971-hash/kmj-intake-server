@@ -2,7 +2,7 @@
 #
 # Connect and Find a group, redesigned (member_connect_look; Kevin,
 # 2026-12-09: "it look generic ... put your foot in the design"). Pins:
-#   - The switch: CONNECT_LOOK off | preview | owner | on, preview when unset
+#   - The switch: CONNECT_LOOK off | preview | owner | on, on when unset (every church since 2026-12-09)
 #     or blank: only the platform owner at a church they own (a preview
 #     session, or their own sign-in) sees it; owner = everyone at the platform
 #     owner's church; on = every church. Never outside the new look.
@@ -62,9 +62,9 @@ def _section(html, hid):
 # ─── the switch ──────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("raw,want", [(None, "preview"), ("", "preview"), ("  ", "preview"), ("ON", "on"),
+@pytest.mark.parametrize("raw,want", [(None, "on"), ("", "on"), ("  ", "on"), ("ON", "on"), ("preview", "preview"),
                                       ("owner", "owner"), ("off", "off"), ("maybe", "off")])
-def test_mode_is_preview_when_unset(monkeypatch, raw, want):
+def test_mode_is_on_when_unset(monkeypatch, raw, want):
     if raw is None:
         monkeypatch.delenv("CONNECT_LOOK", raising=False)
     else:
@@ -105,6 +105,19 @@ def test_owner_is_everyone_at_the_owners_church_and_on_is_everyone(monkeypatch, 
     assert mcx.visible(_ctx(preview=True)) is False
 
 
+
+def test_unset_is_every_church_and_never_asks_whose(church, fake, monkeypatch):  # noqa: F811
+    """Every church since 2026-12-09: a member anywhere wears it, with no
+    read of whose church this is."""
+    monkeypatch.delenv("CONNECT_LOOK", raising=False)
+    monkeypatch.setattr(member_lumen, "_platform_church", lambda bid: pytest.fail("asked"))
+    assert mcx.visible(_ctx(biz="22222222-2222-2222-2222-222222222222")) is True
+    assert mcx._needs_lookup(_ctx()) is False
+    _groups(fake)
+    html = _client(fake, monkeypatch).get("/my/connect").text
+    assert 'id="cx-week-h"' in html and 'id="lm-ev-h"' not in html
+
+
 # ─── Connect, through the page ───────────────────────────────────────
 
 
@@ -122,9 +135,10 @@ def _groups(fake):
 
 
 def test_preview_session_at_the_owners_church_sees_the_redesign(church, fake, monkeypatch, owner_church):  # noqa: F811
-    """Unset is preview: the page decides it once (member_portal.serve), so
-    the platform owner's Preview as a member wears it and Ana doesn't."""
-    monkeypatch.delenv("CONNECT_LOOK", raising=False)
+    """Under preview (the rollback short of off) the page decides it once
+    (member_portal.serve): the platform owner's Preview as a member wears it
+    and Ana doesn't."""
+    monkeypatch.setenv("CONNECT_LOOK", "preview")
     _groups(fake)
     c = _client(fake, monkeypatch)
     assert 'id="cx-week-h"' not in c.get("/my/connect").text and 'id="lm-ev-h"' in c.get("/my/connect").text

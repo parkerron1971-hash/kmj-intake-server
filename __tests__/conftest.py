@@ -165,8 +165,9 @@ os.environ.setdefault("OWN_EVENTS", "off")
 # written (a pastor's moment card, the members' box), and test_member_home_post pins that unset is on.
 os.environ.setdefault("CHURCH_HOME_POST", "off")
 
-# Connect and Find a group, redesigned (CONNECT_LOOK), preview when unset (2026-12-09): the suite keeps
-# off, as Connect's and the groups' tests were written; test_member_connect_look pins unset = preview.
+# Connect, Coming up and Find a group, redesigned (CONNECT_LOOK), preview for the platform owner on
+# 2026-12-09, then on for every church the same day (Kevin: "yes push to everyone"): the suite keeps
+# off, as Connect's, the events' and the groups' tests were written; test_member_connect_look pins unset = on.
 os.environ.setdefault("CONNECT_LOOK", "off")
 
 

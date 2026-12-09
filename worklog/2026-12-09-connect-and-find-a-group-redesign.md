@@ -3,8 +3,8 @@ title: Connect, Coming up and Find a group, redesigned (preview for the platform
 date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"I want to upgrade the look of the layout of things in the connect tab. it look generic and I want you to put your foot in the design of how the layout is ... keep it clean but put a better approach into this look. do the same for the group layout part in the app where people look to find groups to join. make the upgrade to it and show me." Then, on seeing it: "I like the dates layout look on new redesign. make sure that the date list doesn''t get too long in the view ... make a little flyer to the right of the date if there is a flyer. like a tiny thumbnail. once someone goes to all evnts, make sure that layout is nice and updated as well. the upgrade for groups is nice." Then: "when i click into the event section the orginal design size flyer look should show like you had it but have the hybrid look of how you have the date time and the line look. with the ability for people to click flyer and add dates to their personal calendar."'
-status: PR open; behind CONNECT_LOOK=preview (only the platform owner, at their own church) until Kevin says push
-prs: [kmj-intake-server (this PR)]
+status: shipped; preview (the platform owner) from #2329, on for every church in the next PR (2026-12-09-connect-look-every-church.md)
+prs: [kmj-intake-server#2329]
 migrations: []
 left_undone:
   - "Push for everyone: change CONNECT_LOOK's code default to on (feature_switches.json row, .env.example), add the guidebook sentence (guidebook/church/member-app.md, Connect and Find a group) and the app's What's New entry in the same pass."
