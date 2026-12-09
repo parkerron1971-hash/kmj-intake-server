@@ -200,7 +200,9 @@ def test_details_validate_and_keep_other_metadata(fake):
     assert mpc.update_details(BIZ, "c1", cleaned)
     c = fake.contact
     assert c["phone"] == "(555) 123-4567"
-    assert c["metadata"]["mailing_address"]["city"] == "Dayton"
+    # The office's person page reads metadata.address, one line (church_roll_edit): the app writes it there.
+    assert c["metadata"]["address"] == "1 Main St, Dayton, OH 45402"
+    assert "mailing_address" not in c["metadata"]
     assert c["metadata"]["source_note"] == "keep me"
     assert "updated_at=eq.u1" in fake.patches[-1][0]
 

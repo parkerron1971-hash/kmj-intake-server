@@ -1945,11 +1945,13 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         return _page(mapic.render_spot(biz, site, request, me, spot))
     if sub == "/my/details":
         import member_directory as mdir
-        full, directory = await asyncio.gather(asyncio.to_thread(mpc.load_me, biz["id"], me["id"]),
-                                               asyncio.to_thread(mdir.details_block, biz, str(me["id"])))
+        full, directory, flags = await asyncio.gather(asyncio.to_thread(mpc.load_me, biz["id"], me["id"]),
+                                                      asyncio.to_thread(mdir.details_block, biz, str(me["id"])),
+                                                      asyncio.to_thread(mdir.flagged, biz["id"], [str(me["id"])]))
         if not full:
             return _page(render_try_again(biz, site), 503)
-        return _page(mpc.render_details(biz, site, request, full, directory))
+        # A child's or a teen's birthday is the office's to change (mpc.birthday_kept).
+        return _page(mpc.render_details(biz, site, request, full, directory, kept=mpc.birthday_kept(full, flags)))
     if sub == "/my/notifications":
         import member_push
         import group_chat_notify as gcn

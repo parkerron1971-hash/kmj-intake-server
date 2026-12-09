@@ -446,6 +446,14 @@ body.lm .lm-dfield input{display:block;width:100%;height:50px;padding:0 16px;bor
 body.lm .lm-dfield input:focus{box-shadow:inset 0 0 0 1.5px var(--acc-fill);}
 body.lm .lm-dfrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;}
 body.lm .lm-dform .lm-btn.block{margin-top:8px;}
+body.lm .lm-dfh{margin:26px 0 12px;font:600 19px/1.2 var(--mb-serif);color:var(--fg);}
+body.lm .lm-dform .lm-dfh:first-child{margin-top:4px;}
+body.lm .lm-dfield select{display:block;width:100%;height:50px;padding:0 16px;border:0;border-radius:14px;background:var(--s1);color:var(--fg);
+  font:400 16px/1 var(--mb-ui);box-sizing:border-box;outline:none;transition:box-shadow .2s;}
+body.lm .lm-dfield select:focus{box-shadow:inset 0 0 0 1.5px var(--acc-fill);}
+body.lm .lm-dfield select option{background:var(--s1);color:var(--fg);}
+body.lm .lm-dfield input[type=date]{-webkit-appearance:none;appearance:none;line-height:50px;min-width:0;}
+body.lm .lm-dfkept{margin:0;padding:14px 16px;border-radius:14px;background:var(--s1);font:400 15px/1.4 var(--mb-ui);color:var(--fg2);}
 
 /* Your alerts: the Recent list and what reaches this phone */
 body.lm .al .lm-sec{margin-top:26px;}
