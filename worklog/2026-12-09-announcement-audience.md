@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"create a way for mass group messages can be sent to just members, guest, etc... buy a toggle this was for text blast." Then, after the proposal: approved (Members includes leaders; inactive left out of every announcement), and "yes start it".'
 status: server PR open; the app's sheet in its own PR
-prs: []
+prs: [kmj-intake-server#2341]
 migrations: []
 left_undone:
   - "Who's a member, guest or leader is what each person is marked in People (contacts.status), nothing else: someone who leads a group but is marked Member is a member here, not a leader. Leaders = the roll's Leader mark (vip), as approved."
