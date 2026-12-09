@@ -17,9 +17,16 @@ knows who they are:
   PRAYER     A request goes to Prayer & care (ministry_care_requests —
              owner-only, never scored, never followed up automatically),
              linked to the member's record.
-  MY DETAILS Phone and mailing address, written onto their own contact
-             (metadata.mailing_address). Email is how they sign in, so it
-             changes only through the church office.
+  MY DETAILS What the office's person page keeps (Kevin, 2026-12-09): name,
+             goes by, birthday, gender, marital status, anniversary,
+             phone, address and an emergency contact, each written where
+             the office reads it (contacts.name / birthdate / phone,
+             metadata.first_name, last_name, goes_by, gender,
+             marital_status, anniversary, emergency_contact, and the
+             address as one line in metadata.address), and a line on the
+             person's history. A child's or a teen's birthday stays the
+             office's. Email is how they sign in, so it changes only
+             through the church office.
 
 Every route: same-origin POST, a live session re-checked against the
 records, a per-person rate limit, and a redirect back with a short code
@@ -146,6 +153,11 @@ DONE = {
 }
 ERRORS = {
     "co_leader_full": "A group has at most 4 co-leaders.",
+    # My details (clean_details).
+    "first_name": "Your first name is needed.",
+    "birthday": "That birthday isn’t a date. Pick one from the calendar.",
+    "birthday_young": "That birthday makes you under 13. Check the year, or ask the church office.",
+    "anniversary": "That anniversary isn’t a date. Pick one from the calendar.",
     # A leader's Add someone (group_add).
     "cant_add": "That person can’t be added here. The church office adds children, teens and anyone without a birthday on file.",
     "not_your_group": "Only the group’s leaders add people to it.",
@@ -495,44 +507,252 @@ def save_prayer(business_id: str, me: Dict[str, Any], text: str, confidential: b
 def load_me(business_id: str, contact_id: str) -> Optional[Dict[str, Any]]:
     rows = sb_clients.sb_get_as_service(
         f"/contacts?id=eq.{quote(str(contact_id), safe='')}&business_id=eq.{quote(str(business_id), safe='')}"
-        f"&select=id,name,email,phone,metadata,updated_at&limit=1")
+        f"&select=id,name,email,phone,birthdate,status,tags,metadata,updated_at&limit=1")
     if not isinstance(rows, list) or not rows:
         return None
     return rows[0]
 
 
-def clean_details(form: Dict[str, Any], stored_phone: str = "") -> Tuple[Optional[Dict[str, Any]], str]:
+# ─── My details: what the office's person page keeps (church_roll_edit) ──
+# Kevin, 2026-12-09: "Make sure that people can put there birthday and other
+# information from the app ... And make sure it updates in the system from
+# what they put in the app." Each field is written where the office's person
+# page reads it (church_roll_edit.edit_block / apply_edit): the name on
+# contacts.name with metadata.first_name / last_name, the birthday on
+# contacts.birthdate (what messaging, the directory and Add someone go by),
+# goes_by, gender, marital_status, anniversary and emergency_contact in
+# metadata, and the address as metadata.address, one line in the office's
+# own form ("12 Oak St, Apt 4, Dayton, OH 45402"; church_families matches
+# households by its street line). Before, the app kept the address in
+# metadata.mailing_address, which the office never read.
+
+GENDERS = (("", "Prefer not to say"), ("woman", "Woman"), ("man", "Man"))
+MARITAL = (("", "Prefer not to say"), ("single", "Single"), ("married", "Married"), ("widowed", "Widowed"),
+           ("divorced", "Divorced"))
+NAME_MAX = 60
+GOES_BY_MAX = 40
+EMERGENCY_MAX = 160
+ADDRESS_MAX = 300
+YOUNGEST = 13            # a birthday that makes someone younger is a typo: the office can still set it
+ADDRESS_KEYS = ("line1", "line2", "city", "state", "postal")
+
+
+def _plain(v: Any) -> str:
+    return " ".join(str(v or "").split())
+
+
+def address_parts(meta: Any) -> Dict[str, str]:
+    """The address on file as the form's fields: the office's
+    metadata.address (one line, or the import's parts), else what an older
+    app saved (metadata.mailing_address). A line is split as it is usually
+    written: street, then any second line, city, then state and ZIP."""
+    meta = meta if isinstance(meta, dict) else {}
+    out = {k: "" for k in ADDRESS_KEYS}
+    raw = meta.get("address")
+    if not raw:
+        raw = meta.get("mailing_address")
+    if isinstance(raw, dict):
+        out.update(line1=_plain(raw.get("line1") or raw.get("street")), line2=_plain(raw.get("line2")),
+                   city=_plain(raw.get("city")), state=_plain(raw.get("state")),
+                   postal=_plain(raw.get("postal") or raw.get("zip") or raw.get("postal_code")))
+        return out
+    parts = [p.strip() for p in _plain(raw).split(",") if p.strip()]
+    if not parts:
+        return out
+    out["line1"], rest = parts[0], parts[1:]
+    if rest:
+        m = re.search(r"\s*\b(\d{5}(?:-\d{4})?)$", rest[-1])
+        if m:
+            out["postal"] = m.group(1)
+            rest[-1] = rest[-1][:m.start()].strip()
+            if not rest[-1]:
+                rest.pop()
+    if rest:
+        m = re.search(r"(?:^|\s)([A-Za-z]{2})\.?$", rest[-1])
+        if m:
+            out["state"] = m.group(1).upper()
+            rest[-1] = rest[-1][:m.start()].strip()
+            if not rest[-1]:
+                rest.pop()
+    if rest:
+        out["city"] = rest.pop()
+    if rest:
+        out["line2"] = ", ".join(rest)
+    return out
+
+
+def address_line(parts: Dict[str, str]) -> str:
+    """The form's fields as one line, the way the office writes it."""
+    street = ", ".join(x for x in (_plain(parts.get("line1")), _plain(parts.get("line2"))) if x)
+    town = " ".join(x for x in (_plain(parts.get("state")), _plain(parts.get("postal"))) if x)
+    return ", ".join(x for x in (street, _plain(parts.get("city")), town) if x)[:ADDRESS_MAX]
+
+
+def birthday_kept(row: Dict[str, Any], flags: Any) -> bool:
+    """A child's or a teen's birthday is the office's to change: one under 18
+    on file, or flagged a minor (on a family as a child, linked to a parent,
+    a youth tag; member_directory.is_minor). flags None (a read that failed)
+    keeps it too. Otherwise a member writes their own."""
+    import member_directory as mdir
+    if flags is None:
+        return True
+    return mdir.is_minor(row, flags)
+
+
+def details_view(row: Dict[str, Any]) -> Dict[str, Any]:
+    """The form's values from the stored record, in the office's terms."""
+    import church_roll_edit as cre
+    meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    try:
+        first, last = cre._parts(row)
+    except Exception:
+        words = _plain(row.get("name")).split(" ")
+        first, last = words[0], " ".join(words[1:])
+    gender = _plain(meta.get("gender")).lower()
+    marital = _plain(meta.get("marital_status")).lower()
+    return {"first": first, "last": last, "goes_by": _plain(meta.get("goes_by")),
+            "birthday": str(row.get("birthdate") or "")[:10],
+            "gender": gender if gender in dict(GENDERS) else "",
+            "marital": marital if marital in dict(MARITAL) else "",
+            "anniversary": _plain(meta.get("anniversary"))[:10],
+            "emergency": _plain(meta.get("emergency_contact")),
+            "phone": _plain(row.get("phone")), "email": _plain(row.get("email")),
+            "address": address_parts(meta)}
+
+
+def _form_day(v: Any) -> Tuple[Optional[str], bool]:
+    """A date from the form: (YYYY-MM-DD or None for empty, ok)."""
+    s = _plain(v)
+    if not s:
+        return None, True
+    try:
+        d = date.fromisoformat(s[:10])
+    except ValueError:
+        return None, False
+    if not (1900 <= d.year <= date.today().year):
+        return None, False
+    return d.isoformat(), True
+
+
+def clean_details(form: Dict[str, Any], stored_phone: str = "",
+                  today: Optional[date] = None) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The form, checked: {'phone', 'address', 'about'} or (None, why). A
+    field the form didn't send isn't in 'about' and stays as it is (an
+    older page still saves its phone and address alone)."""
     phone = str(form.get("phone") or "").strip()
     # The number the office already stored is never re-judged: a member
     # changing only their address must not be stopped by its format.
     if phone and phone != (stored_phone or "").strip() and (
             not PHONE_RE.match(phone) or len(re.sub(r"\D", "", phone)) < 7):
         return None, "phone"
-    addr = {k: str(form.get(k) or "").strip()[:FIELD_MAX] for k in ("line1", "line2", "city", "state", "postal")}
-    return {"phone": phone, "address": addr}, ""
+    addr = {k: str(form.get(k) or "").strip()[:FIELD_MAX] for k in ADDRESS_KEYS}
+    about: Dict[str, Any] = {}
+    if "first" in form or "last" in form:
+        first, last = _plain(form.get("first"))[:NAME_MAX], _plain(form.get("last"))[:NAME_MAX]
+        if not first:
+            return None, "first_name"
+        about["first"], about["last"] = first, last
+    if "goes_by" in form:
+        about["goes_by"] = _plain(form.get("goes_by"))[:GOES_BY_MAX]
+    if "birthday" in form:
+        day, ok = _form_day(form.get("birthday"))
+        if not ok:
+            return None, "birthday"
+        if day:
+            born = date.fromisoformat(day)
+            now = today or date.today()
+            age = now.year - born.year - ((now.month, now.day) < (born.month, born.day))
+            if age < YOUNGEST:
+                return None, "birthday_young"
+            about["birthday"] = day        # empty: the one on file stays (the office removes one)
+    if "gender" in form:
+        g = _plain(form.get("gender")).lower()
+        about["gender"] = g if g in dict(GENDERS) else ""
+    if "marital" in form:
+        m = _plain(form.get("marital")).lower()
+        about["marital"] = m if m in dict(MARITAL) else ""
+    if "anniversary" in form:
+        day, ok = _form_day(form.get("anniversary"))
+        if not ok:
+            return None, "anniversary"
+        about["anniversary"] = day or ""
+    if "emergency" in form:
+        about["emergency"] = _plain(form.get("emergency"))[:EMERGENCY_MAX]
+    return {"phone": phone, "address": addr, "about": about}, ""
 
 
-def update_details(business_id: str, contact_id: str, details: Dict[str, Any]) -> bool:
-    """Write phone + mailing address onto the member's own contact, guarded
-    by its updated_at so an office edit at the same moment is not lost."""
+def update_details(business_id: str, contact_id: str, details: Dict[str, Any], *,
+                   keep_birthday: bool = False) -> bool:
+    """Write what the member changed onto their own contact, where the
+    office's person page reads it, guarded by its updated_at so an office
+    edit at the same moment is not lost. The address is rewritten only when
+    they changed it (an office's own line is never re-spelled by a save
+    that didn't touch it). `keep_birthday`: a child's or a teen's birthday
+    stays the office's (birthday_kept). What changed goes on the person's
+    history, as the office's own edits do."""
+    about = details.get("about") or {}
     for _ in range(3):
         me = load_me(business_id, contact_id)
         if not me or not me.get("updated_at"):
             return False
-        meta = dict(me.get("metadata") or {})
-        addr = {k: v for k, v in details["address"].items() if v}
-        if addr:
-            meta["mailing_address"] = addr
-        else:
+        meta = dict(me.get("metadata") or {}) if isinstance(me.get("metadata"), dict) else {}
+        was = details_view(me)
+        fields: Dict[str, Any] = {"phone": details["phone"] or None}
+        changes: List[str] = ["phone"] if _plain(details["phone"]) != was["phone"] else []
+        new_addr = {k: _plain(details["address"].get(k)) for k in ADDRESS_KEYS}
+        if new_addr != was["address"]:
+            line = address_line(new_addr)
+            if line:
+                meta["address"] = line
+            else:
+                meta.pop("address", None)
             meta.pop("mailing_address", None)
+            changes.append("address")
+        elif meta.get("mailing_address") and not meta.get("address"):
+            meta["address"] = address_line(new_addr)       # what an older app kept, where the office reads it
+            meta.pop("mailing_address", None)
+        if "first" in about and (about["first"], about["last"]) != (was["first"], was["last"]):
+            fields["name"] = f"{about['first']} {about['last']}".strip()
+            meta["first_name"], meta["last_name"] = about["first"], about["last"]
+            changes.append("name")
+        if "birthday" in about and not keep_birthday and about["birthday"] != was["birthday"]:
+            fields["birthdate"] = about["birthday"]
+            changes.append("birthday")
+        for key, stored in (("goes_by", "goes_by"), ("gender", "gender"), ("marital", "marital_status"),
+                            ("anniversary", "anniversary"), ("emergency", "emergency_contact")):
+            if key in about and about[key] != was[key]:
+                if about[key]:
+                    meta[stored] = about[key]
+                else:
+                    meta.pop(stored, None)
+                changes.append(key)
         meta["details_updated_by_member_at"] = datetime.now(timezone.utc).isoformat()
+        fields["metadata"] = meta
         saved = sb_clients.sb_patch_as_service(
             f"/contacts?id=eq.{quote(str(contact_id), safe='')}&business_id=eq.{quote(str(business_id), safe='')}"
-            f"&updated_at=eq.{quote(str(me['updated_at']), safe='')}",
-            {"phone": details["phone"] or None, "metadata": meta})
+            f"&updated_at=eq.{quote(str(me['updated_at']), safe='')}", fields)
         if isinstance(saved, list) and saved:
+            if changes:
+                _details_changed(business_id, contact_id, changes)
             return True
     return False
+
+
+def _details_changed(business_id: str, contact_id: str, changes: List[str]) -> None:
+    """The person's history line ("Edited: birthday, address") and the
+    office's people list read fresh. Never fails the save."""
+    try:
+        sb_clients.sb_post_as_service("/events", {"business_id": str(business_id), "contact_id": str(contact_id),
+                                                  "event_type": "contact_edited",
+                                                  "data": {"changes": changes, "edited_by": "member_app"},
+                                                  "source": "member_app"}, prefer="return=minimal")
+    except Exception:
+        logger.warning("my details: the history line didn't save", exc_info=True)
+    try:
+        import church_roll
+        church_roll._cache.pop(str(business_id), None)
+    except Exception:
+        pass
 
 
 # ─── Pages ────────────────────────────────────────────────────────────
@@ -1274,61 +1494,117 @@ def _lumen_prayer(biz, site, request: Request, who: Optional[Dict[str, Any]]) ->
     return _shell(biz, site, "Prayer", body, tab="prayer", who=who)
 
 
-def render_details(biz, site, request: Request, me: Dict[str, Any], directory: str = "") -> str:
+def render_details(biz, site, request: Request, me: Dict[str, Any], directory: str = "",
+                   kept: bool = False) -> str:
     """`directory` is the member directory's part (member_directory.details_block),
-    its own form below the details: '' while the church has it off."""
+    its own form below the details: '' while the church has it off. `kept`:
+    their birthday is the office's to change (birthday_kept)."""
     import member_lumen
     if member_lumen.page():
-        return _lumen_details(biz, site, request, me, directory)
+        return _lumen_details(biz, site, request, me, directory, kept)
     from member_portal import _e, _shell
-    addr = (me.get("metadata") or {}).get("mailing_address") or {}
-    if not isinstance(addr, dict):
-        addr = {}
-    field = lambda k, label, auto: (
-        f'<label for="mp-{k}">{label}</label>'
-        f'<input class="mp-input" id="mp-{k}" name="{k}" autocomplete="{auto}" maxlength="{FIELD_MAX}" value="{_e(addr.get(k) or "")}">')
+    v = details_view(me)
+    rows = "".join(_detail_field(f, v, kept, lumen=False) for f in _detail_fields())
     return _shell(biz, site, "My details", f"""
 <div class="mb-lt"><h1>My details</h1></div>
-<p class="mb-sub" style="margin-bottom:18px">Keep the church's records up to date, so they can reach you by phone or mail.</p>
+<p class="mb-sub" style="margin-bottom:18px">Keep the church's records up to date: they see what you put here.</p>
 {_flash(request)}
 <form class="mp-form" method="post" action="/my/details">
-  <p class="mp-flash" style="margin:0 0 6px">Email: <strong>{_e(me.get('email') or '')}</strong>. It's how you sign in, so to change it, ask the church office.</p>
-  <label for="mp-phone">Phone</label>
-  <input class="mp-input" id="mp-phone" name="phone" type="tel" autocomplete="tel" maxlength="25" value="{_e(me.get('phone') or '')}">
-  {field('line1', 'Street address', 'address-line1')}
-  {field('line2', 'Apartment, suite (optional)', 'address-line2')}
-  {field('city', 'City', 'address-level2')}
-  {field('state', 'State', 'address-level1')}
-  {field('postal', 'ZIP code', 'postal-code')}
+  {rows}
   <button class="mp-go" type="submit" style="margin-top:8px">Save my details</button>
 </form>{directory}""", tab="me", who=me, back=("/my/me", "Me"))
 
 
-def _lumen_details(biz, site, request: Request, me: Dict[str, Any], directory: str = "") -> str:
-    """My details in the new look (member_lumen_people): the heading in the
-    serif, then the same form (the same names and ids) as quiet fields with
-    their labels over them, and Save. The directory's part follows as it
-    is."""
-    import member_lumen_ui as lm
-    from member_portal import _e, _shell
-    addr = (me.get("metadata") or {}).get("mailing_address") or {}
-    if not isinstance(addr, dict):
-        addr = {}
+def _detail_fields() -> List[Tuple[str, ...]]:
+    """(kind, key, label, autocomplete, max): the form, top to bottom."""
+    return [("head", "", "About you"),
+            ("row", "first:First name:given-name:60", "last:Last name:family-name:60"),
+            ("text", "goes_by", "Goes by (optional)", "nickname", str(GOES_BY_MAX)),
+            ("birthday", "birthday", "Birthday"),
+            ("select", "gender", "Gender", "sex"),
+            ("select", "marital", "Marital status", "off"),
+            ("date", "anniversary", "Wedding anniversary (optional)", "off"),
+            ("head", "", "How to reach you"),
+            ("email", "", ""),
+            ("tel", "phone", "Phone", "tel", "25"),
+            ("addr", "line1", "Street address", "address-line1", str(FIELD_MAX)),
+            ("addr", "line2", "Apartment, suite (optional)", "address-line2", str(FIELD_MAX)),
+            ("addr", "city", "City", "address-level2", str(FIELD_MAX)),
+            ("row", "state:State:address-level1:120", "postal:ZIP code:postal-code:120"),
+            ("head", "", "In an emergency"),
+            ("text", "emergency", "Who should we call? (name and phone)", "off", str(EMERGENCY_MAX))]
 
-    def field(k: str, label: str, auto: str, value: str, kind: str = "", size: int = FIELD_MAX) -> str:
-        t = f' type="{kind}"' if kind else ""
-        return (f'<label class="lm-dfield" for="mp-{k}"><span>{label}</span>'
-                f'<input id="mp-{k}" name="{k}"{t} autocomplete="{auto}" maxlength="{size}" value="{_e(value)}"></label>')
-    head = lm.mast("", "My <em>details</em>", "Keep the church's records up to date, so they can reach you by phone or mail.")
-    body = (f'{head}{_flash(request)}<form class="lm-dform" method="post" action="/my/details">'
-            f'<p class="lm-dfnote">Email: <strong>{_e(me.get("email") or "")}</strong>. It&#x27;s how you sign in, so to change '
-            f'it, ask the church office.</p>'
-            f'{field("phone", "Phone", "tel", me.get("phone") or "", "tel", 25)}'
-            f'{field("line1", "Street address", "address-line1", addr.get("line1") or "")}'
-            f'{field("line2", "Apartment, suite (optional)", "address-line2", addr.get("line2") or "")}'
-            f'{field("city", "City", "address-level2", addr.get("city") or "")}'
-            f'<div class="lm-dfrow">{field("state", "State", "address-level1", addr.get("state") or "")}'
-            f'{field("postal", "ZIP code", "postal-code", addr.get("postal") or "")}</div>'
+
+def _detail_field(f: Tuple[str, ...], v: Dict[str, Any], kept: bool, *, lumen: bool) -> str:
+    from member_portal import _e
+    kind = f[0]
+
+    def box(key: str, label: str, inner: str) -> str:
+        if lumen:
+            return f'<label class="lm-dfield" for="mp-{key}"><span>{label}</span>{inner}</label>'
+        return f'<label for="mp-{key}">{label}</label>{inner}'
+
+    def inp(key: str, label: str, auto: str, size: str, value: str, typ: str = "") -> str:
+        t = f' type="{typ}"' if typ else ""
+        cls = "" if lumen else ' class="mp-input"'
+        mx = f' maxlength="{size}"' if size else ""
+        extra = ' min="1900-01-01" max="' + date.today().isoformat() + '"' if typ == "date" else ""
+        return box(key, label, f'<input{cls} id="mp-{key}" name="{key}"{t} autocomplete="{auto}"{mx}{extra} value="{_e(value)}">')
+
+    def value_of(key: str) -> str:
+        return str((v["address"] if key in ADDRESS_KEYS else v).get(key) or "")
+    if kind == "head":
+        return f'<h2 class="lm-dfh">{_e(f[2])}</h2>' if lumen else f'<h2 class="mp-dfh" style="margin:22px 0 6px;font-size:17px">{_e(f[2])}</h2>'
+    if kind == "email":
+        note = (f'Email: <strong>{_e(v["email"])}</strong>. It&#x27;s how you sign in, so to change it, ask the church office.'
+                if v["email"] else "To add an email, ask the church office.")
+        return f'<p class="lm-dfnote">{note}</p>' if lumen else f'<p class="mp-flash" style="margin:0 0 6px">{note}</p>'
+    if kind == "row":
+        cells = []
+        for spec in f[1:]:
+            key, label, auto, size = spec.split(":")
+            cells.append(inp(key, label, auto, size, value_of(key)))
+        return f'<div class="lm-dfrow">{"".join(cells)}</div>' if lumen else "".join(cells)
+    if kind == "birthday":
+        if kept:
+            day = v["birthday"]
+            d = date.fromisoformat(day) if day and _safe_day(day) else None
+            said = f'{d.strftime("%B")} {d.day}, {d.year}. ' if d else ""
+            text = f'{_e(said)}To change it, ask the church office.'
+            return (f'<div class="lm-dfield"><span>Birthday</span><p class="lm-dfkept">{text}</p></div>' if lumen
+                    else f'<p class="mp-flash" style="margin:0 0 6px">Birthday: {text}</p>')
+        return inp("birthday", "Birthday", "bday", "", v["birthday"], "date")
+    if kind == "date":
+        return inp(f[1], f[2], f[3], "", value_of(f[1]), "date")
+    if kind == "select":
+        opts = GENDERS if f[1] == "gender" else MARITAL
+        now = value_of(f[1])
+        options = "".join(f'<option value="{k}"{" selected" if k == now else ""}>{_e(w)}</option>' for k, w in opts)
+        cls = "" if lumen else ' class="mp-input"'
+        return box(f[1], f[2], f'<select{cls} id="mp-{f[1]}" name="{f[1]}" autocomplete="{f[3]}">{options}</select>')
+    typ = "tel" if kind == "tel" else ""
+    return inp(f[1], f[2], f[3], f[4], value_of(f[1]), typ)
+
+
+def _safe_day(day: str) -> bool:
+    try:
+        date.fromisoformat(day[:10])
+        return True
+    except ValueError:
+        return False
+
+
+def _lumen_details(biz, site, request: Request, me: Dict[str, Any], directory: str = "", kept: bool = False) -> str:
+    """My details in the new look (member_lumen_people): the heading in the
+    serif, then the form as quiet fields with their labels over them, in
+    three parts (About you, How to reach you, In an emergency), and Save.
+    The directory's part follows as it is."""
+    import member_lumen_ui as lm
+    from member_portal import _shell
+    v = details_view(me)
+    head = lm.mast("", "My <em>details</em>", "Keep the church's records up to date: they see what you put here.")
+    rows = "".join(_detail_field(f, v, kept, lumen=True) for f in _detail_fields())
+    body = (f'{head}{_flash(request)}<form class="lm-dform" method="post" action="/my/details">{rows}'
             f'<button class="lm-btn block" type="submit">Save my details</button></form>{directory}')
     return _shell(biz, site, "My details", body, tab="me", who=me, back=("/my/me", "Me"))
 
@@ -1633,7 +1909,12 @@ async def details(request: Request):
         return _back("/my/details", err=err)
     if not _allowed(church, me):
         return _back("/my/details", err="slow")
-    ok = await asyncio.to_thread(update_details, church["business"]["id"], me["id"], cleaned)
+    kept = False
+    if "birthday" in cleaned["about"]:
+        import member_directory as mdir
+        flags = await asyncio.to_thread(mdir.flagged, church["business"]["id"], [str(me["id"])])
+        kept = birthday_kept(stored, flags)
+    ok = await asyncio.to_thread(update_details, church["business"]["id"], me["id"], cleaned, keep_birthday=kept)
     resp = _back("/my/details", **({"done": "details"} if ok else {"err": "error"}))
     # Signed in by mobile number and changed it: the session follows the
     # new number, or the save would sign them out mid-page.
