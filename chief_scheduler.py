@@ -5,8 +5,8 @@ adaptive-Chief directive).
 Chief's action toolkit could only act NOW; a real assistant's power is
 deferring and composing. This module executes chief_scheduled_actions
 rows when they come due: any ACTION_HANDLERS verb, one-shot or
-recurring, with the outcome delivered back to the practitioner as a
-chief_notifications row + Web Push + activity-rail entry.
+recurring, with the outcome delivered back to the login that asked as a
+Web Push + activity-rail entry (M-23: not the shared notifications).
 
 Tick: every minute on the scheduler leader (gl_drain precedent).
 Kill switch: CHIEF_SCHEDULER=off.
@@ -21,6 +21,7 @@ completing; every outcome is visible, nothing fails dark.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import os
 from datetime import datetime, timedelta, timezone
@@ -38,6 +39,21 @@ MAX_PER_TICK = 25
 # belt-and-suspenders in case a row is inserted by other means.
 CLIENT_ONLY_OR_NESTING = {"navigate", "set_timer", "schedule_action",
                           "cancel_scheduled", "list_scheduled"}
+
+# Whose run this is (M-23): the login that asked, set by the server on the stored action
+# (chief_strategy_actions.ASKED_BY). Rows without one were made by the server itself, or before it was kept: those
+# are the owner's, as they always were.
+_RUN_FOR: contextvars.ContextVar[str] = contextvars.ContextVar("chief_scheduled_run_for", default="")
+
+
+def run_for() -> str:
+    """The login a scheduled run is for, inside the run; "" outside one."""
+    return _RUN_FOR.get()
+
+
+def _asker(biz: Dict[str, Any], row: Dict[str, Any]) -> str:
+    action = row.get("action") if isinstance(row.get("action"), dict) else {}
+    return str(action.get("_asked_by") or (biz or {}).get("owner_id") or "")
 
 
 def _now() -> datetime:
@@ -62,19 +78,21 @@ def _next_run(run_at: datetime, recurrence: str) -> Optional[datetime]:
 
 async def _notify_outcome(biz: Dict[str, Any], row: Dict[str, Any],
                           ok: bool, detail: str) -> None:
-    """Deliver the outcome: in-app notification + push + activity rail.
-    Best-effort on every leg — a delivery hiccup never fails the run."""
+    """Deliver the outcome to the login that asked (M-23): a push to their own devices and a line in their own Chief
+    activity. The business's shared notifications, which every seat reads, carry only the owner's own, as before.
+    Best-effort on every leg: a delivery hiccup never fails the run."""
     title = ("⏰ " + str(row.get("label") or "Scheduled action")) if ok else \
             ("⚠️ Scheduled action failed: " + str(row.get("label") or ""))
     body = detail[:240]
-    try:
-        await asyncio.to_thread(sb_clients.sb_post_as_service, "/chief_notifications", {
-            "business_id": biz["id"], "type": "reminder",
-            "title": title[:120], "body": body, "priority": "normal",
-        })
-    except Exception as e:
-        logger.warning(f"[scheduler] notification insert failed: {e}")
-    owner = biz.get("owner_id")
+    owner = _asker(biz, row)
+    if owner and owner == str(biz.get("owner_id") or ""):
+        try:
+            await asyncio.to_thread(sb_clients.sb_post_as_service, "/chief_notifications", {
+                "business_id": biz["id"], "type": "reminder",
+                "title": title[:120], "body": body, "priority": "normal",
+            })
+        except Exception as e:
+            logger.warning(f"[scheduler] notification insert failed: {e}")
     if owner:
         try:
             import push_notifications
@@ -122,6 +140,8 @@ async def _execute_row(row: Dict[str, Any]) -> None:
         return
 
     recurrence_raw = str(row.get("recurrence") or "").strip().lower()
+    asker = _asker(biz, row)
+    owners = bool(asker) and asker == str(biz.get("owner_id") or "")
 
     # LEDGER STAGE 0 (2026-08-03) — the scheduler consults the registry.
     # It used to run ANY handler verb at its due time with only a 5-verb
@@ -129,12 +149,15 @@ async def _execute_row(row: Dict[str, Any]) -> None:
     # fired unprompted, forever, on a recurrence, with the chat path's
     # _gate_class_c nowhere near it.
     #
-    # Recurring class C keeps running: every row here was put on the
-    # schedule by the owner (schedule_action, which is itself class C and
-    # so only reachable from a prompted chat turn, or approving a post
-    # with a time), so the call names owner_scheduled and the engine's
-    # unattended-class-C refusal (2026-10-11) lets it through with that
-    # rule on the ledger. What this gate also enforces is the registry's own standing rule
+    # Recurring class C keeps running only when it's the owner's (M-23): a
+    # row the owner asked for, or one the server made with no asker (both
+    # are the owner's, _asker). Only then does the call name
+    # owner_scheduled, so the engine's unattended-class-C refusal
+    # (2026-10-11) lets it through with that rule on the ledger. A row
+    # someone else asked for names no owner authority: an action that
+    # can't be undone doesn't run for them unattended (and isn't scheduled
+    # for them in the first place, chief_strategy_actions.later_refusal).
+    # What this gate also enforces is the registry's own standing rule
     # that BULK verbs are never autonomy-eligible at any class, which
     # this path has been quietly violating. Unknown/unclassified fails
     # closed, matching _gate_class_c.
@@ -161,7 +184,8 @@ async def _execute_row(row: Dict[str, Any]) -> None:
             import policy_engine
             verdict = policy_engine.evaluate(
                 str(biz.get("id") or ""), verb=atype, surface="scheduled",
-                prompted=False, biz_row=biz, owner_authority="owner_scheduled")
+                prompted=False, biz_row=biz,
+                owner_authority=("owner_scheduled" if owners else None))
             # Cadence is NOT appended to the rule: "scheduled" already
             # implies unattended, and payload.recurrence carries the
             # once-vs-recurring fact in a queryable field.
@@ -171,6 +195,14 @@ async def _execute_row(row: Dict[str, Any]) -> None:
         except Exception as e:
             logger.warning(f"[scheduler] policy check failed for {atype}: {e}")
             gate_refusal = "action safety check unavailable"
+        if not gate_refusal:
+            # Who may set it for later is read again when it runs (M-23), a mission's steps included.
+            try:
+                import chief_strategy_actions
+                gate_refusal = await asyncio.to_thread(chief_strategy_actions.later_refusal, biz, action, asker)
+            except Exception as e:
+                logger.warning(f"[scheduler] who-asked check failed for {atype}: {e}")
+                gate_refusal = "the check of who set this could not be made"
 
     ok, detail = False, ""
     if gate_refusal:
@@ -206,9 +238,15 @@ async def _execute_row(row: Dict[str, Any]) -> None:
                 # own irreversible actions. Handlers that don't care
                 # ignore it; publish_post uses it to demand a recorded
                 # human approval before posting in public.
+                # A copy without who asked: the verb runs for that login (run_for), it doesn't read it.
+                action = {k: v for k, v in action.items() if k != "_asked_by"}
                 action["_unattended"] = True
-                async with httpx.AsyncClient() as client:
-                    result = await handler(client, biz, action)
+                token = _RUN_FOR.set(asker)
+                try:
+                    async with httpx.AsyncClient() as client:
+                        result = await handler(client, biz, action)
+                finally:
+                    _RUN_FOR.reset(token)
                 res_text = str((result or {}).get("result") or "")
                 # "failed": True is the machine-readable failure seam
                 # (PR #345); the "failed…" result-text prefix is the
@@ -248,6 +286,7 @@ async def _execute_row(row: Dict[str, Any]) -> None:
             ok=ok, error=(detail[:500] if not ok else None),
             summary=(str(row.get("label") or "") or detail)[:240],
             payload={"scheduled_action_id": str(rid),
+                     "asked_by": asker or None,
                      "recurrence": recurrence or None,
                      "authorized_by": authorized_by},
             source="scheduler")

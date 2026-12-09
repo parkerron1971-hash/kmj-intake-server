@@ -237,17 +237,22 @@ async def handle_notify_practitioner(client, biz, action) -> Dict:
     body = str(action.get("body") or "").strip()
     if not title:
         return _fail("notify_practitioner", "title (or message) required")
-    await _sb(client, "POST", "/chief_notifications", {
-        "business_id": biz["id"], "type": "reminder",
-        "title": title[:120], "body": body[:300] or title[:300],
-        "priority": "normal",
-    })
-    owner = biz.get("owner_id")
-    if owner:
+    owner = str(biz.get("owner_id") or "")
+    # A reminder set for later goes to the login that asked (chief_scheduler.run_for, M-23). The business's shared
+    # notifications, which every seat reads, carry only the owner's own.
+    import chief_scheduler
+    to = chief_scheduler.run_for() or owner
+    if to == owner:
+        await _sb(client, "POST", "/chief_notifications", {
+            "business_id": biz["id"], "type": "reminder",
+            "title": title[:120], "body": body[:300] or title[:300],
+            "priority": "normal",
+        })
+    if to:
         try:
             import push_notifications
             await asyncio.to_thread(
-                push_notifications.send_to_user, str(owner),
+                push_notifications.send_to_user, str(to),
                 title=title[:80], body=(body or title)[:160], nav="home")
         except Exception as e:  # push is best-effort
             logger.warning(f"notify push failed (non-fatal): {e}")
@@ -260,6 +265,74 @@ async def handle_notify_practitioner(client, biz, action) -> Dict:
 # nest the scheduler into itself.
 _UNSCHEDULABLE = {"navigate", "set_timer", "schedule_action",
                   "cancel_scheduled", "list_scheduled", "set_chat_window"}
+
+# WHO ASKED (M-23). The server writes it on the stored action when the schedule is made, so a run later knows whose it
+# is: its outcome goes to that login, and the owner-only rule below is read again when it runs. Server-set only: a
+# value arriving with the action is dropped.
+ASKED_BY = "_asked_by"
+_SERVER_KEYS = (ASKED_BY, "_unattended")
+
+# ONLY THE OWNER SETS THESE FOR LATER (M-23). Everyone else does them now, under their own access: approvals,
+# invoices and balances, a search of past chats, deletes and forgetting, standing permissions, releasing a paused
+# automation, undo, and work orders.
+OWNER_ONLY_LATER = frozenset({
+    "enroll_student",
+    "approve_draft", "dismiss_draft",
+    "create_invoice", "send_invoice", "mark_invoice_paid", "void_invoice", "delete_invoice",
+    "consume_balance", "grant_balance",
+    "recall_conversation",
+    "delete_contact", "delete_module_entry", "forget",
+    "grant_standing_permission",
+    "confirm_workflow_step", "undo_last", "submit_work_order", "respond_work_order",
+})
+# A mission started later runs its steps the same way, so it follows its steps: for anyone but the owner it has to be
+# named, and hold none of the verbs above, both when it's scheduled and when it runs.
+MISSION_RUNS = frozenset({"start_mission", "advance_mission"})
+_LATER_WORDS = {"enroll_student": "Only the owner can set an enrollment for later, so nothing was scheduled. "
+                                  "Enroll them now instead."}
+
+
+def later_refusal(biz: Dict[str, Any], inner: Dict[str, Any], asker: str) -> Optional[str]:
+    """Why this login may not set this action for later, or None. Read when the schedule is made and again when it
+    runs. Blocking (one read for a mission): call it off the event loop."""
+    owner = str((biz or {}).get("owner_id") or "")
+    if asker and owner and str(asker) == owner:
+        return None
+    itype = str((inner or {}).get("type") or "").strip()
+    if itype in OWNER_ONLY_LATER:
+        return _LATER_WORDS.get(itype) or ("Only the owner can set this for later, so nothing was scheduled. "
+                                           "Do it now instead.")
+    if itype in MISSION_RUNS:
+        why = _mission_refusal(biz, inner)
+        if why:
+            return why
+    # Anything that can't be undone runs on its own only on the owner's word (policy_engine, 2026-10-11), so only
+    # the owner sets it for later: said now, rather than as a failure when it comes due.
+    import action_registry
+    if action_registry.reversibility(itype) == "C":
+        return ("Only the owner can set something that can't be undone for later, so nothing was scheduled. "
+                "Do it now instead.")
+    return None
+
+
+def _mission_refusal(biz: Dict[str, Any], inner: Dict[str, Any]) -> Optional[str]:
+    """A mission set for later by anyone but the owner: named, readable, and holding no owner-only step."""
+    import uuid
+    try:
+        mid = str(uuid.UUID(str((inner or {}).get("mission_id") or "").strip()))
+    except ValueError:
+        return "Name the mission to set it for later, or start it now. Nothing was scheduled."
+    rows = sb_clients.sb_get_as_service(
+        f"/chief_missions?business_id=eq.{(biz or {}).get('id')}&id=eq.{mid}&select=steps&limit=1")
+    if rows is None:
+        return "I couldn't read that mission just now, so nothing was scheduled. Try again in a minute."
+    if not rows:
+        return "I couldn't find that mission, so nothing was scheduled."
+    verbs = {str((s.get("action") or {}).get("type") or "").strip()
+             for s in (rows[0].get("steps") or []) if isinstance(s, dict) and isinstance(s.get("action"), dict)}
+    if verbs & OWNER_ONLY_LATER:
+        return "That mission has a step only the owner can set for later, so nothing was scheduled. Start it now instead."
+    return None
 
 
 # What a scheduled action is, said to the person who asked for it.
@@ -350,14 +423,11 @@ async def handle_schedule_action(client, biz, action) -> Dict:
                      "scheduled: make or change it now, and give it a start or end day instead")
     if itype not in _handlers():
         return _fail("schedule_action", f"unknown action '{itype}'")
-    if itype == "enroll_student":
-        # A scheduled run has nobody signed in, so it can't check who asked: only the owner sets an enrollment
-        # for later. Everyone else enrolls now, where their own access is checked.
-        from chief_of_staff import _TURN_USER_ID
-        asker = str(_TURN_USER_ID.get() or "")
-        if not asker or asker != str((biz or {}).get("owner_id") or ""):
-            return _fail("schedule_action", "Only the owner can set an enrollment for later, so nothing was "
-                                            "scheduled. Enroll them now instead.")
+    from chief_of_staff import _TURN_USER_ID
+    asker = str(_TURN_USER_ID.get() or "")
+    why_not = await asyncio.to_thread(later_refusal, biz, inner, asker)
+    if why_not:
+        return _fail("schedule_action", why_not)
     if itype == "send_sms":
         # A scheduled "text me" (chief_text_me) is settled NOW into the asker's own record: the run that
         # sends it later has nobody signed in, so "me" would be nobody.
@@ -395,6 +465,9 @@ async def handle_schedule_action(client, biz, action) -> Dict:
         return _fail("schedule_action",
                      "recurrence must be daily, weekdays, or weekly")
     label = str(action.get("label") or "").strip() or f"Scheduled: {itype}"
+    inner = {k: v for k, v in inner.items() if k not in _SERVER_KEYS}
+    if asker:
+        inner[ASKED_BY] = asker
 
     row = await asyncio.to_thread(sb_clients.sb_post_as_service,
         "/chief_scheduled_actions", {

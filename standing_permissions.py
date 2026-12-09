@@ -663,6 +663,17 @@ def _turn_is_owner(biz: Dict[str, Any]) -> bool:
     return bool(who) and str(who) == str(biz.get("owner_id") or "")
 
 
+def _owner_grants(biz: Dict[str, Any]) -> bool:
+    """Whether this grant is the owner's: the owner signed in on the turn, or a run the owner set for later
+    (chief_scheduler.run_for, with no one else's login on it). Nobody else turns a standing permission on (M-23)."""
+    if _turn_is_owner(biz):
+        return True
+    import chief_of_staff as cos
+    import chief_scheduler
+    owner = str(biz.get("owner_id") or "")
+    return not (cos._TURN_USER_ID.get() or "") and bool(owner) and chief_scheduler.run_for() == owner
+
+
 @reach_words.speaks
 async def handle_grant_standing_permission(client, biz, action) -> Dict[str, Any]:
     """Class C: it releases sends. The practitioner's own words are the
@@ -675,6 +686,10 @@ async def handle_grant_standing_permission(client, biz, action) -> Dict[str, Any
         return _fail("grant_standing_permission",
                      f"the owner turns that on themselves on the marketing desk (Grow, Marketing); "
                      f"I can't approve {words(verb)} on my own from chat")
+    if not _owner_grants(biz):
+        return _fail("grant_standing_permission",
+                     f"Only the owner can let me send {words(verb)} on my own, so nothing changed. "
+                     f"Until they do, I'll keep asking first.")
     ok, why = eligible(biz, verb)
     if not ok:
         return _fail("grant_standing_permission", why)
