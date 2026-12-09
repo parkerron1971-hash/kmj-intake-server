@@ -941,6 +941,19 @@
       "owner_since": "2026-12-08",
       "test": "Once supabase/APPLY-2026-12-08-academy-lead.sql is applied, sign in as a Manager login whose areas include Groups & classes (a Teachers Leader): start a class, add a lesson, enroll someone found by name, put a teacher on, publish it. Then try the same as a Manager without Groups & classes and see the plain no.",
       "needs": []
+    },
+    {
+      "name": "CONNECT_LOOK",
+      "words": "Connect and Find a group, redesigned: This week by day with each thing's own button, the member's groups as colour crests, and a group finder with search, kinds and days",
+      "modules": [
+        "member_connect_look.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-09",
+      "test": "In the member app at Love City (Preview as a member, or your own sign-in), open Connect: This week shows the next seven days; tap a day on the strip, tap I'm coming on an event. Then Find a group: search \"coffee\", tap a kind chip and a day, then Show every group.",
+      "needs": [
+        "MEMBER_LUMEN"
+      ]
     }
   ]
 }

@@ -165,6 +165,10 @@ os.environ.setdefault("OWN_EVENTS", "off")
 # written (a pastor's moment card, the members' box), and test_member_home_post pins that unset is on.
 os.environ.setdefault("CHURCH_HOME_POST", "off")
 
+# Connect and Find a group, redesigned (CONNECT_LOOK), preview when unset (2026-12-09): the suite keeps
+# off, as Connect's and the groups' tests were written; test_member_connect_look pins unset = preview.
+os.environ.setdefault("CONNECT_LOOK", "off")
+
 
 # Chief's per-turn state lives in contextvars that a real turn resets at
 # its start and that a test which calls the door or the tool loop

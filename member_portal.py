@@ -1572,6 +1572,10 @@ async def serve(request: Request, path: str) -> HTMLResponse:
         # ...and the member's look in it (member_lumen_look: no read).
         import member_lumen_look
         member_lumen_look.decide(request, sess, biz)
+        # ...and Connect and Find a group, redesigned (member_connect_look:
+        # CONNECT_LOOK; a read only for the platform owner under preview).
+        import member_connect_look
+        await member_connect_look.decide({"business": biz, "session": sess})
     # ...and whether a message plays on while they move around (member_mini:
     # MEMBER_MINI_PLAYER; only in the new look, no read).
     import member_mini

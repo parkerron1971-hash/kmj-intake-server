@@ -590,13 +590,16 @@ def groups_for(business_id: str, me: Dict[str, Any]) -> Optional[Dict[str, List[
             # How many are in it, for the new look's Find your people
             # (member_lumen_connect): counted from the members read above.
             "count": count.get(gid, 0),
+            # Its regular time, read with the group: Connect's This week and
+            # the finder's days (member_connect_look); today's look doesn't show it.
+            "sched": {k: g.get(k) for k in _SCHEDULE.split(",")},
         }
         if gid in my_role:
             # The regular time and who's in it, for the new Home's "Up next"
             # (member_portal_lumen.next_gathering): read with the group, no
             # read of their own; today's look doesn't show them.
             mine.append({**item, "role": my_role[gid], "host": gid in my_host, "youth": bool(g.get("youth")),
-                         "sched": {k: g.get(k) for k in _SCHEDULE.split(",")}, "chat_on": g.get("chat_on"),
+                         "chat_on": g.get("chat_on"),
                          "member_ids": [str(m["contact_id"]) for m in members if str(m["group_id"]) == gid]})
         elif item["mode"] != "invite" and not item["full"]:
             open_.append(item)
@@ -809,6 +812,13 @@ def render_groups(biz, site, request: Request, data: Optional[Dict[str, List[Dic
         body = band(f'{hint}<section aria-labelledby="mp-mine-h">{ui.section("Your groups", hid="mp-mine-h")}{mine}</section>{lead}',
                     f'<section aria-labelledby="mp-open-h">{ui.section("Find a group", hid="mp-open-h")}{open_}</section>')
     import member_lumen
+    import member_connect_look as mcx
+    if member_lumen.page() and mcx.here() and data is not None and (data["mine"] or data["open"]):
+        # Find your people, redesigned (member_connect_look): search, kinds,
+        # days, your groups, every group open to join.
+        from member_portal_lumen import church_now
+        body = mcx.finder(biz, site, data, church_now(biz), room=room, serving=serving)
+        return _shell(biz, site, "Groups", f"{_flash(request)}{body}", tab="groups", who=who, back=("/my/connect", "Connect"))
     if member_lumen.page():
         return _shell(biz, site, "Groups", f"{connect_head(biz, 'groups')}{_flash(request)}{body}", tab="groups", who=who)
     return _shell(biz, site, "Connect", f"""
