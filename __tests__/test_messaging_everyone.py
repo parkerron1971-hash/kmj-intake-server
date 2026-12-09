@@ -114,6 +114,7 @@ def fake(monkeypatch):
         {"contact_id": OFFICE_OFF, "business_id": BIZ, "enabled": False, "enabled_by": None},
     ]
     import sb_clients
+    me_._counts_kept.clear()
     monkeypatch.setattr(sb_clients, "sb_get_as_service", f.get)
     monkeypatch.setattr(sb_clients, "sb_post_as_service", f.post)
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", f.patch)
@@ -209,3 +210,71 @@ def test_the_owner_turns_it_on_and_off(fake, monkeypatch):
 def test_the_sweep_is_scheduled():
     src = (pathlib.Path(__file__).resolve().parent.parent / "kmj_intake_automation.py").read_text(encoding="utf-8")
     assert 'g("messaging_everyone_sweep", _msg_everyone.sweep_tick)' in src
+
+
+# ─── the review's three findings ─────────────────────────────────────
+
+
+def test_a_pause_made_while_the_switch_is_off_holds(fake):
+    """The switch goes off, an officer pauses someone it had opened, the
+    switch goes back on: they stay paused (the officer's id is theirs now)."""
+    me_.open_for_adults(BIZ, TODAY)
+    me_.close_what_it_opened(BIZ)
+    assert _row(fake, ADULT)["enabled_by"] == me_.BY_SWITCH_OFF
+    mr.pause(BIZ, ADULT, "u-officer")
+    assert _row(fake, ADULT)["enabled"] is False and _row(fake, ADULT)["enabled_by"] == "u-officer"
+    me_.open_for_adults(BIZ, TODAY)
+    assert _row(fake, ADULT)["enabled"] is False                         # still paused
+    assert _row(fake, ADULT2)["enabled"] is True                         # the rest came back
+
+
+def test_a_pause_made_while_the_switch_is_on_holds_through_off_and_on(fake):
+    me_.open_for_adults(BIZ, TODAY)
+    mr.pause(BIZ, ADULT, "u-officer")
+    me_.close_what_it_opened(BIZ)
+    me_.open_for_adults(BIZ, TODAY)
+    assert _row(fake, ADULT)["enabled"] is False
+
+
+def test_the_pause_button_records_the_officer(fake, monkeypatch):
+    c = _client(monkeypatch)
+    monkeypatch.setattr(mr, "require_officer", lambda biz, user: None)
+    me_.open_for_adults(BIZ, TODAY)
+    r = c.post("/messaging/safety/pause", json={"business_id": BIZ, "contact_id": ADULT})
+    assert r.status_code == 200 and _row(fake, ADULT)["enabled_by"] == "u-keeper"
+
+
+def test_a_sweep_that_started_before_off_writes_nothing(fake, monkeypatch):
+    """The sweep picked the church up while the switch was on; the office
+    turns it off while the sweep is reading: nothing is opened."""
+    fake.t["businesses"][0]["settings"]["messaging"][me_.KEY] = True
+    real = me_._rows
+
+    def rows_then_off(biz):
+        out = real(biz)
+        fake.t["businesses"][0]["settings"]["messaging"][me_.KEY] = False   # the office, meanwhile
+        return out
+    monkeypatch.setattr(me_, "_rows", rows_then_off)
+    assert me_.sweep_tick() == 0
+    assert _row(fake, ADULT) is None and _row(fake, ADULT2) is None
+
+
+def test_the_settings_page_keeps_its_counts_two_minutes(fake, monkeypatch):
+    c = _client(monkeypatch)
+    reads = []
+    real = fake.get
+    monkeypatch.setattr(__import__("sb_clients"), "sb_get_as_service",
+                        lambda path, **kw: (reads.append(path) if path.startswith("/contacts") else None) or real(path, **kw))
+    first = c.get(f"/messaging/settings?business_id={BIZ}").json()["adults"]
+    second = c.get(f"/messaging/settings?business_id={BIZ}").json()["adults"]
+    assert first == second and len(reads) == 1                           # read once
+    # pressing the switch forgets them: the office sees the new number at once
+    r = c.patch("/messaging/settings", json={"business_id": BIZ, "adults_with_birthday": True})
+    after = c.get(f"/messaging/settings?business_id={BIZ}").json()["adults"]
+    assert after == r.json()["adults"] and after["adults_on"] > first["adults_on"]
+    # and they expire
+    kept_at, kept = me_._counts_kept[BIZ]
+    me_._counts_kept[BIZ] = (kept_at - me_.COUNTS_TTL - 1, kept)
+    n = len(reads)
+    c.get(f"/messaging/settings?business_id={BIZ}")
+    assert len(reads) == n + 1
