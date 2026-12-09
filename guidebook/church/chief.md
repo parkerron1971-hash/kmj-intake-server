@@ -78,11 +78,12 @@ what it looked up and did earlier. Before anything that can't be undone, it says
 one yes-or-no question.
 
 Chief can also do something later, or on a schedule: "remind me Friday at 9", "every Monday morning". When it runs,
-the person who asked is told how it went, on their phone if its notifications are on and in their own Chief activity;
-the rest of the team isn't. Approvals, invoices and balances, deleting, forgetting, a search of past chats, standing
-permissions, undo, enrollments, and a mission holding any of these are set for later by the pastor only. Anyone else
-does them now. Only the pastor lets Chief send a kind of message on its own (a standing permission); anyone can ask
-Chief to go back to asking first.
+the person who asked is told how it went, on their phone if its notifications are on and in their own Chief activity
+(the pastor's own also show in Notifications); the rest of the team isn't. Only the pastor sets for later anything
+that can't be undone (a text, a payment link, a mission), approvals, invoices and balances, deleting, forgetting, a
+search of past chats, standing permissions, undo and enrollments. Anyone else does them now; a text the office
+schedules from Text keeps its own time there. Only the pastor lets Chief send a kind of message on its own (a
+standing permission); anyone can ask Chief to go back to asking first.
 
 ## Off-limits
 

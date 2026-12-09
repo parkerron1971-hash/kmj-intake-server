@@ -302,8 +302,21 @@ def later_refusal(biz: Dict[str, Any], inner: Dict[str, Any], asker: str) -> Opt
     if itype in OWNER_ONLY_LATER:
         return _LATER_WORDS.get(itype) or ("Only the owner can set this for later, so nothing was scheduled. "
                                            "Do it now instead.")
-    if itype not in MISSION_RUNS:
-        return None
+    if itype in MISSION_RUNS:
+        why = _mission_refusal(biz, inner)
+        if why:
+            return why
+    # Anything that can't be undone runs on its own only on the owner's word (policy_engine, 2026-10-11), so only
+    # the owner sets it for later: said now, rather than as a failure when it comes due.
+    import action_registry
+    if action_registry.reversibility(itype) == "C":
+        return ("Only the owner can set something that can't be undone for later, so nothing was scheduled. "
+                "Do it now instead.")
+    return None
+
+
+def _mission_refusal(biz: Dict[str, Any], inner: Dict[str, Any]) -> Optional[str]:
+    """A mission set for later by anyone but the owner: named, readable, and holding no owner-only step."""
     import uuid
     try:
         mid = str(uuid.UUID(str((inner or {}).get("mission_id") or "").strip()))
