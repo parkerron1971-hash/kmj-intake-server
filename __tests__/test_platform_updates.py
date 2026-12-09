@@ -160,6 +160,22 @@ def test_every_switch_key_reads_its_own_feature():
         assert PU.switch_mode(key) in ("off", "owner", "on"), key
 
 
+def test_class_news_reaches_a_church_now_that_class_leads_is_on(monkeypatch):
+    """CLASS_LEADS is on for every church (2026-12-09). An update that waits on class_leads reaches a church, not a
+    business that isn't one (academy_lead.business_open); before the key was known it reached nobody."""
+    import member_asks
+    import reach_social
+    monkeypatch.delenv("CLASS_LEADS", raising=False)            # the code default; the suite pins owner
+    monkeypatch.setattr(reach_social, "church_here", lambda bid: bid == BIZ)
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
+    news = up("2026-12-09-classes", needs="class_leads")
+    assert PU.SWITCHES["class_leads"] == "academy_lead" and PU.switch_mode("class_leads") == "on"
+    assert PU.shown_to(news, viewer(business_id=BIZ))
+    assert not PU.shown_to(news, viewer(business_id=OTHER))
+    monkeypatch.setenv("CLASS_LEADS", "off")                    # the rollback hides it again
+    assert not PU.shown_to(news, viewer(business_id=BIZ))
+
+
 # ─── The routes ──────────────────────────────────────────────────────────
 
 @pytest.fixture

@@ -150,11 +150,17 @@ INSIDE: Dict[str, str] = {
     "oversee_lanes": "One-on-one",
     "monthly_report": "Send to the pastor",
 }
+# A tab inside a duty's page that its work is on, said after the page (the map lists pages, not their tabs).
+TAB: Dict[str, str] = {
+    # The bills the church owes: Gifts' Bills tab, on a computer only. Office's Bills is money owed TO the church.
+    "pay": "the Bills tab, on a computer",
+}
 # A second page a duty's work is on, by page key, with its button (or "").
 ALSO: Dict[str, List[Tuple[str, str]]] = {
     "first_guests": [("operate:sms", "New here")],
     "events": [("operate:spaces", "Ask for a room")],
     "outreach_nights": [("operate:spaces", "Ask for a room")],
+    "pay": [("operate:checks", "")],
 }
 # Work a duty holds that no page has: done by asking Chief.
 THROUGH_CHIEF: Dict[str, str] = {
@@ -203,6 +209,8 @@ def place(duty: str, business: Optional[Dict[str, Any]] = None) -> Optional[str]
     first = _at(f"{door['area']}:{door['id']}", inside) if door else None
     if not first:
         return None
+    if TAB.get(duty) and door == mw.DOOR.get(duty):
+        first += f", then {TAB[duty]}"
     rest = ["also " + r for r in (_at(k, b) for k, b in ALSO.get(duty, [])) if r]
     if THROUGH_CHIEF.get(duty):
         rest.append(THROUGH_CHIEF[duty])
