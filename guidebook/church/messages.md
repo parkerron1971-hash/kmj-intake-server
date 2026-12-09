@@ -8,7 +8,7 @@ for:
 - pastor
 - office
 owner: messaging
-checked: '2026-12-02'
+checked: '2026-12-09'
 spoken: Texting and email is how you reach people. Texts go only to people who said yes, and I show you anything
   before it goes out. I can draft a text or an email for you to look at.
 pages:
@@ -93,7 +93,7 @@ not_yet:
 
 ## What it is
 
-Texts and email: one person or everyone who said yes, church email and addresses, approvals before anything goes out, and texting setup and hours.
+Texts and email: one person or everyone who said yes, church email and addresses, approvals before anything goes out, and texting setup and hours. An announcement (Texting, Announcement) goes to Everyone, your Members, Guests or Leaders, by what each person is marked in People (Members includes leaders), and can go to one group as well; the count of who said yes follows what you pick. People marked Inactive never get an announcement, even one to Everyone, and it still goes only to people who said yes to your texts. One sent later goes to the same choice.
 
 ## Off-limits
 

@@ -135,6 +135,8 @@ def _broadcast(monkeypatch, contacts, yes):
     sent, events = [], []
 
     async def sb_get(client, path):
+        if path.startswith("/businesses?id=eq.biz-1&select=id,type"):     # a church (sms_routing._church_of)
+            return [{"id": "biz-1", "type": "church"}]
         assert path.startswith("/contacts?business_id=eq.biz-1")
         return contacts
 
@@ -212,4 +214,4 @@ def test_the_reach_counts_numbers_not_rows(monkeypatch):
     out = asyncio.run(sms_routing.broadcast_reach("biz-1", user=SimpleNamespace(id="u1")))
     # "texts" is the church plan's count this month (church_texts.py): None
     # here, where the business row read carries no church plan.
-    assert out == {"with_phone": 2, "said_yes": 1, "texts": None}
+    assert out == {"with_phone": 2, "said_yes": 1, "texts": None, "audience": "everyone", "church": False}
