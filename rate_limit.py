@@ -215,6 +215,14 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "class_join_ip": (int(os.environ.get("RL_CLASS_JOIN_PER_HOUR", "60")), 3600),
     "class_join_email_minute": (1, 60),
     "class_join_email_day": (int(os.environ.get("RL_CLASS_JOIN_EMAIL_PER_DAY", "6")), 86400),
+    # The "you're teaching" email when someone over teachers puts a teacher on a class (academy_lead._may_email):
+    # per login and per church each day, per church each hour, per church and address each day, once a week for
+    # one class, address and role.
+    "class_teacher_email_login_day": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_LOGIN_PER_DAY", "15")), 86400),
+    "class_teacher_email_church_hour": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_CHURCH_PER_HOUR", "10")), 3600),
+    "class_teacher_email_church_day": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_CHURCH_PER_DAY", "30")), 86400),
+    "class_teacher_email_address_day": (2, 86400),
+    "class_teacher_email_class": (1, 7 * 86400),
     # Check-in stations (kids_station.py), all strict: pairing codes per
     # network, PIN tries per station, and mobile-number lookups per
     # self check-in kiosk — so neither a code nor a family can be guessed.

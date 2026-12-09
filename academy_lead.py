@@ -86,8 +86,15 @@ EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 URL_RE = re.compile(r"^https?://[^\s/?#]+\S*$", re.I)
 DESIGN_BYTES = 200_000
 PEOPLE_LIMIT = 25
-# The short "you're teaching" email waits for its sending limits: until then nobody is emailed (emailed: false).
-TELL_NEW_TEACHERS = False
+# What a teacher reads of turned-in lesson work and of homework (never a file's storage path).
+WORK_COLS = ("enrollment_id", "lesson_id", "answers", "score", "passed", "teacher_score", "feedback", "submitted_at",
+             "graded_at", "updated_at")
+HOMEWORK_COLS = ("id", "enrollment_id", "item_id", "done", "answer", "steps_done", "feedback", "feedback_at", "done_at",
+                 "updated_at", "hidden", "starred", "file_name", "file_type", "file_size", "file_at")
+# The short "you're teaching" email to a new teacher, within its limits (_may_email); False sends none.
+TELL_NEW_TEACHERS = True
+# A link, an address or a web name in a class title or a church name: left out of the email.
+LINKISH = re.compile(r"\S*(?:://|@|www\.)\S*|\S+\.[a-z]{2,}\S*", re.I)
 
 
 class Refused(Exception):
@@ -368,9 +375,13 @@ def overview(lead: Lead) -> Dict[str, Any]:
             for r in _get(f"/academy_teachers?course_id=in.({_in(part)})&select=id,course_id,email,role"
                           "&order=created_at.asc&limit=2000"):
                 staff.setdefault(str(r["course_id"]), []).append(r)
-            for r in _get(f"/academy_lesson_responses?course_id=in.({_in(part)})&submitted_at=not.is.null"
-                          "&graded_at=is.null&select=course_id&limit=5000"):
-                waiting[str(r["course_id"])] = waiting.get(str(r["course_id"]), 0) + 1
+        for c in courses:
+            if c.get("grading_mode") in ("percentage", "letter"):     # completion classes never clear theirs
+                n = sb_clients.sb_count_as_service(f"/academy_lesson_responses?course_id=eq.{_q(c['id'])}"
+                                                   "&submitted_at=not.is.null&graded_at=is.null")
+                if n is None:
+                    raise Refused(503, CANT_READ_CLASSES)
+                waiting[str(c["id"])] = n
     out, people = [], {}
     for c in courses:
         cid = str(c["id"])
@@ -425,10 +436,10 @@ def detail(lead: Lead, course_id: Any) -> Dict[str, Any]:
 
 # ─── Start a class, its settings, publishing ──────────────────────────
 
-def _text(v: Any, most: int, what: str, need: bool = False) -> str:
+def _text(v: Any, most: int, what: str, need: bool = False, missing: str = "") -> str:
     s = str(v if v is not None else "").strip()
     if need and not s:
-        raise Refused(400, f"Give the class {what}.")
+        raise Refused(400, missing or f"Give the class {what}.")
     if len(s) > most:
         raise Refused(400, f"Keep {what} under {most} characters.")
     return s
@@ -505,9 +516,13 @@ def change_class(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, 
     if not fields:
         raise Refused(400, "Nothing to change.")
     teaches = taught(lead)
-    if "private" in fields and not (lead.owner or teaches.get(str(c["id"])) == "teacher"):
-        raise Refused(403, PRIVATE_WHO)
-    if "private" in fields and bool(fields["private"]) != bool(c.get("private")):
+    if "private" in fields and bool(fields["private"]) == bool(c.get("private")):
+        fields.pop("private")    # "Who can join" sends it with self_join: only a real change is checked
+        if not fields:
+            return {"class": _shown(c, teaches)}
+    if "private" in fields:
+        if not (lead.owner or teaches.get(str(c["id"])) == "teacher"):
+            raise Refused(403, PRIVATE_WHO)
         _money(lead, c)          # a private class leaves the website: on a class with a price, as unpublishing is
     saved = sb_clients.sb_patch_as_service(f"/academy_courses?id=eq.{_q(c['id'])}"
                                            f"&business_id=eq.{_q(lead.business_id)}",
@@ -551,7 +566,7 @@ def publish(lead: Lead, course_id: Any, published: bool) -> Dict[str, Any]:
 def _lesson_fields(body: Dict[str, Any], *, adding: bool) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     if "title" in body or adding:
-        out["title"] = _text(body.get("title"), 240, "each lesson a title", need=True)
+        out["title"] = _text(body.get("title"), 240, "a lesson title", need=True, missing="Give each lesson a title.")
     for key, most in (("content", 200_000), ("homework", 50_000)):
         if key in body:
             out[key] = _text(body.get(key), most, f"the lesson's {key}")
@@ -568,6 +583,9 @@ def _lesson_fields(body: Dict[str, Any], *, adding: bool) -> Dict[str, Any]:
     for key, most in (("duration_minutes", 1440), ("drip_offset_days", 3650)):
         if key in body:
             v = body[key]
+            if v is None and key == "duration_minutes":     # Course Studio sends null until a length is typed
+                out[key] = None
+                continue
             if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= most:
                 raise Refused(400, "Use a whole number for the lesson's timing.")
             out[key] = v
@@ -612,9 +630,12 @@ def change_lesson(lead: Lead, course_id: Any, lesson_id: Any, body: Dict[str, An
     fields = _lesson_fields(body, adding=False)
     if not fields:
         raise Refused(400, "Nothing to change.")
+    seen = f"&updated_at=eq.{_q(lesson.get('updated_at'))}" if body.get("updated_at") else ""
     saved = sb_clients.sb_patch_as_service(f"/academy_lessons?id=eq.{_q(lesson['id'])}"
-                                           f"&course_id=eq.{_q(c['id'])}&business_id=eq.{_q(lead.business_id)}",
+                                           f"&course_id=eq.{_q(c['id'])}&business_id=eq.{_q(lead.business_id)}{seen}",
                                            {**fields, "updated_at": _now()})
+    if isinstance(saved, list) and not saved and seen:       # two saves at once: the second finds no match
+        raise Refused(409, "Someone changed this lesson since you opened it. Reload to see the latest.")
     if not isinstance(saved, list) or not saved:
         raise _db_words("That lesson didn't save. Try again.")
     _audit(lead, "change_lesson", f"changed the lesson {saved[0].get('title')} in {c.get('title')}", str(c["id"]))
@@ -633,16 +654,14 @@ def remove_lesson(lead: Lead, course_id: Any, lesson_id: Any) -> Dict[str, Any]:
 
 
 def move_lesson(lead: Lead, course_id: Any, lesson_id: Any, other_id: Any) -> Dict[str, Any]:
-    """Two lessons of one class swap places (academy_move_lesson's rule)."""
+    """Two lessons of one class swap places, in one step (academy_move_lesson_as)."""
     _must_lead(lead)
     c = course(lead, course_id)
     a, b = _lesson(lead, c, lesson_id), _lesson(lead, c, other_id)
     if a["id"] == b["id"]:
         return {"moved": False}
-    for row, order in ((a, b.get("sort_order")), (b, a.get("sort_order"))):
-        if not sb_clients.sb_patch_as_service(f"/academy_lessons?id=eq.{_q(row['id'])}&course_id=eq.{_q(c['id'])}",
-                                              {"sort_order": order, "updated_at": _now()}):
-            raise Refused(503, "The lessons didn't move. Try again.")
+    _rpc("academy_move_lesson_as", {"p_actor": lead.uid, "p_lesson": a["id"], "p_other": b["id"]},
+         "The lessons didn't move. Try again.")         # both places change in one step, or neither
     _audit(lead, "move_lesson", f"moved the lesson {a.get('title')} in {c.get('title')}", str(c["id"]))
     return {"moved": True}
 
@@ -652,6 +671,8 @@ def save_slides(lead: Lead, course_id: Any, lesson_id: Any, body: Dict[str, Any]
     c = course(lead, course_id)
     lesson = _lesson(lead, c, lesson_id)
     body = body or {}
+    if body.get("revision") is None and _deck(lead, c, lesson) is not None:
+        raise Refused(409, "This lesson already has saved slides. Open them first, so newer edits aren't overwritten.")
     got = _rpc("academy_save_deck_as", {"p_actor": lead.uid, "p_lesson": lesson["id"],
                                         "p_slides": body.get("slides"), "p_source_hash": body.get("source_hash"),
                                         "p_revision": body.get("revision")}, "The slides weren't saved. Try again.")
@@ -661,6 +682,36 @@ def save_slides(lead: Lead, course_id: Any, lesson_id: Any, body: Dict[str, Any]
     return {"deck": got}
 
 
+def _deck(lead: Lead, c: Dict[str, Any], lesson: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    rows = _get(f"/academy_decks?lesson_id=eq.{_q(lesson['id'])}&course_id=eq.{_q(c['id'])}"
+                f"&business_id=eq.{_q(lead.business_id)}&select=lesson_id,slides,source_hash,revision,updated_at&limit=1")
+    return rows[0] if rows else None
+
+
+def read_slides(lead: Lead, course_id: Any, lesson_id: Any) -> Dict[str, Any]:
+    """A lesson's saved slides with their revision (send it back with the next save), or null."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    return {"deck": _deck(lead, c, _lesson(lead, c, lesson_id))}
+
+
+def remove_slides(lead: Lead, course_id: Any, lesson_id: Any, revision: Any) -> Dict[str, Any]:
+    """Take a lesson's saved slides away ("rebuild from the lesson"), only at the revision the person last saw."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    lesson = _lesson(lead, c, lesson_id)
+    deck = _deck(lead, c, lesson)
+    if deck is None:
+        return {"removed": False}
+    if isinstance(revision, bool) or not isinstance(revision, int) or revision != deck.get("revision"):
+        raise Refused(409, "These slides changed since you opened them. Reload to see the latest.")
+    if not sb_clients.sb_delete_as_service(f"/academy_decks?lesson_id=eq.{_q(lesson['id'])}&course_id=eq.{_q(c['id'])}"
+                                           f"&business_id=eq.{_q(lead.business_id)}&revision=eq.{revision}"):
+        raise _db_words("The slides weren't removed. Try again.")
+    _audit(lead, "remove_slides", f"removed the slides for {lesson.get('title')} in {c.get('title')}", str(c["id"]))
+    return {"removed": True}
+
+
 # ─── People: find, enroll, take off ───────────────────────────────────
 
 def find_people(lead: Lead, q: Any, course_id: Any = None) -> Dict[str, Any]:
@@ -668,7 +719,7 @@ def find_people(lead: Lead, q: Any, course_id: Any = None) -> Dict[str, Any]:
     share a name, the month an adult was added. Never a birthdate, contact detail, note, tag, giving or care; a
     child's row is the name alone."""
     _must_lead(lead)
-    words = " ".join(str(q or "").split())[:80]
+    words = " ".join(str(q or "").replace("*", " ").split())[:80]     # a typed * would match every name
     if len(words) < 2:
         return {"people": []}
     import church_areas
@@ -716,12 +767,14 @@ def enroll(lead: Lead, course_id: Any, contact_id: Any) -> Dict[str, Any]:
     if not people:
         raise Refused(404, "That person isn't on this church's records.")
     name = str(people[0].get("name") or "").strip() or "They"
-    had = _get(f"/academy_enrollments?course_id=eq.{_q(c['id'])}&contact_id=eq.{pid}&select=id,status&limit=1")
+    had = _get(f"/academy_enrollments?course_id=eq.{_q(c['id'])}&contact_id=eq.{pid}"
+               "&select=id,status,completed_at&limit=1")
     if had and had[0].get("status") in ("active", "completed"):
         raise Refused(409, f"{name} is already in {c.get('title')}.")
     if had:
+        back = "completed" if had[0].get("completed_at") else "active"     # someone who had finished stays finished
         row = sb_clients.sb_patch_as_service(f"/academy_enrollments?id=eq.{_q(had[0]['id'])}"
-                                             f"&course_id=eq.{_q(c['id'])}", {"status": "active"})
+                                             f"&course_id=eq.{_q(c['id'])}", {"status": back})
     else:
         row = sb_clients.sb_post_as_service("/academy_enrollments", {"course_id": c["id"], "contact_id": pid,
                                                                      "business_id": lead.business_id})
@@ -765,9 +818,17 @@ def add_teacher(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, A
     email = str(body.get("email") or "").strip().lower()
     if not email and body.get("contact_id"):
         pid = _uuid(body["contact_id"], "That person isn't on this church's records.")
-        people = _get(f"/contacts?id=eq.{pid}&business_id=eq.{_q(lead.business_id)}&select=email&limit=1")
+        import church_families
+        import merged_contacts
+        people = _get(f"/contacts?id=eq.{pid}&business_id=eq.{_q(lead.business_id)}{merged_contacts.NOT_MERGED}"
+                      "&select=id,email,birthdate,tags&limit=1")
         if not people:
             raise Refused(404, "That person isn't on this church's records.")
+        kids = church_families.minor_ids(lead.business_id)
+        if kids is None:
+            raise Refused(503, CANT_READ_CLASSES)
+        if church_families.is_minor(people[0], kids):      # a child's record often holds a parent's email
+            raise Refused(400, "A child can't be put on a class's teaching team. Put the adult on by their own record.")
         email = str(people[0].get("email") or "").strip().lower()
         if not email:
             raise Refused(400, "That person has no email address on their record. Add one, then put them on.")
@@ -786,7 +847,7 @@ def add_teacher(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, A
     if not isinstance(row, list) or not row:
         raise _db_words("They weren't put on the class. Try again.")
     emailed = False
-    if TELL_NEW_TEACHERS and email != lead.email:
+    if TELL_NEW_TEACHERS and email != lead.email and _may_email(lead, c, email, role):
         emailed = tell_teacher(lead.business_id, c, email, role, str(row[0]["id"]))
     _audit(lead, "add_teacher", f"put a {'teacher' if role == 'teacher' else 'teaching assistant'} on {c.get('title')}",
            str(c["id"]))
@@ -804,6 +865,27 @@ def remove_teacher(lead: Lead, course_id: Any, teacher_id: Any) -> Dict[str, Any
         raise Refused(503, "They weren't taken off. Try again.")
     _audit(lead, "remove_teacher", f"took a teacher off {c.get('title')}", str(c["id"]))
     return {"removed": tid}
+
+
+def _may_email(lead: Lead, c: Dict[str, Any], email: str, role: str) -> bool:
+    """Within the limits: per login and per church each day, per church each hour, per church and address each day,
+    and once a week for one class, address and role (taken last, so a limit hit first doesn't use it up). A limiter
+    that can't decide is a no (allow_strict). Over a limit the teacher is still put on; nobody is emailed."""
+    try:
+        import rate_limit
+        takes = (("class_teacher_email_login_day", lead.uid),
+                 ("class_teacher_email_church_hour", lead.business_id),
+                 ("class_teacher_email_church_day", lead.business_id),
+                 ("class_teacher_email_address_day", f"{lead.business_id}:{_mail_key(email)}"),
+                 ("class_teacher_email_class", f"{c['id']}:{_mail_key(email)}:{role}"))
+        return all(rate_limit.allow_strict(bucket, key) for bucket, key in takes)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _plain_words(v: Any, most: int = 80) -> str:
+    """A class title or church name as plain words for the email: no link, address or web name, and short."""
+    return " ".join(LINKISH.sub(" ", str(v or "")).split())[:most].strip()
 
 
 def teacher_words(church: str, course_title: str, role: str, link: str) -> Dict[str, str]:
@@ -826,8 +908,8 @@ def tell_teacher(business_id: str, c: Dict[str, Any], email: str, role: str, tea
     rows = sb_clients.sb_get_as_service(f"/businesses?id=eq.{_q(business_id)}&select=id,name&limit=1")
     if not isinstance(rows, list) or not rows:
         return False
-    church = str(rows[0].get("name") or "").strip() or "Your church"
-    title = str(c.get("title") or "").strip() or "a class"
+    church = _plain_words(rows[0].get("name")) or "Your church"
+    title = _plain_words(c.get("title")) or "a class"
 
     def run() -> None:
         try:
@@ -839,12 +921,17 @@ def tell_teacher(business_id: str, c: Dict[str, Any], email: str, role: str, tea
                 to_email=email, to_name=None,
                 from_email=os.environ.get("RESEND_FROM_EMAIL") or "noreply@mysolutionist.app",
                 from_name=church, subject=words["subject"], reply_to=None, business_id=business_id,
-                idempotency_key=f"class-teacher-{teacher_id}-{role}", body=words["body"]))
+                idempotency_key=f"class-teacher-{c.get('id')}-{_mail_key(email)}-{role}", body=words["body"]))
         except Exception:  # noqa: BLE001
             logger.warning("academy lead: the new teacher's email failed", exc_info=True)
 
     _background(run)
     return True
+
+
+def _mail_key(email: str) -> str:
+    import hashlib
+    return hashlib.sha256(email.encode()).hexdigest()[:16]
 
 
 def _background(run) -> None:
@@ -853,6 +940,111 @@ def _background(run) -> None:
 
 
 # ─── Grading ──────────────────────────────────────────────────────────
+
+def _names(c: Dict[str, Any], lead: Lead) -> Dict[str, str]:
+    """enrollment id → the student's name, for this class's enrollments only."""
+    rows = _get(f"/academy_enrollments?course_id=eq.{_q(c['id'])}&business_id=eq.{_q(lead.business_id)}"
+                "&select=id,contacts(name)&limit=2000")
+    return {str(r["id"]): ((r.get("contacts") or {}).get("name") or "Student").strip() or "Student" for r in rows}
+
+
+def work(lead: Lead, course_id: Any, lesson_id: Any = None) -> Dict[str, Any]:
+    """Turned-in lesson work, to read before grading: answers, scores, feedback and updated_at (send it with the
+    grade). Optionally one lesson's."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    one = f"&lesson_id=eq.{_q(_lesson(lead, c, lesson_id)['id'])}" if lesson_id else ""
+    cols = WORK_COLS
+    rows = _get(f"/academy_lesson_responses?course_id=eq.{_q(c['id'])}{one}&submitted_at=not.is.null"
+                f"&select={','.join(cols)}&order=submitted_at.desc&limit=2000")
+    names = _names(c, lead)
+    return {"work": [{**{k: r.get(k) for k in cols}, "student_name": names[str(r["enrollment_id"])]} for r in rows
+                     if str(r.get("enrollment_id")) in names]}
+
+
+def homework(lead: Lead, course_id: Any, item_id: Any = None) -> Dict[str, Any]:
+    """Students' homework on this class's schedule: done, answer, steps, feedback, and a file's name and size (the
+    file itself opens in the teacher workspace). Optionally one item's."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    one = ""
+    if item_id:
+        iid = _uuid(item_id, "That homework isn't in this class.")
+        if not _get(f"/academy_schedule_items?id=eq.{iid}&course_id=eq.{_q(c['id'])}&select=id&limit=1"):
+            raise Refused(404, "That homework isn't in this class.")
+        one = f"&item_id=eq.{iid}"
+    cols = HOMEWORK_COLS
+    rows = _get(f"/academy_item_work?course_id=eq.{_q(c['id'])}{one}"
+                f"&select={','.join(cols)}&order=updated_at.desc&limit=2000")
+    names = _names(c, lead)
+    return {"work": [{**{k: r.get(k) for k in cols}, "student_name": names[str(r["enrollment_id"])]} for r in rows
+                     if str(r.get("enrollment_id")) in names]}
+
+
+def gradebook(lead: Lead, course_id: Any) -> Dict[str, Any]:
+    """Course Studio's gradebook (academy_gradebook's rows, through academy_gradebook_as)."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    got = _rpc("academy_gradebook_as", {"p_actor": lead.uid, "p_course": c["id"]},
+               "The gradebook couldn't be read just now. Try again.")
+    if not isinstance(got, list):
+        raise Refused(503, "The gradebook couldn't be read just now. Try again.")
+    return {"gradebook": got}
+
+
+def _done(v: Any) -> bool:
+    return v is True or (isinstance(v, dict) and v.get("completed") is True)
+
+
+def change_student(lead: Lead, course_id: Any, enrollment_id: Any, body: Dict[str, Any]) -> Dict[str, Any]:
+    """One change to one student, as Course Studio makes it: a lesson done or not (`lesson_id` + `done`; finishing
+    every lesson completes the class), a lesson's homework done or not (`lesson_id` + `homework_done`), or `notes`."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    body = body or {}
+    eid = _uuid(enrollment_id, "That student isn't in this class.")
+    rows = _get(f"/academy_enrollments?id=eq.{eid}&course_id=eq.{_q(c['id'])}&business_id=eq.{_q(lead.business_id)}"
+                "&select=id,status,progress,homework,notes,completed_at&limit=1")
+    if not rows:
+        raise Refused(404, "That student isn't in this class.")
+    e = rows[0]
+    if e.get("status") not in ("active", "completed"):
+        raise Refused(409, "They're off this class. Enroll them again first.")
+    if "notes" in body:
+        fields: Dict[str, Any] = {"notes": _text(body.get("notes"), 4000, "the notes")}
+        what = "notes"
+    elif body.get("lesson_id") and ("done" in body or "homework_done" in body):
+        lesson = _lesson(lead, c, body["lesson_id"])
+        lid = str(lesson["id"])
+        key, on = ("progress", body["done"]) if "done" in body else ("homework", body["homework_done"])
+        if not isinstance(on, bool):
+            raise Refused(400, "Say done or not done.")
+        rec = dict(e.get(key) if isinstance(e.get(key), dict) else {})
+        was = rec.get(lid)
+        if on:
+            rec[lid] = {**was, "completed": True} if isinstance(was, dict) else True
+        elif isinstance(was, dict):
+            rec[lid] = {**was, "completed": False}       # what the student saved there stays
+        else:
+            rec.pop(lid, None)
+        fields = {key: rec}
+        what = "lesson" if key == "progress" else "homework"
+        if key == "progress":
+            ids = {str(x["id"]) for x in _get(f"/academy_lessons?course_id=eq.{_q(c['id'])}"
+                                               f"&business_id=eq.{_q(lead.business_id)}&select=id&limit=1000")}
+            finished = bool(ids) and all(_done(rec.get(i)) for i in ids)
+            fields["status"] = "completed" if finished else "active"
+            fields["completed_at"] = (e.get("completed_at") or _now()) if finished else None
+    else:
+        raise Refused(400, "Nothing to change.")
+    saved = sb_clients.sb_patch_as_service(f"/academy_enrollments?id=eq.{eid}&course_id=eq.{_q(c['id'])}"
+                                           f"&business_id=eq.{_q(lead.business_id)}", fields)
+    if not isinstance(saved, list) or not saved:
+        raise _db_words("That student update didn't save. Try again.")
+    _audit(lead, "change_student", f"changed a student's {what} in {c.get('title')}", str(c["id"]))
+    out = saved[0]
+    return {"enrollment": {k: out.get(k) for k in ("id", "status", "progress", "homework", "notes", "completed_at")}}
+
 
 def grade(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, Any]:
     """A turned-in lesson's grade and feedback, with academy_grade_work's own checks (academy_grade_work_as)."""
@@ -1012,6 +1204,8 @@ def me(business_id: str, biz: Dict[str, Any] = Depends(business_access("viewer")
        session: UserSession = Depends(sb_clients.authed_request)):
     """Whether this login is over teachers here, so the app shows Course Studio's buttons or not."""
     lead = _route_lead(biz, session)
+    if not lead.ok and lead.why == CANT_READ:
+        raise HTTPException(503, CANT_READ)      # ask again, rather than hiding the buttons on a failed read
     return {"open": True, "over_teachers": lead.ok, "role": lead.role, "why": lead.why, "money": lead.money}
 
 
@@ -1095,6 +1289,47 @@ def student_add(business_id: str, course_id: str, body: Dict[str, Any] = Body(de
                 biz: Dict[str, Any] = Depends(business_access("viewer")),
                 session: UserSession = Depends(sb_clients.authed_request)):
     return _run(enroll, _route_lead(biz, session), course_id, (body or {}).get("contact_id"))
+
+
+@router.get("/{business_id}/classes/{course_id}/lessons/{lesson_id}/slides")
+def lesson_slides_read(business_id: str, course_id: str, lesson_id: str,
+                       biz: Dict[str, Any] = Depends(business_access("viewer")),
+                       session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(read_slides, _route_lead(biz, session), course_id, lesson_id)
+
+
+@router.delete("/{business_id}/classes/{course_id}/lessons/{lesson_id}/slides")
+def lesson_slides_remove(business_id: str, course_id: str, lesson_id: str, revision: Optional[int] = Query(default=None),
+                         biz: Dict[str, Any] = Depends(business_access("viewer")),
+                         session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(remove_slides, _route_lead(biz, session), course_id, lesson_id, revision)
+
+
+@router.get("/{business_id}/classes/{course_id}/work")
+def class_work(business_id: str, course_id: str, lesson_id: Optional[str] = Query(default=None),
+               biz: Dict[str, Any] = Depends(business_access("viewer")),
+               session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(work, _route_lead(biz, session), course_id, lesson_id)
+
+
+@router.get("/{business_id}/classes/{course_id}/homework")
+def class_homework(business_id: str, course_id: str, item_id: Optional[str] = Query(default=None),
+                   biz: Dict[str, Any] = Depends(business_access("viewer")),
+                   session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(homework, _route_lead(biz, session), course_id, item_id)
+
+
+@router.get("/{business_id}/classes/{course_id}/gradebook")
+def class_gradebook(business_id: str, course_id: str, biz: Dict[str, Any] = Depends(business_access("viewer")),
+                    session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(gradebook, _route_lead(biz, session), course_id)
+
+
+@router.patch("/{business_id}/classes/{course_id}/students/{enrollment_id}")
+def student_change(business_id: str, course_id: str, enrollment_id: str, body: Dict[str, Any] = Body(default={}),
+                   biz: Dict[str, Any] = Depends(business_access("viewer")),
+                   session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(change_student, _route_lead(biz, session), course_id, enrollment_id, body)
 
 
 @router.delete("/{business_id}/classes/{course_id}/students/{enrollment_id}")

@@ -81,6 +81,7 @@ def _rows():
         "academy_lesson_responses": [],
         "academy_schedule_items": [{"id": ITEM, "course_id": C_OPEN, "business_id": CH1}],
         "academy_item_work": [],
+        "academy_decks": [],
         "contacts": [
             {"id": P_ADA, "business_id": CH1, "name": "Ada Made-up", "created_at": "2024-03-02T00:00:00+00:00",
              "birthdate": "1980-01-01", "tags": ["choir"], "email": "ada@example.org", "metadata": {}},
@@ -235,6 +236,14 @@ class Store:
             return {"lesson_id": body["p_lesson"], "revision": 1}
         if name == "academy_grade_work_as":
             return None
+        if name == "academy_move_lesson_as":
+            a = next(r for r in self.t["academy_lessons"] if r["id"] == body["p_lesson"])
+            b = next(r for r in self.t["academy_lessons"] if r["id"] == body["p_other"])
+            a["sort_order"], b["sort_order"] = b["sort_order"], a["sort_order"]
+            return None
+        if name == "academy_gradebook_as":
+            return [{"id": e["id"], "name": "Student", "status": e["status"], "result": {}}
+                    for e in self.t["academy_enrollments"] if e["course_id"] == body["p_course"]]
         raise AssertionError(name)
 
 
@@ -247,6 +256,12 @@ def db(monkeypatch):
     monkeypatch.setattr(sb_clients, "sb_patch_as_service", s.patch)
     monkeypatch.setattr(sb_clients, "sb_delete_as_service", s.delete)
     monkeypatch.setattr(sb_clients, "failures", lambda: s.failed)
+    monkeypatch.setattr(sb_clients, "sb_count_as_service", lambda path: (lambda got: None if got is None else len(got))(
+        s.get(path)))
+    import rate_limit
+    s.limits, s.taken = set(), []
+    monkeypatch.setattr(rate_limit, "allow_strict",
+                        lambda bucket, key, **k: bucket not in s.limits and (s.taken.append((bucket, key)) or True))
     monkeypatch.setattr(sb_clients, "last_error", lambda: s.error)
     monkeypatch.setenv("CLASS_LEADS", "on")
     import church_areas
@@ -359,7 +374,15 @@ ACTIONS = {
                                  json={"enrollment_id": "e1000000-0000-4000-8000-000000000001", "item_id": ITEM,
                                        "feedback": "Good"}),
     "remove_lesson": lambda c: c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L2}"),
+    "slides_read": lambda c: c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides"),
+    "slides_remove": lambda c: c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides",
+                                        params={"revision": 1}),
+    "work": lambda c: c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/work"),
+    "homework": lambda c: c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/homework"),
+    "gradebook": lambda c: c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/gradebook"),
+    "change_student": lambda c: c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"notes": "Kind."}),
 }
+E1 = "e1000000-0000-4000-8000-000000000001"
 
 
 @pytest.mark.parametrize("action", sorted(ACTIONS))
@@ -369,6 +392,9 @@ def test_each_role_for_each_action(db, action, uid, allowed):
     if action == "feedback":
         db.t["academy_item_work"].append({"enrollment_id": "e1000000-0000-4000-8000-000000000001", "item_id": ITEM,
                                           "course_id": C_OPEN})
+    if action == "change_student":
+        db.t["academy_enrollments"].append({"id": E1, "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA,
+                                            "status": "active", "progress": {}, "homework": {}, "notes": ""})
     r = ACTIONS[action](client(uid))
     if allowed:
         assert r.status_code == 200, (action, r.status_code, r.text)
@@ -538,15 +564,55 @@ def test_people_when_the_children_read_fails_get_no_hints(db):
     assert all("added" not in p for p in got)
 
 
-def test_for_now_a_new_teacher_is_put_on_and_nobody_is_emailed(db):
+@pytest.mark.parametrize("bucket", ["class_teacher_email_login_day", "class_teacher_email_church_hour",
+                                    "class_teacher_email_church_day", "class_teacher_email_address_day",
+                                    "class_teacher_email_class"])
+def test_over_any_limit_the_teacher_is_put_on_and_nobody_is_emailed(db, bucket):
+    db.limits.add(bucket)
     r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers",
                           json={"email": "New.Teacher@Example.org", "role": "teacher"})
     assert r.status_code == 200 and r.json()["emailed"] is False and db.mail == []
     assert any(t["email"] == "new.teacher@example.org" for t in db.t["academy_teachers"])
 
 
-def test_the_short_email_from_the_church_when_it_is_turned_on(db, monkeypatch):
-    monkeypatch.setattr(al, "TELL_NEW_TEACHERS", True)
+def test_the_limits_are_per_login_church_address_and_class_and_hold_no_address(db):
+    client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"email": "new.teacher@example.org"})
+    keys = dict(db.taken)
+    assert keys["class_teacher_email_login_day"] == LEAD
+    assert keys["class_teacher_email_church_hour"] == CH1 == keys["class_teacher_email_church_day"]
+    assert keys["class_teacher_email_class"].startswith(C_OPEN + ":") and keys["class_teacher_email_class"].endswith(":teacher")
+    assert all("@" not in k for _, k in db.taken)
+    assert [b for b, _ in db.taken][-1] == "class_teacher_email_class"       # taken last
+
+
+def test_a_limiter_that_breaks_sends_nothing(db, monkeypatch):
+    import rate_limit
+    monkeypatch.setattr(rate_limit, "allow_strict", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"email": "x@example.org"})
+    assert r.status_code == 200 and r.json()["emailed"] is False and db.mail == []
+
+
+def test_taken_off_and_put_back_sends_once(db):
+    c = client(LEAD)
+    tid = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"email": "x@example.org"}).json()["teacher"]["id"]
+    assert c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers/{tid}").status_code == 200
+    db.limits.add("class_teacher_email_class")      # what the week-long window answers the second time
+    assert c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"email": "x@example.org"}).json()["emailed"] is False
+    assert len(db.mail) == 1
+
+
+def test_a_title_with_a_link_or_an_address_goes_out_as_plain_words(db, monkeypatch):
+    next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)["title"] = \
+        "Call now https://example.com/win or email win@example.com, visit example.net " + "x" * 300
+    client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"email": "x@example.org"})
+    (m,) = db.mail
+    for bad in ("example.com", "/win", "@example", "example.net"):
+        assert bad not in m["subject"] and bad not in m["body"], bad
+    assert len(m["subject"]) < 200
+    assert m["idempotency_key"].startswith(f"class-teacher-{C_OPEN}-") and "@" not in m["idempotency_key"]
+
+
+def test_the_short_email_from_the_church(db):
     r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers",
                           json={"email": "New.Teacher@Example.org", "role": "teacher"})
     assert r.json()["emailed"] is True
@@ -587,6 +653,23 @@ def test_how_every_class_and_teacher_is_doing(db):
         (2, 2, 1, 75, 1)
     teacher = next(t for t in got["teachers"] if t["email"] == "member@example.org")
     assert teacher["students"] == 2 and teacher["waiting_to_grade"] == 1
+
+
+def test_the_move_and_the_gradebook_wait_on_the_second_database_update(db):
+    db.down.update({"academy_move_lesson_as", "academy_gradebook_as"})
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/move", json={"other_id": L2})
+    assert r.status_code == 503 and "database update" in r.json()["detail"]
+    assert [x["sort_order"] for x in db.t["academy_lessons"][:2]] == [0, 1]
+    r = client(LEAD).get(f"/academy-lead/{CH1}/classes/{C_OPEN}/gradebook")
+    assert r.status_code == 503 and "database update" in r.json()["detail"]
+
+
+def test_a_move_is_one_database_step_as_the_login(db):
+    assert client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/move",
+                             json={"other_id": L2}).status_code == 200
+    (call,) = [b for n, b in db.rpcs if n == "academy_move_lesson_as"]
+    assert call == {"p_actor": LEAD, "p_lesson": L1, "p_other": L2}
+    assert [x["sort_order"] for x in db.t["academy_lessons"][:2]] == [1, 0]
 
 
 def test_grading_and_slides_wait_on_the_database_update_and_say_so(db):
@@ -911,3 +994,173 @@ def test_making_a_priced_class_private_is_the_owner_and_admins(db):
     assert next(c for c in db.t["academy_courses"] if c["id"] == C_PRICED)["private"] is False
     assert client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"description": "New words"}).status_code == 200
     assert client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"private": True}).status_code == 200
+
+
+
+# ─── 11. Second part: saves that failed or lost work, and the reads before grading ─
+
+def test_a_new_lesson_with_no_length_yet_saves(db):
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons", json={"title": "Three", "duration_minutes": None})
+    assert r.status_code == 200, r.text
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons", json={"title": "Four", "drip_offset_days": None})
+    assert r.status_code == 400
+
+
+def test_a_lesson_with_no_title_says_so_plainly(db):
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons", json={"title": ""})
+    assert r.status_code == 400 and r.json()["detail"] == "Give each lesson a title."
+
+
+def test_who_can_join_saves_with_private_unchanged(db):
+    """The control sends self_join and private together; private isn't changing, so no Teacher check."""
+    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"self_join": True, "private": False})
+    assert r.status_code == 200, r.text
+    assert next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)["self_join"] is True
+    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True})
+    assert r.status_code == 403                    # a real change still needs the owner or its own Teacher
+
+
+def test_a_save_without_its_revision_over_saved_slides_is_refused(db):
+    db.t["academy_decks"].append({"lesson_id": L1, "course_id": C_OPEN, "business_id": CH1, "slides": [{"id": "s1"}],
+                                  "source_hash": None, "revision": 3, "updated_at": "t"})
+    c = client(LEAD)
+    r = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", json={"slides": []})
+    assert r.status_code == 409 and "Open them first" in r.json()["detail"]
+    assert not any(n == "academy_save_deck_as" for n, _ in db.rpcs)
+    deck = c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides").json()["deck"]
+    assert deck["revision"] == 3
+    r = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", json={"slides": [], "revision": 3})
+    assert r.status_code == 200
+    assert c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L2}/slides").json()["deck"] is None
+
+
+def test_removing_slides_needs_the_revision_last_seen(db):
+    db.t["academy_decks"].append({"lesson_id": L1, "course_id": C_OPEN, "business_id": CH1, "slides": [],
+                                  "revision": 2, "updated_at": "t"})
+    c = client(LEAD)
+    assert c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", params={"revision": 1}).status_code == 409
+    assert c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides").status_code == 409
+    assert db.t["academy_decks"]
+    assert c.delete(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", params={"revision": 2}).json() == \
+        {"removed": True}
+    assert db.t["academy_decks"] == []
+
+
+def test_two_saves_of_one_lesson_at_once_the_second_is_told(db, monkeypatch):
+    plain = db.patch
+
+    def patch(path, body, redact=False):
+        if path.startswith("/academy_lessons?") and "updated_at=eq." in path:
+            next(r for r in db.t["academy_lessons"] if r["id"] == L1)["updated_at"] = "someone-else"
+        return plain(path, body)
+    monkeypatch.setattr(sb_clients, "sb_patch_as_service", patch)
+    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}", json={"content": "x", "updated_at": "u1"})
+    assert r.status_code == 409
+
+
+def _seat(db, **extra):
+    row = {"id": E1, "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA, "status": "active", "progress": {},
+           "homework": {}, "notes": "", "completed_at": None, **extra}
+    db.t["academy_enrollments"].append(row)
+    return row
+
+
+def test_a_student_lesson_done_and_finishing_every_lesson_completes_the_class(db):
+    row = _seat(db)
+    c = client(LEAD)
+    got = c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L1, "done": True}).json()
+    assert got["enrollment"]["progress"] == {L1: True} and row["status"] == "active"
+    c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L2, "done": True})
+    assert row["status"] == "completed" and row["completed_at"]
+    c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L2, "done": False})
+    assert row["status"] == "active" and row["completed_at"] is None and row["progress"] == {L1: True}
+
+
+def test_undoing_a_lesson_keeps_what_the_student_saved(db):
+    row = _seat(db, progress={L1: {"completed": True, "answers": [1]}})
+    client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L1, "done": False})
+    assert row["progress"] == {L1: {"completed": False, "answers": [1]}}
+
+
+def test_homework_done_and_notes(db):
+    row = _seat(db)
+    c = client(LEAD)
+    c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L1, "homework_done": True})
+    assert row["homework"] == {L1: True} and row["progress"] == {}
+    c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"notes": "  Doing well.  "})
+    assert row["notes"] == "Doing well."
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={}).status_code == 400
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}",
+                   json={"lesson_id": L9, "done": True}).status_code == 404       # another church's lesson
+
+
+def test_a_dropped_student_isnt_changed(db):
+    _seat(db, status="dropped")
+    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{E1}", json={"lesson_id": L1, "done": True})
+    assert r.status_code == 409 and "Enroll them again" in r.json()["detail"]
+
+
+def test_turned_in_work_to_read_before_grading_this_class_only(db):
+    _seat(db)
+    db.t["academy_lesson_responses"] += [
+        {"enrollment_id": E1, "lesson_id": L1, "course_id": C_OPEN, "answers": {"q1": "b"}, "score": 80,
+         "teacher_score": None, "feedback": None, "submitted_at": "2026-12-01", "graded_at": None, "updated_at": "w1"},
+        {"enrollment_id": E1, "lesson_id": L2, "course_id": C_OPEN, "answers": {}, "submitted_at": None,
+         "updated_at": "w2"},
+        {"enrollment_id": "e9", "lesson_id": L9, "course_id": C_THEIRS, "answers": {}, "submitted_at": "2026-12-01",
+         "updated_at": "w3"}]
+    got = client(LEAD).get(f"/academy-lead/{CH1}/classes/{C_OPEN}/work").json()["work"]
+    assert [(w["lesson_id"], w["updated_at"], w["student_name"]) for w in got] == [(L1, "w1", "Ada Made-up")]
+    one = client(LEAD).get(f"/academy-lead/{CH1}/classes/{C_OPEN}/work", params={"lesson_id": L2}).json()["work"]
+    assert one == []
+
+
+def test_homework_to_read_leaves_out_the_file_path(db):
+    _seat(db)
+    db.t["academy_item_work"].append({"id": "w-1", "enrollment_id": E1, "item_id": ITEM, "course_id": C_OPEN,
+                                      "done": True, "answer": "Here", "file_path": "private/path.pdf",
+                                      "file_name": "essay.pdf", "updated_at": "t"})
+    got = client(LEAD).get(f"/academy-lead/{CH1}/classes/{C_OPEN}/homework").json()["work"]
+    assert got[0]["answer"] == "Here" and got[0]["file_name"] == "essay.pdf" and "file_path" not in got[0]
+
+
+def test_the_gradebook_through_the_database_copy_as_the_login(db):
+    _seat(db)
+    got = client(LEAD).get(f"/academy-lead/{CH1}/classes/{C_OPEN}/gradebook").json()["gradebook"]
+    assert [r["id"] for r in got] == [E1]
+    (call,) = [b for n, b in db.rpcs if n == "academy_gradebook_as"]
+    assert call == {"p_actor": LEAD, "p_course": C_OPEN}
+
+
+def test_a_private_class_out_of_reach_keeps_its_work_and_slides_hidden(db):
+    for path in (f"/classes/{C_QUIET}/work", f"/classes/{C_QUIET}/homework", f"/classes/{C_QUIET}/gradebook",
+                 f"/classes/{C_QUIET}/lessons/{L1}/slides"):
+        assert client(LEAD).get(f"/academy-lead/{CH1}{path}").status_code == 404, path
+
+
+def test_me_on_a_failed_read_asks_again(db):
+    r = client(ODD).get(f"/academy-lead/{CH1}/me")
+    assert r.status_code == 503
+
+
+def test_a_typed_star_doesnt_list_everyone(db):
+    assert client(LEAD).get(f"/academy-lead/{CH1}/people", params={"q": "**"}).json()["people"] == []
+    got = client(LEAD).get(f"/academy-lead/{CH1}/people", params={"q": "Ad*a"}).json()["people"]
+    assert got == []                               # "Ad a" matches no name; the star never widens it
+
+
+def test_someone_who_had_finished_comes_back_finished(db):
+    _seat(db, status="dropped", completed_at="2026-11-01")
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students", json={"contact_id": P_ADA})
+    assert r.status_code == 200 and r.json()["enrollment"]["status"] == "completed"
+
+
+def test_a_teacher_by_record_leaves_out_merged_records_and_children(db):
+    next(x for x in db.t["contacts"] if x["id"] == P_ADA)["metadata"] = {"merged_into": P_ADA2}
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"contact_id": P_ADA})
+    assert r.status_code == 404
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"contact_id": P_KID})
+    assert r.status_code == 400 and "child" in r.json()["detail"]
+    db.down.add("children")
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"contact_id": P_KID})
+    assert r.status_code == 503

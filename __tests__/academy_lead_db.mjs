@@ -1,4 +1,4 @@
-// Over teachers on a real Postgres (PGlite): supabase/APPLY-2026-12-08-academy-lead.sql over the class tables'
+// Over teachers on a real Postgres (PGlite): supabase/APPLY-2026-12-08-academy-lead.sql (then -2.sql) over the class tables'
 // columns production has today (read from information_schema 2026-12-08). It holds what a string check can't:
 // no signed-in login can call the four server-only functions or their two checks; the database refuses anyone
 // who isn't the owner or an active Admin or Manager seat at the class's own church; another church's class and a
@@ -142,5 +142,41 @@ assert.match(await refused(`select public.academy_grade_work_as($1, $2, $3, 90, 
   /changed this work/, 'a stale grade is refused');
 assert.match(await refused(`select public.academy_grade_work_as($1, $2, $3, 90, 'x', $4)`, [helper, seat, lesson, at]) || '',
   /Not authorized/, 'a member-level login can\'t grade');
+
+// 8. The second file: the lesson move in one step, and the gradebook, behind the same checks.
+const person = 'f0000000-0000-4000-8000-000000000001', lesson2 = 'a0000000-0000-4000-8000-000000000003';
+await db.exec(`CREATE TABLE public.academy_enrollments(id uuid PRIMARY KEY, course_id uuid, business_id uuid, contact_id uuid, status text);
+  CREATE TABLE public.contacts(id uuid PRIMARY KEY, name text);
+  CREATE FUNCTION public.academy_grade_result(p uuid) RETURNS jsonb LANGUAGE sql STABLE AS $$ select '{"grade":"A"}'::jsonb $$;
+  INSERT INTO public.contacts VALUES ('${person}', 'Ada');
+  INSERT INTO public.academy_enrollments VALUES ('${seat}', '${openClass}', '${church}', '${person}', 'active');
+  INSERT INTO public.academy_lessons(id, course_id, business_id, title, sort_order) VALUES ('${lesson2}', '${openClass}', '${church}', 'Two', 1);`);
+await db.exec(await readFile(new URL('../supabase/APPLY-2026-12-08-academy-lead-2.sql', import.meta.url), 'utf8'));
+for (const f of ['academy_move_lesson_as', 'academy_gradebook_as']) {
+  const r = await one(`select has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('authenticated', p.oid, 'execute') b,
+    has_function_privilege('service_role', p.oid, 'execute') s, p.prosecdef d from pg_proc p where p.proname = $1`, [f]);
+  assert.deepEqual([r.a, r.b, r.s, r.d], [false, false, true, true], `${f}: only the service role, security definer`);
+}
+await db.exec(`SET ROLE authenticated; SELECT set_config('app.uid', '${lead}', false);`);
+assert.match(await refused(`select public.academy_move_lesson_as($1, $2, $3)`, [lead, lesson, lesson2]) || '', /permission denied/);
+assert.match(await refused(`select public.academy_gradebook_as($1, $2)`, [lead, openClass]) || '', /permission denied/);
+await db.exec(`RESET ROLE; SELECT set_config('app.uid', '', false);`);
+
+await db.query(`select public.academy_move_lesson_as($1, $2, $3)`, [lead, lesson, lesson2]);
+const order = async (id) => (await one(`select sort_order from public.academy_lessons where id = $1`, [id])).sort_order;
+assert.deepEqual([await order(lesson), await order(lesson2)], [1, 0], 'both places changed in one step');
+assert.match(await refused(`select public.academy_move_lesson_as($1, $2, $3)`, [helper, lesson, lesson2]) || '',
+  /Not authorized/, "a member-level login can't move lessons");
+assert.match(await refused(`select public.academy_move_lesson_as($1, $2, $3)`, [lead, lesson, quietLesson]) || '',
+  /Not authorized/, 'two lessons of different classes');
+assert.deepEqual([await order(lesson), await order(lesson2)], [1, 0], 'a refused move changes nothing');
+
+const book = (await one(`select public.academy_gradebook_as($1, $2) v`, [lead, openClass])).v;
+assert.deepEqual(book.map(r => [r.id, r.name, r.status]), [[seat, 'Ada', 'active']]);
+assert.match(await refused(`select public.academy_gradebook_as($1, $2)`, [helper, openClass]) || '', /Not authorized/);
+assert.match(await refused(`select public.academy_gradebook_as($1, $2)`, [lead, quiet]) || '', /Not authorized/,
+  "a private class the Manager doesn't teach");
+assert.match(await refused(`select public.academy_gradebook_as($1, $2)`, [lead, theirs]) || '', /Not authorized/,
+  "another church's class");
 
 console.log('academy_lead_db: ok');
