@@ -77,6 +77,8 @@ DONE = {
     "accepted": "You can message each other now.",
     "ignored": "Request ignored. They aren't told.",
     "blocked": "Blocked. They can't message you, and they aren't told.",
+    "muted": "Muted. You won't get alerts for this chat; it still shows in Messages.",
+    "unmuted": "Alerts are back on for this chat.",
     "reported": "Thanks. The church's safety officers will look at it. The sender isn't told who reported it.",
     "welcome_msgs": "Welcome to messaging.",
     "group_interest": "Thanks. The church office knows you'd like to join a group and can reach out when one starts.",

@@ -31,14 +31,25 @@ THE RULES
     the member sees; that person stays out until the office lets them
     back. Anyone can always take themselves out.
 
+MESSAGES, REDESIGNED (member_messages_look, Kevin 2026-12-09: "lets make by
+default that the members are in the directory and they can opt out in
+their settings"). Where the redesign is on (MSG_LOOK) the directory lives
+in Messages → + (New message), and every adult member is in it unless they
+said no (listed: false) or the office took them out; the rest of the rules
+above stand. Their name and photo only: the phone, email and household
+choices go with the old page. Each member sees a note on Home once
+("You're in the church directory"), Got it stores `noted`. /my/directory
+then opens New message.
+
 STORAGE (no migration)
   businesses.settings.member_portal.directory = {"on": true}
   contacts.metadata.directory = {"listed", "phone", "email", "household",
-                                 "at", "removed": {"reason", "at", "by"}}
+                                 "at", "noted", "removed": {"reason", "at", "by"}}
 
 ROUTES
   GET  /my/directory (member_portal.serve)   the list, search by name, households together
   POST /my/directory/me                       the member's own choices
+  POST /my/directory/noted                    Got it, on Home's note (the redesign)
   GET  /member-portal/{biz}/directory         the office's view (owner or an admin seat)
   PUT  /member-portal/{biz}/directory         {on}: the church's switch (owner only)
   POST /member-portal/{biz}/directory/remove  {contact_id, reason} (owner or an admin seat)
@@ -99,9 +110,10 @@ def church_on(biz: Optional[Dict[str, Any]]) -> bool:
     return isinstance(d, dict) and d.get("on") is True
 
 
-def prefs(person: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def prefs(person: Optional[Dict[str, Any]], default: bool = False) -> Dict[str, Any]:
     """A person's own choices, from the `directory` alias the list selects
-    or from their metadata. Anything missing or odd is off."""
+    or from their metadata. Anything missing or odd is off; `default`
+    (Messages, redesigned) lists them unless they said no."""
     person = person or {}
     raw = person.get("directory")
     if raw is None and isinstance(person.get("metadata"), dict):
@@ -110,7 +122,9 @@ def prefs(person: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     removed = raw.get("removed")
     removed = ({"reason": str(removed.get("reason") or "")[:REASON_MAX], "at": str(removed.get("at") or "")}
                if isinstance(removed, dict) else None)
-    out = {"listed": raw.get("listed") is True and removed is None, "removed": removed}
+    said = raw.get("listed")
+    out = {"listed": (said is True or (default and said is not False)) and removed is None, "removed": removed,
+           "noted": bool(raw.get("noted"))}
     for f in FIELDS:
         out[f] = raw.get(f) is True
     return out
@@ -150,9 +164,11 @@ def known_adult(person: Optional[Dict[str, Any]], today: Optional[date] = None) 
     return a is not None and a >= ADULT_AGE
 
 
-def shown(person: Dict[str, Any], flagged: Iterable[str] = (), today: Optional[date] = None) -> bool:
-    """Whether this person appears in the directory."""
-    return (prefs(person)["listed"] and is_member(person) and not is_minor(person, flagged, today)
+def shown(person: Dict[str, Any], flagged: Iterable[str] = (), today: Optional[date] = None,
+          default: bool = False) -> bool:
+    """Whether this person appears in the directory (`default`: listed
+    unless they said no, as Messages, redesigned, has it)."""
+    return (prefs(person, default)["listed"] and is_member(person) and not is_minor(person, flagged, today)
             and known_adult(person, today))
 
 
@@ -262,6 +278,63 @@ def listed(business_id: str) -> Optional[List[Dict[str, Any]]]:
         f"&select={_LISTED}&order=name.asc&limit={LIST_MAX}")
     _full(business_id, rows)
     return rows if isinstance(rows, list) else None
+
+
+def members(business_id: str) -> Optional[List[Dict[str, Any]]]:
+    """Everyone on the church's records as a member (before the minor,
+    birthdate and choice checks), or None: the directory by default."""
+    rows = sb_clients.sb_get_as_service(
+        f"/contacts?business_id=eq.{_q(business_id)}&status=in.({','.join(MEMBER_STATUSES)})"
+        f"&select={_LISTED}&order=name.asc&limit={LIST_MAX}")
+    _full(business_id, rows)
+    return rows if isinstance(rows, list) else None
+
+
+def blocked_with(business_id: str, me_id: str) -> Optional[Set[str]]:
+    """The people this member blocked, or who blocked them, or None."""
+    rows = sb_clients.sb_get_as_service(
+        f"/msg_blocks?business_id=eq.{_q(business_id)}"
+        f"&or=(blocker_contact_id.eq.{_q(me_id)},blocked_contact_id.eq.{_q(me_id)})"
+        f"&select=blocker_contact_id,blocked_contact_id&limit=2000")
+    if not isinstance(rows, list):
+        return None
+    return {str(r["blocked_contact_id"]) if str(r["blocker_contact_id"]) == str(me_id) else str(r["blocker_contact_id"])
+            for r in rows}
+
+
+def findable(biz: Dict[str, Any], me_id: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
+    """Who New message (member_messages_look) offers this member from the
+    church: {state, people: [{id, name, photo}]}. state is 'ok', 'off' (the
+    church has its directory off), or viewer_state's why not ('minor',
+    'removed', 'not_member'), each with nobody; None when a read failed.
+    Listed by default (shown(default=True)), never themselves, only people
+    who can message (messageable), and nobody either of them blocked."""
+    import member_photos as ph
+    if not church_on(biz):
+        return {"state": "off", "people": []}
+    b = str(biz["id"])
+    me = person(b, me_id)
+    rows = members(b) if me else None
+    if not me or rows is None:
+        return None
+    flags = flagged(b, [r["id"] for r in rows] + [me_id])
+    if flags is None:
+        return None
+    state = viewer_state(me, flags, today)
+    if state != "ok":
+        return {"state": state, "people": []}
+    pool = [r for r in rows if str(r["id"]) != str(me_id) and shown(r, flags, today, default=True)]
+    reach = messageable(biz, pool)
+    blocked = blocked_with(b, me_id)
+    if reach is None or blocked is None:
+        return None
+    out = []
+    for r in pool:
+        pid = str(r["id"])
+        if pid in reach and pid not in blocked:
+            out.append({"id": pid, "name": re.sub(r"\s+", " ", str(r.get("name") or "")).strip() or "A member",
+                        "photo": ph.src(r) if ph.shown_to_members(r, today) else ""})
+    return {"state": "ok", "people": out}
 
 
 def _full(business_id: str, rows: Any) -> None:
@@ -377,6 +450,8 @@ def _write(business_id: str, contact_id: str, change) -> Optional[str]:
         if isinstance(made, str):
             return made
         rec, code = made
+        if current.get("noted") and "noted" not in rec:
+            rec["noted"] = current["noted"]        # Home's note stays answered
         meta[KEY] = rec
         saved = sb_clients.sb_patch_as_service(
             f"/contacts?id=eq.{_q(contact_id)}&business_id=eq.{_q(business_id)}"
@@ -411,6 +486,14 @@ def save_choice(business_id: str, contact_id: str, want: Dict[str, bool]) -> Opt
         if isinstance(current.get("removed"), dict):
             rec["removed"] = current["removed"]
         return rec, ("dir_off" if was["listed"] else "dir_saved")
+    return _write(business_id, contact_id, change)
+
+
+def mark_noted(business_id: str, contact_id: str) -> Optional[str]:
+    """Got it, on Home's "You're in the church directory": the note shows
+    once. 'noted', or None when it didn't save."""
+    def change(row, current):
+        return {**current, "noted": _now()}, "noted"
     return _write(business_id, contact_id, change)
 
 
@@ -595,6 +678,21 @@ async def save_mine(request: Request):
                      else "error")
 
 
+@router.post("/my/directory/noted", include_in_schema=False)
+async def noted(request: Request):
+    """Got it, on Home's note (member_messages_look.home_note): back to Home."""
+    import member_portal_church as mpc
+    church, me, unavailable = await mpc._signed_in(request)
+    if unavailable:
+        return mpc._back("/my", err="preview" if unavailable == "preview" else "error")
+    if not me:
+        return mpc._back("/my")
+    if not mpc._allowed(church, me):
+        return mpc._back("/my", err="slow")
+    code = await asyncio.to_thread(mark_noted, str(church["business"]["id"]), str(me["id"]))
+    return mpc._back("/my") if code == "noted" else mpc._back("/my", err="error")
+
+
 # ─── pages ───────────────────────────────────────────────────────────
 
 CSS = """
@@ -770,6 +868,9 @@ def details_block(biz: Dict[str, Any], me_id: str) -> str:
     fl = flagged(str(biz["id"]), [me_id])
     if fl is None or is_minor(me, fl):
         return ""
+    import member_messages_look as mml
+    if mml.here():
+        return mml.details_block(biz, me)
     p = prefs(me)
     head = ('<h2 id="directory" style="margin:32px 0 4px">Member directory</h2>'
             '<p class="mb-sub" style="margin-bottom:12px">Signed-in members of the church see who\'s listed. '

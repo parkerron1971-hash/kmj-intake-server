@@ -292,7 +292,10 @@ def _tab_ready(biz: Optional[Dict[str, Any]], key: str) -> bool:
         return mpm.inbox_on(biz or {})
     if key == "directory":
         import member_directory
-        return member_directory.church_on(biz)
+        import member_messages_look
+        # Messages, redesigned: the directory lives in New message, so it
+        # leaves the bar (its old link opens New message).
+        return member_directory.church_on(biz) and not member_messages_look.here()
     return True
 
 
