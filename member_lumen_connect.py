@@ -490,6 +490,10 @@ def cover(biz: Dict[str, Any], site, g: Dict[str, Any], *, menu: str = "") -> st
     pic, look = photos.choose(biz, f"group:{g['id']}", pool, title=g.get("name") or "")
     art = (ui.photo(pic, eager=True, look=look) if pic else
            f'<span class="lm-gcov-i" aria-hidden="true">{_e(ui.initials(g.get("name")))}</span>')
+    import member_connect_look as mcx
+    if not pic and mcx.here():
+        # The group's crest, as on Connect and the finder (member_connect_look).
+        art = mcx.crest(biz, g, [], set(), "cov")
     more = (f'<details class="lm-gmore"><summary class="lm-fab r" aria-label="More">{ic("more", 20)}</summary>'
             f'<div class="lm-gmenu">{menu}</div></details>' if menu else "")
     return (f'<div class="lm-gcov{" has-ph" if pic else ""}">{art}'

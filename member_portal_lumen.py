@@ -969,6 +969,15 @@ def render_connect(biz: Dict[str, Any], site, request, me: Dict[str, Any], data:
     import member_spaces as msp
     from member_portal import _shell
     church = (biz.get("name") or "").strip() or "your church"
+    import member_connect_look as mcx
+    if mcx.here():
+        # Redesigned (member_connect_look): This week, the shelf, prayer,
+        # groups to join, next steps, more.
+        ctx = msp.CURRENT.get() or {}
+        directory = (member_directory.church_on(biz) and (ctx.get("space") or "church") == "church"
+                     and not ctx.get("youth"))
+        body = mcx.connect_body(biz, site, request, me, data, church_now(biz), new_card=new_card, directory=directory)
+        return _shell(biz, site, "Connect", body, tab="connect", who=me, lumen_top=lc.top(biz))
     pool = photos.photos(biz, site)
     used: set = set()
     groups = data.get("groups")
