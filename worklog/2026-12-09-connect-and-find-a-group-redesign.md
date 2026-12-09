@@ -2,7 +2,7 @@
 title: Connect, Coming up and Find a group, redesigned (preview for the platform owner)
 date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
-asked: "I want to upgrade the look of the layout of things in the connect tab. it look generic and I want you to put your foot in the design of how the layout is ... keep it clean but put a better approach into this look. do the same for the group layout part in the app where people look to find groups to join. make the upgrade to it and show me." Then, on seeing it: "I like the dates layout look on new redesign. make sure that the date list doesn't get too long in the view ... make a little flyer to the right of the date if there is a flyer. like a tiny thumbnail. once someone goes to all evnts, make sure that layout is nice and updated as well. the upgrade for groups is nice."
+asked: '"I want to upgrade the look of the layout of things in the connect tab. it look generic and I want you to put your foot in the design of how the layout is ... keep it clean but put a better approach into this look. do the same for the group layout part in the app where people look to find groups to join. make the upgrade to it and show me." Then, on seeing it: "I like the dates layout look on new redesign. make sure that the date list doesn''t get too long in the view ... make a little flyer to the right of the date if there is a flyer. like a tiny thumbnail. once someone goes to all evnts, make sure that layout is nice and updated as well. the upgrade for groups is nice."'
 status: PR open; behind CONNECT_LOOK=preview (only the platform owner, at their own church) until Kevin says push
 prs: [kmj-intake-server (this PR)]
 migrations: []
