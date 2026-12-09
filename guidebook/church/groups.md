@@ -85,8 +85,9 @@ from the pastors to every group or to the leaders only.
 
 Who runs the classes: the pastor, in Course Studio, and so do the people over
 teachers: Admins, and Managers whose areas include Groups & classes. They start a class (and teach it), write its
-lessons, publish it, enroll people found by name, and put teachers and assistants on it (each gets a short email
-with the sign-in link). They run the rest of any class too, whether or not they teach it, on a phone as well:
+lessons, publish it, enroll people found by name, and put teachers and assistants on it (each is emailed the
+sign-in link, within the limits; when no email goes out, the page gives the link to send). They run the rest of any
+class too, whether or not they teach it, on a phone as well:
 
 - **See who teaches what**, under Teachers on the classes page: each teacher's classes, their students and the work
   waiting for a grade (most waiting first), and the classes with no teacher yet. A class opens on its Students tab.
@@ -96,9 +97,9 @@ with the sign-in link). They run the rest of any class too, whether or not they 
   theirs is written over; Drop my edits and open the saved slides shows the newer ones.
 
 Presenting slides, planning homework and live classes stay with a class's own teachers: press Teach this class to
-join them. Who can join a class is changed by the pastor, or by someone over teachers who is also its Teacher.
-Picture slides, programs and prices stay with the pastor. A class's own teachers write, grade and teach in their
-own classes. A private class is seen only by the pastor and its own teachers.
+join them. Who can join a class stays with the pastor. Picture slides, programs and prices stay with the pastor.
+A class's own teachers write, grade and teach in their own classes. A private class is seen only by the pastor and
+its own teachers.
 
 Ask Chief who leads a group, or to name or replace a leader, add a co-leader, or set who a group answers to: "Who
 leads the greeters?" or "Make Maria the leader of the Parking Team." Chief makes the same change the Groups page
@@ -121,8 +122,8 @@ the groups with no leader yet.
 ### Can someone besides the pastor start classes and add people to them?
 Yes: an Admin, or a Manager whose areas include Groups & classes (give a Teachers
 Leader that area under Logins & areas). They start, write, publish and enroll in Course Studio, and Chief does the
-same for them. In any class, whether or not they teach it, they also grade the work, keep the gradebook and tick a
-student's lessons and homework done, in its Students tab. A teacher who isn't over teachers writes and grades only in
+same for them. In any class they can open, they also grade the work, keep the gradebook and tick a student's
+lessons and homework done, in its Students tab. A teacher who isn't over teachers writes and grades only in
 their own classes.
 
 ### How do I see who teaches each class, and what's waiting to be graded?

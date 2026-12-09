@@ -99,8 +99,8 @@ When someone is given a role (a leader role they said yes to, a group to lead, o
 
 Over teachers: an Admin, or a Manager whose areas include Groups & classes, runs
 the church's classes as the pastor does, grading, the gradebook and each student's progress included (see Groups and
-classes); picture slides, programs and prices stay with the pastor. A Teachers Leader job with Groups & classes is
-exactly that.
+classes); picture slides, who can join a class, programs and prices stay with the pastor. A Teachers Leader job
+with Groups & classes is exactly that.
 
 ## Off-limits
 
