@@ -131,6 +131,7 @@ SWITCHES: Dict[str, str] = {
     "live_flow": "stream_hold",                 # LIVE_FLOW: the Live room as one flow (M-14)
     "own_events": "own_events",                 # OWN_EVENTS: a login's own timed events on its calendar
     "reach_social": "reach_social",             # REACH_SOCIAL: Social media as one place (M-18)
+    "class_leads": "academy_lead",              # CLASS_LEADS: someone over teachers runs the classes (M-21)
 }
 
 

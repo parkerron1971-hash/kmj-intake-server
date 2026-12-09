@@ -90,6 +90,16 @@ def test_the_events_duty_is_done_in_services_and_events_not_on_the_events_page()
                                          "addresses are given out through Chief")
 
 
+def test_the_treasurers_bills_are_gifts_bills_tab_not_offices_bills():
+    """The church's own bills are the Bills tab in Gifts (on a computer). Office's Bills (operate:invoices) is money
+    people owe the church, so the pay job never sends the treasurer there."""
+    assert mw.DOOR["pay"] == {"area": "operate", "id": "bookkeeping", "label": "Open Gifts"}
+    assert co_.place("pay") == ("Giving › Gifts, then the Bills tab, on a computer; "
+                                "also Office › Money out › Check requests")
+    assert "invoices" not in str(mw.DOOR["pay"]) and "Bills in Gifts" in cd.CATALOG["pay"]["opens"][0]
+    assert set(co_.TAB) <= set(cd.CATALOG)
+
+
 # ─── THE OFFICE says each person's places ─────────────────────────────
 
 def test_the_office_says_where_each_person_does_each_thing(db, monkeypatch):
@@ -114,7 +124,8 @@ def test_the_office_says_where_each_person_does_each_thing(db, monkeypatch):
     jena = line_of(text, "Jenessa McCloud")
     assert "The monthly report (Office › Leaders › Monthly report → Send to the pastor)" in jena
     assert "Over the lanes (Home › Office team → One-on-one)" in jena
-    assert "Bills and pay-backs (Office › Money out › Check requests)" in line_of(text, "Mirela Tabor")
+    assert ("Bills and pay-backs (Giving › Gifts, then the Bills tab, on a computer; also Office › Money out › "
+            "Check requests)") in line_of(text, "Mirela Tabor")
     rule = text.strip().split("\n")[-1]
     assert rule.startswith("Beside each duty is where it is done") and "confirmed" in rule
     assert len(text) <= co_.ROSTER_MAX_CHARS

@@ -140,7 +140,9 @@ DOOR = {
     # Money: the owner's and the admins'. The books are Giving's other tabs.
     "deposit": {"area": "operate", "id": "bookkeeping", "label": "Open Giving"},
     "books": {"area": "operate", "id": "bookkeeping", "label": "Open Giving"},
-    "pay": {"area": "operate", "id": "checks", "label": "Open Check requests"},
+    # The bills the church owes are the Bills tab in Gifts (on a computer); Office's Bills is money people owe
+    # the church. Pay-backs and check requests are the job's second page (chief_office.ALSO).
+    "pay": {"area": "operate", "id": "bookkeeping", "label": "Open Gifts"},
     "store": {"area": "operate", "id": "offerings-manager", "label": "Open the store"},
     # Not a duty: Text, opened on New here (`view`; the app's door hand-off),
     # for the first-time guests' Sunday cards line (SUNDAY_CARDS).

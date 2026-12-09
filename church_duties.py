@@ -327,7 +327,7 @@ CATALOG: Dict[str, Dict[str, Any]] = {
     "pay": _duty(
         "Bills and pay-backs", "giving_money", ["treasurer"], "Wed",
         "Pay the bills that are due and say yes or no to each pay-back and check request.",
-        ["Bills", "Pay-backs", "Check requests to approve"], money=True),
+        ["Bills in Gifts, on a computer", "Pay-backs", "Check requests to approve"], money=True),
     "store": _duty(
         "Store orders", "giving_money", ["treasurer"], "as needed",
         "Fill the store's orders, and refund one when it's asked for.",

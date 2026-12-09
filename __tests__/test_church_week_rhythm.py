@@ -114,7 +114,8 @@ def test_the_doors_open_the_pages_the_jobs_are_done_on():
     assert ids["monthly_report"] == "monthly-report" and ids["oversee_lanes"] == "team"
     assert mw.DOOR["posts"] == {"area": "grow", "id": "marketing", "label": "Open the marketing desk"}
     assert mw.DOOR["clips"]["area"] == "grow" and ids["clips"] == "video-clips"
-    assert {ids[k] for k in ("deposit", "books", "pay", "store")} == {"bookkeeping", "checks", "offerings-manager"}
+    # The church's own bills are Gifts' Bills tab, so the pay job opens Gifts; Check requests is its second page.
+    assert {ids[k] for k in ("deposit", "books", "pay", "store")} == {"bookkeeping", "offerings-manager"}
 
 
 def test_the_split_jobs_open_their_own_pages():
