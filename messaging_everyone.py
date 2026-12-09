@@ -214,8 +214,12 @@ def _forget_counts(business_id: str) -> None:
 def sweep_tick() -> int:
     """Every church with the switch on: anyone who has become an adult with a
     birthday on record since the last pass is turned on. How many in all."""
+    import sample_church
     rows = sb_clients.sb_get_as_service(
         f"/businesses?settings->messaging->>{KEY}=eq.true&select=id&limit=2000")
+    # A sample church's people are made up: the sweep never writes for one
+    # (sample_church.py, BE-3).
+    rows = sample_church.drop_samples(rows, "id")
     if not rows:
         return 0
     total = 0

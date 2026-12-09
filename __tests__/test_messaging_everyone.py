@@ -278,3 +278,11 @@ def test_the_settings_page_keeps_its_counts_two_minutes(fake, monkeypatch):
     n = len(reads)
     c.get(f"/messaging/settings?business_id={BIZ}")
     assert len(reads) == n + 1
+
+
+def test_the_sweep_never_writes_for_a_sample_church(fake, monkeypatch):
+    import sample_church
+    fake.t["businesses"][0]["settings"]["messaging"][me_.KEY] = True
+    monkeypatch.setattr(sample_church, "drop_samples",
+                        lambda rows, key="business_id": [r for r in rows or [] if r[key] != BIZ])
+    assert me_.sweep_tick() == 0 and _row(fake, ADULT) is None
