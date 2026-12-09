@@ -956,6 +956,19 @@
       ]
     },
     {
+      "name": "MSG_LOOK",
+      "words": "Messages, redesigned: search your chats, People / Groups / Requests, the church's conversation as a card, faces and group covers, a round + that opens New message (where the church directory lives now, everyone listed unless they take themselves out, with a note on Home once), and a chat with a menu for Mute and Block and press-and-hold for Love, Praying, Amen, Reply and Report (every church)",
+      "modules": [
+        "member_messages_look.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-09",
+      "test": "In the member app at Love City, open Messages: type a name in Search your chats, tap People and Groups, tap the round + and find someone by name, open a chat, press and hold a message (Love, then Reply), tap the ... for Mute. Open Home once for the directory note and tap Got it; open My details and see Show me in the church directory.",
+      "needs": [
+        "MEMBER_LUMEN"
+      ]
+    },
+    {
       "name": "PICK_AREAS",
       "words": "Chief asks the owner or an Admin, once a week, to pick areas for office logins that have none or only Chief's guess, and a new office login is invited with a lane or areas (every church)",
       "modules": [

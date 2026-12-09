@@ -929,7 +929,7 @@ def _lumen_frame(biz: Dict[str, Any], theme: Dict[str, Any], title: str, *, tab:
         href, label = back or ("/my/messages", "Messages")
         top = "" if bare else (
             f'<header class="mb-top lm-tbar"><div class="mb-top-l"><a class="mb-back" href="{_e(href)}" data-back '
-            f'aria-label="{_e(label)}">{lm.ic("back", 24)}</a></div>{head}<span class="mb-top-right"></span></header>')
+            f'aria-label="{_e(label)}">{lm.ic("back", 24)}</a></div>{head}<span class="mb-top-right">{extra[1]}</span></header>')
         names = re.findall(r'class="([^"]*)"', body_cls)
         cls = " ".join(["lm", "lm-push", "lm-thread"] + lmf.body_class(biz) + (names[0].split() if names else []))
         # The moments (member_lumen_moments): a sent bubble's flight, reactions in place.
@@ -1576,6 +1576,10 @@ async def serve(request: Request, path: str) -> HTMLResponse:
         # CONNECT_LOOK; a read only for the platform owner under preview).
         import member_connect_look
         await member_connect_look.decide({"business": biz, "session": sess})
+        # ...and Messages, redesigned (member_messages_look: MSG_LOOK; a
+        # read only for the platform owner under preview, or under owner).
+        import member_messages_look
+        await member_messages_look.decide({"business": biz, "session": sess})
     # ...and whether a message plays on while they move around (member_mini:
     # MEMBER_MINI_PLAYER; only in the new look, no read).
     import member_mini
@@ -1868,7 +1872,11 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     # for an adult leader who switched there).
     if sub == "/my/directory":
         import member_directory as mdir
+        import member_messages_look as mml
         import member_spaces as msp
+        if mml.here():
+            # Messages, redesigned: the directory lives in New message now.
+            return RedirectResponse("/my/messages/new", status_code=303, headers=_SECURE_HEADERS)
         if not mdir.church_on(biz) or (msp.CURRENT.get() or {}).get("space", "church") != "church":
             return RedirectResponse("/my", status_code=303, headers=_SECURE_HEADERS)
         html, status = await mdir.serve(request, biz, site, me)
@@ -2199,6 +2207,7 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     church_home = space not in ("kids", "youth")
     import sunday_serving as ssv
     import member_lumen
+    import member_messages_look as _mml
     lumen_home = member_lumen.page()
     # The new look's Home (member_portal_lumen) reads a little more of the
     # same: the groups with their next gathering and who's coming (kept
@@ -2228,7 +2237,7 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
     home_approver = (lumen_home and not home_owner and not preview
                      and str(me.get("id") or "").lower() in news_approvers.picked(biz))
     (occ, groups, lib, live, done, extras, checkin, posts, news, open_, today_cel, asks, serve_asks, inbox,
-     told_us, feed_more, leaders, klass, streams, desk) = await asyncio.gather(
+     told_us, feed_more, leaders, klass, streams, desk, dir_note) = await asyncio.gather(
         asyncio.to_thread(mpc.upcoming_for, biz["id"], me),
         asyncio.to_thread(mlp.groups_and_next, biz, me, fresh=fresh) if lumen_home
         else asyncio.to_thread(mpc.groups_for, biz["id"], me),
@@ -2267,6 +2276,10 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         # (member_portal_lumen.desk_counts: kept a minute; the owner only).
         asyncio.to_thread(mlp.desk_counts, biz) if home_owner and church_home
         else asyncio.to_thread(news_approvers.leader_desk, biz, str(me["id"])) if home_approver and church_home
+        else _nothing(),
+        # Messages, redesigned: "You're in the church directory", once
+        # (member_messages_look.home_note; never in the owner's preview).
+        asyncio.to_thread(_mml.home_note, biz, me) if lumen_home and church_home and not preview and _mml.here()
         else _nothing())
     gnext, serving_info, ck, pastor, week_g, write = None, None, None, None, [], {}
     if lumen_home:
@@ -2278,6 +2291,7 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         checkin, ck = checkin if isinstance(checkin, tuple) else (checkin, None)
     occ, groups, lib = fill(occ, "occasions"), fill(groups, "groups"), fill(lib, "library")
     devotional, own, own_done = extras
+    dir_note = dir_note if isinstance(dir_note, str) else ""
     if own and not today:
         today, done = own, own_done
     if preview and not today:
@@ -2334,7 +2348,7 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
             write=write, leaders=leaders,
             leaders_owner=bool(str(mapic.may_edit(sess, biz) or "").startswith("owner:")), klass=klass,
             streams=bool(streams) or bool(live), owner=home_owner, desk=desk, approver=home_approver,
-            desk_post=bool((rights or {}).get("church"))))
+            desk_post=bool((rights or {}).get("church")), dir_note=dir_note))
     return _page(render_home(biz, site, me=me, occasions=occ, groups=groups, library=lib,
                              give_url=give_url, flash=mpc._flash(request, occ) or mpr._flash(request),
                              live=live, reading=mpr.today_row(today, done), bible=bible, where=where,

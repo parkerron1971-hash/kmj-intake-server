@@ -11,6 +11,7 @@ reads the records those rules need and applies them on every action:
   /my/messages/group/<group>       open a group's chat
   (the church's All group leaders room is at /my/groups/leaders)
   /my/messages/family/<teen>       a linked parent's read-only view of their teen's chats
+  /my/messages/new                 New message: the church's people (member_messages_look)
   POST /my/messages/<thread>/send · /accept · /decline · /mute · /block
   POST /my/messages/<thread>/react {message_id, kind}  Love / Praying / Amen
   POST /my/messages/<thread>/hide  {message_id}        a group's leader takes one
@@ -316,6 +317,7 @@ def chat_access(business_id: str, t: Dict[str, Any], me_id: str, today: Optional
         if me_id in ids:
             out["role"] = "member"
             out["me_state"] = state.get(me_id)
+            out["me_muted"] = any(bool(p.get("muted")) for p in parts if str(p["contact_id"]) == me_id)
             other_id = next((i for i in ids if i != me_id), None)
             other = folks.get(other_id) if other_id else None
             out["other"] = other
@@ -553,6 +555,13 @@ def render_inbox(biz, site, request, me, rows, requests, family, groups_open) ->
         import member_lumen_people as lp
         import member_portal_threads as mpt
         say = say_of(request)        # the share sheet's "Send to someone at church": the picker
+        import member_messages_look as mml
+        if mml.here() and not say:
+            # Messages, redesigned (no church threads here: no church card).
+            return mml.inbox_page(biz, site, request, me, church=None, entries=mml.entries_from_rows(rows),
+                                  requests=[{"id": r["id"], "title": r["title"], "photo": r.get("photo") or "",
+                                             "person_id": r.get("other_id") or r["id"]} for r in requests],
+                                  family=family)
 
         def lrow(r):
             av = lp.group_mark(r["title"]) if r["kind"] != "direct" else lp.face(r.get("photo") or "", r["title"])
@@ -687,7 +696,16 @@ def _lumen_chat(biz, site, request, me, t, acc, msgs, looks, *, title: str, view
     """A chat in the new look (member_lumen_people): the person's face and
     name in the bar, bubbles (yours on the right), a line for each day, and
     the box at the foot. Same notices, same rules, same reads as
-    render_chat; the form, list, box and error ids are instant send's."""
+    render_chat; the form, list, box and error ids are instant send's.
+    Messages, redesigned (member_messages_look) reads two things more:
+    the messages' reactions and the group the two of them share."""
+    import member_messages_look as mml
+    if mml.here() and t.get("kind") == "direct":
+        rx = reactions_for(biz["id"], [m["id"] for m in msgs], str(me["id"])) or {}
+        other = acc.get("other") or {}
+        shared = _shared_group(biz["id"], str(me["id"]), str(other.get("id") or "")) if other and acc["role"] == "member" else ""
+        return mml.chat_page(biz, site, request, me, t, acc, msgs, looks, rx, title=title, viewing_as=viewing_as,
+                             shared=shared or "", muted=bool(acc.get("me_muted")))
     import member_lumen_people as lp
     import member_photos as ph
     import member_portal_church as mpc
@@ -739,6 +757,27 @@ def _lumen_chat(biz, site, request, me, t, acc, msgs, looks, *, title: str, view
 <ul class="mb-chat" id="mb-chat" aria-live="polite" aria-label="Messages">{body_msgs}</ul>
 {compose}</div>""", tab="messages", who=me, script=script, bar=False, back=("/my/messages", "Messages"),
                   lumen_head=lp.thead(av, title, "Read only" if parent else ""))
+
+
+def _shared_group(business_id: str, me_id: str, other_id: str) -> str:
+    """'In Tuesday Night': a group the two of them are both in (the first
+    by name), or ''. Never fails a page: '' when a read does."""
+    if not UUID.match(other_id or ""):
+        return ""
+    mine = my_groups(business_id, me_id)
+    if not mine:
+        return ""
+    both = sb_clients.sb_get_as_service(
+        f"/group_members?business_id=eq.{_q(business_id)}&contact_id=eq.{_q(other_id)}"
+        f"&group_id=in.({_in(str(g['group_id']) for g in mine)})&select=group_id")
+    if not isinstance(both, list) or not both:
+        return ""
+    names = sb_clients.sb_get_as_service(
+        f"/groups?business_id=eq.{_q(business_id)}&id=in.({_in(str(r['group_id']) for r in both)})&select=name,active")
+    if not isinstance(names, list):
+        return ""
+    live = sorted(str(g.get("name") or "") for g in names if g.get("active") is not False and g.get("name"))
+    return f"In {live[0]}" if live else ""
 
 
 def _poll_script(tid: str, count: int) -> str:
@@ -818,7 +857,7 @@ def _me_profile(business_id: str, me: Dict[str, Any]) -> Optional[Dict[str, Any]
 def inbox_rows(business_id: str, me_id: str) -> Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]]:
     """(chats, requests) for the inbox, newest first, with unread counts."""
     mine = sb_clients.sb_get_as_service(
-        f"/msg_participants?business_id=eq.{_q(business_id)}&contact_id=eq.{_q(me_id)}&select=thread_id,state,last_read_at")
+        f"/msg_participants?business_id=eq.{_q(business_id)}&contact_id=eq.{_q(me_id)}&select=thread_id,state,last_read_at,muted")
     groups = my_groups(business_id, me_id)
     if not isinstance(mine, list) or groups is None:
         return None
@@ -846,7 +885,7 @@ def inbox_rows(business_id: str, me_id: str) -> Optional[Tuple[List[Dict[str, An
     others = sb_clients.sb_get_as_service(
         f"/msg_participants?business_id=eq.{_q(business_id)}&thread_id=in.({_in(tids)})&contact_id=neq.{_q(me_id)}&select=thread_id,contact_id")
     gnames = sb_clients.sb_get_as_service(
-        f"/groups?business_id=eq.{_q(business_id)}&id=in.({_in(gids) or '00000000-0000-0000-0000-000000000000'})&select=id,name")
+        f"/groups?business_id=eq.{_q(business_id)}&id=in.({_in(gids) or '00000000-0000-0000-0000-000000000000'})&select=id,name,kind")
     if not isinstance(threads, list) or not isinstance(others, list) or not isinstance(gnames, list):
         return None
     folks = people(business_id, [o["contact_id"] for o in others])
@@ -855,6 +894,7 @@ def inbox_rows(business_id: str, me_id: str) -> Optional[Tuple[List[Dict[str, An
     read = {str(p["thread_id"]): p for p in mine}
     other_of = {str(o["thread_id"]): str(o["contact_id"]) for o in others}
     gname = {str(g["id"]): g.get("name") or "Group" for g in gnames}
+    gkind = {str(g["id"]): g.get("kind") or "" for g in gnames}
     chats, requests = [], []
     for t in sorted(threads, key=lambda x: str(x.get("last_message_at") or ""), reverse=True):
         tid = str(t["id"])
@@ -878,7 +918,13 @@ def inbox_rows(business_id: str, me_id: str) -> Optional[Tuple[List[Dict[str, An
         photo = ph.src(other) if t["kind"] == "direct" and ph.shown_to_members(other) else ""
         row = {"id": tid, "kind": t["kind"], "title": title, "preview": preview, "unread": unread, "photo": photo,
                "group_id": str(t.get("group_id") or ""),
-               "at": str((recent[0] if recent else {}).get("created_at") or "")}
+               "at": str((recent[0] if recent else {}).get("created_at") or ""),
+               # Messages, redesigned: "You:" on their own last line, the
+               # bell-off on a chat they muted, and whose face it is.
+               "mine": bool(recent) and str(recent[0].get("sender_contact_id")) == str(me_id),
+               "muted": bool((read.get(tid) or {}).get("muted")),
+               "other_id": other_of.get(tid, "") if t["kind"] == "direct" else "",
+               "group_kind": gkind.get(str(t.get("group_id") or ""), "")}
         (requests if (read.get(tid) or {}).get("state") == "requested" else chats).append(row)
     return chats, requests
 
@@ -920,7 +966,9 @@ def startable(business_id: str, me: Dict[str, Any]) -> Optional[List[Dict[str, A
             continue
         ok, how = rules.direct(me_full, other, guardians_of=allp, blocked=set(), share_group=True)
         if ok:
-            out.append({"id": pid, "name": other["name"], "why": why})
+            import member_photos as ph
+            out.append({"id": pid, "name": other["name"], "why": why,
+                        "photo": ph.src(other) if ph.shown_to_members(other) else ""})
     return sorted(out, key=lambda p: p["name"].lower())[:60]
 
 
@@ -970,6 +1018,19 @@ async def serve(request: Request, biz, site, me, sub: str):
             return await mpt.messages_page(request, biz, site, full, chats=chats, requests=requests, start=start,
                                            family=family)
         return render_inbox(biz, site, request, full, chats, requests, family, start), 200
+    if rest == "new":
+        # New message (member_messages_look): where the church's directory
+        # lives now. Only in the redesign; anywhere else, the inbox.
+        import member_directory as mdir
+        import member_messages_look as mml
+        if not mml.here():
+            return RedirectResponse("/my/messages", status_code=303, headers=_SECURE_HEADERS)
+        near, found = await asyncio.gather(asyncio.to_thread(startable, biz["id"], full),
+                                           asyncio.to_thread(mdir.findable, biz, str(me["id"])))
+        if near is None or found is None:
+            return _gate(biz, site, me, "error"), 503
+        return mml.new_page(biz, site, request, full, near=near,
+                            everyone=found["people"] if found["state"] == "ok" else None), 200
     if rest.startswith("to/") or rest.startswith("group/"):
         kind, _, target = rest.partition("/")
         if not UUID.match(target):
@@ -1272,6 +1333,7 @@ async def send(tid: str, request: Request):
     import member_instant_send as mis
     app = _wants_json(request)
     seen = str(form.get("seen") or "")
+    look = str(form.get("look") or "") == "mx"       # sent from Messages, redesigned
     if app and mis.is_retry(form) and photo is None and choices is None:
         # The app lost the answer to this very message: when it was saved,
         # answer with it instead of saving it twice.
@@ -1285,7 +1347,7 @@ async def send(tid: str, request: Request):
         was = mis.same_recent(again, text)
         if was is not None:
             code = "held" if was.get("status") == "held" else "care" if was.get("flag") == "self_harm" else "sent"
-            return JSONResponse(await asyncio.to_thread(sent_json, biz, me, t, acc, was, code, back, seen, quoted, gs))
+            return JSONResponse(await asyncio.to_thread(sent_json, biz, me, t, acc, was, code, back, seen, quoted, gs, look))
     # An after-hours alert means something only in quiet hours, and each
     # person sends one a night.
     import member_push
@@ -1361,13 +1423,13 @@ async def send(tid: str, request: Request):
         await asyncio.to_thread(care_alert, biz["id"], me)
     code = "care" if verdict == "self_harm" else "held" if verdict == "harm" else "sent"
     if app:
-        return JSONResponse(await asyncio.to_thread(sent_json, biz, me, t, acc, row[0], code, back, seen, quoted, gs))
+        return JSONResponse(await asyncio.to_thread(sent_json, biz, me, t, acc, row[0], code, back, seen, quoted, gs, look))
     return _answer(request, True, code, back, **({"care": True} if code == "care" else {}))
 
 
 def sent_json(biz: Dict[str, Any], me: Dict[str, Any], t: Dict[str, Any], acc: Dict[str, Any], row: Dict[str, Any],
               code: str, back: str, seen: str, quoted: Optional[Dict[str, Any]],
-              gs: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+              gs: Optional[Dict[str, Any]], look: bool = False) -> Dict[str, Any]:
     """The app's answer to a saved message (member_instant_send): its bubble
     drawn by the page's own renderer (a group's chat, or a private chat),
     the page's held or crisis notice, and for the poll how many messages the
@@ -1383,7 +1445,13 @@ def sent_json(biz: Dict[str, Any], me: Dict[str, Any], t: Dict[str, Any], acc: D
         out["notice"] = note
     me_id = str(me["id"])
     try:
-        if _GROUP_BACK.match(back or ""):
+        if look and t.get("kind") == "direct":
+            # Messages, redesigned (member_messages_look): the chat's own bubble.
+            import member_messages_look as mml
+            other = acc.get("other") or {}
+            out["html"] = mml.bubble(row, me_id=me_id, by_id={str(quoted["id"]): quoted} if quoted else {}, rx={},
+                                     tid=str(t["id"]), other_name=first_and_initial(other.get("name")) if other else "")
+        elif _GROUP_BACK.match(back or ""):
             import member_portal_groups as mpg
             mode = ((gs or {}).get("name_display") if t.get("kind") == "group" else None) or "full"
             out["html"] = mpg.sent_item(row, me_id=me_id, folks=acc.get("people") or {}, mode=mode, quoted=quoted,
@@ -1431,6 +1499,31 @@ async def accept(tid: str, request: Request):
 @router.post("/my/messages/{tid}/decline", include_in_schema=False)
 async def decline(tid: str, request: Request):
     return await _set_state(request, tid, "declined")
+
+
+@router.post("/my/messages/{tid}/mute", include_in_schema=False)
+async def mute(tid: str, request: Request):
+    """muted=1|0: this member's alerts for one chat (member_alerts skips a
+    muted chat); it stays in Messages. From the redesigned chat's menu."""
+    import asyncio
+    back = f"/my/messages/{tid}" if UUID.match(tid) else "/my/messages"
+    church, me, err, status = await _who(request)
+    if err:
+        return _answer(request, False, err, back, status)
+    if not UUID.match(tid):
+        return _answer(request, False, "gone_chat", "/my/messages", 404)
+    form = await request.form()
+    on = str(form.get("muted") or "") == "1"
+    biz = church["business"]
+    saved = await asyncio.to_thread(
+        sb_clients.sb_patch_as_service,
+        f"/msg_participants?thread_id=eq.{_q(tid)}&contact_id=eq.{_q(me['id'])}&business_id=eq.{_q(biz['id'])}",
+        {"muted": on})
+    if not isinstance(saved, list):
+        return _answer(request, False, "error", back, 503)
+    if not saved:
+        return _answer(request, False, "gone_chat", "/my/messages", 404)
+    return _answer(request, True, "muted" if on else "unmuted", back)
 
 
 @router.post("/my/messages/{tid}/block", include_in_schema=False)

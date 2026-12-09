@@ -558,6 +558,47 @@ def _lumen_messages(biz: Dict[str, Any], site, request: Request, me: Dict[str, A
 
     def when(at: Optional[datetime]) -> str:
         return when_short(at.isoformat(), zone) if at else ""
+    import member_messages_look as mml
+    if mml.here() and not say:
+        # Messages, redesigned (member_messages_look): the same rows and
+        # doors, drawn new; the church's conversation as its own card.
+        entries: List[Tuple[Optional[datetime], str, Dict[str, Any]]] = []
+        for g in groups:
+            gid = str(g["id"]).lower()
+            chat = by_group.get(gid) or {}
+            note = got.get(f"group:{gid}") or {}
+            line, at = _group_line(g, chat, note, zone)
+            from_chat = bool(chat.get("at")) and line == str(chat.get("preview") or "")
+            href = (f"/my/groups/{gid}/chat" if open_chats and g.get("chat_on") is not False
+                    else f"/my/inbox/group/{gid}")
+            entries.append((at, str(g.get("name") or "Your group"), {
+                "kind": "group", "id": gid, "href": href, "title": str(g.get("name") or "Your group"), "group": g,
+                "line": line, "when": when(at), "unread": int(chat.get("unread") or 0) + int(note.get("unread") or 0),
+                "mine": from_chat and bool(chat.get("mine")), "muted": bool(chat.get("muted"))}))
+        for r in chat_rows:
+            at = _at(r.get("at"), zone) if r.get("at") else None
+            if r.get("kind") == "leaders":
+                entries.append((at, r["title"], {
+                    "kind": "leaders", "id": r["id"], "href": "/my/groups/leaders", "title": r["title"],
+                    "group": {"id": "leaders", "name": r["title"]}, "line": str(r.get("preview") or ""),
+                    "when": when(at), "unread": int(r.get("unread") or 0), "mine": bool(r.get("mine")),
+                    "muted": bool(r.get("muted"))}))
+            elif r.get("kind") == "direct":
+                entries.append((at, r["title"], {
+                    "kind": "direct", "id": r["id"], "href": f"/my/messages/{r['id']}", "title": r["title"],
+                    "line": str(r.get("preview") or ""), "when": when(at), "unread": int(r.get("unread") or 0),
+                    "mine": bool(r.get("mine")), "muted": bool(r.get("muted")), "photo": r.get("photo") or "",
+                    "person_id": r.get("other_id") or r["id"]}))
+        dated = sorted((x for x in entries if x[0] is not None), key=lambda x: x[0], reverse=True)
+        rest = sorted((x for x in entries if x[0] is None), key=lambda x: x[1].casefold())
+        church_card = {"href": CHURCH_PAGE, "title": name, "logo": _logo(biz, site),
+                       "line": preview(last, name) or "Write to the church office",
+                       "when": when_short((last or {}).get("created_at"), zone) if last else "",
+                       "unread": church["unread"]}
+        asked = [{"id": r["id"], "title": r["title"], "photo": r.get("photo") or "",
+                  "person_id": r.get("other_id") or r["id"]} for r in (requests or [])] if open_chats else []
+        return mml.inbox_page(biz, site, request, me, church=church_card, entries=[x[2] for x in dated + rest],
+                              requests=asked, gate=gate, family=family if open_chats else None)
     items: List[Tuple[Optional[datetime], str, str]] = []
     for g in groups:
         gid = str(g["id"]).lower()
@@ -639,7 +680,7 @@ def _active_groups(business_id: str, group_ids: List[str]) -> Optional[List[Dict
         return []
     rows = sb_clients.sb_get_as_service(
         f"/groups?business_id=eq.{ct._q(business_id)}&id=in.({','.join(ct._q(g) for g in group_ids)})"
-        "&select=id,name,chat_on,active")
+        "&select=id,name,kind,chat_on,active")
     return None if not isinstance(rows, list) else [r for r in rows if r.get("active") is not False]
 
 
