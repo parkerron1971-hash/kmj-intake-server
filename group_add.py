@@ -335,7 +335,13 @@ def page(biz: Dict[str, Any], site, request, me: Dict[str, Any], g: Dict[str, An
     gid = str(g["id"])
     gname = str(g.get("name") or "").strip() or "your group"
     q = mml.clean_q(request.query_params.get("q"))
-    back = f"/my/lead/groups/{gid}"
+    # Opened from the group's own page (member_portal_groups.add_href): Cancel
+    # and Back go there, and every search and Add keeps it so.
+    from_group = request.query_params.get("from") == "group"
+    back = f"/my/groups/{gid}/people" if from_group else f"/my/lead/groups/{gid}"
+    keep = '<input type="hidden" name="from" value="group">' if from_group else ""
+    clear = f"/my/lead/groups/{gid}/add" + ("?from=group" if from_group else "")
+    tab = "connect" if from_group else "lead"
     office = "Only adults with a birthday on file show here; the church office can add anyone else."
 
     def hit(p: Dict[str, Any]) -> bool:
@@ -346,7 +352,7 @@ def page(biz: Dict[str, Any], site, request, me: Dict[str, Any], g: Dict[str, An
             tail = f'<span class="mx-added">{mml.ic("check", 16)}Added</span>'
         else:
             tail = (f'<form method="post" action="/my/lead/groups/add"><input type="hidden" name="group_id" value="{_e(gid)}">'
-                    f'<input type="hidden" name="contact_id" value="{_e(p["id"])}"><input type="hidden" name="q" value="{_e(q)}">'
+                    f'<input type="hidden" name="contact_id" value="{_e(p["id"])}"><input type="hidden" name="q" value="{_e(q)}">{keep}'
                     f'<button class="mx-addb" type="submit" aria-label="Add {_e(p["name"])}">Add</button></form>')
         return (f'<li data-name="{_e(p["name"].lower())}"{"" if hit(p) else " hidden"}><div class="mx-prow mx-arow">'
                 f'{mml.face(p["id"], p["name"], "", "sm")}<span><b class="mx-nm" data-n="{_e(p["name"])}">'
@@ -358,15 +364,15 @@ def page(biz: Dict[str, Any], site, request, me: Dict[str, Any], g: Dict[str, An
             '<div class="mx-to">'
             f'<form role="search" method="get" action="/my/lead/groups/{_e(gid)}/add"><label class="mx-find">{mml.ic("search", 18)}'
             f'<span class="mp-sr">Search people at {_e(church)}</span><input type="search" name="q" id="mx-pq" value="{_e(q)}" '
-            f'placeholder="Search by name" autocomplete="off" enterkeyhint="search">'
-            f'<a class="mx-clear" href="/my/lead/groups/{_e(gid)}/add" aria-label="Clear the search"{"" if q else " hidden"}>'
+            f'placeholder="Search by name" autocomplete="off" enterkeyhint="search">{keep}'
+            f'<a class="mx-clear" href="{_e(clear)}" aria-label="Clear the search"{"" if q else " hidden"}>'
             f'{mml.ic("x", 14)}</a></label></form>'
             f'<p class="mx-safe">{mml.ic("lock", 14)}<span>Only names show here. The person you add is told, and can '
             f'leave any time. Children and teens are added by the church office.</span></p></div>']
     if not found:
         body.append(f'<div class="mx-none"><p>No one to add right now. {_e(office)}</p>'
                     f'<a class="lm-btn sm" href="{_e(back)}">Back to {_e(gname)}</a></div></div>')
-        return _shell(biz, site, "Add someone", "".join(body), tab="lead", who=me, bar=False, back=(back, gname))
+        return _shell(biz, site, "Add someone", "".join(body), tab=tab, who=me, bar=False, back=(back, gname))
     groups: List[Tuple[str, List[str], int]] = []
     for p in found:
         L = mml._letter(p["name"])
@@ -386,5 +392,5 @@ def page(biz: Dict[str, Any], site, request, me: Dict[str, Any], g: Dict[str, An
         body.append('<nav class="mx-az" aria-label="Jump to a letter">' + "".join(
             f'<a href="#mx-l-{L}">{L}</a>' for L, _, _ in groups) + '</nav>')
     body.append('</div>')
-    return _shell(biz, site, "Add someone", "".join(body), tab="lead", who=me, bar=False, back=(back, gname),
+    return _shell(biz, site, "Add someone", "".join(body), tab=tab, who=me, bar=False, back=(back, gname),
                   script=mml.NEW_JS)
