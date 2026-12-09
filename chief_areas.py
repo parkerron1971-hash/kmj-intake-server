@@ -356,9 +356,120 @@ def _read_scope(business_id: str, user_id: str) -> Optional[Dict[str, Any]]:
     return scope
 
 
+# ─── When the money rows don't open for this login ───────────────────
+# M-23 step 3: a church's money rows (gifts, invoices, the bank, the books)
+# open in the database for the owner, an Admin, the accountant and a login
+# the owner gave Giving & money (a tick), and for nobody else; an area never
+# opens them. Chief's own reads in a chat turn go out as the login (_sb), so
+# for anyone else they come back empty, and an empty list reads like "$0
+# this month". The database's own guard is asked, as the login, once a
+# minute: HIDDEN, and Chief is told money is hidden from this login (not
+# zero), its money is trimmed from the context, and its money verbs are
+# refused. Set once per chat turn (MONEY_HIDDEN); None everywhere else.
+
+HIDDEN = "hidden"        # the database keeps this login out of the money rows
+UNKNOWN = "unknown"      # couldn't be told: Chief says so rather than "zero"
+MONEY_HIDDEN: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("chief_money_hidden", default=None)
+_MONEY_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[str]]] = {}
+
+# The business types the money wall stands in front of: ministry_finance_walled
+# (supabase/APPLY-2026-11-18-church-money-holders.sql), normalized the same
+# way. __tests__/test_chief_money_hidden.py holds this to the SQL's list.
+WALLED_TYPES = frozenset({
+    "ministry", "ministries", "church", "churches", "pastor", "parachurch", "faith", "faith_based", "religious",
+    "religious_org", "synagogue", "mosque", "temple", "congregation", "nonprofit", "non_profit", "not_for_profit",
+    "nonprofit_org",
+})
+
+
+def walled_type(business_type: Any) -> bool:
+    """Whether the money wall stands in front of a business of this type."""
+    return re.sub(r"[-\s]+", "_", str(business_type or "").strip()).lower() in WALLED_TYPES
+
+
+def money_view(business_id: Any, user_id: Any) -> Optional[str]:
+    """HIDDEN when the database keeps this login out of this business's
+    money rows, UNKNOWN when that couldn't be read, and None when Chief
+    reads money as it always has: the owner, a business the money wall
+    isn't in front of, no login or no token (the server's own reads), or a
+    login the wall lets in. Asked as the login (the turn's token), kept a
+    minute a replica; an UNKNOWN isn't kept."""
+    if not business_id or not user_id:
+        return None
+    key = (str(business_id), str(user_id))
+    hit = _MONEY_CACHE.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    view = _read_money_view(*key)
+    if view != UNKNOWN:
+        _MONEY_CACHE[key] = (time.monotonic(), view)
+    return view
+
+
+def _read_money_view(business_id: str, user_id: str) -> Optional[str]:
+    import sb_clients
+    from urllib.parse import quote
+    jwt = sb_clients.get_current_user_jwt()
+    if not jwt:
+        return None                      # the server's own reads see every row
+    try:
+        rows = sb_clients.sb_get_as_service(
+            f"/businesses?id=eq.{quote(business_id, safe='')}&select=owner_id,type&limit=1")
+    except Exception:  # noqa: BLE001
+        rows = None
+    if not isinstance(rows, list):
+        logger.warning("chief areas: money view, business read failed (business %s)", business_id[:8])
+        return UNKNOWN
+    if not rows:
+        return None
+    if str(rows[0].get("owner_id") or "") == user_id or not walled_type(rows[0].get("type")):
+        return None
+    try:
+        said = sb_clients.sb_post_as_user("/rpc/ministry_finance_guard", {"b_id": business_id}, jwt)
+    except Exception:  # noqa: BLE001
+        said = None
+    if said is True:
+        return None
+    if said is False:
+        return HIDDEN
+    logger.warning("chief areas: money view, guard read failed (business %s)", business_id[:8])
+    return UNKNOWN
+
+
+def money_hidden() -> bool:
+    """This turn's login can't read the money rows."""
+    return MONEY_HIDDEN.get() == HIDDEN
+
+
+def _no_money(scope: Optional[Dict[str, Any]]) -> bool:
+    """This turn's Chief keeps money out: the login's lane hasn't Giving &
+    money, or the database keeps the login out of the money rows."""
+    return money_hidden() or (scope is not None and not has(scope, *MONEY))
+
+
+def _money_verb(verb: str, action: Optional[Dict[str, Any]]) -> bool:
+    if areas_of(verb, action) == MONEY:
+        return True
+    if verb == "schedule_action":
+        inner = (action or {}).get("action")
+        return isinstance(inner, dict) and _money_verb(str(inner.get("type") or ""), inner)
+    return False
+
+
+MONEY_HIDDEN_REFUSAL = ("Giving & money isn't open to this login, so Chief doesn't read or change money for it. The "
+                        "owner or an Admin can do this.")
+MONEY_HIDDEN_LINE = ("Money isn't open to this login: the church's gifts, giving, invoices, payments, the bank and the "
+                     "books don't show for it, so anything about money that looks empty or zero is hidden from this "
+                     "login, not zero. Never state a money figure or total for it, \"$0\" and \"nothing came in\" "
+                     "included. If asked, say that Giving & money isn't open to this login, and that the owner or an "
+                     "Admin can answer.")
+MONEY_UNKNOWN_LINE = ("Whether this login can read the money records couldn't be checked this turn: if a money "
+                      "figure looks empty or zero, say you couldn't read it, never that it's zero.")
+
+
 def forget(business_id: Any = None) -> None:
     """Drop the kept scopes and speakers (a test, or a pick just saved)."""
-    for cache in (_CACHE, _WHO_CACHE):
+    for cache in (_CACHE, _WHO_CACHE, _MONEY_CACHE):
         for k in [k for k in cache if business_id is None or k[0] == str(business_id)]:
             cache.pop(k, None)
 
@@ -410,6 +521,8 @@ def areas_of(verb: str, action: Optional[Dict[str, Any]] = None) -> Optional[Tup
 def refusal(verb: str, action: Optional[Dict[str, Any]], scope: Optional[Dict[str, Any]]) -> Optional[str]:
     """Why this login's Chief won't do this, in words it can pass on; None
     when it may."""
+    if money_hidden() and _money_verb(verb, action):
+        return MONEY_HIDDEN_REFUSAL      # the database keeps this login out of money, whatever its areas
     if scope is None:
         return None
     needs = areas_of(verb, action)
@@ -517,12 +630,12 @@ def _moneyish(row: Any) -> bool:
 
 def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The context with only what this login's Chief may read. Unchanged
-    with no scope."""
-    if scope is None or not isinstance(ctx, dict):
+    with no scope, unless the money rows don't open for this login
+    (money_hidden): then only its money comes out."""
+    if (scope is None and not money_hidden()) or not isinstance(ctx, dict):
         return ctx
     out = dict(ctx)
-    money = has(scope, *MONEY)
-    people = has(scope, *WITH_PEOPLE)
+    money = not _no_money(scope)
     if not money:
         for k in ("open_invoices", "products", "offerings"):
             out[k] = []
@@ -531,6 +644,15 @@ def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[s
         out["projects"] = [{**p, "value": 0} for p in out.get("projects") or [] if isinstance(p, dict)]
         for k in ("strategy_track", "business_track"):
             out[k] = None
+        if scope is None:
+            # Nothing keeps this login to a lane: the queue keeps all but its money.
+            queue = [q for q in out.get("queue") or [] if not _moneyish(q)]
+            if len(queue) != len(out.get("queue") or []):
+                out["queue_total"] = len(queue)
+                out["queue_kinds"] = None
+            out["queue"] = queue
+            return out
+    people = has(scope, *WITH_PEOPLE)
     # The owner's own memory and the owner's desk: their standing
     # instructions still bind every login, the rest is theirs.
     import chief_of_staff
@@ -561,13 +683,16 @@ def trim_sources(vals: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[
     """The turn's extra sources (chief_of_staff._context_sources), trimmed
     the same way: no bank or forecast without Giving, none of the owner's
     habits or time, the people the owner is drifting from only for People &
-    care."""
-    if scope is None:
+    care. With no scope, only the bank and forecast come out, and only when
+    the money rows don't open for this login."""
+    if scope is None and not money_hidden():
         return vals
     out = dict(vals)
-    if not has(scope, *MONEY):
+    if _no_money(scope):
         out["bookkeeping_block"] = ""
         out["forecast"] = None
+    if scope is None:
+        return out
     for k, empty in (("habit_block", ""), ("time_block", ""), ("mentor_active", False)):
         if k in out:
             out[k] = empty
@@ -578,7 +703,7 @@ def trim_sources(vals: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[
 
 def trim_view(view_detail: Any, scope: Optional[Dict[str, Any]]) -> Any:
     """The record on screen, without its money for a login with no Giving."""
-    if scope is None or has(scope, *MONEY) or not isinstance(view_detail, dict):
+    if not _no_money(scope) or not isinstance(view_detail, dict):
         return view_detail
     out = dict(view_detail)
     for k, v in view_detail.items():
@@ -594,7 +719,7 @@ def trim_view(view_detail: Any, scope: Optional[Dict[str, Any]]) -> Any:
 def trim_result(verb: str, result: Any, scope: Optional[Dict[str, Any]]) -> Any:
     """A read's result, without money for a login with no Giving: a person's
     deep dive shows their care, never what they gave."""
-    if scope is None or has(scope, *MONEY) or not isinstance(result, dict) or verb != "contact_deep_dive":
+    if not _no_money(scope) or not isinstance(result, dict) or verb != "contact_deep_dive":
         return result
     out = dict(result)
     entries = [e for e in result.get("timeline") or [] if (e or {}).get("kind") not in MONEY_ENTRY_KINDS]
@@ -642,6 +767,13 @@ def block(scope: Optional[Dict[str, Any]], who: Optional[Dict[str, Any]] = None,
     elif (who or {}).get("jobs"):
         # A login nothing keeps to a lane still has its jobs.
         lines.append(who["jobs"])
+    if scope is None or has(scope, *MONEY):
+        # The money rows don't open for this login whatever its lane (or it couldn't be told): its
+        # reads of money come back empty, which isn't zero. A lane without Giving has its line above.
+        if MONEY_HIDDEN.get() == HIDDEN:
+            lines.append(MONEY_HIDDEN_LINE)
+        elif MONEY_HIDDEN.get() == UNKNOWN:
+            lines.append(MONEY_UNKNOWN_LINE)
     if who is not None and _turns_saved():
         # Every login that isn't the owner's (a lane login, an Admin, a seat at any business), and only
         # once it is true: the owner reads the team's conversations with Chief (chief_team_conversations).

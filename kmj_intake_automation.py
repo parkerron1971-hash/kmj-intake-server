@@ -518,6 +518,10 @@ app.include_router(own_events_router)
 # M-21 step 2; 404 where CLASS_LEADS is off). BEFORE public_site_router.
 from academy_lead import router as academy_lead_router
 app.include_router(academy_lead_router)
+# A grant's budget lines (/grant-budget/{business_id}/...; grant_budget_router.py): the grant page's reads and
+# writes, through the server's money wall instead of the login's own token (M-23 step 3). BEFORE public_site_router.
+from grant_budget_router import router as grant_budget_router
+app.include_router(grant_budget_router)
 # The week (/church/week, /church/week/status; church_week.py): every
 # department's volunteers for one week, with hours, read only, for whoever
 # keeps Who serves when (2026-11-19; CHURCH_WEEK off | owner | on, owner when unset).

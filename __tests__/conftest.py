@@ -312,6 +312,22 @@ def _event_dates_columns_pinned():
     yield
 
 
+# A Chief chat turn asks the database, as the login, whether the money rows
+# open for it (chief_areas.money_view). Every test starts with "they do" and
+# nothing kept, so the suites that fake a chat turn read and prompt exactly as
+# before (no extra reads, no "couldn't be checked" line).
+# __tests__/test_chief_money_hidden.py puts the real read back.
+@pytest.fixture(autouse=True)
+def _money_view_pinned(monkeypatch):
+    try:
+        import chief_areas as _ca
+        _ca._MONEY_CACHE.clear()
+        monkeypatch.setattr(_ca, "_read_money_view", lambda business_id, user_id: None)
+    except Exception:  # pragma: no cover
+        pass
+    yield
+
+
 # event_volunteers asks once whether worship_services.needs and
 # event_volunteer_requests are there (supabase/APPLY-2026-11-21-event-
 # volunteers.sql) and keeps the answer for minutes. Every test starts with

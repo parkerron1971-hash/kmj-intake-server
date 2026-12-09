@@ -237,7 +237,10 @@
   "POST /academy-lead/{business_id}/classes/{course_id}/teachers": "putting a teacher on a class opens every student's work to them and sends them an email; it's done on the class's Teaching team, where who is already on it shows",
   "DELETE /academy-lead/{business_id}/classes/{course_id}/teachers/{teacher_id}": "taking a teacher off a class is done on the class's Teaching team, where who is on it shows; their grades and feedback stay",
   "POST /academy-lead/{business_id}/classes/{course_id}/grade": "a grade is the teacher's own judgment of a student's work; Chief never grades",
-  "POST /academy-lead/{business_id}/classes/{course_id}/feedback": "feedback on homework is the teacher's own words to that student; Chief never writes it for them"
+  "POST /academy-lead/{business_id}/classes/{course_id}/feedback": "feedback on homework is the teacher's own words to that student; Chief never writes it for them",
+  "POST /grant-budget/{business_id}/{entry_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget",
+  "PATCH /grant-budget/{business_id}/lines/{line_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget",
+  "DELETE /grant-budget/{business_id}/lines/{line_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget"
  },
  "gaps": {
   "_next": [
