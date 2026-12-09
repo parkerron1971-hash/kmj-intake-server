@@ -2,7 +2,10 @@
 #
 # Connect and a group's page in the member app's new look, "Look 5.1"
 # (member_lumen_connect; Kevin, 2026-11-20). Pins:
-#   - Connect: "Connect" and "Your people at <church>"; your groups with the
+#   - Connect: "Connect" and "Your people at <church>"; the next three events
+#     first (Kevin, 2026-12-08), a weekly one once, with I'm coming back to
+#     Connect, and More's Events row only when there are none to show or they
+#     couldn't be read; your groups with the
 #     next gathering on the church's clock (soonest first) and the chat's real
 #     unread count (member_portal_threads.counts' per-group count: notes plus
 #     chat); serving's I'll be there / Can't make it through My serving's own
@@ -112,10 +115,41 @@ def test_connect_title_groups_and_more(church, fake, monkeypatch):  # noqa: F811
     assert '<a class="lm-grow" href="/my/groups/' in groups and "<b>Young Adults</b>" in groups
     assert "Thursdays, 7:00 PM · The Johnsons&#x27; home" in groups      # no regular time: its own words
     assert 'class="lm-gnew"' not in groups                              # nothing unread, no count
+    # Events come first, above the groups, so More has no second way there.
+    events = _section(html, "lm-ev-h")
+    assert html.index('id="lm-ev-h"') < html.index('id="lm-grp-h"')
+    assert 'href="/my/events">See all</a>' in events
+    assert "Sunday Worship" in events and "Prayer Night" in events
+    assert 'id="lm-more-h"' not in html                                 # nothing else is on: no directory, no pastor
+
+
+@pytest.mark.parametrize("occ", [[], None])
+def test_no_events_to_show_keeps_the_way_there_in_more(church, fake, monkeypatch, occ):  # noqa: F811
+    """Nothing coming, or a read that failed: no section, and never no way to Events."""
+    import member_portal_church as mpc
+    monkeypatch.setattr(mpc, "upcoming_for", lambda b, me: occ)
+    html = _client(fake, monkeypatch).get("/my/connect").text
+    assert 'id="lm-ev-h"' not in html
     more = _section(html, "lm-more-h")
-    assert "<b>Events</b>" in more and "2 this week" in more            # the two events in the coming week
-    assert "Church directory" not in more                               # the directory is off
-    assert "/my/news" not in more
+    assert 'href="/my/events"' in more and "<b>Events</b>" in more
+    assert "Church directory" not in more and "/my/news" not in more
+
+
+def test_im_coming_on_connect_comes_back_to_connect(church, fake, monkeypatch):  # noqa: F811
+    import member_portal_church as mpc
+    said = []
+    monkeypatch.setattr(mpc, "member_rsvp", lambda b, me, eid, action, role="", out=None:
+                        said.append((str(me["id"]), eid, action)) or (True, "coming"))
+    c = _client(fake, monkeypatch)
+    c.app.include_router(mpc.router)                                    # the real /my/rsvp
+    events = _section(c.get("/my/connect").text, "lm-ev-h")
+    form = events[events.index("<form"):events.index("</form>")]
+    assert 'method="post" action="/my/rsvp"' in form
+    data = dict(re.findall(r'name="([a-z_]+)" value="([^"]*)"', form))
+    r = c.post("/my/rsvp", data=data, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/my/connect?done=coming"
+    assert said == [(tct.ANA, data["entry_id"], "coming")]
+    assert 'class="mp-ok mp-flash"' in c.get("/my/connect?done=coming").text
 
 
 def test_connect_without_the_switch_is_groups(church, fake, monkeypatch):  # noqa: F811
@@ -170,6 +204,47 @@ def test_no_prayer_requests_is_the_private_ask(church, fake, monkeypatch):  # no
 def _g(gid, name, **kw):
     return {"id": gid, "name": name, "kind": "Small group", "meets": "", "location": "", "role": "member",
             "live": None, "sched": {}, **kw}
+
+
+def _o(n, title, day, **kw):
+    return {"entry_id": tct.cid(n), "title": title, "date": day, "time": "", "location": "", "roles": [], "mine": None,
+            "full": False, **kw}
+
+
+def test_events_soonest_first_a_weekly_one_once_three_at_most():
+    now = datetime(2026, 12, 8, 18, 0, tzinfo=NY)             # a Tuesday, 6 PM
+    occ = [_o(1, "Sunday Worship", "2026-12-13", time="10:30"), _o(2, "Sunday Worship", "2026-12-20", time="10:30"),
+           _o(3, "sunday  worship", "2026-12-27", time="10:30"), _o(4, "Toy Drive", "2026-12-19", location="Hall <B>"),
+           _o(5, "Prayer Night", "2026-12-08", time="19:00", location="Sanctuary"),
+           _o(6, "Watch Night", "2026-12-31", time="22:00"), _o(7, "Last week", "2026-12-07"), _o(8, "No day", "")]
+    assert [o["title"] for _d, _t, o in lc.next_events(occ, now)] == ["Prayer Night", "Sunday Worship", "Toy Drive"]
+    html = lc.events_list(occ, now)
+    assert "<span>Tonight at 7 PM · Sanctuary</span>" in html and "<span>Sunday at 10:30 AM</span>" in html
+    assert "<span>Sat, Dec 19 · Hall &lt;B&gt;</span>" in html          # no time: the day alone
+    assert f'<a class="lm-evl" href="/my/events#mp-occ-{tct.cid(5)}">' in html
+    assert lc.events_list([], now) == "" and lc.events_list(None, now) == "" and lc.events_list(occ[6:], now) == ""
+
+
+def test_an_event_with_no_time_says_its_day():
+    now = datetime(2026, 12, 8, 18, 0, tzinfo=NY)
+    assert [lc._event_when(date(2026, 12, d), None, now) for d in (8, 9, 10, 14, 15)] == [
+        "Today", "Tomorrow", "Thursday", "Monday", "Tue, Dec 15"]
+
+
+@pytest.mark.parametrize("kw, words, posts", [
+    ({}, "I'm coming</button>", True),
+    ({"mine": {"status": "yes", "role": None}}, "Going</a>", False),
+    ({"mine": {"status": "yes", "role": "greet"}}, "Serving</a>", False),
+    ({"mine": {"status": "yes", "role": None}, "full": True}, "Going</a>", False),
+    ({"mine": {"status": "no"}}, "You said you can't make it", True),
+    ({"full": True}, "Full</span>", False),
+    ({"signup": {"mine": None}}, "Sign up</a>", False),
+    ({"signup": {"mine": {"status": "confirmed"}}}, "Signed up</a>", False),
+    ({"signup": {"mine": {"status": "waiting"}}}, "Waitlisted</a>", False),
+])
+def test_each_event_offers_only_what_can_work(kw, words, posts):
+    html = lc.events_list([_o(1, "Toy Drive", "2026-12-19", **kw)], datetime(2026, 12, 8, 18, 0, tzinfo=NY))
+    assert words in html and ('action="/my/rsvp"' in html) is posts
 
 
 def test_your_groups_soonest_first_with_real_unread_counts():
@@ -250,15 +325,9 @@ def test_find_your_people_join_or_ask_with_how_many():
 
 
 def test_more_shows_only_whats_on():
-    assert lc.more_rows({"id": tct.BIZ}, pastor=None, week_events=None, directory=False) == ""
-    html = lc.more_rows({"id": tct.BIZ}, pastor=None, week_events=0, directory=True)
+    assert lc.more_rows({"id": tct.BIZ}, pastor=None, events=False, directory=False) == ""
+    html = lc.more_rows({"id": tct.BIZ}, pastor=None, events=True, directory=True)
     assert "What&#x27;s coming up" in html and "Church directory" in html and "Your pastor" not in html
-
-
-def test_week_count_counts_the_coming_seven_days():
-    today = date(2026, 11, 20)
-    occ = [{"date": "2026-11-20"}, {"date": "2026-11-26"}, {"date": "2026-11-27"}, {"date": "2026-11-19"}]
-    assert lc.week_count(occ, today) == 2 and lc.week_count(None, today) is None
 
 
 # ─── the reads behind it ─────────────────────────────────────────────

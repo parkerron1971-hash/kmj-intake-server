@@ -10,7 +10,7 @@ for:
 - office
 - member
 owner: member-app
-checked: '2026-12-02'
+checked: '2026-12-08'
 spoken: 'The member app is your church in members'' pockets: news, devotionals, the reading plan, giving and chat.
   You choose what''s on and how it looks.'
 pages:
@@ -64,7 +64,7 @@ not_yet:
 
 ## What it is
 
-Everything members see in the app: turning it on, its look and sign-in, news and celebrations, devotionals, the reading plan, and member chat with its safety rules. Someone who leads a team or serves, with only the app, sees "Your role" at the top of the Lead tab and My serving (their playbook: in short, what's theirs, their week, who they answer to, what isn't theirs) and their team's guided questions until they're answered; their answers show in the chapter's At our church.
+Everything members see in the app: turning it on, its look and sign-in, news and celebrations, devotionals, the reading plan, and member chat with its safety rules. Someone who leads a team or serves, with only the app, sees "Your role" at the top of the Lead tab and My serving (their playbook: in short, what's theirs, their week, who they answer to, what isn't theirs) and their team's guided questions until they're answered; their answers show in the chapter's At our church. Members find the church's events in three places: This week on Home, the top of the Connect tab (the next three, with I'm coming), and Events, which lists them all.
 
 ## Off-limits
 

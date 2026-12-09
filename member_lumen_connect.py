@@ -8,11 +8,16 @@ already reads; nothing is made up, and a block with nothing real in it is
 left out.
 
 CONNECT (/my/connect, member_portal_lumen.render_connect), in the mock's
-order:
+order, with Events moved from the foot of the page to the top (Kevin,
+2026-12-08: members only found events from Home):
 
   1. "Connect" and the message bubble with its count in the bar at the top,
      in place of the church's bar (top(): the count the bar reads already),
      then "Your people at <church>".
+     Events (events_list): the next three on the calendar, soonest first,
+     each with its day on a leaf, when and where, and the member's answer or
+     I'm coming (/my/rsvp, back to Connect); See all. A weekly event shows
+     once, its next date, so Sundays never push the rest out.
   2. Your groups: a row per group with its picture (the church's own for the
      group, else its initials), when it meets next on the church's clock
      ("Tonight at 7 PM"), and the chat's real unread count
@@ -32,8 +37,8 @@ order:
   6. Find your people: groups open to join, two to a row, with Join or Ask to
      join (the groups' own join), how many are in each.
   7. Your next step (the "I'm new here" card and the asks), then More: Your
-     pastor (member_pastor), Events, the Church directory, each only where
-     it's on.
+     pastor (member_pastor), the Church directory, each only where it's on,
+     and Events when the section at the top has nothing to show.
 
 A GROUP (/my/groups/<id>, member_portal_groups.render): the group's picture
 across the top with Back and More over it, the name in the serif, "Members
@@ -52,7 +57,7 @@ phone all hold.
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 from html import escape
 from string import Template
 from typing import Any, Dict, List, Optional, Tuple
@@ -69,6 +74,7 @@ ICONS = {
 }
 DISCOVER_SHOWN = 2      # Find your people, for someone already in a group
 DISCOVER_ALONE = 4      # ...and for someone in none
+EVENTS_SHOWN = 3        # the events at the top
 PRAYER_SHOWN = 2        # the requests read out on the prayer card
 PRAYER_CHARS = 84
 
@@ -200,6 +206,88 @@ def group_rows(biz: Dict[str, Any], mine: List[Dict[str, Any]], unread: Dict[str
     import member_lumen_ui as lm
     return (f'<section aria-labelledby="lm-grp-h">{lm.section("Your groups", "/my/groups", "Find a group", hid="lm-grp-h")}'
             f'<div class="lm-glist">{"".join(rows)}</div>{more}</section>')
+
+
+def next_events(occasions: Optional[List[Dict[str, Any]]], now: datetime,
+                top: int = EVENTS_SHOWN) -> List[Tuple[date, Optional[time], Dict[str, Any]]]:
+    """The next events on the church's clock, soonest first, as (day, time
+    or None, occasion). One per title, its next date: a church with every
+    Sunday on its calendar still shows what else is coming."""
+    import member_lumen_home as lh
+    rows = []
+    for o in occasions or []:
+        try:
+            d = date.fromisoformat(str(o.get("date"))[:10])
+        except ValueError:
+            continue
+        if d >= now.date():
+            rows.append((d, lh.parse_hm(o.get("time")), o))
+    rows.sort(key=lambda r: (r[0], r[1] or time(23, 59)))
+    out, seen = [], set()
+    for r in rows:
+        key = " ".join(str(r[2].get("title") or "").split()).casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out[:top]
+
+
+def _event_when(d: date, t: Optional[time], now: datetime) -> str:
+    """when_local's words; the day alone for an event with no time."""
+    if t:
+        return when_local(datetime.combine(d, t, tzinfo=now.tzinfo), now)
+    days = (d - now.date()).days
+    if days < 2:
+        return "Tomorrow" if days else "Today"
+    return d.strftime("%A") if days < 7 else f"{d.strftime('%a, %b')} {d.day}"
+
+
+def _event_act(o: Dict[str, Any], href: str, hid: str) -> str:
+    """The member's answer (a tap opens the event, to change it), else what
+    they can do: I'm coming, Sign up (its own form on Events), or Full."""
+    about = f'aria-describedby="{hid}"'
+
+    def said(words: str) -> str:
+        return f'<a class="lm-cpill sm on" href="{href}" {about}>{ic("check", 15)}{words}</a>'
+    mine = o.get("mine") or {}
+    if mine.get("status") == "yes":
+        return said("Serving" if mine.get("role") else "Going")
+    if o.get("signup"):
+        status = (o["signup"].get("mine") or {}).get("status")
+        if status in ("paid", "confirmed"):
+            return said("Signed up")
+        if status == "waiting":
+            return said("Waitlisted")
+        return f'<a class="lm-cpill sm" href="{href}" {about}>Sign up</a>'
+    if o.get("full"):
+        return '<span class="lm-evfull">Full</span>'
+    return (f'<form method="post" action="/my/rsvp"><input type="hidden" name="entry_id" value="{_e(o.get("entry_id"))}">'
+            f'<input type="hidden" name="back" value="/my/connect"><input type="hidden" name="action" value="coming">'
+            f'<button class="lm-cpill sm" type="submit" {about}>I\'m coming</button></form>')
+
+
+def events_list(occasions: Optional[List[Dict[str, Any]]], now: datetime) -> str:
+    """Events: the next few on the church's calendar, See all to the Events
+    page. '' with nothing coming, or when they couldn't be read (More keeps
+    the way there: more_rows)."""
+    import member_app_samples as samples
+    import member_app_ui as ui
+    import member_lumen_ui as lm
+    rows = []
+    for d, t, o in next_events(occasions, now):
+        eid = _e(o.get("entry_id"))
+        href, hid = f"/my/events#mp-occ-{eid}", f"lm-ev-{eid}"
+        line = " · ".join(x for x in (_event_when(d, t, now), o.get("location") or "") if x)
+        no = ('<span class="lm-svwho">You said you can\'t make it</span>'
+              if (o.get("mine") or {}).get("status") == "no" else "")
+        tag = ui.sample_tag() if samples.is_sample(o) else ""
+        rows.append(f'<div class="lm-crow2"><a class="lm-evl" href="{href}">{_leaf(d)}<span class="lm-wt">'
+                    f'<b id="{hid}">{_e(o.get("title") or "An event")}{tag}</b><span>{_e(line)}</span>{no}</span></a>'
+                    f'{_event_act(o, href, hid)}</div>')
+    if not rows:
+        return ""
+    return (f'<section aria-labelledby="lm-ev-h">{lm.section("Events", "/my/events", "See all", hid="lm-ev-h")}'
+            f'<div class="lm-clist">{"".join(rows)}</div></section>')
 
 
 def _clock(hhmm: Optional[str]) -> str:
@@ -361,19 +449,20 @@ def _lrow(href: str, lead: str, title_: str, sub: str) -> str:
             f'{f"<span>{_e(sub)}</span>" if sub else ""}</span>{_chev()}</a>')
 
 
-def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_events: Optional[int],
+def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], events: bool,
               directory: bool, documents: Optional[Dict[str, int]] = None) -> str:
-    """More: Your pastor, Events, the Church directory, Church documents
-    (member_portal_documents.entry), each only where it's on."""
+    """More: Your pastor, the Church directory, Church documents
+    (member_portal_documents.entry), each only where it's on. `events`: the
+    way to Events, for when events_list at the top shows nothing."""
     rows = []
     if pastor and pastor.get("id"):
         import member_pastor
         face = f'<span class="lm-lface lm-pface">{member_pastor._art(biz, pastor)}</span>'
         rows.append(_lrow("/my/pastor", face, "Your pastor",
                           " · ".join(x for x in (pastor.get("name") or "", pastor.get("title") or "") if x)))
-    if week_events is not None:
-        sub = (f"{week_events} this week" if week_events else "What's coming up")
-        rows.append(_lrow("/my/events", f'<span class="lm-lic">{ic("calendar", 19)}</span>', "Events", sub))
+    if events:
+        rows.append(_lrow("/my/events", f'<span class="lm-lic">{ic("calendar", 19)}</span>', "Events",
+                          "What's coming up"))
     if directory:
         rows.append(_lrow("/my/directory", f'<span class="lm-lic">{ic("directory", 19)}</span>', "Church directory",
                           "Members who chose to be listed"))
@@ -386,22 +475,6 @@ def more_rows(biz: Dict[str, Any], *, pastor: Optional[Dict[str, Any]], week_eve
     import member_lumen_ui as lm
     return (f'<section aria-labelledby="lm-more-h">{lm.section("More", hid="lm-more-h")}'
             f'<div class="lm-clist">{"".join(rows)}</div></section>')
-
-
-def week_count(occasions: Optional[List[Dict[str, Any]]], today: date) -> Optional[int]:
-    """How many events fall in the coming seven days (Coming up's own list);
-    None when it couldn't be read."""
-    if occasions is None:
-        return None
-    n = 0
-    for o in occasions:
-        try:
-            d = date.fromisoformat(str(o.get("date"))[:10])
-        except ValueError:
-            continue
-        if 0 <= (d - today).days < 7:
-            n += 1
-    return n
 
 
 # ─── a group's page ──────────────────────────────────────────────────
@@ -596,7 +669,7 @@ CSS = Template("""
 .lm .lm-svwho{display:block;margin-top:3px;font:500 12.5px/1.35 var(--mb-ui);color:var(--fg3);}
 .lm .lm-svc+.lm-wrow{margin-top:6px;}
 
-/* Classes and More: one bordered list */
+/* Events, Classes and More: one bordered list */
 .lm .lm-clist{border-radius:18px;box-shadow:inset 0 0 0 1px var(--lm-line);overflow:hidden;}
 .lm .lm-crow2{display:flex;align-items:center;gap:14px;padding:14px;color:var(--fg);text-decoration:none;}
 .lm .lm-crow2+.lm-crow2,.lm .lm-mrow+.lm-mrow{border-top:1px solid var(--lm-line);}
@@ -607,7 +680,11 @@ CSS = Template("""
 .lm .lm-crow2 .lm-wt>span{font-size:13px;}
 .lm .lm-cbar{display:block;height:4px;margin-top:9px;border-radius:2px;background:var(--s2);overflow:hidden;}
 .lm .lm-cbar i{display:block;height:100%;border-radius:2px;background:var(--acc-fill);}
-.lm .lm-crow2 form{flex:none;}
+.lm .lm-crow2 form,.lm .lm-crow2>.lm-cpill{flex:none;}
+.lm .lm-evl{flex:1;min-width:0;display:flex;align-items:center;gap:14px;color:var(--fg);text-decoration:none;}
+.lm .lm-evl:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:12px;}
+.lm .lm-evl .lm-wt>b,.lm .lm-evl .lm-wt>b+span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.lm .lm-evfull{flex:none;font:650 13.5px/1 var(--mb-ui);color:var(--fg3);}
 .lm .lm-mrow{display:flex;align-items:center;gap:14px;padding:12px 14px;color:var(--fg);text-decoration:none;}
 .lm .lm-mrow .lm-wt b{font-size:15px;font-weight:650;}
 .lm .lm-mrow .lm-wt>span{margin-top:1px;font-size:13px;}
