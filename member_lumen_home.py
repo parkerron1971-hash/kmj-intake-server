@@ -492,6 +492,10 @@ def week(cards: List[str]) -> str:
             f'<a href="/my/events">See all</a></div><div class="lm-wks">{"".join(cards)}</div></section>')
 
 
+# The band before the feed.
+BAND = '<div class="lm-band" aria-hidden="true"></div>'
+
+
 def composer(face: str) -> str:
     """Share a praise or a prayer (contract 2: the members' composer,
     /my/post, member_posts), the member's own circle beside it, then the band
@@ -499,8 +503,7 @@ def composer(face: str) -> str:
     import member_lumen_ui as lm
     return (f'<div class="lm-hcp"><span class="lm-hcpav" aria-hidden="true">{face}</span>'
             f'<a class="lm-hcpin" href="/my/post">Share a praise or a prayer…</a>'
-            f'<a class="lm-icb" href="/my/post" aria-label="Share a photo">{lm.ic("image", 22)}</a></div>'
-            f'<div class="lm-band" aria-hidden="true"></div>')
+            f'<a class="lm-icb" href="/my/post" aria-label="Share a photo">{lm.ic("image", 22)}</a></div>{BAND}')
 
 
 def _came(iso: str, now: datetime) -> str:
