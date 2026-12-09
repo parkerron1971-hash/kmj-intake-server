@@ -151,6 +151,11 @@ os.environ.setdefault("SUNDAY_SPLIT", "off")
 # test_the_switch pins that unset is on.
 os.environ.setdefault("CHURCH_DOCUMENTS", "off")
 
+# Every office login has areas its church picked (PICK_AREAS, M-23 step 2), on for every church from the start on
+# 2026-12-09 (Kevin's call): the suite keeps owner, so an invite elsewhere in it goes as written, and
+# test_church_pick_areas pins that unset is on.
+os.environ.setdefault("PICK_AREAS", "owner")
+
 # Someone over teachers runs a church's classes (CLASS_LEADS, M-21), owner on 2026-12-08, then on for every church
 # on 2026-12-09 (Kevin's yes): the suite keeps owner, as it ran before, and test_academy_lead pins that unset is on.
 os.environ.setdefault("CLASS_LEADS", "owner")

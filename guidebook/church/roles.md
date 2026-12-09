@@ -102,6 +102,12 @@ the church's classes as the pastor does, grading, the gradebook and each student
 classes); picture slides, who can join a class, programs and prices stay with the pastor. A Teachers Leader job
 with Groups & classes is exactly that.
 
+Each office login works in the areas the church picks for it, on Logins & areas, under Office logins. Until they're
+picked, a login sees the whole church, or only the areas Chief guessed from the roles and teams the person holds.
+A new office login is invited with a lane or the areas it works in (an Admin sees the whole church and needs
+neither), and Chief reminds the pastor or an Admin once a week, by name: a login with no areas is picked on its own
+row, and one with Chief's guess is confirmed or changed on its sheet.
+
 ## Off-limits
 
 - Only the pastor and Admins give or take back logins and areas.

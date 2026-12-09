@@ -954,6 +954,17 @@
       "needs": [
         "MEMBER_LUMEN"
       ]
+    },
+    {
+      "name": "PICK_AREAS",
+      "words": "Chief asks the owner or an Admin, once a week, to pick areas for office logins that have none or only Chief's guess, and a new office login is invited with a lane or areas (every church)",
+      "modules": [
+        "church_pick_areas.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-09",
+      "test": "At Love City, as the owner, chat with Chief once: if an office login has no areas picked or only Chief's guess, the reply ends with the ask, and not again that week. Then invite an office login on Logins & areas: the invite asks for its areas, and one sent with none gets a plain no.",
+      "needs": []
     }
   ]
 }
