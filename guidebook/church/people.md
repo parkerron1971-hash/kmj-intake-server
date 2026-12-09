@@ -8,7 +8,7 @@ for:
 - pastor
 - office
 owner: church-office
-checked: '2026-12-02'
+checked: '2026-12-09'
 spoken: 'People is your church roll: everyone, their families and the member directory. I can find someone, or tell
   you who''s in a family.'
 pages:
@@ -65,7 +65,7 @@ not_yet:
 
 ## What it is
 
-The church's roll: members and regular attenders, families, the member directory, tidying duplicates and bringing a list in.
+The church's roll: members and regular attenders, families, the member directory, tidying duplicates and bringing a list in. Once the owner turns the member directory on, every adult member with a birthdate on file is in it (name and photo, found from New message in the member app) unless they take themselves out; the directory's list shows who's listed, how many took themselves out and how many have no birthdate yet, and Take out removes someone with a reason they see. Children, teens and visitors are never listed.
 
 ## Off-limits
 

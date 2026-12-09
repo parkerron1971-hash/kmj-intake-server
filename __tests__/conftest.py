@@ -175,7 +175,8 @@ os.environ.setdefault("CHURCH_HOME_POST", "off")
 # off, as Connect's, the events' and the groups' tests were written; test_member_connect_look pins unset = on.
 os.environ.setdefault("CONNECT_LOOK", "off")
 
-# Messages, redesigned (MSG_LOOK), preview for the platform owner from 2026-12-09: the suite keeps it
+# Messages, redesigned (MSG_LOOK), preview for the platform owner on 2026-12-09, then on for every
+# church the same day (Kevin: "turn new message on for everyone"): the suite keeps it
 # off, as Messages', the directory's and the chats' tests were written; test_member_messages_look turns it on.
 os.environ.setdefault("MSG_LOOK", "off")
 

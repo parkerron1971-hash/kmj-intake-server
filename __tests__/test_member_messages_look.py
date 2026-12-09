@@ -102,11 +102,12 @@ def _people(html):
 
 # ─── the switch ──────────────────────────────────────────────────────
 
-def test_the_switch_is_preview_when_unset_and_only_the_platform_owner_sees_preview(monkeypatch):
+def test_the_switch_is_on_when_unset_and_only_the_platform_owner_sees_preview(monkeypatch):
+    # Every church since 2026-12-09 (Kevin: "turn new message on for everyone").
     monkeypatch.delenv("MSG_LOOK", raising=False)
-    assert mml.mode() == "preview"
+    assert mml.mode() == "on"
     monkeypatch.setenv("MSG_LOOK", "  ")
-    assert mml.mode() == "preview"
+    assert mml.mode() == "on"
     monkeypatch.setenv("MSG_LOOK", "nonsense")
     assert mml.mode() == "off"
     import member_lumen as ml

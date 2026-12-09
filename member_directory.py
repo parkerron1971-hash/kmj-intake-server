@@ -39,7 +39,11 @@ said no (listed: false) or the office took them out; the rest of the rules
 above stand. Their name and photo only: the phone, email and household
 choices go with the old page. Each member sees a note on Home once
 ("You're in the church directory"), Got it stores `noted`. /my/directory
-then opens New message.
+then opens New message. The office's view (office_view) lists the same
+people when the redesign is on for the whole church (every church since
+2026-12-09): everyone it shows by default, who took themselves out (a
+count), how many members have no birthdate on file and so aren't listed,
+and who the office took out; Take out works on anyone listed.
 
 STORAGE (no migration)
   businesses.settings.member_portal.directory = {"on": true}
@@ -515,8 +519,16 @@ def office_restore(business_id: str, contact_id: str) -> Optional[str]:
 
 
 def office_view(biz: Dict[str, Any], *, can_switch: bool) -> Optional[Dict[str, Any]]:
-    """Who's listed (and, for anyone listed who doesn't show, why not) and
-    who the office took out. None when a read failed."""
+    """Who's listed (and, for anyone who said yes and doesn't show, why not)
+    and who the office took out. None when a read failed.
+
+    by_default (Messages, redesigned, for the whole church:
+    member_messages_look.everyone_at): every adult member is listed unless
+    they said no, as New message lists them, name and photo only. Then the
+    list is everyone shown that way, said_no counts who took themselves
+    out, and no_birthdate the members not listed for want of a birthdate on
+    file (children are never counted or listed)."""
+    import member_messages_look as mml
     import member_portal_messaging as mpm
     b = str(biz["id"])
     rows = sb_clients.sb_get_as_service(
@@ -525,22 +537,38 @@ def office_view(biz: Dict[str, Any], *, can_switch: bool) -> Optional[Dict[str, 
     if not isinstance(rows, list):
         return None
     _full(b, rows)
+    by_default = mml.everyone_at(biz)
+    if by_default:
+        everyone = members(b)
+        if everyone is None:
+            return None
+        have = {str(r["id"]) for r in rows}
+        rows = sorted(rows + [r for r in everyone if str(r["id"]) not in have],
+                      key=lambda r: re.sub(r"\s+", " ", str(r.get("name") or "")).strip().lower())
     flags = flagged(b, [r["id"] for r in rows])
     if flags is None:
         return None
-    on_list, out = [], []
+    on_list, out, said_no, no_birthdate = [], [], 0, 0
     for r in rows:
-        p = prefs(r)
+        p = prefs(r, by_default)
+        said_yes = prefs(r)["listed"]
         name = re.sub(r"\s+", " ", str(r.get("name") or "")).strip() or "Someone"
         if p["removed"]:
             out.append({"id": str(r["id"]), "name": name, "reason": p["removed"]["reason"], "at": p["removed"]["at"]})
         elif p["listed"]:
             hidden = ("under_18" if is_minor(r, flags) else "not_member" if not is_member(r)
                       else "no_birthdate" if not known_adult(r) else "")
-            on_list.append({"id": str(r["id"]), "name": name, "shows": [f for f in FIELDS if p[f]],
-                            "hidden": hidden})
+            if hidden and by_default and not said_yes:
+                # Listed by default but not shown: a count, not a row each.
+                no_birthdate += hidden == "no_birthdate"
+                continue
+            on_list.append({"id": str(r["id"]), "name": name,
+                            "shows": [] if by_default else [f for f in FIELDS if p[f]], "hidden": hidden})
+        elif by_default and is_member(r) and not is_minor(r, flags):
+            said_no += 1
     return {"ok": True, "on": church_on(biz), "can_switch": can_switch, "messaging": mpm.turned_on(biz),
-            "listed": on_list, "removed": out, "shown": sum(1 for x in on_list if not x["hidden"])}
+            "listed": on_list, "removed": out, "shown": sum(1 for x in on_list if not x["hidden"]),
+            "by_default": by_default, "said_no": said_no, "no_birthdate": no_birthdate}
 
 
 def _business(business_id: str) -> Dict[str, Any]:
