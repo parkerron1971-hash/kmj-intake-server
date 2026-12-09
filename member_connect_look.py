@@ -58,7 +58,10 @@ large in the serif, running off the edge. The church's own photo for the
 group still wins (member_app_photos.choose). Same colour, same kind: the
 chips use it too.
 
-THE SWITCH. CONNECT_LOOK = off | preview | owner | on, preview when unset:
+THE SWITCH. CONNECT_LOOK = off | preview | owner | on, on when unset or blank
+(every church since 2026-12-09, Kevin: "yes push to everyone"; preview,
+the platform owner alone, earlier that day). preview, owner or off rolls it
+back, set on both services:
   preview .. only the platform owner, at a church they own: their "Preview
              as a member" session or their own member sign-in there
              (member_lumen's own rule, member_lumen.is_platform_owner).
@@ -119,7 +122,7 @@ _DAY_FULL = {d.lower() for d in DAY_NAMES}
 # ─── the switch ──────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("CONNECT_LOOK") or "preview").strip().lower() or "preview"
+    m = (os.environ.get("CONNECT_LOOK") or "on").strip().lower() or "on"
     return m if m in MODES else "off"
 
 
