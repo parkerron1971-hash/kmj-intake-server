@@ -223,6 +223,8 @@ _LIMITS: Dict[str, Tuple[int, int]] = {
     "class_teacher_email_church_day": (int(os.environ.get("RL_CLASS_TEACHER_EMAIL_CHURCH_PER_DAY", "30")), 86400),
     "class_teacher_email_address_day": (2, 86400),
     "class_teacher_email_class": (1, 7 * 86400),
+    # Chief asks the owner or an Admin to pick areas for the office logins (church_pick_areas): once a week each.
+    "pick_areas_ask": (1, 7 * 86400),
     # Check-in stations (kids_station.py), all strict: pairing codes per
     # network, PIN tries per station, and mobile-number lookups per
     # self check-in kiosk — so neither a code nor a family can be guessed.

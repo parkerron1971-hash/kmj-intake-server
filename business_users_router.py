@@ -282,13 +282,17 @@ class InviteBody(BaseModel):
     # A church's office lane (church_areas.LANES): it sets the role and the
     # areas, so the login is set up the moment they accept.
     lane: Optional[str] = None
+    # Or the areas they work in, picked on the invite (church_pick_areas.invite_areas): a church's office login
+    # carries a lane or areas, unless it's an Admin.
+    areas: Optional[List[str]] = None
     # Who they are in the business's records (contacts), when the inviter
     # knows. Without it the invite's email finds them, if it names one.
     contact_id: Optional[str] = None
 
 
 def make_invite_row(biz: str, *, email: str, role: str, lane: Optional[Dict[str, Any]],
-                    person: Optional[Dict[str, Any]], invited_by: str) -> Optional[Dict[str, Any]]:
+                    person: Optional[Dict[str, Any]], invited_by: str,
+                    areas: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
     """The invitation itself: one invited seat, in its lane when it has
     one, tied to the person the church knows by that email. None when it
     didn't save. The route checks who may invite and the seat cap before
@@ -297,7 +301,7 @@ def make_invite_row(biz: str, *, email: str, role: str, lane: Optional[Dict[str,
         "business_id": biz, "invited_email": email, "role": role,
         "status": "invited", "invited_by": invited_by,
         "invited_at": _now_iso(),
-        **({"areas": lane["areas"]} if lane and lane["areas"] else {}),
+        **({"areas": lane["areas"]} if lane and lane["areas"] else {"areas": areas} if areas else {}),
         **({"lane": lane["key"]} if lane else {}),
         **({"contact_id": str(person["id"])} if person else {}),
     })
@@ -382,13 +386,16 @@ async def invite(biz: str, body: InviteBody, request: Request,
     # blocking the very accounts comp_tier exists to unblock.
     rows = sb_clients.sb_get_as_service(
         f"/businesses?id=eq.{quote(str(biz), safe='')}&select=id,name,owner_id,subscription_status,"
-        f"subscription_plan,comp_tier&limit=1") or []
+        f"subscription_plan,comp_tier,type,settings&limit=1") or []
     biz_row = rows[0] if rows else {}
     if role not in _ROLES:
         raise HTTPException(400, f"role must be one of {_ROLES}")
     email = (body.email or "").strip().lower()
     if not email or "@" not in email:
         raise HTTPException(400, "valid email required")
+    # A church's office login carries its areas: a lane, or areas picked here (church_pick_areas, M-23).
+    import church_pick_areas
+    areas = church_pick_areas.invite_areas(biz_row, role=role, lane=lane, areas=body.areas)
 
     # Seat cap (gate-ready; enforced only with BILLING_ENFORCE=on).
     cap = billing_limits.can_add_seat(biz, biz_row)
@@ -408,7 +415,8 @@ async def invite(biz: str, body: InviteBody, request: Request,
     if body.contact_id and not person:
         raise HTTPException(404, "that person isn't in this business's records")
 
-    row = make_invite_row(biz, email=email, role=role, lane=lane, person=person, invited_by=str(user.id))
+    row = make_invite_row(biz, email=email, role=role, lane=lane, person=person, invited_by=str(user.id),
+                          areas=areas)
     if not row:
         raise HTTPException(500, "invite insert failed")
     sent = await send_invite_email(biz, biz_row, row, email=email, role=role, lane=lane, person=person)
