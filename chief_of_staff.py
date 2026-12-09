@@ -16998,7 +16998,8 @@ async def chief_chat(
                 # Office logins to place (church_pick_areas, M-23): the owner or an Admin, once a week at most,
                 # where it's open for the church; a read that fails adds nothing.
                 import church_pick_areas as _pick_areas
-                _login_block += await asyncio.to_thread(_pick_areas.turn_line, biz, str(user_session.user.id))
+                _login_block += await asyncio.to_thread(_pick_areas.turn_line, biz, str(user_session.user.id),
+                                                        chief_areas.WHO.get())
                 # The member warning (member_warning): offered once, only on a turn about scams, at a church
                 # that hasn't sent one. It points to the page; the office sends it. A read that fails adds nothing.
                 import member_warning as _member_warning

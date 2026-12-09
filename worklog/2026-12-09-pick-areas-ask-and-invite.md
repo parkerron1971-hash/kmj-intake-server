@@ -7,9 +7,11 @@ status: waiting on Kevin
 prs: ["kmj-intake-server (this PR)", "solutionist-studio #1837 (the app's ask)"]
 migrations: []
 left_undone:
-  - "The app's invite (LoginInvite) still offers No lane with a role and sends no areas. Where PICK_AREAS is open, the server now refuses that for an office login that isn't an Admin, with a plain 400, so the invite form needs an area picker (send areas) or a lane before this goes past owner."
-  - "PICK_AREAS ships at owner (the platform owner's own churches). Push for every church once Kevin has tried it."
+  - "This merges after the app's #1837, whose invite form requires an area (it sends areas, or a lane). Before it, the app's No lane invite for anyone but an Admin would get the server's plain 400."
+  - "The What's New entry rides with the app (src/core/updates/whatsNew.ts, #1837 or its follow-up)."
 decisions:
+  - "PICK_AREAS is on for every church from the start (Kevin, 2026-12-09); owner or off on both services is the rollback. The suite keeps owner (conftest), and test_church_pick_areas pins that unset is on."
+  - "The ask reads the turn's own role (chief_areas.WHO, already read for the turn) rather than reading it again, so a staff turn costs no extra read; the owner is told by owner_id."
   - "church_pick_areas.turn_line: at a church that keeps its office to areas (CHURCH_AREAS on) where PICK_AREAS is open, for the owner or an Admin only, the turn's tail gets the logins to place: W4's line for logins with no areas picked (by none, never an Admin), and a matching one for logins with only Chief's guess (by guess): \"...see only the areas Chief guessed for them: ... Want to confirm or change them? It's their sheet on Logins & areas, under Office logins...\". The guessed line names the sheet because #1837's row picker is only for logins with none; a guessed row is changed from its sheet."
   - "Once a week at most for each business and login: the shared limiter (rate_limit pick_areas_ask, 1 a week, fail-closed), taken only when there's someone to name, plus a local note so a replica that said it skips the map read for the week. The map (church_areas.build) is read at most once an hour per church per replica; a failed read says nothing."
   - "Names as Logins & areas shows them: the person's name, else the login's email; up to three, then \"and N more\", as #1837's Home card does."

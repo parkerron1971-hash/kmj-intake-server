@@ -2,7 +2,8 @@
 
 Chief asks the owner or an Admin, at most once a week each, to pick areas for the office logins with none and to
 confirm or change the ones with only Chief's guess, in the app's words (#1837). An office login invited at a church
-carries a lane or areas, unless it's an Admin. Both only where PICK_AREAS is open for the church.
+carries a lane or areas, unless it's an Admin. Both only where PICK_AREAS is open for the church: every church by
+default since 2026-12-09 (the suite keeps owner, conftest).
 """
 from __future__ import annotations
 
@@ -59,12 +60,10 @@ LOGINS = [
 
 @pytest.fixture
 def ask(monkeypatch):
-    import business_users_router
     import church_areas
     import church_follow_up
     import rate_limit
-    state = {"builds": 0, "taken": [], "roles": {"admin1": "admin", "mgr1": "manager"}, "logins": list(LOGINS),
-             "fail": False}
+    state = {"builds": 0, "taken": [], "logins": list(LOGINS), "fail": False}
 
     def build(business):
         state["builds"] += 1
@@ -81,7 +80,6 @@ def ask(monkeypatch):
     monkeypatch.setattr(church_areas, "mode", lambda: "on")
     monkeypatch.setattr(church_areas, "build", build)
     monkeypatch.setattr(church_follow_up, "is_church", lambda b: (b or {}).get("type") == "church")
-    monkeypatch.setattr(business_users_router, "role_of", lambda bid, uid: state["roles"].get(uid))
     monkeypatch.setattr(rate_limit, "allow_strict", take)
     cpa._SAID.clear()
     cpa._MAP.clear()
@@ -108,10 +106,13 @@ def test_not_again_this_week_on_another_replica_either(ask):
     assert cpa.turn_line(CHURCH, "owner1") == ""
 
 
-def test_an_admin_is_asked_and_a_manager_is_not(ask):
-    assert cpa.turn_line(CHURCH, "admin1")
+def test_an_admin_is_asked_and_a_manager_is_not_by_the_turns_own_role(ask, monkeypatch):
+    import business_users_router
+    monkeypatch.setattr(business_users_router, "role_of", lambda *a: 1 / 0)    # the turn's role is never read again
+    assert cpa.turn_line(CHURCH, "admin1", {"role": "admin", "name": "Tia"})
     builds = ask["builds"]
-    assert cpa.turn_line(CHURCH, "mgr1") == "" and cpa.turn_line(CHURCH, "stranger") == ""
+    assert cpa.turn_line(CHURCH, "mgr1", {"role": "manager"}) == ""
+    assert cpa.turn_line(CHURCH, "admin2") == "", "no role known for the turn: no ask"
     assert ask["builds"] == builds
 
 
@@ -127,7 +128,7 @@ def test_a_map_that_cant_be_read_says_nothing(ask):
 
 def test_the_map_is_read_once_an_hour_for_a_church(ask):
     assert cpa.turn_line(CHURCH, "owner1")
-    assert cpa.turn_line(CHURCH, "admin1")
+    assert cpa.turn_line(CHURCH, "admin1", {"role": "admin"})
     assert ask["builds"] == 1
 
 
@@ -143,7 +144,7 @@ def test_closed_off_or_not_a_church_says_nothing(ask, monkeypatch):
 
 
 def test_a_turn_line_never_raises(ask, monkeypatch):
-    monkeypatch.setattr(cpa, "_turn_line", lambda b, u: 1 / 0)
+    monkeypatch.setattr(cpa, "_turn_line", lambda b, u, w: 1 / 0)
     assert cpa.turn_line(CHURCH, "owner1") == ""
 
 
@@ -151,8 +152,8 @@ def test_the_switch():
     import os
     old = os.environ.pop("PICK_AREAS", None)
     try:
-        assert cpa.mode() == "owner"
-        for v, want in (("on", "on"), (" OFF ", "off"), ("maybe", "off")):
+        assert cpa.mode() == "on", "every church since 2026-12-09"
+        for v, want in (("owner", "owner"), (" OFF ", "off"), ("maybe", "off")):
             os.environ["PICK_AREAS"] = v
             assert cpa.mode() == want
         os.environ["PICK_AREAS"] = "off"

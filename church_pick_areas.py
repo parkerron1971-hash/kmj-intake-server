@@ -10,8 +10,9 @@ Logins & areas, under Office logins, and on Church Home (#1837). This is the ser
     AN INVITE ....... an office login invited at a church carries its areas: a lane, or areas picked on the
                       invite (invite_areas). An Admin sees the whole church and needs none.
 
-Switched by PICK_AREAS: off | owner | on (owner by default: the platform owner's own churches). Off, Chief doesn't
-ask and an invite may go without areas, as before. Areas picked on an invite are kept whatever the switch says.
+Switched by PICK_AREAS: off | owner | on (on by default, every church, since 2026-12-09; owner is the platform owner's
+own churches). Off, Chief doesn't ask and an invite may go without areas, as before. Areas picked on an invite are
+kept whatever the switch says.
 """
 from __future__ import annotations
 
@@ -35,8 +36,8 @@ _SAID: Dict[Tuple[str, str], float] = {}
 
 
 def mode() -> str:
-    """owner when unset or blank; a value it doesn't know is off."""
-    m = (os.environ.get("PICK_AREAS") or "owner").strip().lower()
+    """on when unset or blank; a value it doesn't know is off."""
+    m = (os.environ.get("PICK_AREAS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 
@@ -152,27 +153,26 @@ def needing(business: Dict[str, Any]) -> Optional[Tuple[List[str], List[str]]]:
     return out
 
 
-def turn_line(business: Dict[str, Any], user_id: Any) -> str:
+def turn_line(business: Dict[str, Any], user_id: Any, who: Optional[Dict[str, Any]] = None) -> str:
     """For the owner or an Admin at a church where this is open, once a week at most: the logins to place, as a
-    block for this turn's tail. '' otherwise, and on any read that fails. Blocking: call it off the event loop."""
+    block for this turn's tail. who is the turn's chief_areas.WHO (its role, for anyone but the owner), so the turn's
+    role isn't read again. '' otherwise, and on any read that fails. Blocking: call it off the event loop."""
     try:
-        return _turn_line(business or {}, str(user_id or ""))
+        return _turn_line(business or {}, str(user_id or ""), who)
     except Exception as e:  # noqa: BLE001 — a nudge never costs a turn
         logger.warning("pick areas: turn line failed: %s", type(e).__name__)
         return ""
 
 
-def _turn_line(business: Dict[str, Any], uid: str) -> str:
+def _turn_line(business: Dict[str, Any], uid: str, who: Optional[Dict[str, Any]]) -> str:
     bid = str(business.get("id") or "")
     if not bid or not uid or not _applies(business):
         return ""
     said = _SAID.get((bid, uid))
     if said and time.monotonic() - said < WEEK:
         return ""
-    if uid != str(business.get("owner_id") or ""):
-        import business_users_router
-        if business_users_router.role_of(bid, uid) != "admin":
-            return ""
+    if uid != str(business.get("owner_id") or "") and (who or {}).get("role") != "admin":
+        return ""
     got = needing(business)
     if not got or not (got[0] or got[1]):
         return ""
