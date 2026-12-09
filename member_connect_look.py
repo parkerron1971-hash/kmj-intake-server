@@ -34,7 +34,7 @@ CONNECT (/my/connect)
 COMING UP (/my/events)
   The same days going down, month by month, under a strip of the days with
   something on; each event with its time and its line in the margin, its
-  flyer at the old card's own size, what and where, its Share, the same
+  flyer at three quarters of the old card's size, what and where, its Share, the same
   answers as today's card, then Add to calendar and Sign up to serve.
   A tap on the flyer, or on Add to calendar, opens one sheet: the flyer
   large (when there is one), the day and time, Add to calendar (the
@@ -1263,7 +1263,8 @@ CSS = Template("""
 .lm .ev-day .ev-it:last-child{border-bottom:0;}
 .lm .ev-it .cx-time{padding-top:2px;}
 .lm .ev-main{min-width:0;}
-.lm .ev-fly{display:block;max-width:420px;margin:2px 0 12px;border-radius:14px;overflow:hidden;background:var(--s1);
+/* three quarters of the old card's flyer (Kevin, 2026-12-09: a quarter smaller) */
+.lm .ev-fly{display:block;width:75%;max-width:315px;margin:2px 0 12px;border-radius:14px;overflow:hidden;background:var(--s1);
   box-shadow:0 0 0 1px var(--lm-line);}
 .lm .ev-fly img{display:block;width:100%;height:auto;}
 .lm .ev-fly:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}

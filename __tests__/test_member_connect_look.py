@@ -293,6 +293,7 @@ def test_styles_are_scoped_tokens_only_and_in_the_lumen_sheet():
                 assert part.startswith(".lm"), part
     import member_lumen_ui as lm
     assert any(t is mcx.CSS for t in lm.templates())
+    assert ".lm .ev-fly{display:block;width:75%;max-width:315px;" in css   # Coming up's flyer, a quarter smaller
 
 
 # ─── This week stays short; flyers ───────────────────────────────────
