@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"yes add the Add someone button on the group page too"'
 status: shipped (behind MSG_LOOK, like Add someone itself)
-prs: []
+prs: [kmj-intake-server#2338]
 migrations: []
 left_undone:
   - "No guidebook line or What's New note yet: Add someone is still behind the Messages preview (MSG_LOOK); both go in with push to everyone."
