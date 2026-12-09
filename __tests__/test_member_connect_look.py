@@ -19,6 +19,13 @@
 #     groups at all: today's "Groups are coming".
 #   - The crest: a kind's colour and pattern and the name's letter (past The);
 #     the church's photo for the group wins.
+#   - This week stays short (Kevin, 2026-12-09): whole days up to five rows in
+#     view, the first day always, the rest behind Show N more (a <details>
+#     the strip opens); an event's flyer, tiny, to the right of its time.
+#   - Coming up (/my/events): the days going down under a strip of them,
+#     month by month, each event with its time, its flyer (opened large by
+#     the page's viewer), the same forms and ids as today's card; off, and
+#     with nothing to show, today's page.
 #   - The styles: under .lm, tokens only, no $ (string.Template).
 
 import pathlib
@@ -171,10 +178,10 @@ def test_connect_without_groups_leads_with_groups_to_join(church, fake, monkeypa
 # ─── This week, the rules ────────────────────────────────────────────
 
 
-def _event(title, days, hm="10:30", eid=None, mine=None):
+def _event(title, days, hm="10:30", eid=None, mine=None, **kw):
     d = TODAY + timedelta(days=days)
     return {"entry_id": eid or f"e-{title}-{days}", "title": title, "date": d.isoformat(), "time": hm,
-            "location": "Sanctuary", "mine": mine}
+            "location": "Sanctuary", "mine": mine, **kw}
 
 
 def test_this_week_keeps_every_one_of_the_members_own_and_three_church_events():
@@ -283,3 +290,101 @@ def test_styles_are_scoped_tokens_only_and_in_the_lumen_sheet():
                 assert part.startswith(".lm"), part
     import member_lumen_ui as lm
     assert any(t is mcx.CSS for t in lm.templates())
+
+
+# ─── This week stays short; flyers ───────────────────────────────────
+
+YES = {"status": "yes", "role": None}
+FLY = {"url": "https://x.test/f.jpg", "thumb": "https://x.test/t.jpg", "w": 800, "h": 1000}
+
+
+def _in_view(html):
+    cut = html.find('<details class="cx-wkmore"')
+    return (html if cut < 0 else html[:cut]).count('<div class="cx-it ')
+
+
+def test_week_keeps_whole_days_up_to_five_in_view():
+    occ = [_event(f"A{i}", 1, f"1{i}:00", mine=YES) for i in range(2)] + \
+          [_event(f"B{i}", 2, f"1{i}:00", mine=YES) for i in range(2)] + \
+          [_event("C", 3, mine=YES)] + [_event(f"D{i}", 4, f"1{i}:00", mine=YES) for i in range(2)]
+    html = mcx.week({"occasions": occ, "groups": {"mine": []}}, NOW)
+    assert _in_view(html) == 5
+    more = html[html.index('<details class="cx-wkmore"'):html.index("</details>")]
+    assert '<span class="cx-mo">Show 2 more</span>' in more and more.count('<div class="cx-it ') == 2
+    day4 = (TODAY + timedelta(days=4)).isoformat()
+    assert f'id="cx-d-{day4}"' in more and f'href="#cx-d-{day4}"' in html   # the strip still jumps there
+    assert mcx.WEEK_JS in html
+
+
+def test_a_short_week_shows_whole_and_the_first_day_always_shows():
+    short = mcx.week({"occasions": [_event("A", 1, mine=YES), _event("B", 2, mine=YES)], "groups": {"mine": []}}, NOW)
+    assert _in_view(short) == 2 and "cx-wkmore" not in short and mcx.WEEK_JS not in short
+    busy = mcx.week({"occasions": [_event(f"A{i}", 1, f"0{i}:30", mine=YES) for i in range(7)], "groups": {"mine": []}}, NOW)
+    assert _in_view(busy) == 7 and "cx-wkmore" not in busy
+
+
+def test_an_events_flyer_sits_tiny_beside_its_time():
+    html = mcx.week({"occasions": [_event("Food Drive", 1, eid="e1", flyer=FLY), _event("Choir", 2, eid="e2")],
+                     "groups": {"mine": []}}, NOW)
+    assert ('<a class="cx-fly" href="/my/events#mp-occ-e1" tabindex="-1" aria-hidden="true">'
+            '<img src="https://x.test/t.jpg" alt=""') in html
+    assert html.count('class="cx-fly"') == 1                             # Choir has none
+    row = html[html.index('id="cx-ev-e1"') - 400:html.index('id="cx-ev-e1"')]
+    assert row.index('class="cx-time"') < row.index('class="cx-fly"')    # to the right of the time
+    assert mcx.flyer_thumb({"flyer": {"url": "https://x.test/f.jpg"}}, "/e") == ""   # no thumb, nothing
+
+
+# ─── Coming up (All events) ──────────────────────────────────────────
+
+
+def _events_scene(monkeypatch, flyer=True):
+    occ = [{**_occ("Sunday Worship", TODAY + timedelta(days=1), n=40, eid="00000000-0000-4000-8000-000000000401"),
+            "time": "10:30"},
+           {**_occ("Food Drive", TODAY + timedelta(days=4), eid="00000000-0000-4000-8000-000000000402"),
+            "time": "09:00", **({"flyer": FLY} if flyer else {}),
+            "roles": [{"id": "r1", "label": "Greeter", "needed": 3, "filled": 1, "full": False}]},
+           {**_occ("Candlelight", TODAY + timedelta(days=40), eid="00000000-0000-4000-8000-000000000403"), "time": ""}]
+    monkeypatch.setattr(mpc, "upcoming_for", lambda b, me: [dict(o) for o in occ])
+    return occ
+
+
+def test_coming_up_redesigned(church, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("CONNECT_LOOK", "on")
+    occ = _events_scene(monkeypatch)
+    html = _client(fake, monkeypatch).get("/my/events").text
+    assert '<h1 class="gf-t">Coming up</h1>' in html
+    strip = html[html.index('<nav class="ev-strip"'):html.index("</nav>", html.index('<nav class="ev-strip"'))]
+    for o in occ:
+        assert f'href="#ev-d-{o["date"]}"' in strip and f'id="ev-d-{o["date"]}"' in html
+        assert f'id="mp-occ-{o["entry_id"]}"' in html                    # what Connect and alerts link to
+    assert html.count('<h2 class="ev-mh">') == 2 or TODAY.month == (TODAY + timedelta(days=40)).month
+    assert '<span class="cx-time"><b>10:30</b><small>AM</small></span>' in html
+    assert '<span class="cx-time"><b>All</b><small>day</small></span>' in html
+    forms = re.findall(r'<form method="post" action="/my/rsvp">.*?</form>', html, re.S)
+    assert forms and all('name="back" value="/my/events"' in f for f in forms)
+    assert "Sign up to serve" in html                                    # the roles, as today's card offers
+    assert f'data-fly="{FLY["url"]}"' in html and 'src="https://x.test/t.jpg"' in html
+    assert '<dialog class="ev-dlg" id="ev-dlg"' in html and mcx.EV_JS in html
+    assert 'class="lm-evc"' not in html
+
+
+def test_coming_up_without_flyers_has_no_viewer(church, fake, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("CONNECT_LOOK", "on")
+    _events_scene(monkeypatch, flyer=False)
+    html = _client(fake, monkeypatch).get("/my/events").text
+    assert '<h1 class="gf-t">Coming up</h1>' in html and "ev-dlg" not in html.split("</style>")[-1]
+
+
+@pytest.mark.parametrize("look,occ", [("off", "some"), ("on", "none")])
+def test_coming_up_off_or_empty_is_todays(church, fake, monkeypatch, look, occ):  # noqa: F811
+    monkeypatch.setenv("CONNECT_LOOK", look)
+    if occ == "some":
+        _events_scene(monkeypatch)
+    else:
+        monkeypatch.setattr(mpc, "upcoming_for", lambda b, me: [])
+    html = _client(fake, monkeypatch).get("/my/events").text
+    assert 'class="ev-strip"' not in html and '<h1 class="gf-t">Coming up</h1>' not in html
+    if occ == "some":
+        assert 'class="lm-evc"' in html
+    else:
+        assert "Nothing is on the calendar yet" in html

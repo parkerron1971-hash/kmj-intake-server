@@ -27,6 +27,15 @@ CONNECT (/my/connect)
   5. Next steps: the class in progress and the next one to join, the
      "I'm new here" card, more asks to serve, baptism, a visit. Then More.
 
+  This week keeps WEEK_SHOWN rows in view (Kevin, 2026-12-09: "make sure
+  that the date list doesn't get too long"), the rest behind Show N more;
+  an event with a flyer shows it tiny to the right of its time.
+
+COMING UP (/my/events)
+  The same days going down, month by month, under a strip of the days with
+  something on; each event with its time, its flyer (a tap opens it large),
+  what and where, its Share, and the same answers as today's card.
+
 FIND A GROUP (/my/groups)
   Find your people: search, kind chips, "When are you free?" day buttons
   (the page's own script; without it every group shows and the filters stay
@@ -79,6 +88,7 @@ CURRENT: contextvars.ContextVar[bool] = contextvars.ContextVar("member_connect_l
 WEEK_DAYS = 7           # This week: today and the six days after
 WEEK_CHURCH = 3         # the church's events in This week (the member's own always show)
 LATER_MAX = 3           # Later: the next few beyond the week
+WEEK_SHOWN = 5          # rows in view on Connect; the rest behind "Show N more" (Kevin: not too long)
 FIND_SHOWN = 2          # Groups to join on Connect, for someone in a group
 FIND_ALONE = 4          # ...and for someone in none
 PRAYER_SHOWN = 2
@@ -433,10 +443,22 @@ def _when_cell(r: Dict[str, Any]) -> str:
     return f'<span class="cx-time"><b>{hm}</b><small>{ap}</small></span>'
 
 
+def flyer_thumb(o: Dict[str, Any], href: str, cls: str = "cx-fly") -> str:
+    """An event's flyer, tiny, to the right of its time (Kevin, 2026-12-09):
+    the thumb the church gave it (event_volunteers.flyer_of, only for an
+    event this member may see), and a way to the event. '' without one."""
+    f = o.get("flyer")
+    if not isinstance(f, dict) or not f.get("thumb"):
+        return ""
+    return (f'<a class="{cls}" href="{href}" tabindex="-1" aria-hidden="true">'
+            f'<img src="{_e(f["thumb"])}" alt="" loading="lazy" decoding="async"></a>')
+
+
 def _week_row(r: Dict[str, Any], unread: Dict[str, int]) -> str:
     href, title, line, act = _row_parts(r, unread)
     what = {"event": "Event", "group": "Your group", "serve": "Serving", "class": "Class"}[r["kind"]]
-    return (f'<div class="cx-it cx-k-{r["fam"]}">{_when_cell(r)}<a class="cx-itl" href="{href}">{title}'
+    fly = flyer_thumb(r["o"], href) if r["kind"] == "event" else ""
+    return (f'<div class="cx-it cx-k-{r["fam"]}">{_when_cell(r)}{fly}<a class="cx-itl" href="{href}">{title}'
             f'<span>{_e(what)}{f" · {_e(line)}" if line else ""}</span></a>{act}</div>')
 
 
@@ -448,12 +470,16 @@ def _later_row(r: Dict[str, Any], unread: Dict[str, int]) -> str:
         hm, ap = _clock(r["at"])
         when += f" at {hm.removesuffix(':00')} {ap}"
     sub = " · ".join(x for x in (when, line) if x)
-    return (f'<div class="cx-it cx-later cx-k-{r["fam"]}">{lc._leaf(r["day"])}<a class="cx-itl" href="{href}">{title}'
+    fly = flyer_thumb(r["o"], href) if r["kind"] == "event" else ""
+    return (f'<div class="cx-it cx-later cx-k-{r["fam"]}">{lc._leaf(r["day"])}{fly}<a class="cx-itl" href="{href}">{title}'
             f'<span>{_e(sub)}</span></a>{act}</div>')
 
 
 def week(data: Dict[str, Any], now: datetime) -> str:
-    """This week: the seven-day strip, the days that have something, Later."""
+    """This week: the seven-day strip, the days that have something, Later.
+    In view: whole days up to WEEK_SHOWN rows (the first day always), and
+    Later when it still fits; the rest behind "Show N more" (a <details>,
+    so it opens without the script too). A tap on a day behind it opens it."""
     import member_lumen_ui as lm
     today = now.date()
     items = agenda(data, now)
@@ -482,21 +508,45 @@ def week(data: Dict[str, Any], now: datetime) -> str:
                          f'{n} thing{"" if n == 1 else "s"}">{inner}</a>')
         else:
             cells.append(f'<span class="{cls}" aria-label="{_e(label)}: nothing on">{inner}</span>')
-    days = []
+    vis, hid, n = [], [], 0
     for d in sorted(by_day):
+        k = len(by_day[d])
+        if not vis or (not hid and n + k <= WEEK_SHOWN):
+            vis.append(d)
+            n += k
+        else:
+            hid.append(d)
+    later_in_view = bool(later) and not hid and n + len(later) <= WEEK_SHOWN + 1
+
+    def day_html(d: date) -> str:
         rows = "".join(_week_row(r, unread) for r in by_day[d])
-        days.append(f'<div class="cx-day" id="cx-d-{d.isoformat()}"><h3 class="cx-dh">{_e(_day_label(d, today))}'
-                    f'<small>{_e(_short(d))}</small></h3>{rows}</div>')
+        return (f'<div class="cx-day" id="cx-d-{d.isoformat()}"><h3 class="cx-dh">{_e(_day_label(d, today))}'
+                f'<small>{_e(_short(d))}</small></h3>{rows}</div>')
+    days = [day_html(d) for d in vis]
     if not days:
         days.append('<p class="cx-quiet">Nothing on your calendar this week.</p>')
     later_html = ""
     if later:
         later_html = (f'<div class="cx-day"><h3 class="cx-dh">Later</h3>'
                       f'{"".join(_later_row(r, unread) for r in later)}</div>')
+    more, script = "", ""
+    if hid or (later and not later_in_view):
+        m = sum(len(by_day[d]) for d in hid) + (0 if later_in_view else len(later))
+        inner = "".join(day_html(d) for d in hid) + ("" if later_in_view else later_html)
+        more = (f'<details class="cx-wkmore" id="cx-wkmore"><summary><span class="cx-mo">Show {m} more</span>'
+                f'<span class="cx-le">Show less</span>{ic("chevron", 16)}</summary>{inner}</details>')
+        script = WEEK_JS
     return (f'<section class="cx-week" aria-labelledby="cx-week-h">'
             f'{lm.section("This week", "/my/events", "All events", hid="cx-week-h")}'
             f'<nav class="cx-strip" aria-label="Days this week">{"".join(cells)}</nav>'
-            f'{"".join(days)}{later_html}</section>')
+            f'{"".join(days)}{later_html if later_in_view else ""}{more}</section>{script}')
+
+
+# A tap on a day whose rows are behind "Show N more" opens it first, so the
+# jump lands (a closed <details> hides its days).
+WEEK_JS = """<script>(function(){var w=document.getElementById('cx-wkmore');if(!w)return;
+[].forEach.call(document.querySelectorAll('.cx-strip a.cx-sd'),function(a){a.addEventListener('click',function(){
+var t=document.getElementById(a.getAttribute('href').slice(1));if(t&&w.contains(t))w.open=true;});});})();</script>"""
 
 
 # ─── Your groups: the shelf ──────────────────────────────────────────
@@ -789,6 +839,94 @@ def finder(biz: Dict[str, Any], site, data: Dict[str, List[Dict[str, Any]]], now
     return f'<div class="gf" id="gf">{head}{tools}{mine_html}{doors_html}{results}{foot}</div>{JS}'
 
 
+# ─── Coming up (All events) ──────────────────────────────────────────
+
+def _event_item(biz: Dict[str, Any], site, o: Dict[str, Any], t: Optional[time]) -> str:
+    """One event on Coming up: its time, its flyer (a tap opens it large),
+    what and where, its Share, then the same answers as today's card
+    (member_portal_church.lumen_occasion_parts: I'm coming, Can't make it,
+    Sign up to serve, the sign-up block, what they said, the kids note)."""
+    import member_portal_church as mpc
+    p = mpc.lumen_occasion_parts(o, "/my/events")
+    share = mpc._lumen_share(biz, site, o)
+    if t:
+        hm, ap = _clock(datetime.combine(date(2000, 1, 1), t))
+        when = f'<span class="cx-time"><b>{hm}</b><small>{ap}</small></span>'
+    else:
+        when = '<span class="cx-time"><b>All</b><small>day</small></span>'
+    fly = ""
+    f = o.get("flyer")
+    if isinstance(f, dict) and f.get("thumb"):
+        full = f.get("url") or f["thumb"]
+        fly = (f'<a class="ev-fly" href="{_e(full)}" data-fly="{_e(full)}" aria-label="See the flyer for {p["title"]}">'
+               f'<img src="{_e(f["thumb"])}" alt="" loading="lazy" decoding="async"></a>')
+    acts = f'{p["said"]}{p["signup"]}{p["row"]}{p["serve"]}{p["kids"]}'
+    acts_html = f'<div class="ev-acts">{acts}</div>' if acts else ""
+    return (f'<article class="ev-it cx-k-acc{" has-share" if share else ""}" aria-labelledby="{p["title_id"]}">'
+            f'<div class="ev-top">{when}{fly}<div class="ev-main"><h4 id="{p["title_id"]}">{p["title"]}{p["sample"]}</h4>'
+            f'{p["line"]}</div>{share}</div>{acts_html}</article>')
+
+
+def events_page(biz: Dict[str, Any], site, occasions: List[Dict[str, Any]], now: datetime, *, flash: str = "") -> str:
+    """Coming up, redesigned (Kevin, 2026-12-09: "once someone goes to all
+    events, make sure that layout is nice and updated as well"): the title,
+    a strip of the days with something on (a jump to each, the month marked
+    where it turns), then the months and days going down, as on Connect's
+    This week, each event with its time, its flyer and its answers."""
+    import church_event_signups
+    import member_app_samples as samples
+    import member_app_ui as ui
+    today = now.date()
+    rows = []
+    for o in occasions or []:
+        try:
+            d = date.fromisoformat(str(o.get("date"))[:10])
+        except ValueError:
+            continue
+        rows.append((d, _hm(o.get("time")), o))
+    rows.sort(key=lambda r: (r[0], r[1] or time(23, 59)))
+    by_day: Dict[date, List[Tuple[Optional[time], Dict[str, Any]]]] = {}
+    for d, t, o in rows:
+        by_day.setdefault(d, []).append((t, o))
+    cells, parts, month = [], [], None
+    for d in sorted(by_day):
+        n = len(by_day[d])
+        if month is not None and (d.year, d.month) != month:
+            cells.append(f'<span class="ev-mon" aria-hidden="true">{d.strftime("%b")}</span>')
+        if (d.year, d.month) != month:
+            year = f" {d.year}" if d.year != today.year else ""
+            parts.append(f'<h2 class="ev-mh">{d.strftime("%B")}{year}</h2>')
+        month = (d.year, d.month)
+        label = f"{_day_label(d, today)}, {_short(d)}: {n} {'event' if n == 1 else 'events'}"
+        dots = "".join('<i class="cx-k-acc"></i>' for _ in range(min(n, 3)))
+        cells.append(f'<a class="cx-sd has{" is-today" if d == today else ""}" href="#ev-d-{d.isoformat()}" '
+                     f'aria-label="{_e(label)}"><small>{"Today" if d == today else d.strftime("%a")}</small>'
+                     f'<b>{d.day}</b><span class="cx-dots" aria-hidden="true">{dots}</span></a>')
+        items = "".join(_event_item(biz, site, o, t) for t, o in by_day[d])
+        parts.append(f'<div class="cx-day ev-day" id="ev-d-{d.isoformat()}"><h3 class="cx-dh">{_e(_day_label(d, today))}'
+                     f'<small>{_e(_short(d))}</small></h3>{items}</div>')
+    head = ('<div class="gf-head"><h1 class="gf-t">Coming up</h1>'
+            '<p class="gf-sub">Let the church know you\'re coming, or sign up to serve.</p></div>')
+    hint = ui.sample_hint(samples.WHERE["events"]) if any(samples.is_sample(o) for _, _, o in rows) else ""
+    strip = f'<nav class="ev-strip" aria-label="Days with something on">{"".join(cells)}</nav>' if len(by_day) > 1 else ""
+    css = church_event_signups.MEMBER_CSS if any(o.get("signup") for _, _, o in rows) else ""
+    flyers = any(isinstance(o.get("flyer"), dict) and o["flyer"].get("thumb") for _, _, o in rows)
+    viewer = (f'<dialog class="ev-dlg" id="ev-dlg" aria-label="Flyer"><form method="dialog">'
+              f'<button class="ev-x" type="submit" aria-label="Close">{ic("x", 20)}</button></form>'
+              f'<img id="ev-dlg-img" alt=""></dialog>{EV_JS}') if flyers else ""
+    return f'{css}<div class="ev" id="ev">{head}{flash}{hint}{strip}{"".join(parts)}</div>{viewer}'
+
+
+# A flyer opens large over the page (a native <dialog>); without the script,
+# or a browser without <dialog>, the link opens the flyer itself.
+EV_JS = """<script>(function(){var d=document.getElementById('ev-dlg');if(!d||!d.showModal)return;
+var im=document.getElementById('ev-dlg-img');
+[].forEach.call(document.querySelectorAll('a[data-fly]'),function(a){a.addEventListener('click',function(e){
+e.preventDefault();im.src=a.getAttribute('data-fly');im.alt=a.getAttribute('aria-label').replace('See the flyer','The flyer');d.showModal();});});
+d.addEventListener('click',function(e){if(e.target===d)d.close();});
+d.addEventListener('close',function(){im.removeAttribute('src');});})();</script>"""
+
+
 def _interest() -> str:
     return ('<form method="post" action="/my/groups/interest"><button class="lm-cpill sm" type="submit">'
             'Tell the office you\'d like a group</button></form>')
@@ -987,6 +1125,53 @@ CSS = Template("""
 .lm .gf-foot .lm-cpill{background:var(--bg);}
 .lm .gf-none-open{margin-top:24px;}
 .lm .gf-none-open .cx-quiet{margin-bottom:12px;}
+/* Connect's week: a tiny flyer beside an event's time; Show N more */
+.lm .cx-fly{flex:none;display:block;width:36px;height:46px;border-radius:7px;overflow:hidden;background:var(--s1);box-shadow:0 0 0 1px var(--lm-line);}
+.lm .cx-fly img{display:block;width:100%;height:100%;object-fit:cover;}
+.lm .cx-wkmore>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin-top:2px;padding:0 2px;list-style:none;cursor:pointer;
+  color:var(--acc);font:600 15px/1 var(--mb-ui);}
+.lm .cx-wkmore>summary::-webkit-details-marker{display:none;}
+.lm .cx-wkmore>summary .lm-ic{transform:rotate(90deg);}
+.lm .cx-wkmore[open]>summary .lm-ic{transform:rotate(-90deg);}
+.lm .cx-wkmore .cx-le,.lm .cx-wkmore[open] .cx-mo{display:none;}
+.lm .cx-wkmore[open] .cx-le{display:inline;}
+.lm .cx-wkmore>summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:8px;}
+
+/* Coming up (All events) */
+.lm .ev-strip{display:flex;gap:4px;margin:18px -20px 0;padding:0 20px 4px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:0 20px;
+  scrollbar-width:none;}
+.lm .ev-strip::-webkit-scrollbar{display:none;}
+.lm .ev-strip .cx-sd{flex:none;width:48px;scroll-snap-align:start;}
+.lm .ev-mon{flex:none;display:flex;align-items:center;margin:8px 4px;padding-left:8px;border-left:1px solid var(--lm-line);
+  font:600 12px/1 var(--mb-ui);color:var(--fg2);}
+.lm .ev-mh{margin:30px 0 0;font:400 28px/1.1 var(--mb-serif);letter-spacing:-.01em;color:var(--fg);}
+.lm .ev-day{scroll-margin-top:72px;}
+.lm .ev-it{position:relative;padding:14px 0 14px 14px;border-bottom:1px solid var(--lm-line);}
+.lm .ev-it::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:3px;border-radius:2px;background:var(--cx-h);}
+.lm .ev-day .ev-it:last-child{border-bottom:0;}
+.lm .ev-top{display:flex;align-items:flex-start;gap:12px;}
+.lm .ev-top .cx-time{padding-top:2px;}
+.lm .ev-fly{flex:none;display:block;width:52px;height:66px;border-radius:9px;overflow:hidden;background:var(--s1);box-shadow:0 0 0 1px var(--lm-line);}
+.lm .ev-fly img{display:block;width:100%;height:100%;object-fit:cover;}
+.lm .ev-fly:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
+.lm .ev-main{flex:1;min-width:0;}
+.lm .ev-main h4{margin:0;font:650 16.5px/1.3 var(--mb-ui);color:var(--fg);text-wrap:pretty;}
+.lm .ev-main .lm-evp{margin-top:3px;}
+.lm .ev-it.has-share .ev-main{padding-right:34px;}
+.lm .ev-it .lm-evshare{top:-6px;right:-10px;}
+.lm .ev-acts{padding-left:58px;}
+.lm .ev-acts .lm-evrow{margin-top:12px;}
+.lm .ev-acts .mpe{margin-top:12px;}
+.lm .ev-acts>.lm-evst:first-child{margin-top:10px;}
+.lm .ev-dlg{max-width:min(92vw,520px);max-height:92vh;padding:0;border:0;border-radius:18px;background:var(--bg);overflow:visible;}
+/* the dim behind a flyer is dark in every look, as a photo viewer's is */
+.lm .ev-dlg::backdrop{background:color-mix(in srgb,black 64%,transparent);}
+.lm .ev-dlg img{display:block;max-width:100%;max-height:88vh;border-radius:18px;}
+.lm .ev-x{position:absolute;top:-14px;right:-14px;width:44px;height:44px;border:0;border-radius:50%;display:grid;place-items:center;
+  background:var(--bg);color:var(--fg);box-shadow:0 0 0 1px var(--lm-line);cursor:pointer;}
+.lm .ev-x:focus-visible{outline:2px solid var(--acc);outline-offset:2px;}
+@media (max-width:350px){.lm .ev-acts{padding-left:0;}.lm .ev-fly{width:44px;height:56px;}}
+@media (prefers-reduced-motion:no-preference){.lm .cx-wkmore>summary .lm-ic{transition:transform .2s ease;}}
 @media (min-width:560px){.lm .gf-grid{grid-template-columns:1fr 1fr;gap:14px;}.lm .gf-n{font-size:21px;}}
 @media (max-width:350px){.lm .gf-dbtns{gap:3px;}.lm .gf-day{width:32px;height:32px;}.lm .cx-time{width:40px;}.lm .cx-gc{width:136px;}
   .lm .gf-t{font-size:32px;}}

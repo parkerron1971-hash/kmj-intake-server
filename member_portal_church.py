@@ -1011,6 +1011,13 @@ def _lumen_events(biz, site, request: Request, occasions: Optional[List[Dict[str
     import member_lumen_ui as lm
     from member_portal import _shell
     church = (biz.get("name") or "").strip() or "your church"
+    import member_connect_look as mcx
+    if occasions and mcx.here():
+        # Redesigned (member_connect_look): the days going down under a strip
+        # of them, each event with its time, flyer and the same answers.
+        from member_portal_lumen import church_now
+        body = mcx.events_page(biz, site, occasions, church_now(biz), flash=_flash(request, occasions))
+        return _shell(biz, site, "Coming up", body, tab="events", who=who)
     if occasions is None:
         body = lp.note("What's coming up couldn't load just now. Please try again in a moment.", err=True)
     elif not occasions:
@@ -1052,15 +1059,28 @@ def _lumen_occasion(o: Dict[str, Any], back: str = "/my/events", share: str = ""
     "Sign up to serve" opening the roles still open. Nothing offered can
     only fail, as there: a full occasion offers neither. `share` is its
     Share (_lumen_share), a quiet icon beside the title."""
+    p = lumen_occasion_parts(o, back)
+    d = _day(o.get("date") or "")
+    when = (f'<div class="lm-evd" aria-hidden="true"><small>{d.strftime("%a")} · {d.strftime("%b")}</small>'
+            f'<b>{d.day}</b></div>') if d else '<div class="lm-evd" aria-hidden="true"></div>'
+    return (f'<article class="lm-evc" aria-labelledby="{p["title_id"]}">{when}<div class="lm-evt{" has-share" if share else ""}">'
+            f'{share}{flyer_img(o, "lm-evflyer")}<h2 id="{p["title_id"]}">{p["title"]}{p["sample"]}</h2>'
+            f'{p["line"]}{p["said"]}{p["signup"]}{p["row"]}{p["serve"]}{p["kids"]}'
+            '</div></article>')
+
+
+def lumen_occasion_parts(o: Dict[str, Any], back: str = "/my/events") -> Dict[str, str]:
+    """The pieces of one occasion in the new look, laid out by
+    _lumen_occasion and by the redesigned Coming up (member_connect_look):
+    its title and title id (mp-occ-<id>, what links to it), the facts line,
+    what this person said, the sign-up block, the answers (the same forms
+    occasion_card posts), Sign up to serve, the kids note."""
     import member_app_samples as samples
     import member_app_ui as ui
     import member_lumen_people as lp
     from member_portal import _e
     eid = _e(o.get("entry_id"))
     title_id = f"mp-occ-{eid}"
-    d = _day(o.get("date") or "")
-    when = (f'<div class="lm-evd" aria-hidden="true"><small>{d.strftime("%a")} · {d.strftime("%b")}</small>'
-            f'<b>{d.day}</b></div>') if d else '<div class="lm-evd" aria-hidden="true"></div>'
     facts = [o.get("location") or ""]
     if o.get("capacity") is not None and not o.get("signup"):
         facts.append("Full" if o.get("full") else f"{o.get('spots_left')} places left")
@@ -1111,10 +1131,9 @@ def _lumen_occasion(o: Dict[str, Any], back: str = "/my/events", share: str = ""
     sample = ui.sample_tag() if samples.is_sample(o) else ""
     said_html = f'<p class="lm-evst">{said}</p>' if said else ""
     row_html = f'<div class="lm-evrow">{"".join(row)}</div>' if row else ""
-    return (f'<article class="lm-evc" aria-labelledby="{title_id}">{when}<div class="lm-evt{" has-share" if share else ""}">'
-            f'{share}{flyer_img(o, "lm-evflyer")}<h2 id="{title_id}">{_e(o.get("title") or "")}{sample}</h2>'
-            f'{line}{said_html}{signup}{row_html}{serve}{kids_note(o, serving_role, "lm-evst") if can_join else ""}'
-            '</div></article>')
+    return {"eid": eid, "title_id": title_id, "title": _e(o.get("title") or ""), "sample": sample, "line": line,
+            "said": said_html, "signup": signup, "row": row_html, "serve": serve,
+            "kids": kids_note(o, serving_role, "lm-evst") if can_join else ""}
 
 
 def _agenda_row(o: Dict[str, Any]) -> str:
