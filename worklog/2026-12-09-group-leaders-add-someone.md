@@ -3,7 +3,7 @@ title: A group's leader adds someone from the member app (preview for the platfo
 date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"we need to allow for group leaders to add people from the group in the church app." His answers: leaders can add any adult at church (names only; kids and teens are added by the office); people are added straight in, and told; show the page first. On the show page (Add someone as a fourth Quick tile on My group): "love the upgrades! this is awesome. and yes that is okay."'
-status: preview (the platform owner at their own church), with Messages, redesigned (MSG_LOOK), until Kevin says push to everyone
+status: on for every church since 2026-12-09, with Messages, redesigned (2026-12-09-messages-every-church.md)
 prs: [kmj-intake-server#2336]
 migrations: []
 left_undone:

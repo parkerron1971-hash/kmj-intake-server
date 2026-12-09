@@ -43,8 +43,10 @@ THE CONVERSATION (/my/messages/<thread>, a private chat)
   forms (member_portal_groups._chat_item's), so Report no longer sits under
   every message. Replies quote what they answer (msg_messages.reply_to).
 
-THE SWITCH. MSG_LOOK = off | preview | owner | on, preview when unset or
-blank (Kevin first, at his own church: "you try it at Love City first"):
+THE SWITCH. MSG_LOOK = off | preview | owner | on, on when unset or blank
+(every church since 2026-12-09, Kevin: "turn new message on for everyone";
+preview, the platform owner alone at Love City, earlier that day). preview,
+owner or off rolls it back, set on both services:
   preview .. only the platform owner, at a church they own: their "Preview
              as a member" session or their own member sign-in there
              (member_lumen's own rule, as member_connect_look).
@@ -85,8 +87,24 @@ TINTS = ("teal", "violet", "gold", "coral", "acc")
 # ─── the switch ──────────────────────────────────────────────────────
 
 def mode() -> str:
-    m = (os.environ.get("MSG_LOOK") or "preview").strip().lower() or "preview"
+    m = (os.environ.get("MSG_LOOK") or "on").strip().lower() or "on"
     return m if m in MODES else "off"
+
+
+def everyone_at(biz: Optional[Dict[str, Any]]) -> bool:
+    """Whether every member at this church has Messages, redesigned (on, or
+    owner at the platform owner's own church, with the new look there too),
+    so its directory lists them unless they said no: the office's view of
+    the directory (member_directory.office_view) says so. preview is the
+    platform owner's alone, so the church's members aren't listed by it."""
+    import member_lumen as ml
+    bid = (biz or {}).get("id")
+    m, look = mode(), ml.mode()
+    if not bid or m not in ("owner", "on") or look not in ("owner", "on"):
+        return False
+    if m == "on" and look == "on":
+        return True
+    return ml._platform_church(bid)
 
 
 def visible(ctx: Optional[Dict[str, Any]]) -> bool:
