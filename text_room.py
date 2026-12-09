@@ -486,7 +486,7 @@ def _coming_up(biz: str) -> List[str]:
                 return []
             by_mod[str(m["id"])] = rows
         out = []
-        for o in er.build_occasions(mods, by_mod)[:MAX_COMING_UP]:
+        for o in er.build_occasions(mods, by_mod, today=er.church_today(biz))[:MAX_COMING_UP]:
             where = f" ({o['location']})" if o.get("location") else ""
             out.append(f"{o['date_label']}: {o['title']}{where}")
         return out

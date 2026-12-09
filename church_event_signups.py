@@ -537,10 +537,12 @@ def capacity_of(setup: Dict[str, Any], event: Optional[Dict[str, Any]] = None) -
 
 
 def public_view(setup: Dict[str, Any], counts: Dict[str, Any], *, now: Optional[datetime] = None,
-                event_day: Optional[str] = None, open_here: bool = True, tz: Optional[str] = None) -> Dict[str, Any]:
+                event_day: Optional[str] = None, open_here: bool = True, tz: Optional[str] = None,
+                today: Optional[date] = None) -> Dict[str, Any]:
     """What the public page and the member app show for one event's sign-up.
     `closed` names why no one can sign up now: paused (the switch), closed,
-    deadline, past."""
+    deadline, past. `today`: the church's own day (events_rsvp_router
+    .church_today); an event is past the day after, there."""
     now = now or _now()
     types = active_types(setup)
     cap = capacity_of(setup)
@@ -556,7 +558,7 @@ def public_view(setup: Dict[str, Any], counts: Dict[str, Any], *, now: Optional[
         closed = "closed"
     elif deadline and deadline <= now:
         closed = "deadline"
-    elif event_day and event_day < now.date().isoformat():
+    elif event_day and event_day < (today or now.date()).isoformat():
         closed = "past"
     prices = [int(t.get("price_cents") or 0) for t in types]
     return {
@@ -669,12 +671,15 @@ def annotate(business_id: str, occasions: List[Dict[str, Any]], contact_id: Opti
                      fields="id,entry_id,contact_id,status,seats,amount_cents,tickets,hold_expires_at,"
                             "refunded_cents,created_at") or []
         now = _now()
+        import events_rsvp_router as er
+        today = er.church_today(biz or business_id)
         for o in occasions:
             s = setups.get(str(o.get("entry_id")))
             if not s or not active_types(s):
                 continue
             mine_rows = [r for r in regs if str(r["entry_id"]) == str(s["entry_id"])]
-            view = public_view(s, tally(mine_rows, now), now=now, event_day=o.get("date"), open_here=here, tz=tz)
+            view = public_view(s, tally(mine_rows, now), now=now, event_day=o.get("date"), open_here=here, tz=tz,
+                               today=today)
             if contact_id:
                 view["mine"] = _mine(mine_rows, contact_id, now)
                 if view["mine"] and view["mine"].get("hold_expires_at"):
@@ -820,7 +825,9 @@ async def run_signup(biz: Dict[str, Any], ev: Dict[str, Any], setup: Dict[str, A
     """The whole sign-up, shared by the public page and the member app:
     price it, decide the place under the event's lock, then open Stripe for
     a held place. Returns {kind: checkout|confirmed|waiting|already|full|closed, ...}."""
-    view = public_view(setup, {}, event_day=ev.get("date"), open_here=True)
+    import events_rsvp_router as er
+    view = public_view(setup, {}, event_day=ev.get("date"), open_here=True,
+                       today=await asyncio.to_thread(er.church_today, biz))
     if view["closed"] in ("closed", "past"):
         return {"kind": "closed", "why": view["closed"]}
     row = await asyncio.to_thread(prepare, biz, ev, setup, body, source=source, me=me)
@@ -1573,7 +1580,9 @@ def detail(me: Dict[str, Any], entry_id: str) -> Dict[str, Any]:
     if setup and capacity_of(setup) is not None:
         t["over"] = max(0, t["taken"] - capacity_of(setup))
     queue = [r["id"] for r in regs if r.get("status") == "waiting"]
-    view = public_view(setup, t, now=now, event_day=ev.get("date")) if setup else None
+    import events_rsvp_router as er
+    view = (public_view(setup, t, now=now, event_day=ev.get("date"), today=er.church_today(biz))
+            if setup else None)
     cap_field = ev.get("capacity_field")
     try:
         roster_cap = int(cap_field) if cap_field not in (None, "") else None

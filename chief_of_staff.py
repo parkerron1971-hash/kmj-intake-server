@@ -6885,7 +6885,8 @@ def _events_page_for(biz: Dict[str, Any], module: Dict[str, Any], data: Dict[str
             settings = (rows[0].get("settings") if rows and isinstance(rows[0], dict) else None) or {}
         if module.get("is_active") is False or not er.events_public_is_active({"settings": settings}, [module]):
             return None
-        shown = er.build_occasions([module], {str(module.get("id")): [{"id": entry_id, "data": data}]})
+        shown = er.build_occasions([module], {str(module.get("id")): [{"id": entry_id, "data": data}]},
+                                   today=er.church_today({"settings": settings}))
         if not shown or not any(not r.get("full") for r in shown[0].get("roles") or []):
             return None
         if has_setup and entry_id:

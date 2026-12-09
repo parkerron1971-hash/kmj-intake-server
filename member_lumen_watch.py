@@ -516,14 +516,15 @@ def _live_now(live: Dict[str, Any]) -> str:
             f'<span class="lw-pill pri sm">Watch</span></a>')
 
 
-def _when_next(next_occ: Optional[Dict[str, Any]]) -> str:
+def _when_next(biz: Dict[str, Any], next_occ: Optional[Dict[str, Any]]) -> str:
     if not next_occ:
         return ""
     import member_portal_church as mpc
     d = mpc._day(next_occ.get("date") or "")
     if not d:
         return ""
-    soon = mpc._in_days(d, date.today())
+    import events_rsvp_router as er
+    soon = mpc._in_days(d, er.church_today(biz))
     return soon if soon in ("Today", "Tomorrow") else f"{d.strftime('%A')} · {soon}"
 
 
@@ -534,7 +535,7 @@ def service_words(slot: Dict[str, Any]) -> str:
     return f"{DAYS[int(slot['weekday'])]}s at {cc.clock(datetime(2000, 1, 1, hh, mm))}"
 
 
-def live_card(service: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]]) -> str:
+def live_card(biz: Dict[str, Any], service: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]]) -> str:
     """Watch live, at the foot of Messages: the weekly service time and Add
     to calendar when the office set it (check-in's day and time); else the
     next gathering, the way today's row says it. Both open the live page."""
@@ -543,7 +544,7 @@ def live_card(service: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, An
                 f'<span class="lw-ct"><b>Watch live</b><small>{_e(service_words(service))}</small></span></a>'
                 f'<a class="lw-pill sm" href="/my/sermons/live.ics" download>Add to calendar</a></div>')
     title = (next_occ or {}).get("title") or "Live services"
-    when = _when_next(next_occ) or "It plays right here"
+    when = _when_next(biz, next_occ) or "It plays right here"
     return (f'<div class="lw-card"><a class="lw-cardl" href="/my/live"><span class="lw-cic">{icon("live", 22)}</span>'
             f'<span class="lw-ct"><b>Watch live</b><small>{_meta(title if next_occ else "", when)}</small></span>'
             f'{icon("chevron", 18).replace("lm-ic", "lm-ic lm-chev")}</a></div>')
@@ -618,7 +619,7 @@ def watch_page(biz: Dict[str, Any], site, who_me: Dict[str, Any], lib: Optional[
     if lib is None:
         body = (f'<div class="lw lw-watch">{_head(view)}{top}<p class="mp-err lw-pad" role="alert" style="margin-top:20px">'
                 f'Messages couldn\'t load just now. Please try again in a moment.</p>'
-                f'{"" if live else live_card(service, next_occ)}</div>')
+                f'{"" if live else live_card(biz, service, next_occ)}</div>')
         return _shell(biz, site, "Watch", body, tab="watch", who=who_me, lumen_top=TOP)
     if not lib["sermons"]:
         import member_portal_lumen as mlp
@@ -627,14 +628,14 @@ def watch_page(biz: Dict[str, Any], site, who_me: Dict[str, Any], lib: Optional[
                 f'<section class="lw-soon" aria-labelledby="lw-soon-h"><p class="lw-kick">Coming soon</p>'
                 f'<h2 id="lw-soon-h">Messages are on the way</h2><p>When {_e(church)} posts a message, it shows up '
                 f'here, ready to watch or listen, with the scripture and notes.</p></section>'
-                f'{"" if live else live_card(service, next_occ)}<div class="lw-pad lw-verse">{mlp.verse_page(bible)}</div></div>')
+                f'{"" if live else live_card(biz, service, next_occ)}<div class="lw-pad lw-verse">{mlp.verse_page(bible)}</div></div>')
         return _shell(biz, site, "Watch", body, tab="watch", who=who_me, lumen_top=TOP)
     pg = _Page(biz, site, who_me, lib)
     if view == "series":
         body = f'<div class="lw lw-watch" data-lw-who="{pg.who}">{_head(view)}{top}{_series_grid(pg)}</div>'
         return _shell(biz, site, "Series", body, tab="watch", who=who_me, script=pg.json(), lumen_top=TOP)
     body = (f'<div class="lw lw-watch" data-lw-who="{pg.who}">{_head(view)}{top}{_messages(pg, show_all)}'
-            f'{"" if live else live_card(service, next_occ)}</div>')
+            f'{"" if live else live_card(biz, service, next_occ)}</div>')
     return _shell(biz, site, "Watch", body, tab="watch", who=who_me, script=pg.json(), lumen_top=TOP)
 
 
