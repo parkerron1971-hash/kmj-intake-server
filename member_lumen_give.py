@@ -224,6 +224,7 @@ def between(biz: Dict[str, Any], site, me: Dict[str, Any], *, flash: str, occasi
     import member_app_photos as photos
     import member_app_ui as ui
     import member_lumen_ui as lm
+    import events_rsvp_router as er
     import member_portal_church as mpc
     import member_portal_lumen as mlp
     from member_portal import _shell, palette_for
@@ -234,7 +235,7 @@ def between(biz: Dict[str, Any], site, me: Dict[str, Any], *, flash: str, occasi
     first = (occasions or [None])[0]
     d = mpc._day((first or {}).get("date") or "")
     if first and d:
-        soon = mpc._in_days(d, date.today())
+        soon = mpc._in_days(d, er.church_today(biz))
         when = soon if soon in ("Today", "Tomorrow") else f"{d.strftime('%A')} · {soon}"
         nxt = (f'<section aria-labelledby="lm-next-h">{lm.section("Next service", "/my/events", "All events", hid="lm-next-h")}'
                f'<div class="lm-list">{lm.row("/my/events", lm.date_box(d), first.get("title") or "", when)}</div></section>')

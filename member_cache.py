@@ -33,6 +33,9 @@ WHAT IS KEPT, AND FOR HOW LONG (per server copy, in memory):
     their Board posts and prayer requests), per (church, member):
     FEED_SECONDS (30). Marking a request forgets that member's copy on the
     server copy that saved it; a partial read is never kept.
+  - the church's time zone by its id, for what's still coming on its calendar
+    (events_rsvp_router.church_today): ZONE_SECONDS (600). A failed read is
+    never kept.
 Left alone, read every time: what is unread (member_portal_threads keeps it
 15 s already), a member's spaces (space_leaders decides who reaches the Youth
 and Kids rooms: a leader taken off must lose them at once), and every page's
@@ -56,6 +59,7 @@ CHURCH_SECONDS = 60.0
 PEOPLE_SECONDS = 30.0
 TAB_SECONDS = 60.0
 FEED_SECONDS = 30.0
+ZONE_SECONDS = 600.0
 MAX_ITEMS = 2000
 
 
@@ -124,6 +128,7 @@ churches = Kept("church", CHURCH_SECONDS)
 people = Kept("people", PEOPLE_SECONDS)
 tabs = Kept("tabs", TAB_SECONDS, copy_value=False)
 feed = Kept("feed", FEED_SECONDS)
+zones = Kept("zones", ZONE_SECONDS)
 
 
 def forget_church(business_id: Any) -> int:
@@ -135,5 +140,5 @@ def forget_church(business_id: Any) -> int:
 
 def forget_all() -> None:
     """For the tests."""
-    for k in (churches, people, tabs, feed):
+    for k in (churches, people, tabs, feed, zones):
         k.clear()

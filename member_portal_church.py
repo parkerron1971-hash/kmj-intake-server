@@ -401,7 +401,7 @@ def member_rsvp(business_id: str, me: Dict[str, Any], entry_id: str, action: str
         if not can_see(data, f, me):
             return False, "gone"
         day = er._parse_day(data.get(f["date_field"]))
-        if day is None or day < date.today():
+        if day is None or day < er.church_today(business_id):
             return False, "past"
         old = next((s for s in signups if is_mine(s, me)), None) or {}
         others = [s for s in signups if not is_mine(s, me)]
@@ -966,6 +966,7 @@ def render_events(biz, site, request: Request, occasions: Optional[List[Dict[str
     import member_lumen
     if member_lumen.page():
         return _lumen_events(biz, site, request, occasions, who)
+    import events_rsvp_router as er
     import member_app_ui as ui
     from member_portal import _shell
     if occasions is None:
@@ -979,7 +980,7 @@ def render_events(biz, site, request: Request, occasions: Optional[List[Dict[str
         # beside it (month_card); a phone lists the cards as it always has.
         from member_portal import band
         rows = "".join(_agenda_row(o) for o in occasions)
-        body = hint + band(f'<div class="hm-grid">{rows}</div>', month_card(occasions), cls="hm-lead")
+        body = hint + band(f'<div class="hm-grid">{rows}</div>', month_card(occasions, er.church_today(biz)), cls="hm-lead")
         if any(o.get("signup") for o in occasions):
             import church_event_signups
             body = church_event_signups.MEMBER_CSS + body

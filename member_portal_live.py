@@ -114,8 +114,8 @@ def render_live(biz, site, request: Request, me: Dict[str, Any], cur: Optional[D
         first = (occasions or [None])[0]
         d = mpc._day((first or {}).get("date") or "")
         if first and d:
-            from datetime import date
-            soon = mpc._in_days(d, date.today())
+            import events_rsvp_router as er
+            soon = mpc._in_days(d, er.church_today(biz))
             when = soon if soon in ("Today", "Tomorrow") else f"{d.strftime('%A')} · {soon}"
             nxt = (f'<a class="mb-row" href="/my/events"><span class="mb-row-ic">{ui.icon("calendar", 21)}</span>'
                    f'<span class="mb-row-t"><strong>{_e(first.get("title"))}</strong><span>{_e(when)}</span></span>'
@@ -261,13 +261,13 @@ def _row(m: Dict[str, Any], church: str) -> str:
             f'<p><b class="lv-who">{"You" if m["mine"] else _e(m["author"])}</b> {_e(m["body"])}</p></li>')
 
 
-def _upcoming(occasions: Optional[List[Dict[str, Any]]]) -> str:
-    """Coming up, on a computer only: the next two after today."""
-    from datetime import date
+def _upcoming(biz: Dict[str, Any], occasions: Optional[List[Dict[str, Any]]]) -> str:
+    """Coming up, on a computer only: the next two after today (the church's own day)."""
+    import events_rsvp_router as er
     import member_app_ui as ui
     import member_portal_church as mpc
     from member_portal import _e
-    today, cards = date.today(), []
+    today, cards = er.church_today(biz), []
     for o in occasions or []:
         d = mpc._day(o.get("date") or "")
         if not d or d <= today:
@@ -441,7 +441,7 @@ def render_room(biz, site, request: Request, me: Dict[str, Any], cur: Dict[str, 
 <div class="lv-acts">{im_here}
 <a class="lv-pill" href="/my/prayer" data-sheet="lv-prayer" aria-haspopup="dialog">{ui.icon("pray", 17)}Prayer</a>
 {"" if boxed else give_pill}</div>
-{_upcoming(occasions)}
+{_upcoming(biz, occasions)}
 <section class="lv-chat" aria-labelledby="lv-chat-h">
 <h2 class="lv-chat-h" id="lv-chat-h">Live chat<span{" hidden" if here_n is None else ""}>· <b data-here-n>{here_n or 0}</b> here</span></h2>
 {pin}

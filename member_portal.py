@@ -1188,6 +1188,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     devotional row (member_portal_devotionals.today_row). `edit` (the owner in a
     preview, or someone the owner named, at /my?edit=pictures) puts a
     Change button on each picture (member_app_pictures)."""
+    import events_rsvp_router as er
     import member_app_ui as ui
     import member_app_photos as photos
     import member_portal_bible as mpb
@@ -1206,7 +1207,7 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     hello = first_name(me.get("name") or "") or "there"
     church = (biz.get("name") or "").strip() or "Your church"
     hero = (mpc.live_hero(live, hero_pic, church, look=hero_look) if live else
-            mpc.next_card(occasions, pic=hero_pic, church=church, look=hero_look)
+            mpc.next_card(occasions, er.church_today(biz), pic=hero_pic, church=church, look=hero_look)
             or mpc.church_hero(hero_pic, church, look=hero_look))
     quick = "".join(f'<a class="h-{hue}" href="{href}"><i class="mb-qd">{ui.icon(ic, 20)}</i>{label}</a>'
                     for hue, href, ic, label in (("brand", "/my/prayer", "pray", "Prayer"),
