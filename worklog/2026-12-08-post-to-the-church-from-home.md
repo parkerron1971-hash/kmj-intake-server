@@ -3,8 +3,8 @@ title: Pastors and picked posters post to the whole church right from the member
 date: 2026-12-08
 agent: Claude Code (Claude Opus 5.5)
 asked: "develop the look for people that have permission to post to the entire church setup to have where they can create a post right from home tab along with how the stories are made currently so that it's easier for them ... make sure it look good please"
-status: PR open; CHURCH_HOME_POST=owner (Love City) until Kevin says push
-prs: [kmj-intake-server (this PR)]
+status: shipped; owner (Love City) from #2325, on for every church in the next PR (2026-12-08-church-home-post-every-church.md)
+prs: [kmj-intake-server#2325]
 migrations: []
 left_undone:
   - "Kevin tries it at Love City on his phone, then a PR moves CHURCH_HOME_POST to on (and a What's New entry goes with that one)."

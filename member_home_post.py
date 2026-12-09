@@ -33,8 +33,9 @@ sheet says why with the words and photos still in it. Posted, Home reloads
 with "It's up" (flash). Without script the box and its buttons are links to
 /my/news/write and /my/moment/new.
 
-THE SWITCH: CHURCH_HOME_POST off | owner | on. `owner` is the platform
-owner's church.
+THE SWITCH: CHURCH_HOME_POST off | owner | on, on when unset or blank (every
+church since 2026-12-08, Kevin: "push for everyone"; owner, the platform
+owner's church, earlier that evening). owner or off rolls it back.
 
 CSS joins the Lumen sheet (member_lumen_ui.templates), every rule under .lm
 or one of this file's own lm-hp / lm-hs classes; the look's tokens only, so
@@ -55,7 +56,7 @@ UUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 
 
 def mode() -> str:
-    m = (os.environ.get("CHURCH_HOME_POST") or "owner").strip().lower()
+    m = (os.environ.get("CHURCH_HOME_POST") or "on").strip().lower() or "on"
     return m if m in ("off", "owner", "on") else "off"
 
 
