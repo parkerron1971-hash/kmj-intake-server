@@ -150,7 +150,7 @@ def test_serving_follows_the_occasions_own_roles(fake):
 
 
 def test_past_foreign_and_unknown_occasions_are_refused(fake):
-    fake.entries["e1"]["data"]["date"] = (date.today() - timedelta(days=1)).isoformat()
+    fake.entries["e1"]["data"]["date"] = (date.today() - timedelta(days=2)).isoformat()   # past on any church's clock
     assert mpc.member_rsvp(BIZ, ME, "e1", "coming") == (False, "past")
     assert mpc.member_rsvp(OTHER, ME, "e1", "coming") == (False, "gone")
     assert mpc.member_rsvp(BIZ, ME, "nope", "coming") == (False, "gone")

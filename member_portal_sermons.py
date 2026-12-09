@@ -158,7 +158,7 @@ def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str
     pool = photos.photos(biz, site)
     head = '<div class="mb-lt"><h1>Watch</h1></div>'
     if lib is None:
-        body = (f'{head}{live_card(live, next_occ)}<p class="mp-err" role="alert" style="margin-top:18px">Messages couldn\'t '
+        body = (f'{head}{live_card(biz, live, next_occ)}<p class="mp-err" role="alert" style="margin-top:18px">Messages couldn\'t '
                 'load just now. Please try again in a moment.</p>')
         return _shell(biz, site, "Watch", body, tab="watch", who=who)
     titles = _titles(lib)
@@ -183,7 +183,7 @@ def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str
         church = _e(biz.get("name") or "the church")
         pic, look = photos.choose(biz, "watch", pool)
         art = ui.picture(pic, look, "messages", night=True)
-        body = (f'{head}{live_card(live, next_occ)}'
+        body = (f'{head}{live_card(biz, live, next_occ)}'
                 f'<section class="mb-soon" style="margin-top:12px">{art}<div class="mb-soon-in"><span class="mb-kick">Coming soon</span>'
                 f'<h2>Messages are on the way</h2><p>When {church} posts a message, it shows up here, '
                 f'ready to watch or listen, with the scripture and notes.</p></div></section>'
@@ -225,7 +225,7 @@ def render_library(biz, site, who, lib: Optional[Dict[str, Any]], series_id: str
     # title, the next live under that), then the series, then every
     # message on a grid. A phone reads them in this same order.
     from member_portal import band
-    return _shell(biz, site, "Watch", head + band(live_card(live, next_occ) + feat, cls="wt-cine") + band(shelves) + band(every),
+    return _shell(biz, site, "Watch", head + band(live_card(biz, live, next_occ) + feat, cls="wt-cine") + band(shelves) + band(every),
                   tab="watch", who=who, script=SHARE_SCRIPT, wide=True)
 
 
@@ -372,7 +372,7 @@ def placed_art(url: str, has_title: bool, name: str) -> str:
     return ui.art(url) if has_title else ui.titled_photo(url, name).replace("mb-ph is-bw mb-titled", "mb-ph mb-keep mb-titled", 1)
 
 
-def live_card(live: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]] = None) -> str:
+def live_card(biz: Dict[str, Any], live: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]] = None) -> str:
     """Watch's first row: Live now (red) while the church is live, else the
     next gathering, both opening the live page."""
     import member_app_ui as ui
@@ -388,8 +388,8 @@ def live_card(live: Optional[Dict[str, Any]], next_occ: Optional[Dict[str, Any]]
         d = mpc._day(next_occ.get("date") or "")
         title = next_occ.get("title") or title
         if d:
-            from datetime import date
-            soon = mpc._in_days(d, date.today())
+            import events_rsvp_router as er
+            soon = mpc._in_days(d, er.church_today(biz))
             when = soon if soon in ("Today", "Tomorrow") else f"{d.strftime('%A')} · {soon}"
     return (f'<a class="mb-livecard" href="/my/live"><span class="mb-row-ic">{ui.icon("live", 22)}</span>'
             f'<span class="mb-row-t"><small>Next live</small><strong>{_e(title)}</strong>'

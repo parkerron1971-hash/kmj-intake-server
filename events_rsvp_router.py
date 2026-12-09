@@ -61,8 +61,9 @@ import html as _html_mod
 import logging
 import time
 import urllib.parse
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -236,6 +237,37 @@ def role_out(role: Dict[str, Any], signups: List[Dict[str, Any]]) -> Dict[str, A
     return out
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def church_today(business: Any) -> date:
+    """Today on the church's own clock: what's still coming, and what's past.
+    The server's clock is UTC, where tonight is already tomorrow (from 7 PM
+    in New York, in winter): an evening event left every list, and refused
+    an answer, before it began. This is the clock the member app's pages read
+    (church_checkin.church_zone_name; New York when the church saved none).
+
+    `business`: its row when it carries `settings`, else its id; an id's zone
+    is read once and kept ten minutes (member_cache.zones). A failed read is
+    New York, and isn't kept."""
+    import church_checkin as cc
+    if isinstance(business, dict) and isinstance(business.get("settings"), dict):
+        name = cc.church_zone_name(business)
+    else:
+        import member_cache
+        biz_id = str((business.get("id") if isinstance(business, dict) else business) or "")
+        hit, name = member_cache.zones.get(biz_id) if biz_id else (True, cc.church_zone_name({}))
+        if not hit:
+            rows = sb_clients.sb_get_as_service(
+                f"/businesses?id=eq.{urllib.parse.quote(biz_id, safe='')}&select=id,settings&limit=1")
+            row = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
+            name = cc.church_zone_name(row or {})
+            if row:
+                member_cache.zones.put(biz_id, name, biz_id)
+    return _now().astimezone(ZoneInfo(name)).date()
+
+
 def _parse_day(v: Any) -> Optional[date]:
     """A date out of whatever the entry holds — '2026-08-04', an ISO
     datetime, or junk (None). Same tolerance as briefing_verticals."""
@@ -275,8 +307,11 @@ def build_occasions(
     h}, or None), read only through event_volunteers.flyer_of: only the
     occasions the caller's rule lets in are here, so a flyer shows only
     where its event already shows. Each role carries `kids` and, when it
-    said, `open` (role_out)."""
-    today = today or date.today()
+    said, `open` (role_out).
+
+    `today`: the church's own day (church_today), read by `business_id` when
+    not given."""
+    today = today or church_today(business_id)
     flyer_of = None
     if business_id:
         from event_volunteers import flyer_of

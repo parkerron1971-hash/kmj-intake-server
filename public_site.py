@@ -5497,7 +5497,7 @@ async def _events_section(client, biz_id: Optional[str], slug: str) -> str:
     nothing public is coming up, or a read fails: the page then reads as it
     was written."""
     try:
-        from events_rsvp_router import (MAX_ENTRIES_PER_MODULE, build_occasions,
+        from events_rsvp_router import (MAX_ENTRIES_PER_MODULE, build_occasions, church_today,
                                         events_public_is_active, render_events_section)
         biz_rows = await _sb_service(client, f"/businesses?id=eq.{biz_id}&select=id,name,type,settings&limit=1")
         if not biz_rows:
@@ -5515,7 +5515,8 @@ async def _events_section(client, biz_id: Optional[str], slug: str) -> str:
                 client,
                 f"/module_entries?module_id=eq.{mod['id']}&status=eq.active"
                 f"&select=id,module_id,data&order=created_at.desc&limit={MAX_ENTRIES_PER_MODULE}") or []
-        occasions = build_occasions(modules, entries_by_module, business_id=str(biz_id))
+        today = church_today({"settings": business.get("settings") or {}})
+        occasions = build_occasions(modules, entries_by_module, today=today, business_id=str(biz_id))
         import church_event_signups
         occasions = await asyncio.to_thread(church_event_signups.annotate, str(biz_id), occasions)
         return render_events_section(business, occasions, slug, api_origin=_EMBED_ORIGIN)
@@ -5548,6 +5549,7 @@ async def _serve_events_page(client, biz_id: Optional[str], slug: str, *, query:
     from events_rsvp_router import (
         MAX_ENTRIES_PER_MODULE,
         build_occasions,
+        church_today,
         events_public_is_active,
         render_events_page,
         render_events_unavailable_page,
@@ -5578,7 +5580,8 @@ async def _serve_events_page(client, biz_id: Optional[str], slug: str, *, query:
 
     # Each public event carries its flyer (event_volunteers.flyer_of, the one
     # reader): only public events are here, so no other flyer can be.
-    occasions = build_occasions(modules, entries_by_module, business_id=str(biz_id))
+    today = church_today({"settings": business.get("settings") or {}})
+    occasions = build_occasions(modules, entries_by_module, today=today, business_id=str(biz_id))
     # Events that take sign-ups (church_event_signups): price, places,
     # deadline, questions. Fail-soft: a read that fails leaves the page as
     # it was.

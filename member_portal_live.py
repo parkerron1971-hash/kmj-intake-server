@@ -114,8 +114,8 @@ def render_live(biz, site, request: Request, me: Dict[str, Any], cur: Optional[D
         first = (occasions or [None])[0]
         d = mpc._day((first or {}).get("date") or "")
         if first and d:
-            from datetime import date
-            soon = mpc._in_days(d, date.today())
+            import events_rsvp_router as er
+            soon = mpc._in_days(d, er.church_today(biz))
             when = soon if soon in ("Today", "Tomorrow") else f"{d.strftime('%A')} · {soon}"
             nxt = (f'<a class="mb-row" href="/my/events"><span class="mb-row-ic">{ui.icon("calendar", 21)}</span>'
                    f'<span class="mb-row-t"><strong>{_e(first.get("title"))}</strong><span>{_e(when)}</span></span>'
