@@ -219,6 +219,8 @@ class SettingsIn(BaseModel):
     business_id: str
     enabled: Optional[bool] = None
     retention_days: Optional[int] = Field(default=None, ge=30, le=3650)
+    # Every adult with a birthday on their record can message (messaging_everyone).
+    adults_with_birthday: Optional[bool] = None
 
 
 @router.get("/messaging/settings")
@@ -233,6 +235,11 @@ def get_settings(business_id: str = Query(...), user: AuthedUser = Depends(requi
            "officers": offs, "member_officers": members, "officer_count": len(offs) + len(members),
            "min_officers": MIN_OFFICERS, "you_are_officer": str(user.id) in offs,
            "you_are_owner": str(row.get("owner_id")) == str(user.id)}
+    # Everyone 18+ with a birthday on record (messaging_everyone): the switch,
+    # and how many of those adults can message now (None when it couldn't count).
+    import messaging_everyone as me_
+    out["adults_with_birthday"] = me_.on(row)
+    out["adults"] = me_.counts_cached(biz)
     if out["you_are_owner"]:
         out["team"] = [{**p, "officer": p["user_id"] in offs} for p in team(biz, row.get("owner_id"), user)]
         # The church's pastoral leaders (Kevin, 2026-10-20): officers from
@@ -260,11 +267,23 @@ def patch_settings(body: SettingsIn, user: AuthedUser = Depends(require_user)):
         cfg["enabled"] = body.enabled
     if body.retention_days is not None:
         cfg["retention_days"] = body.retention_days
+    import messaging_everyone as me_
+    if body.adults_with_birthday is not None:
+        cfg[me_.KEY] = bool(body.adults_with_birthday)
     settings["messaging"] = cfg
     saved = sb_clients.sb_patch_as_service(f"/businesses?id=eq.{_q(biz_id)}", {"settings": settings})
     if not saved:
         raise HTTPException(503, "That change didn't save. Please try again.")
-    return {"enabled": bool(cfg.get("enabled")), "retention_days": int(cfg.get("retention_days") or 365)}
+    out: Dict[str, Any] = {"enabled": bool(cfg.get("enabled")), "retention_days": int(cfg.get("retention_days") or 365),
+                           "adults_with_birthday": cfg.get(me_.KEY) is True}
+    if body.adults_with_birthday is not None:
+        # The switches follow at once: on opens every adult with a birthday on
+        # record who has no switch yet; off closes only what it opened. The
+        # sweep finishes the job if this pass fails partway.
+        changed = (me_.open_for_adults(biz_id) if body.adults_with_birthday else me_.close_what_it_opened(biz_id))
+        out["changed"] = changed
+        out["adults"] = me_.counts(biz_id)
+    return out
 
 
 class OfficerIn(BaseModel):
@@ -464,11 +483,17 @@ def close_report(body: ReportIn, user: AuthedUser = Depends(require_user)):
     return close(biz, body.report_id, body.outcome, str(user.id))
 
 
-def pause(biz: str, contact_id: str) -> Dict[str, Any]:
+def pause(biz: str, contact_id: str, actor: Optional[str] = None) -> Dict[str, Any]:
+    """Messaging off for one person. The officer's id goes in enabled_by, so
+    the birthday switch (messaging_everyone, which only touches rows marked
+    as its own) never turns a paused person back on, whether the switch was
+    on or off when they were paused."""
     cid = _uuid(contact_id, "contact_id")
+    body: Dict[str, Any] = {"enabled": False, "updated_at": now_iso()}
+    if actor:
+        body["enabled_by"] = str(actor)
     saved = sb_clients.sb_patch_as_service(
-        f"/msg_members?contact_id=eq.{_q(cid)}&business_id=eq.{_q(biz)}",
-        {"enabled": False, "updated_at": now_iso()})
+        f"/msg_members?contact_id=eq.{_q(cid)}&business_id=eq.{_q(biz)}", body)
     if not isinstance(saved, list):
         raise HTTPException(503, "That didn't save. Please try again.")
     return {"ok": True}
@@ -480,4 +505,4 @@ def pause_member(body: PauseIn, user: AuthedUser = Depends(require_user)):
     biz = _uuid(body.business_id, "business_id")
     require(biz, user, "viewer")
     require_officer(biz, user)
-    return pause(biz, body.contact_id)
+    return pause(biz, body.contact_id, str(user.id))
