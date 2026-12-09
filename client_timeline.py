@@ -54,7 +54,7 @@ import logging
 import re
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import sb_clients
 
@@ -430,7 +430,7 @@ async def fetch_contact(business_id: str, contact_id: str) -> Optional[Dict[str,
 
 async def assemble(business_id: str, contact_id: str, *, limit: int = 200,
                    kinds: Optional[List[str]] = None, per_source: int = 200,
-                   contact: Optional[Dict[str, Any]] = None
+                   contact: Optional[Dict[str, Any]] = None, skip: Iterable[str] = ()
                    ) -> Optional[Dict[str, Any]]:
     """The one merged, dated record for a contact. None when the contact
     is not in this business (or the ids are not uuids). Otherwise:
@@ -441,14 +441,17 @@ async def assemble(business_id: str, contact_id: str, *, limit: int = 200,
 
     `raw` is the per-table rows as read, for callers that still want the
     typed arrays (contact_deep_dive keeps its old keys from it). Pass
-    `contact` when the caller has already validated it, to skip one read."""
+    `contact` when the caller has already validated it, to skip one read.
+    `skip` names sources not to read at all (Chief, for a login the
+    church's texts or email replies don't open for); they count as none."""
     if not (_UUID.match(str(contact_id or "")) and _UUID.match(str(business_id or ""))):
         return None
     if contact is None:
         contact = await fetch_contact(business_id, contact_id)
     if not contact:
         return None
-    specs = _sources(business_id, contact_id, contact, per_source)
+    skip = set(skip or ())
+    specs = [(k, None if k in skip else p) for k, p in _sources(business_id, contact_id, contact, per_source)]
     results = await asyncio.gather(*[
         _read(path) if path else asyncio.sleep(0, result=[]) for _, path in specs
     ])

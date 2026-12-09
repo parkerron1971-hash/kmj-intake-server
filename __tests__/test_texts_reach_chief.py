@@ -1,12 +1,16 @@
 """When a church's texts or email replies don't open for a login, Chief says so and never reads the empty list as
 "nobody texted" (chief_areas.inbox_view, INBOX; M-23 step 3, group 2).
 
-- inbox_view asks the server's own check (church_texts_reach, which reads what the database's rule reads), only
+- inbox_view asks the server's own check (texts_reach, which reads what the database's rule reads), only
   where it matters: a login that isn't the owner, in a turn with the login's token. Kept a minute; a read that
   failed is UNKNOWN and isn't kept.
 - Hidden: the texts (or the replies) come out of the context, the texts block says hidden, not none, the prompt
   says so, and the mark-read verb is refused in words (a scheduled one too).
 - A lane: the texts are People & care's and the Office's. Messages & safety keeps the replies, not the texts.
+- Open: a login the database lets in by a duty (the weekly text, the church email) reads them as its Texts page
+  shows them, whatever its areas, and may mark them read.
+- A person's record (contact_deep_dive) never reads the hidden texts or replies, or the events that copy them,
+  so a Kids & youth or Groups & classes login's Chief doesn't give them out either.
 - mark_sms_read writes through the server after the texts' own check (it only ever worked for the owner as the
   login), pinned to the business.
 Made-up ids only."""
@@ -19,13 +23,14 @@ import pytest
 from fastapi import HTTPException
 
 import chief_areas as ca
-import church_texts_reach as ctr
+import texts_reach as ctr
 
 REAL_READ = ca._read_inbox_view          # conftest pins it to "they open" for every other test
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CHURCH = "11111111-1111-4111-8111-111111111111"
-OWNER, CARE, SAFETY, MEDIA = (f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3, 4))
+OWNER, CARE, SAFETY, MEDIA, TEXTER, MAILER = (f"00000000-0000-4000-8000-{n:012d}" for n in (1, 2, 3, 4, 5, 6))
 SMS = "aaaaaaaa-0000-4000-8000-000000000001"
+PERSON = "bbbbbbbb-0000-4000-8000-000000000001"
 
 
 def seat(*areas, **kw):
@@ -41,7 +46,9 @@ def wire(monkeypatch):
     import sb_clients
     state = {"jwt": "the-login-token", "calls": [], "fail": False,
              "standing": {OWNER: None, CARE: seat("people_care"), SAFETY: seat("messages_safety"),
-                          MEDIA: seat("worship_media")}}
+                          MEDIA: seat("worship_media"),
+                          TEXTER: seat("website_outreach", duties={"weekly_text"}),
+                          MAILER: seat("website_outreach", duties={"church_email"})}}
     monkeypatch.setattr(ca, "_read_inbox_view", REAL_READ)
     monkeypatch.setattr(sb_clients, "get_current_user_jwt", lambda: state["jwt"])
 
@@ -71,12 +78,17 @@ def inbox():
 
 def test_a_login_the_rule_keeps_out_is_hidden(wire):
     assert ca.inbox_view(CHURCH, MEDIA) == {"texts": ca.HIDDEN, "replies": ca.HIDDEN}
-    assert ca.inbox_view(CHURCH, SAFETY) == {"texts": ca.HIDDEN, "replies": None}
+    assert ca.inbox_view(CHURCH, SAFETY) == {"texts": ca.HIDDEN, "replies": ca.OPEN}
 
 
-def test_a_login_the_rule_lets_in_and_the_owner_read_as_before(wire):
-    assert ca.inbox_view(CHURCH, CARE) is None
+def test_a_login_the_rule_lets_in_is_open_and_the_owner_reads_as_before(wire):
+    assert ca.inbox_view(CHURCH, CARE) == {"texts": ca.OPEN, "replies": ca.OPEN}
     assert ca.inbox_view(CHURCH, OWNER) is None
+
+
+def test_a_duty_opens_them_as_the_database_does(wire):
+    assert ca.inbox_view(CHURCH, TEXTER) == {"texts": ca.OPEN, "replies": ca.HIDDEN}
+    assert ca.inbox_view(CHURCH, MAILER) == {"texts": ca.HIDDEN, "replies": ca.OPEN}
 
 
 def test_nobody_is_asked_without_the_logins_token(wire):
@@ -141,6 +153,103 @@ def test_worship_and_media_hear_where_their_volunteers_texts_are():
     text = ca.block(lane("worship_media"), None, None)
     assert "The church's texts and email replies aren't open" in text
     assert "volunteers' conversations" in text
+
+
+def test_whoever_does_the_weekly_text_reads_the_texts_as_its_texts_page_does(inbox):
+    inbox({"texts": ca.OPEN, "replies": ca.HIDDEN})
+    out = ca.trim_context(dict(CTX), lane("website_outreach"))
+    assert out["sms_messages"] == [{"id": "t"}] and "sms_hidden" not in out
+    assert out["email_replies"] == []
+    text = ca.block(lane("website_outreach"), None, None)
+    assert "The church's email replies aren't open" in text and "The church's texts" not in text
+    assert ca.refusal("mark_sms_read", {}, lane("website_outreach")) is None
+    assert ca.refusal("schedule_action", {"action": {"type": "mark_sms_read"}}, lane("website_outreach")) is None
+    assert ca.refusal("mark_reply_read", {}, lane("website_outreach")) == ca.INBOX_REFUSAL["replies"]
+
+
+def test_whoever_does_the_church_email_reads_the_replies(inbox):
+    inbox({"texts": ca.HIDDEN, "replies": ca.OPEN})
+    out = ca.trim_context(dict(CTX), lane("website_outreach"))
+    assert out["email_replies"] == [{"id": "r"}] and out["sms_messages"] == []
+    assert ca.refusal("mark_reply_read", {}, lane("website_outreach")) is None
+    assert ca.refusal("mark_sms_read", {}, lane("website_outreach")) == ca.INBOX_REFUSAL["texts"]
+
+
+def test_the_events_that_copy_a_hidden_text_or_reply_come_out(inbox):
+    inbox({"texts": ca.HIDDEN, "replies": ca.HIDDEN})
+    events = [{"event_type": "sms_received", "data": {"preview": "p"}}, {"event_type": "email_replied"},
+              {"event_type": "note_added"}]
+    out = ca.trim_context({**CTX, "events": events}, lane("kids_youth"))
+    assert out["events"] == [{"event_type": "note_added"}]
+    assert ca.without_inbox_events(events, {"sms_messages"}) == events[1:]
+
+
+# ─── a person's record ───────────────────────────────────────────────
+
+def test_which_sources_a_persons_record_leaves_out(inbox):
+    assert ca.inbox_hidden(None) == set()
+    assert ca.inbox_hidden(lane("people_care")) == set()
+    assert ca.inbox_hidden(lane("kids_youth")) == {"sms_messages", "email_replies"}
+    assert ca.inbox_hidden(lane("groups_classes")) == {"sms_messages", "email_replies"}
+    assert ca.inbox_hidden(lane("messages_safety")) == {"sms_messages"}
+    inbox({"texts": ca.OPEN, "replies": ca.HIDDEN})
+    assert ca.inbox_hidden(lane("website_outreach")) == {"email_replies"}
+
+
+def test_the_record_never_reads_a_skipped_source(monkeypatch):
+    import client_timeline as ct
+    read = []
+
+    async def fake(path):
+        read.append(path.split("?")[0])
+        if path.startswith("/sms_messages"):
+            return [{"id": "s1", "direction": "inbound", "message": "a text", "created_at": "2026-12-01T10:00:00Z"}]
+        return []
+
+    monkeypatch.setattr(ct, "_read", fake)
+    contact = {"id": PERSON, "name": "Made Up", "email": "", "phone": ""}
+    full = asyncio.run(ct.assemble(CHURCH, PERSON, contact=contact))
+    assert full["summary"]["by_kind"] == {"sms": 1} and "a text" in ct.narrate(full)
+    read.clear()
+    kept = asyncio.run(ct.assemble(CHURCH, PERSON, contact=contact, skip={"sms_messages", "email_replies"}))
+    assert "/sms_messages" not in read and "/email_replies" not in read and read
+    assert kept["entries"] == [] and kept["summary"]["by_kind"] == {} and kept["summary"]["count"] == 0
+    assert "a text" not in ct.narrate(kept)
+
+
+def test_a_kids_or_groups_logins_deep_dive_leaves_them_out(monkeypatch):
+    import chief_of_staff
+    import client_timeline as ct
+    asked = {}
+    contact = {"id": PERSON, "name": "Made Up"}
+
+    async def validate(client, biz_id, contact_id):
+        return contact
+
+    async def sb(client, method, path, body=None):
+        return []
+
+    async def assemble(business_id, contact_id, **kw):
+        asked.update(kw)
+        return {"contact": contact, "entries": [], "summary": {"count": 0}, "partial": False,
+                "raw": {"events": [{"event_type": "sms_sent", "data": {"preview": "p"}},
+                                   {"event_type": "email_replied", "data": {"subject": "s"}},
+                                   {"event_type": "note_added"}]}}
+
+    monkeypatch.setattr(chief_of_staff, "_validate_contact", validate)
+    monkeypatch.setattr(chief_of_staff, "_sb", sb)
+    monkeypatch.setattr(ct, "assemble", assemble)
+    for areas, skip, events in ((("groups_classes",), {"sms_messages", "email_replies"}, ["note_added"]),
+                                (("kids_youth",), {"sms_messages", "email_replies"}, ["note_added"]),
+                                (("people_care",), set(), ["sms_sent", "email_replied", "note_added"])):
+        tok = ca.TURN.set(lane(*areas))
+        try:
+            out = asyncio.run(chief_of_staff.handle_contact_deep_dive(None, {"id": CHURCH}, {"contact_id": PERSON}))
+        finally:
+            ca.TURN.reset(tok)
+        assert asked["skip"] == skip, areas
+        assert [e["event_type"] for e in out["events"]] == events, areas
+        assert out["result"] and out["label"]
 
 
 def test_couldnt_tell_says_so(inbox):

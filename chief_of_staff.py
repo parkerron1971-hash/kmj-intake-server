@@ -9162,9 +9162,13 @@ async def handle_contact_deep_dive(client, biz, action) -> Dict:
     if not contact:
         return _fail("contact_deep_dive", f"Contact {contact_id} not found")
 
+    import chief_areas
     import client_timeline
+    # A login the church's texts or email replies don't open for: its Chief leaves them out of the record, as the
+    # database does (chief_areas.inbox_hidden), with the events that copy them.
+    hidden = chief_areas.inbox_hidden(chief_areas.current())
     record, queue_history = await asyncio.gather(
-        client_timeline.assemble(biz["id"], contact_id, limit=60, contact=contact),
+        client_timeline.assemble(biz["id"], contact_id, limit=60, contact=contact, skip=hidden),
         # Every queue row, drafts included — the card shows what was proposed
         # and what was sent; the timeline only carries what went out.
         _sb(client, "GET",
@@ -9186,7 +9190,7 @@ async def handle_contact_deep_dive(client, biz, action) -> Dict:
         "summary": record["summary"],
         "timeline_text": client_timeline.narrate(record),
         "partial": record["partial"],
-        "events": (raw.get("events") or [])[:50],
+        "events": chief_areas.without_inbox_events(raw.get("events"), hidden)[:50],
         "queue_history": (queue_history or [])[:20],
         "sessions": (raw.get("sessions") or [])[:10],
         "module_entries": (raw.get("module_entries") or [])[:10],
@@ -12010,17 +12014,17 @@ def _texts_refusal(business_id: str) -> Optional[str]:
     uid = _TURN_USER_ID.get()
     if not uid:
         return None
-    import church_texts_reach
+    import texts_reach
     from auth_supabase import AuthedUser
     try:
-        view = church_texts_reach.view(business_id, AuthedUser(id=uid, email=None, role="authenticated"), "member")
+        view = texts_reach.view(business_id, AuthedUser(id=uid, email=None, role="authenticated"), "member")
     except HTTPException as e:
         if e.status_code == 403:
             return str(e.detail)
         if e.status_code == 503:
             return "The texts couldn't be checked just now. Try again in a minute."
         return "Marking texts read takes a Member seat or above here."
-    if view != church_texts_reach.ALL:
+    if view != texts_reach.ALL:
         return ("Chief marks texts read for a login with the church's texts. A volunteer's text is marked read "
                 "on the Texts page.")
     return None
@@ -12035,7 +12039,7 @@ async def handle_mark_sms_read(client, biz, action) -> Dict:
     for the business ("mark my texts read").
 
     M-23 step 3, group 2: the write goes through the server, after the
-    texts' own check (church_texts_reach, the same as POST /sms/read): as
+    texts' own check (texts_reach, the same as POST /sms/read): as
     the login it only ever changed anything for the owner, and said "marked"
     for everyone else."""
     import uuid as _uuid_mod
@@ -16439,7 +16443,7 @@ async def chief_chat(
     # reads of money come back empty for it, so it's told that's hidden, not zero (chief_areas.money_view).
     _money_hidden_token = chief_areas.MONEY_HIDDEN.set(
         await asyncio.to_thread(chief_areas.money_view, req.business_id, str(user_session.user.id)))
-    # The same for the church's texts and email replies (church_texts_reach, asked once a minute per login):
+    # The same for the church's texts and email replies (texts_reach, asked once a minute per login):
     # they come out of the context and Chief is told they're hidden, not none (chief_areas.inbox_view).
     _inbox_token = chief_areas.INBOX.set(
         await asyncio.to_thread(chief_areas.inbox_view, req.business_id, str(user_session.user.id)))

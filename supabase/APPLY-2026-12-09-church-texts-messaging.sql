@@ -27,14 +27,22 @@
 --
 -- Worship & media's Texts page reads through the server
 -- (GET /sms/list/{business_id}), which gives that lane its volunteers'
--- conversations.
+-- conversations, leaving out any text that became a prayer or care request.
+--
+-- The birthdate guard (msg_grant_guard, APPLY-2026-10-02-messaging.sql)
+-- keeps a change to the birthdate of someone who can message to the owner,
+-- an Admin or a Manager. It looks in msg_members to see whether the person
+-- can message, and it looked as the caller; from this file on, a login
+-- outside messaging reads no msg_members row. So the guard now looks with its
+-- owner's rights (security definer), and answers as it did for everyone.
 --
 -- A BUSINESS THAT ISN'T A CHURCH IS UNTOUCHED. The check answers yes for a
 -- business the church wall isn't in front of (ministry_finance_walled, the
 -- 2026-09-29 type list), so there the rules each table has today decide
 -- alone, as before.
 --
--- WHAT THIS FILE ADDS. Nothing existing is dropped or changed.
+-- WHAT THIS FILE ADDS. Nothing existing is dropped; one existing function
+-- changes whose rights it reads with (the last line).
 --   church_area_reach(b, areas, duties)   may this login reach this part of
 --                                         this church? (security definer)
 --   church_messaging_reach(b)             the messaging check above
@@ -45,6 +53,7 @@
 --   church_reach_email       FOR ALL on email_replies
 --   church_reach_messaging   FOR ALL on each of the four messaging tables
 --   church_guardian_insert, _update, _delete   on msg_guardians
+--   msg_grant_guard()   reads with its owner's rights (security definer)
 --
 -- THE SIGNED-OUT ROLE (anon). No policy on these ten lets it read or write a
 -- row today, and the new policies are for signed-in logins only. The file
@@ -58,7 +67,7 @@
 --
 -- WHAT THE SERVER DOES. The server's own reads and writes of these tables
 -- use the service role, which policies don't touch, after its own checks
--- (church_texts_reach.py for the Texts routes; messaging_router.py for member
+-- (texts_reach.py for the Texts routes; messaging_router.py for member
 -- messaging). Chief reads texts and email replies as the login only for the
 -- logins whose lane works them (chief_areas.trim_context).
 --
@@ -124,6 +133,9 @@ begin
   end if;
   if not f.definer or f.body <> '321c7d98ccf445b54ee71c99fe5f045f' then
     raise exception 'church_texts_messaging: public.ministry_finance_walled(uuid) is not the 2026-11-18 church wall; nothing was applied';
+  end if;
+  if to_regprocedure('public.msg_grant_guard()') is null then
+    raise exception 'church_texts_messaging: public.msg_grant_guard() is missing; nothing was applied';
   end if;
   -- The columns the checks read.
   for t in select x from unnest(array['business_users.business_id uuid', 'business_users.user_id uuid',
@@ -240,6 +252,11 @@ grant execute on function public.church_area_reach(uuid, text[], text[]) to auth
 grant execute on function public.church_messaging_reach(uuid) to authenticated;
 grant execute on function public.church_guardian_writer(uuid) to authenticated;
 
+-- The birthdate guard looks in msg_members with its owner's rights, so it
+-- finds a person who can message whoever is changing the birthdate. It runs
+-- only as a trigger; nobody calls it.
+alter function public.msg_grant_guard() security definer set search_path = public;
+
 -- ─── The policies ────────────────────────────────────────────────────
 do $$
 declare
@@ -299,6 +316,9 @@ begin
      or has_function_privilege('anon', 'public.church_messaging_reach(uuid)', 'execute')
      or has_function_privilege('anon', 'public.church_guardian_writer(uuid)', 'execute') then
     raise exception 'church_texts_messaging: the signed-out role may run a check; nothing was applied';
+  end if;
+  if not (select p.prosecdef from pg_proc p where p.oid = to_regprocedure('public.msg_grant_guard()')) then
+    raise exception 'church_texts_messaging: the birthdate guard doesn''t look with its owner''s rights; nothing was applied';
   end if;
   foreach t in array tabs loop
     -- The signed-out role.
@@ -374,3 +394,5 @@ commit;
 --   select p.oid::regprocedure, p.prosecdef, has_function_privilege('anon', p.oid, 'execute') as anon_runs
 --     from pg_proc p where p.proname in ('church_area_reach','church_messaging_reach','church_guardian_writer');
 --   -- 3 rows, each definer true, anon_runs false.
+--   select prosecdef from pg_proc where oid = to_regprocedure('public.msg_grant_guard()');
+--   -- true.

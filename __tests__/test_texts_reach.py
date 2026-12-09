@@ -1,12 +1,13 @@
-"""A church's texts, through the server (church_texts_reach.py, M-23 step 3, group 2).
+"""A church's texts, through the server (texts_reach.py, M-23 step 3, group 2).
 
 1. Who the texts, the email replies and member messaging open for, read the way the database's rule reads it
    (APPLY-2026-12-09-church-texts-messaging.sql): the owner, an Admin, a login with no area (or none the church
    knows), whoever is over the lanes, and the areas and duties each part names. The lists here are held to the
    SQL's own, so the two can't drift apart.
 2. The Texts list and badge: the whole list for a login the texts open for; Worship & media's is their
-   volunteers' conversations (people on a Sunday serving team) and nothing else; everyone else is told whose
-   they are. A business behind no church wall is unchanged.
+   volunteers' conversations (people on a Sunday serving team), never a text that became a prayer or care
+   request (Kevin, 2026-12-09), and nothing else; everyone else is told whose they are. A business behind no
+   church wall is unchanged.
 3. Every Texts route that reads or changes one conversation asks the same check before it reads anything.
 4. A teen's parent link (POST /messaging/guardians): at a church the owner, an Admin or a safety officer.
 
@@ -23,7 +24,7 @@ import pytest
 from fastapi import HTTPException
 
 import chief_areas
-import church_texts_reach as ctr
+import texts_reach as ctr
 import messaging_router as mr
 
 REAL_STANDING = ctr.standing          # conftest pins it to "no rule in front" for every other test
@@ -121,10 +122,15 @@ class Store:
     def _text(v):
         return str(v).lower() if isinstance(v, bool) else str(v)
 
+    @staticmethod
+    def _field(row, key):
+        col, _, sub = key.partition("->>")
+        return (row.get(col) or {}).get(sub) if sub else row.get(col)
+
     @classmethod
     def _keeps(cls, row, filters):
         for key, op, arg in filters:
-            v = row.get(key)
+            v = cls._field(row, key)
             if op == "eq" and cls._text(v) != arg:
                 return False
             if op == "in" and cls._text(v) not in arg.strip("()").split(","):
@@ -138,6 +144,12 @@ class Store:
         if ("get", table) in self.fail:
             return None
         rows = [dict(r) for r in self.tables.get(table, []) if self._keeps(r, f)]
+        select = next((unquote(p[7:]) for p in path.partition("?")[2].split("&") if p.startswith("select=")), "")
+        for item in select.split(","):
+            alias, _, src = item.partition(":")
+            if src:
+                for r in rows:
+                    r[alias] = self._field(r, src)
         if order:
             for key in reversed(order.split(",")):
                 name, _, way = key.partition(".")
@@ -301,7 +313,89 @@ def test_the_list_reads_are_pinned_to_the_business(db):
 def test_a_count_that_fails_is_a_503_never_zero(db):
     db.fail = {("count", "sms_messages")}
     assert refused(ctr.texts_list, CHURCH, who("owner"))[0] == 503
+    assert refused(ctr.get_texts_unread, CHURCH, user=who("owner"))[0] == 503
+    db.fail = {("get", "sms_messages")}
     assert refused(ctr.get_texts_unread, CHURCH, user=who("media"))[0] == 503
+
+
+# Kevin, 2026-12-09: Worship & media see their volunteers' conversations, but a text that became a prayer or care
+# request is hidden from them. "Add to prayer" (text_room.add_prayer) keeps the text's id on the request.
+PRAYER = {"id": "r1", "business_id": CHURCH, "submission": {"sms_message_id": "m1", "prayer_request": "made-up"}}
+
+
+def test_a_text_that_became_a_prayer_or_care_request_is_hidden_from_worship_and_media(db):
+    # Another church's request naming a text here hides nothing.
+    db.tables["ministry_care_requests"] = [PRAYER, {"id": "r2", "business_id": OTHER,
+                                                    "submission": {"sms_message_id": "m3"}}]
+    for name in ("media", "officer"):
+        got = ctr.texts_list(CHURCH, who(name))
+        assert [m["id"] for m in got["messages"]] == ["m3"] and got["unread"] == 0, name
+        assert ctr.get_texts_unread(CHURCH, user=who(name)) == {"view": "volunteers", "unread": 0}
+    # People & care and the Office read it as before, unread.
+    got = ctr.texts_list(CHURCH, who("care"))
+    assert [m["id"] for m in got["messages"]] == ["m4", "m3", "m2", "m1"] and got["unread"] == 3
+    assert ctr.shown(CHURCH, "all", [{"id": "m1"}]) == [{"id": "m1"}]
+
+
+def test_a_failed_read_of_the_requests_shows_no_text_at_all(db):
+    db.fail = {("get", "ministry_care_requests")}
+    assert refused(ctr.texts_list, CHURCH, who("media"))[0] == 503
+    assert refused(ctr.get_texts_unread, CHURCH, user=who("media"))[0] == 503
+    assert ctr.texts_list(CHURCH, who("care"))["view"] == "all"      # never asked for the whole list
+
+
+def test_the_conversation_and_marking_it_read_leave_the_prayer_text_out(db, monkeypatch):
+    import sms_service
+
+    async def get(client, path):
+        return db.get(path)
+
+    async def patch(client, path, body):
+        return db.patch(path, body)
+
+    monkeypatch.setattr(sms_service, "_sb_get", get)
+    monkeypatch.setattr(sms_service, "_sb_patch_rows", patch)
+    db.tables["ministry_care_requests"] = [PRAYER]
+    talk = lambda name: [m["id"] for m in asyncio.run(sms_service.get_conversation(CHURCH, VOL, user=who(name)))["messages"]]
+    mark = lambda name: asyncio.run(sms_service.mark_read(sms_service.MarkReadRequest(business_id=CHURCH, contact_id=VOL),
+                                                          user=who(name)))
+    assert talk("media") == ["m3"] and talk("care") == ["m1", "m3"]
+    # Opening it doesn't mark the prayer text read: it stays on People & care's list.
+    assert mark("media") == {"ok": True, "marked": 0}
+    assert next(m for m in db.tables["sms_messages"] if m["id"] == "m1")["read"] is False
+    db.tables["ministry_care_requests"] = []
+    assert talk("media") == ["m1", "m3"]
+    assert mark("media") == {"ok": True, "marked": 1}
+    assert [m["id"] for m in db.tables["sms_messages"] if m["read"] is False] == ["m2", "m4", "m5"]
+
+
+def test_a_draft_for_worship_and_media_never_reads_the_prayer_text(db, monkeypatch):
+    import billing_limits
+    import rate_limit
+    import spend_guard
+    import text_room
+    seen = {}
+
+    async def aget(client, path):
+        return db.get(path)
+
+    def prompt(business, **kw):
+        seen["texts"] = [t["id"] for t in kw["texts"]]
+        raise HTTPException(418, "drafted")
+
+    monkeypatch.setattr(rate_limit, "allow", lambda *a, **k: True)
+    monkeypatch.setattr(billing_limits, "require_units", lambda *a, **k: None)
+    monkeypatch.setattr(spend_guard, "over_budget", lambda *a, **k: False)
+    monkeypatch.setattr(text_room, "_business", lambda biz: {"type": "church", "name": "Made Up"})
+    monkeypatch.setattr(text_room, "_is_church", lambda business: False)
+    monkeypatch.setattr(text_room, "_aget", aget)
+    monkeypatch.setattr(text_room, "public_facts", lambda biz, business: [])
+    monkeypatch.setattr(text_room, "draft_prompt", prompt)
+    db.tables["contacts"][0]["name"] = "Made Up"
+    db.tables["ministry_care_requests"] = [PRAYER]
+    for name, texts in (("media", ["m3"]), ("care", ["m1", "m3"])):
+        _stops(lambda: text_room.draft_reply(text_room.DraftIn(business_id=CHURCH, contact_id=VOL), user=who(name)))
+        assert seen["texts"] == texts, name
 
 
 def test_require_lets_worship_and_media_into_a_volunteers_conversation_only(db):

@@ -1,5 +1,5 @@
 """
-church_texts_reach.py — who reads a church's texts, email replies and member
+texts_reach.py — who reads a church's texts, email replies and member
 messaging, and the Texts list (M-23 step 3, group 2).
 
 At a church these open for the owner, every Admin, a login with no area
@@ -20,7 +20,8 @@ disagree about who sees what. A business behind no wall is unchanged.
 
 Worship & media open Texts to reach their volunteers (the menu's own reason,
 churchStructure.tsx): for them the list holds the conversations with the
-people on a Sunday serving team (serve_teams), and nothing else. Every other
+people on a Sunday serving team (serve_teams), and nothing else, and never a
+text that became a prayer or care request (prayer_texts). Every other
 church login the texts don't open for is told whose they are.
 
   GET /sms/list/{business_id}     the Texts list: {view, messages, bindings, unread}
@@ -45,7 +46,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import sb_clients
 from auth_supabase import AuthedUser, require_user
 
-logger = logging.getLogger("church_texts_reach")
+logger = logging.getLogger("texts_reach")
 router = APIRouter(tags=["texts"])
 
 ALL = "all"
@@ -166,7 +167,7 @@ def view(business_id: str, user: AuthedUser, min_role: str = "viewer") -> str:
     return texts_view(business_id, user)
 
 
-def _chunks(ids: Iterable[str], n: int = IDS_PER_READ) -> List[List[str]]:
+def chunks(ids: Iterable[str], n: int = IDS_PER_READ) -> List[List[str]]:
     ids = sorted(set(ids))
     return [ids[i:i + n] for i in range(0, len(ids), n)]
 
@@ -178,7 +179,7 @@ def volunteer_ids(business_id: str) -> Set[str]:
     teams = [str(t["group_id"]) for t in _need(f"/serve_teams?business_id=eq.{biz}&select=group_id&limit=200")
              if t.get("group_id")]
     out: Set[str] = set()
-    for chunk in _chunks(teams):
+    for chunk in chunks(teams):
         for m in _need(f"/group_members?business_id=eq.{biz}&group_id=in.({','.join(_q(t) for t in chunk)})"
                        "&select=contact_id&limit=5000"):
             if m.get("contact_id"):
@@ -200,22 +201,62 @@ def require(business_id: str, user: AuthedUser, *, contact_id: Optional[str] = N
     return v
 
 
+# ─── A text that became a prayer or care request ─────────────────────
+# Kevin, 2026-12-09: Worship & media see their volunteers' conversations,
+# but any text that became a prayer or care request is hidden from them.
+# "Add to prayer" in the Text room (text_room.add_prayer) is how a text
+# becomes one, and it keeps the text's id on the request
+# (ministry_care_requests.submission.sms_message_id), so the request names
+# the text exactly. The database's rule keeps Worship & media out of every
+# text already; their volunteers' texts reach them only through the server's
+# Texts routes, which leave those out. The request's own words are never read here.
+
+def prayer_texts(business_id: str, message_ids: Iterable[Any]) -> Set[str]:
+    """Which of these texts a prayer or care request was made from. Asked only
+    about the texts in hand, so no page of the church's requests is ever cut
+    short; a read that fails is a 503, never "none of them"."""
+    found: Set[str] = set()
+    for chunk in chunks(str(i) for i in message_ids if i):
+        for r in _need(f"/ministry_care_requests?business_id=eq.{_q(business_id)}"
+                       f"&submission->>sms_message_id=in.({','.join(_q(i) for i in chunk)})"
+                       f"&select=sms_message_id:submission->>sms_message_id&limit=1000"):
+            if r.get("sms_message_id"):
+                found.add(str(r["sms_message_id"]))
+    return found
+
+
+def shown(business_id: str, v: str, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The texts this view shows: every one for ALL; for VOLUNTEERS, none that became a prayer or care request."""
+    if v == ALL or not messages:
+        return list(messages)
+    hidden = prayer_texts(business_id, [m.get("id") for m in messages])
+    return [m for m in messages if str(m.get("id")) not in hidden]
+
+
+def visible_unread(business_id: str, contact_ids: Iterable[str]) -> List[str]:
+    """Worship & media's unread incoming texts from these people, leaving out any that became a prayer or care
+    request: what their badge counts and what opening a conversation marks read."""
+    unread: List[str] = []
+    for chunk in chunks(str(c) for c in contact_ids if c):
+        unread += [str(r["id"]) for r in _need(
+            f"/sms_messages?business_id=eq.{_q(business_id)}&direction=eq.inbound&read=eq.false"
+            f"&contact_id=in.({','.join(_q(c) for c in chunk)})&select=id&limit=1000") if r.get("id")]
+    hidden = prayer_texts(business_id, unread)
+    return [i for i in unread if i not in hidden]
+
+
 # ─── The Texts list and its badge ─────────────────────────────────────
 
 def _unread(biz: str, ids: Optional[Set[str]]) -> int:
-    """Unread incoming texts: the business's (ids None), or only these people's."""
-    base = f"/sms_messages?business_id=eq.{_q(biz)}&direction=eq.inbound&read=eq.false&select=id"
-    if ids is None:
-        paths = [base]
-    else:
-        paths = [f"{base}&contact_id=in.({','.join(_q(i) for i in chunk)})" for chunk in _chunks(ids)]
-    total = 0
-    for path in paths:
-        n = sb_clients.sb_count_as_service(path)
-        if n is None:
-            raise HTTPException(503, BUSY)
-        total += n
-    return min(total, UNREAD_CAP)
+    """Unread incoming texts: the business's (ids None), or only these people's, leaving out any that became a
+    prayer or care request."""
+    if ids is not None:
+        return min(len(visible_unread(biz, ids)), UNREAD_CAP)
+    n = sb_clients.sb_count_as_service(
+        f"/sms_messages?business_id=eq.{_q(biz)}&direction=eq.inbound&read=eq.false&select=id")
+    if n is None:
+        raise HTTPException(503, BUSY)
+    return min(n, UNREAD_CAP)
 
 
 def texts_list(business_id: str, user: AuthedUser) -> Dict[str, Any]:
@@ -229,9 +270,10 @@ def texts_list(business_id: str, user: AuthedUser) -> Dict[str, Any]:
         return {"view": v, "messages": messages, "bindings": bindings, "unread": _unread(biz, None)}
     ids = volunteer_ids(biz)
     messages: List[Dict[str, Any]] = []
-    for chunk in _chunks(ids):
+    for chunk in chunks(ids):
         messages += _need(f"/sms_messages?business_id=eq.{_q(biz)}&contact_id=in.({','.join(_q(i) for i in chunk)})"
                           f"&order=created_at.desc&limit={LIST_LIMIT}&select={SMS_SELECT}")
+    messages = shown(biz, v, messages)
     messages.sort(key=lambda m: str(m.get("created_at") or ""), reverse=True)
     return {"view": v, "messages": messages[:LIST_LIMIT], "bindings": [],
             "unread": _unread(biz, ids) if ids else 0}

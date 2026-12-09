@@ -366,8 +366,8 @@ PARENT_LINKS = "The owner, an Admin or a safety officer links a teen's parent."
 
 def links_parents(biz_id: str, user: AuthedUser) -> bool:
     """Whether this login links a teen's parent here. A read that fails is a 503."""
-    import church_texts_reach
-    st = church_texts_reach.standing(biz_id, user.id)
+    import texts_reach
+    st = texts_reach.standing(biz_id, user.id)
     if st is None:
         # The owner, or a business behind no church wall: a Manager and up.
         role = require(biz_id, user, "viewer")

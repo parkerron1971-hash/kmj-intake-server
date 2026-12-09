@@ -52,7 +52,7 @@ import logging
 import os
 import re
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 logger = logging.getLogger("chief_areas")
 
@@ -68,7 +68,7 @@ CLASSES = ("groups_classes",)
 OFFICE = ("office",)
 # Who works with the church's people, its inbox and its drafts.
 WITH_PEOPLE = ("people_care", "office", "messages_safety")
-# Whose the church's texts are (church_texts_reach.TEXTS_AREAS; the database's rule says the same).
+# Whose the church's texts are (texts_reach.TEXTS_AREAS; the database's rule says the same).
 TEXTS = ("people_care", "office")
 # Who writes to the congregation in bulk.
 BULK = ("people_care", "office", "website_outreach")
@@ -372,6 +372,7 @@ def _read_scope(business_id: str, user_id: str) -> Optional[Dict[str, Any]]:
 
 HIDDEN = "hidden"        # the database keeps this login out of the money rows
 UNKNOWN = "unknown"      # couldn't be told: Chief says so rather than "zero"
+OPEN = "open"            # the database lets this login in (the texts by a duty, say), whatever its areas
 MONEY_HIDDEN: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("chief_money_hidden", default=None)
 _MONEY_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[str]]] = {}
 
@@ -472,13 +473,15 @@ MONEY_UNKNOWN_LINE = ("Whether this login can read the money records couldn't be
 
 # ─── When the texts or the email replies don't open for this login ───
 # M-23 step 3, group 2: at a church a login's texts and email replies open in
-# the database by area (church_texts_reach says who, reading what the rule
+# the database by area (texts_reach says who, reading what the rule
 # reads). Chief's reads of them in a chat turn go out as the login (_sb), so
 # for a login they don't open for they come back empty, and an empty list
 # reads like "nobody texted". Asked once a minute per login: HIDDEN, and the
 # rows come out of the context, Chief is told they're hidden (not none), and
-# mark_sms_read / mark_reply_read are refused in words. Set once per chat turn
-# (INBOX); None everywhere else.
+# mark_sms_read / mark_reply_read are refused in words. OPEN when the database
+# lets the login in, by an area or by a duty it holds (the weekly text, first
+# guests, the church email): Chief reads them as the Texts page shows them.
+# Set once per chat turn (INBOX); None everywhere else.
 
 INBOX: contextvars.ContextVar[Optional[Dict[str, Optional[str]]]] = contextvars.ContextVar("chief_inbox", default=None)
 _INBOX_CACHE: Dict[Tuple[str, str], Tuple[float, Optional[Dict[str, Optional[str]]]]] = {}
@@ -487,10 +490,10 @@ _INBOX_VERBS = {"mark_sms_read": "texts", "mark_reply_read": "replies"}
 
 def inbox_view(business_id: Any, user_id: Any) -> Optional[Dict[str, Optional[str]]]:
     """{texts, replies}, each HIDDEN when the database keeps this login out
-    of them, UNKNOWN when that couldn't be read, None when it reads them; None
+    of them, OPEN when it lets it in, UNKNOWN when that couldn't be read; None
     in whole when Chief reads both as it always has: no login or no token
-    (the server's own reads), the owner, a business behind no church wall,
-    or a login both open for. Kept a minute a replica; an UNKNOWN isn't kept."""
+    (the server's own reads), the owner, or a business behind no church wall.
+    Kept a minute a replica; an UNKNOWN isn't kept."""
     if not business_id or not user_id:
         return None
     key = (str(business_id), str(user_id))
@@ -507,17 +510,16 @@ def _read_inbox_view(business_id: str, user_id: str) -> Optional[Dict[str, Optio
     import sb_clients
     if not sb_clients.get_current_user_jwt():
         return None                      # the server's own reads see every row
-    import church_texts_reach
+    import texts_reach
     try:
-        st = church_texts_reach.standing(business_id, user_id)
+        st = texts_reach.standing(business_id, user_id)
     except Exception:  # noqa: BLE001 — couldn't tell: Chief says so rather than "none"
         logger.warning("chief areas: inbox view read failed (business %s)", business_id[:8])
         return {"texts": UNKNOWN, "replies": UNKNOWN}
     if st is None:
         return None
-    texts = None if church_texts_reach.texts_open(st) else HIDDEN
-    replies = None if church_texts_reach.replies_open(st) else HIDDEN
-    return None if texts is None and replies is None else {"texts": texts, "replies": replies}
+    return {"texts": OPEN if texts_reach.texts_open(st) else HIDDEN,
+            "replies": OPEN if texts_reach.replies_open(st) else HIDDEN}
 
 
 def _inbox(part: str) -> Optional[str]:
@@ -530,13 +532,33 @@ def inbox_closed() -> bool:
 
 
 def texts_shown(scope: Optional[Dict[str, Any]]) -> bool:
-    """This turn's Chief reads the church's texts: the login's lane has them, and the database lets it in."""
-    return has(scope, *TEXTS) and _inbox("texts") != HIDDEN
+    """This turn's Chief reads the church's texts: the database lets the login in (by an area or a duty, as the
+    Texts page does), or, with no word from it, the login's lane has them."""
+    return _inbox("texts") == OPEN or (has(scope, *TEXTS) and _inbox("texts") != HIDDEN)
 
 
 def replies_shown(scope: Optional[Dict[str, Any]]) -> bool:
-    """This turn's Chief reads the email replies: the login's lane has them, and the database lets it in."""
-    return has(scope, *WITH_PEOPLE) and _inbox("replies") != HIDDEN
+    """This turn's Chief reads the email replies: the database lets the login in (by an area or the church email
+    duty), or, with no word from it, the login's lane has them."""
+    return _inbox("replies") == OPEN or (has(scope, *WITH_PEOPLE) and _inbox("replies") != HIDDEN)
+
+
+# A person's record (contact_deep_dive) reads these sources; each part that's hidden from this turn's login is
+# left out of it, with the events that copy it (a text's preview, an email reply's subject and body).
+INBOX_SOURCES = {"texts": "sms_messages", "replies": "email_replies"}
+INBOX_EVENTS = {"sms_messages": ("sms_sent", "sms_received"), "email_replies": ("email_replied",)}
+
+
+def inbox_hidden(scope: Optional[Dict[str, Any]]) -> Set[str]:
+    """The person-record sources this turn's login doesn't read: "sms_messages", "email_replies"."""
+    return {src for part, src in INBOX_SOURCES.items()
+            if not (texts_shown(scope) if part == "texts" else replies_shown(scope))}
+
+
+def without_inbox_events(events: Any, hidden: Set[str]) -> List[Any]:
+    """Events, less the ones that copy a hidden text or email reply."""
+    drop = {t for src in hidden for t in INBOX_EVENTS.get(src, ())}
+    return [e for e in events or [] if not (isinstance(e, dict) and str(e.get("event_type") or "") in drop)]
 
 
 def _inbox_verb(verb: str, action: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -633,6 +655,8 @@ def refusal(verb: str, action: Optional[Dict[str, Any]], scope: Optional[Dict[st
     part = _inbox_verb(verb, action)
     if part and _inbox(part) == HIDDEN:
         return INBOX_REFUSAL[part]       # the database keeps this login out of them, whatever its areas
+    if verb in _INBOX_VERBS and _inbox(part) == OPEN:
+        return None                      # the database lets this login in: a duty it holds, say
     if scope is None:
         return None
     needs = areas_of(verb, action)
@@ -752,6 +776,9 @@ def trim_context(ctx: Dict[str, Any], scope: Optional[Dict[str, Any]]) -> Dict[s
     if not replies_shown(scope):
         out["email_replies"] = []
         out["email_replies_withheld"] = 0
+    hidden = inbox_hidden(scope)
+    if hidden and "events" in out:
+        out["events"] = without_inbox_events(out.get("events"), hidden)
     money = not _no_money(scope)
     if not money:
         for k in ("open_invoices", "products", "offerings"):

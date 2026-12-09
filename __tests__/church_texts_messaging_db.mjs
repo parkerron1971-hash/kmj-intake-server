@@ -19,10 +19,13 @@
 // 2. WRITES. At the church, a login writes what it wrote before only where
 //    it still reads; a parent link (msg_guardians) is added, changed or taken
 //    off only by the owner, an Admin or a safety officer. At the shop:
-//    unchanged.
+//    unchanged. The birthdate guard (production's msg_grant_guard, from its
+//    own file) still keeps a Member-role seat outside messaging from changing
+//    the birthdate of someone who can message, before, after and after the
+//    rollback.
 // 3. THE FILE STOPS ITSELF, with nothing applied: when the signed-out role
 //    can read a row, when a login with no seat can, when the church wall
-//    isn't the 2026-11-18 body, when a table is missing, when a table the
+//    isn't the 2026-11-18 body, when a table or the birthdate guard is missing, when a table the
 //    checks read forces its rules on its owner, when a login the rule lets in
 //    would read differently, and when one it keeps out still reads.
 // 4. Run twice, it answers the same. The rollback puts every answer back.
@@ -53,6 +56,12 @@ const cut = (text, from, to) => {
   return text.slice(a, b);
 };
 const WALL = cut(HOLDERS, 'create or replace function public.ministry_finance_walled', '\n-- The tick, for the caller.');
+// Production's birthdate guard and the role it asks, each from its own file.
+const GUARD = cut(await sql('APPLY-2026-10-02-messaging.sql'), 'create or replace function public.msg_grant_guard()',
+  'drop trigger if exists msg_grant_guard on public.msg_members;');
+const ROLE = cut(await readFile(new URL('../__migrations__/2026_06_10_categoryd_roles_accountant.sql', import.meta.url), 'utf8'),
+  'CREATE OR REPLACE FUNCTION public.business_role(b_id uuid)', 'REVOKE ALL ON FUNCTION public.business_role(uuid) FROM anon;');
+const BIRTHDAY = `UPDATE contacts SET birthdate = '2000-01-01' WHERE id = 'teen-church'`;
 
 // The church's logins: [role, areas, duty rows, safety officer, revoked].
 const SEATS = {
@@ -115,7 +124,8 @@ const TODAY = {
 };
 let checks = 0;
 
-async function build({ anonReads = false, strangerReads = false, oddWall = false, missing = null, forced = null } = {}) {
+async function build({ anonReads = false, strangerReads = false, oddWall = false, missing = null, forced = null,
+  noGuard = false } = {}) {
   const db = new PGlite();
   await db.exec(`
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;
@@ -171,7 +181,8 @@ CREATE POLICY business_users_self_read ON public.business_users FOR SELECT USING
   for (const t of TEN) {
     if (t === missing) continue;
     const cols = t === 'msg_guardians' ? 'teen_contact_id text, guardian_contact_id text'
-      : t === 'msg_safety_officers' ? 'user_id uuid' : 'note text';
+      : t === 'msg_safety_officers' ? 'user_id uuid' : t === 'msg_members' ? 'note text, contact_id text, enabled boolean'
+      : 'note text';
     await db.exec(`CREATE TABLE public.${t}(id text PRIMARY KEY, business_id uuid, ${cols});
       ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY;`);
     for (const [name, cmd, q] of TODAY[t]) {
@@ -194,6 +205,17 @@ begin
   return new;
 end $$;
 CREATE TRIGGER zz_guardian_guard BEFORE INSERT OR UPDATE ON public.msg_guardians FOR EACH ROW EXECUTE FUNCTION public.zz_guardian_guard();`);
+  }
+  // A person's record, as production lets the church's seats read and write it, and its birthdate guard.
+  await db.exec(`CREATE TABLE public.contacts(id text PRIMARY KEY, business_id uuid, birthdate date);
+    ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY;
+    CREATE POLICY contacts_owner ON public.contacts FOR ALL TO authenticated USING (${OWNER_IN}) WITH CHECK (${OWNER_IN});
+    CREATE POLICY tenant_member_read ON public.contacts FOR SELECT TO authenticated USING (${MEMBER});
+    CREATE POLICY tenant_writer_write ON public.contacts FOR ALL TO authenticated USING (${WRITER}) WITH CHECK (${WRITER});
+    ${ROLE}`);
+  if (!noGuard) {
+    await db.exec(`${GUARD}
+      CREATE TRIGGER msg_grant_guard BEFORE UPDATE ON public.contacts FOR EACH ROW EXECUTE FUNCTION public.msg_grant_guard();`);
   }
   if (anonReads) await db.exec(`CREATE POLICY zz_anyone ON public.sms_keywords FOR SELECT TO anon USING (true)`);
   if (strangerReads) {
@@ -222,6 +244,11 @@ CREATE TRIGGER zz_guardian_guard BEFORE INSERT OR UPDATE ON public.msg_guardians
   if (missing !== 'msg_safety_officers') {
     await db.exec(`INSERT INTO msg_safety_officers(id, business_id) VALUES ('msg_safety_officers-church', '${church}'),
       ('msg_safety_officers-shop', '${shop}')`);
+  }
+  // A teen at the church who can message.
+  await db.exec(`INSERT INTO contacts VALUES ('teen-church', '${church}', '2012-05-01')`);
+  if (missing !== 'msg_members') {
+    await db.exec(`UPDATE msg_members SET contact_id = 'teen-church', enabled = true WHERE id = 'msg_members-church'`);
   }
 
   const SNAP = table => `SELECT coalesce(jsonb_object_agg(t.id, to_jsonb(t)), '{}'::jsonb) AS rows FROM ${table} t`;
@@ -272,8 +299,18 @@ CREATE TRIGGER zz_guardian_guard BEFORE INSERT OR UPDATE ON public.msg_guardians
     }
     return out;
   };
-  return { db, answers };
+  // Who may change the teen's birthdate: a Member-role seat may not, as the guard has it.
+  const birthdays = async () => {
+    const out = {};
+    for (const name of ['owner', 'admin', 'care', 'kids', 'member']) out[name] = await ask(PEOPLE[name], BIRTHDAY, 'contacts');
+    return out;
+  };
+  return { db, answers, birthdays };
 }
+const guardDefiner = async db => (await db.query(
+  `SELECT prosecdef FROM pg_proc WHERE oid = to_regprocedure('public.msg_grant_guard()')`)).rows[0].prosecdef;
+const BIRTHDAYS = { owner: ['~teen-church'], admin: ['~teen-church'], care: ['~teen-church'], kids: ['~teen-church'],
+  member: 'refused' };
 
 const policies = async db => (await db.query(`SELECT tablename, policyname, permissive, cmd FROM pg_policies
   WHERE schemaname = 'public' AND (policyname LIKE 'church_reach_%' OR policyname LIKE 'church_guardian_%') ORDER BY 1, 2`)).rows;
@@ -283,10 +320,17 @@ const nothing = got => got === 'refused' || (Array.isArray(got) && got.length ==
 
 // ─── 1 and 2: who reads and writes, before and after ─────────────────
 {
-  const { db, answers } = await build();
+  const { db, answers, birthdays } = await build();
   const before = await answers();
+  assert.deepEqual(await birthdays(), BIRTHDAYS, 'the birthdate guard, before');
+  assert.equal(await guardDefiner(db), false);
   await db.exec(APPLY);
   const after = await answers();
+  // The Member-role seat (Office only) no longer reads msg_members, and the guard still finds the teen.
+  assert.deepEqual(after['member sees msg_members'], []);
+  assert.deepEqual(await birthdays(), BIRTHDAYS, 'the birthdate guard, after');
+  assert.equal(await guardDefiner(db), true);
+  checks++;
   await db.exec(APPLY);
   assert.deepEqual(await answers(), after, 'run twice, it answers the same');
   checks++;
@@ -294,6 +338,9 @@ const nothing = got => got === 'refused' || (Array.isArray(got) && got.length ==
   assert.equal(rows.length, 13);
   assert.ok(rows.every(r => r.permissive === 'RESTRICTIVE'));
   for (const t of TEXTS) assert.deepEqual(rows.filter(r => r.tablename === t).map(r => `${r.policyname} ${r.cmd}`), ['church_reach_texts ALL'], t);
+  // Worship & media read no text at all here, a prayer or care one included: their volunteers' texts come
+  // through the server, which leaves those out (texts_reach.shown).
+  for (const t of TEXTS) assert.deepEqual(after[`media sees ${t}`].filter(id => id.endsWith('-church')), [], `media ${t}`);
   assert.deepEqual(rows.filter(r => r.tablename === 'email_replies').map(r => `${r.policyname} ${r.cmd}`), ['church_reach_email ALL']);
   assert.deepEqual(rows.filter(r => r.tablename === 'msg_guardians').map(r => `${r.policyname} ${r.cmd}`),
     ['church_guardian_delete DELETE', 'church_guardian_insert INSERT', 'church_guardian_update UPDATE', 'church_reach_messaging ALL']);
@@ -365,6 +412,8 @@ const nothing = got => got === 'refused' || (Array.isArray(got) && got.length ==
   assert.deepEqual(await policies(db), []);
   assert.deepEqual(await checksThere(db), []);
   assert.deepEqual(await answers(), before, 'after the rollback, every answer is the one from before');
+  assert.equal(await guardDefiner(db), false);
+  assert.deepEqual(await birthdays(), BIRTHDAYS, 'the birthdate guard, after the rollback');
   await db.exec(ROLLBACK);
   checks++;
   await db.close();
@@ -385,6 +434,7 @@ await stops('the signed-out role reads a row', { anonReads: true }, /the signed-
 await stops('a login with no seat reads a row', { strangerReads: true }, /a login with no seat reads 1 rows of public\.msg_member_officers/);
 await stops('the church wall is not the 2026-11-18 body', { oddWall: true }, /ministry_finance_walled\(uuid\) is not the 2026-11-18 church wall/);
 await stops('a table is missing', { missing: 'sms_keywords' }, /public\.sms_keywords is missing/);
+await stops('the birthdate guard is missing', { noGuard: true }, /public\.msg_grant_guard\(\) is missing/);
 await stops('a table the checks read forces its rules', { forced: 'business_users' }, /public\.business_users forces its rules on its owner/);
 {
   // A policy that would change what a login the rule lets in reads stops the file. (Made by swapping the
