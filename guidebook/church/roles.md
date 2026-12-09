@@ -98,8 +98,9 @@ Who does what: each login and the areas it has, the leaders and roles at the chu
 When someone is given a role (a leader role they said yes to, a group to lead, or a serving place), they get a short course made from that role's playbook in Classes: the role, their week, where it's done, one real thing with a first-week checklist, who to go to, and three easy questions. It's made once per role, so the next person given the same role takes the same course. Change any of it in Course Studio; it's never written over. Finishing a serving place's course marks them trained on that place.
 
 Over teachers: an Admin, or a Manager whose areas include Groups & classes, runs
-the church's classes as the pastor does (see Groups and classes). A Teachers Leader job with Groups & classes is
-exactly that.
+the church's classes as the pastor does, grading, the gradebook and each student's progress included (see Groups and
+classes); picture slides, who can join a class, programs and prices stay with the pastor. A Teachers Leader job
+with Groups & classes is exactly that.
 
 ## Off-limits
 
