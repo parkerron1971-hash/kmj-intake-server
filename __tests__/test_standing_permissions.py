@@ -260,7 +260,11 @@ def test_the_chat_verbs_grant_only_what_is_eligible(monkeypatch):
     calls = []
     monkeypatch.setattr(sp, "grant", lambda bid, verb, **kw: calls.append(("grant", verb, kw["via"])) or (True, "2026-09-08T16:00:00Z"))
     monkeypatch.setattr(sp, "revoke", lambda bid, verb, **kw: calls.append(("revoke", verb, kw["via"])) or True)
-    out = _run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {"verb": "texts"}))
+    token = cos._TURN_USER_ID.set("own-1")      # the owner, signed in: only they grant (M-23)
+    try:
+        out = _run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {"verb": "texts"}))
+    finally:
+        cos._TURN_USER_ID.reset(token)
     assert out["verb"] == "send_sms" and "2-minute" in out["result"] and calls[-1] == ("grant", "send_sms", "chat")
     assert cos._action_failed(_run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {"verb": "publish_to_site"})))
     assert cos._action_failed(_run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {})))
@@ -299,3 +303,32 @@ def test_the_door_is_owner_only(monkeypatch):
     with pytest.raises(HTTPException) as e:
         sp.standing("biz-1", U())
     assert e.value.status_code == 403
+
+
+# ─── 7. only the owner turns a standing permission on (M-23) ──────────
+
+@pytest.mark.parametrize("who", ["staff-2", ""])
+def test_only_the_owner_turns_a_standing_permission_on(monkeypatch, who):
+    calls = []
+    monkeypatch.setattr(sp, "grant", lambda bid, verb, **kw: calls.append(verb) or (True, "2026-12-09T16:00:00Z"))
+    token = cos._TURN_USER_ID.set(who)
+    try:
+        out = _run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {"verb": "texts"}))
+    finally:
+        cos._TURN_USER_ID.reset(token)
+    assert cos._action_failed(out) and calls == []
+    assert out["result"].startswith("Only the owner can let me send texts on my own, so nothing changed."), out
+
+
+def test_a_grant_the_owner_set_for_later_still_goes_through_and_nobody_elses_does(monkeypatch):
+    import chief_scheduler
+    calls = []
+    monkeypatch.setattr(sp, "grant", lambda bid, verb, **kw: calls.append(verb) or (True, "2026-12-09T16:00:00Z"))
+    for run_for, granted in (("own-1", True), ("staff-2", False)):
+        calls.clear()
+        token = chief_scheduler._RUN_FOR.set(run_for)
+        try:
+            out = _run(cos.ACTION_HANDLERS["grant_standing_permission"](None, BIZ, {"verb": "texts"}))
+        finally:
+            chief_scheduler._RUN_FOR.reset(token)
+        assert (calls == ["send_sms"]) is granted and cos._action_failed(out) is (not granted), out

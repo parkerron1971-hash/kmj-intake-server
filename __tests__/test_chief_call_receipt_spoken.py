@@ -93,9 +93,14 @@ def test_a_scheduled_text_is_called_a_text(monkeypatch):
     import sb_clients
     monkeypatch.setattr(group_gatherings, "zone", lambda biz: ZoneInfo("America/New_York"))
     monkeypatch.setattr(sb_clients, "sb_post_as_service", lambda path, body: [dict(body, id="s1")])
-    res = _run(csa.handle_schedule_action(None, BIZ, {
-        "run_at": "2099-12-01T13:00:00Z", "label": "Text Marcus his slot",
-        "action": {"type": "send_sms", "contact_name": "Marcus", "message": "Your session is at 4."}}))
+    import chief_of_staff as cos
+    token = cos._TURN_USER_ID.set("o1")      # the owner: only they set a text for later (M-23)
+    try:
+        res = _run(csa.handle_schedule_action(None, BIZ, {
+            "run_at": "2099-12-01T13:00:00Z", "label": "Text Marcus his slot",
+            "action": {"type": "send_sms", "contact_name": "Marcus", "message": "Your session is at 4."}}))
+    finally:
+        cos._TURN_USER_ID.reset(token)
     assert res["say"] == "I scheduled a text for Tuesday, December 1 at 8:00 AM: Your session is at 4."
 
 

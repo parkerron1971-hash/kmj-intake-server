@@ -9,7 +9,7 @@ for:
 - office
 - team leader
 owner: chief
-checked: '2026-12-07'
+checked: '2026-12-09'
 spoken: This is how to work with me. Ask in your own words, by chat or a call. I show you anything big before it
   happens, and most things can be undone.
 pages: []
@@ -76,6 +76,16 @@ as the question needs, not a set length. It follows the cues of a conversation: 
 "you already said that" are taken as said, and a plain "Stop." stops it at once. Later in the call it still knows
 what it looked up and did earlier. Before anything that can't be undone, it says what it's about to do and asks
 one yes-or-no question.
+
+Chief can also do something later, or on a schedule: "remind me Friday at 9", "every Monday morning". It's done as
+the person who asked, within their role and areas, and if their role or areas change before then, it doesn't run.
+When it runs, they're told how it went, on their phone if its notifications are on and in their own Chief activity
+(the pastor's own also show in Notifications); the rest of the team isn't. Only the pastor sets for later anything
+that can't be undone (a text, a payment link, a mission), approvals, invoices and balances, deleting, what Chief
+remembers, standing permissions, undo and enrollments, and only the pastor or an Admin settings, goals and plans.
+Anyone else does them now; a text the office schedules from Text keeps its own time there. A login that only looks
+sets only look-ups for later. Only the pastor lets Chief send a kind of message on its own (a standing permission);
+anyone can ask Chief to go back to asking first.
 
 ## Off-limits
 
