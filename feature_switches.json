@@ -324,7 +324,7 @@
     },
     {
       "name": "CHURCH_HOME_POST",
-      "words": "Post to the whole church from the member app's Home: a box under the greeting and a sheet over Home, for pastors and the people picked to post",
+      "words": "Post to the whole church from the member app's Home: a box under the greeting and a sheet over Home, for pastors and the people picked to post (every church)",
       "modules": [
         "member_home_post.py"
       ],

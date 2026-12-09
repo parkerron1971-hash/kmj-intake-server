@@ -14,7 +14,8 @@ Pins:
      again, decides the kind from what the post carries, refuses in words,
      and a retry after a lost answer never posts twice
   3. Home's line after: "It's up" with See it for a real post id only
-  4. the switch: off, owner (the platform owner's church only), on
+  4. the switch: off, owner (the platform owner's church only), on (unset or
+     blank too: every church since 2026-12-08), never asking for on
   5. the sheet's CSS: every rule under .lm or its own classes, the look's
      tokens, moves only with the phone's yes to motion
 """
@@ -112,7 +113,11 @@ def test_the_switch(church, fake, monkeypatch):  # noqa: F811
     monkeypatch.setattr(member_asks, "platform_church", lambda b: True)
     assert 'class="lm-hp"' in _home(fake, monkeypatch, pastors={tct.ANA}, switch="owner")
     monkeypatch.delenv("CHURCH_HOME_POST")
-    assert mhp.mode() == "owner"
+    assert mhp.mode() == "on"                                      # every church since 2026-12-08
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: pytest.fail("asked"))
+    assert 'class="lm-hp"' in _home(fake, monkeypatch, pastors={tct.ANA}, switch="")
+    monkeypatch.setenv("CHURCH_HOME_POST", " ")
+    assert mhp.mode() == "on"
     monkeypatch.setenv("CHURCH_HOME_POST", "sideways")
     assert mhp.mode() == "off"
 

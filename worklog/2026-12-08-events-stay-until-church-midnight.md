@@ -3,8 +3,8 @@ title: An event stays listed, and takes an answer, until midnight on the church'
 date: 2026-12-08
 agent: Claude Code (Claude Opus 5.5)
 asked: "yes fix the early cutoff next and push to every church"
-status: PR open; merges when CI is green (Kevin asked for every church)
-prs: [kmj-intake-server (this PR), solutionist-studio (the What's New line)]
+status: shipped
+prs: [kmj-intake-server#2324, solutionist-studio#1832]
 migrations: []
 left_undone:
   - "Today's devotional and today's reading still turn over on the server's clock (date.today() in member_portal_devotionals, member_portal_reading, member_portal_bible, member_lumen_plans): the next day's shows from 7 PM Eastern in winter. Found in the sweep here; its own change, because a member's progress is kept by that date."
