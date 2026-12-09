@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"we need to allow for group leaders to add people from the group in the church app." His answers: leaders can add any adult at church (names only; kids and teens are added by the office); people are added straight in, and told; show the page first. On the show page (Add someone as a fourth Quick tile on My group): "love the upgrades! this is awesome. and yes that is okay."'
 status: preview (the platform owner at their own church), with Messages, redesigned (MSG_LOOK), until Kevin says push to everyone
-prs: []
+prs: [kmj-intake-server#2336]
 migrations: []
 left_undone:
   - "Push for everyone with Messages, redesigned: MSG_LOOK's code default to on, the guidebook lines (guidebook/church/member-app.md: My group's Add someone, Home's You're in) and the app's What's New entry, in the same pass."
