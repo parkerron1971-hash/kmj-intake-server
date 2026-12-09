@@ -142,7 +142,10 @@ def test_a_scheduled_text_me_is_settled_into_the_askers_record_when_scheduled(wo
         "in_minutes": 60, "label": "Text me the staff meeting",
         "action": {"type": "send_sms", "to": "me", "message": "Staff meeting at 10."}}))
     assert not res.get("failed"), res
-    inner = world["scheduled"][0]["action"]
+    stored = world["scheduled"][0]["action"]
+    # The server keeps who asked (M-23); the scheduler takes it off before the verb runs.
+    assert stored.get("_asked_by")
+    inner = {k: v for k, v in stored.items() if k != "_asked_by"}
     assert inner == {"type": "send_sms", "message": "Staff meeting at 10.", "contact_id": "c-pastor", "_to_me": True}
     # ... and the later run, with nobody signed in, still reaches that record and no other.
     token = cos._TURN_USER_ID.set("")
