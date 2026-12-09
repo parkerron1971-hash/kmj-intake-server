@@ -16,6 +16,7 @@ decisions:
   - "The login that asked is kept on the stored action (_asked_by), written by the server; a value arriving with the action is dropped, and so is _unattended. The verb never sees _asked_by. A row without one (made by the server itself, or before this) is the owner's, as before."
   - "The outcome goes to the asker: a push to their devices and a line in their own Chief activity, and no longer a row in the business's shared notifications. A reminder (notify_practitioner) set for later by someone other than the owner goes to them only; the owner's own reminder is unchanged. The audit row's payload names asked_by."
   - "Chief impact: one prompt line under scheduling says who gets the outcome and which actions only the owner sets for later."
+  - "Turning on a standing permission is the owner's in chat too (standing_permissions._owner_grants): the owner signed in, or a run the owner set for later. Anyone else is told only the owner can let Chief send that kind on its own, and nothing changes. Turning one off is unchanged. The prompt's standing-permission line says so."
 related: [2026-12-08-class-leads-reads.md]
 ---
 Part 1 of who may set an action for later. A short list of actions (approvals, invoices and balances, a search of past

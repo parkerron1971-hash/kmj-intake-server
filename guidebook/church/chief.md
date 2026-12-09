@@ -81,7 +81,8 @@ Chief can also do something later, or on a schedule: "remind me Friday at 9", "e
 the person who asked is told how it went, on their phone if its notifications are on and in their own Chief activity;
 the rest of the team isn't. Approvals, invoices and balances, deleting, forgetting, a search of past chats, standing
 permissions, undo, enrollments, and a mission holding any of these are set for later by the pastor only. Anyone else
-does them now.
+does them now. Only the pastor lets Chief send a kind of message on its own (a standing permission); anyone can ask
+Chief to go back to asking first.
 
 ## Off-limits
 
