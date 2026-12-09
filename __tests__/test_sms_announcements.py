@@ -207,7 +207,7 @@ def _run(monkeypatch, role, card=True):
     import business_access
     sent = []
 
-    async def announce(business_id, message, group_id=None):
+    async def announce(business_id, message, group_id=None, audience="everyone"):
         sent.append((business_id, message, group_id))
         return {"ok": True, "sent": 12, "not_yes": 3, "failed": 0, "skipped": 0}
 
@@ -545,7 +545,7 @@ def test_a_church_manager_schedules_an_announcement_by_the_duty(office, monkeypa
 def _due(monkeypatch, biz, who):
     sent = []
 
-    async def announce(business_id, message, group_id=None):
+    async def announce(business_id, message, group_id=None, audience="everyone"):
         sent.append(business_id)
         return {"ok": True, "sent": 4, "not_yes": 0, "failed": 0, "skipped": 0}
     import billing_limits

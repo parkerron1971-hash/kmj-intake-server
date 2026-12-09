@@ -57,7 +57,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -830,6 +830,9 @@ class BroadcastBody(BaseModel):
     message: str
     # One group's members (a church's groups); everyone on the list when empty.
     group_id: Optional[str] = None
+    # A church's roll: everyone (the default), members, guests or leaders
+    # (AUDIENCES). Anything but everyone is refused off a church.
+    audience: Optional[str] = None
     # Later: an ISO time with its offset. Saved as a chief_scheduled_actions
     # row of type ANNOUNCEMENT, which chief_scheduler sends when it's due.
     send_at: Optional[str] = None
@@ -882,6 +885,59 @@ def _may_announce(business_id: str, user: AuthedUser) -> str:
     return role
 
 
+# ─── Who gets it: a church's roll (church_roll.STATUS) ────────────────
+# Kevin, 2026-12-09: "create a way for mass group messages can be sent to
+# just members, guest, etc... buy a toggle this was for text blast." A
+# church's announcement goes to Everyone, its Members, Guests or Leaders, by
+# the roll's own words for contacts.status (active = member, lead = guest,
+# vip = leader). Members includes leaders. Inactive people (inactive,
+# churned) never get one, Everyone included. With a group, only that
+# group's people of that kind. Still only the numbers that said yes. Any
+# other business keeps today's list, and can't pick one.
+AUDIENCES: Dict[str, Optional[Tuple[str, ...]]] = {
+    "everyone": None, "members": ("active", "vip"), "guests": ("lead",), "leaders": ("vip",)}
+INACTIVE = ("inactive", "churned")
+NOT_A_CHURCH = "Only a church sends an announcement to its members, guests or leaders."
+NO_AUDIENCE = "That isn't one of Everyone, Members, Guests or Leaders."
+
+
+def clean_audience(raw: Any) -> Optional[str]:
+    """'everyone' when empty, one of AUDIENCES, None for anything else."""
+    a = str(raw or "").strip().lower() or "everyone"
+    return a if a in AUDIENCES else None
+
+
+def in_audience(contact: Dict[str, Any], audience: str) -> bool:
+    """Whether a church's announcement to `audience` goes to this person
+    (before who said yes): never someone inactive."""
+    status = str(contact.get("status") or "").strip().lower()
+    if status in INACTIVE:
+        return False
+    want = AUDIENCES.get(audience)
+    return want is None or status in want
+
+
+async def _church_of(client: httpx.AsyncClient, business_id: str) -> Optional[bool]:
+    """Whether the business is a church, None when that couldn't be read
+    (then nothing is counted or sent: never a guess)."""
+    rows = await _sb_get(client, f"/businesses?id=eq.{business_id}&select=id,type&limit=1")
+    if not isinstance(rows, list):
+        return None
+    return bool(rows) and _is_church(rows[0])
+
+
+async def _audience_filter(client: httpx.AsyncClient, business_id: str,
+                           audience: str) -> Tuple[Optional[str], Optional[Tuple[int, str]]]:
+    """(what _bulletin_list filters by, or None for a business that isn't a
+    church; (status, why) when nothing should go)."""
+    church = await _church_of(client, business_id)
+    if church is None:
+        return None, (503, "Couldn't check who gets it just now. Try again in a minute.")
+    if not church:
+        return None, ((400, NOT_A_CHURCH) if audience != "everyone" else None)
+    return audience, None
+
+
 async def _read_every(client: httpx.AsyncClient, path: str, key: str = "id") -> Optional[List[Dict[str, Any]]]:
     """Every row `path` matches, page by page in `key` order (`key` unique
     within the filter, in the select; the path carries no limit or order).
@@ -924,11 +980,14 @@ async def _group_ids(client: httpx.AsyncClient, business_id: str, group_id: str)
     return {str(r["contact_id"]) for r in rows}
 
 
-async def _bulletin_list(client: httpx.AsyncClient, business_id: str, group_id: Optional[str] = None):
+async def _bulletin_list(client: httpx.AsyncClient, business_id: str, group_id: Optional[str] = None, *,
+                         audience: Optional[str] = None):
     """(everyone on this business's list with a number, or everyone in one
     of its groups with a number; the numbers that said yes to its texts).
     The second is None when that couldn't be checked
-    (sms_alerts.said_yes_to_texts) or the group isn't this business's."""
+    (sms_alerts.said_yes_to_texts) or the group isn't this business's.
+    `audience` (a church's, from _audience_filter): only that kind of person
+    and never anyone inactive (in_audience); None keeps everyone."""
     import sms_alerts
     if group_id:
         ids = await _group_ids(client, business_id, group_id)
@@ -939,7 +998,7 @@ async def _bulletin_list(client: httpx.AsyncClient, business_id: str, group_id: 
         for k in range(0, len(members), 100):
             chunk = ",".join(members[k:k + 100])
             got = await _sb_get(client, f"/contacts?business_id=eq.{business_id}&id=in.({chunk})"
-                                        f"&phone=not.is.null&select=id,name,phone&limit=100")
+                                        f"&phone=not.is.null&select=id,name,phone,status&limit=100")
             if got is None:
                 return [], None
             contacts += got
@@ -947,23 +1006,31 @@ async def _bulletin_list(client: httpx.AsyncClient, business_id: str, group_id: 
         # Everyone, not the first 500 (it read `limit=500` with no order, so
         # a church past about 500 numbers texted an arbitrary 500 of them).
         contacts = await _read_every(
-            client, f"/contacts?business_id=eq.{business_id}&phone=not.is.null{NOT_MERGED}&select=id,name,phone")
+            client, f"/contacts?business_id=eq.{business_id}&phone=not.is.null{NOT_MERGED}&select=id,name,phone,status")
         if contacts is None:
             return [], None
+    if audience is not None:
+        contacts = [c for c in contacts if in_audience(c, audience)]
     yes = await sms_alerts.said_yes_to_texts(
         client, business_id, [c.get("phone") for c in contacts])
     return contacts, yes
 
 
 @router.get("/sms/broadcast/reach")
-async def broadcast_reach(business_id: str, group_id: Optional[str] = None,
+async def broadcast_reach(business_id: str, group_id: Optional[str] = None, audience: Optional[str] = None,
                           user: AuthedUser = Depends(require_user)):
     """Who the bulletin would reach right now, before anything is written:
-    how many numbers are on the list (or in the group) and how many of
-    them said yes."""
+    how many numbers are on the list (or in the group, of the church's
+    audience) and how many of them said yes."""
     _may_announce(str(business_id), user)
+    who = clean_audience(audience)
+    if who is None:
+        return JSONResponse({"error": NO_AUDIENCE}, 400)
     async with httpx.AsyncClient() as client:
-        contacts, yes = await _bulletin_list(client, business_id, group_id)
+        filt, stop = await _audience_filter(client, business_id, who)
+        if stop:
+            return JSONResponse({"error": stop[1]}, stop[0])
+        contacts, yes = await _bulletin_list(client, business_id, group_id, audience=filt)
         plan_rows = await _sb_get(client, f"/businesses?id=eq.{business_id}&select=comp_tier,subscription_plan&limit=1")
     if yes is None:
         return JSONResponse({"error": "Couldn't check who has said yes to your texts. Try again in a minute."}, 503)
@@ -977,7 +1044,8 @@ async def broadcast_reach(business_id: str, group_id: Optional[str] = None,
         texts = await asyncio.to_thread(church_texts.summary, str(business_id), plan)
     except Exception:  # noqa: BLE001
         texts = None
-    return {"with_phone": len(phones), "said_yes": len(phones & yes), "texts": texts}
+    return {"with_phone": len(phones), "said_yes": len(phones & yes), "texts": texts,
+            "audience": who, "church": filt is not None}
 
 
 @router.get("/sms/groups")
@@ -1007,12 +1075,12 @@ async def announcement_groups(business_id: str, user: AuthedUser = Depends(requi
         phone_of: Dict[str, str] = {}
         for k in range(0, len(ids), 100):
             got = await _sb_get(client, f"/contacts?business_id=eq.{business_id}&id=in.({','.join(ids[k:k + 100])})"
-                                        f"&phone=not.is.null&select=id,phone&limit=100")
+                                        f"&phone=not.is.null&select=id,phone,status&limit=100")
             if got is None:
                 return JSONResponse({"error": "Couldn't read your groups. Try again in a minute."}, 503)
             for c in got:
                 p = normalize_phone(c.get("phone"))
-                if p:
+                if p and in_audience(c, "everyone"):          # never someone inactive (AUDIENCES)
                     phone_of[str(c["id"])] = p
         yes = await sms_alerts.said_yes_to_texts(client, business_id, list(set(phone_of.values())))
     if yes is None:
@@ -1054,6 +1122,9 @@ async def broadcast(body: BroadcastBody, user: AuthedUser = Depends(require_user
     if len(msg) > 1200:
         return JSONResponse({"error": "Keep broadcasts under 1200 characters."}, 400)
     group_id = (body.group_id or "").strip() or None
+    who = clean_audience(body.audience)
+    if who is None:
+        return JSONResponse({"error": NO_AUDIENCE}, 400)
 
     if body.send_at:
         try:
@@ -1070,10 +1141,16 @@ async def broadcast(body: BroadcastBody, user: AuthedUser = Depends(require_user
         async with httpx.AsyncClient() as client:
             if group_id and await _group_ids(client, body.business_id, group_id) is None:
                 return JSONResponse({"error": "That group isn't one of yours."}, 404)
+            if who != "everyone":
+                # A church's audience, checked now; who's in it is read when it goes (announce).
+                _filt, stop = await _audience_filter(client, body.business_id, who)
+                if stop:
+                    return JSONResponse({"error": stop[1]}, stop[0])
             row = await _sb_post(client, "/chief_scheduled_actions", {
                 "business_id": str(body.business_id),
                 "label": f"Announcement: {msg[:60]}",
                 "action": {"type": ANNOUNCEMENT, "message": msg, "group_id": group_id,
+                           **({"audience": who} if who != "everyone" else {}),
                            "scheduled_by": str(user.id)},
                 "run_at": when.astimezone(timezone.utc).isoformat(),
             })
@@ -1081,21 +1158,29 @@ async def broadcast(body: BroadcastBody, user: AuthedUser = Depends(require_user
             return JSONResponse({"error": "Couldn't save the announcement for later. Try again in a minute."}, 503)
         return {"ok": True, "scheduled": True, "id": row[0].get("id"), "run_at": row[0].get("run_at")}
 
-    out = await announce(str(body.business_id), msg, group_id)
+    out = await announce(str(body.business_id), msg, group_id, who)
     if out.get("error"):
         return JSONResponse({"error": out["error"]}, out.get("status", 503))
     return out
 
 
-async def announce(business_id: str, message: str, group_id: Optional[str] = None) -> Dict[str, Any]:
-    """Text everyone on the list (or in one group) who said yes. The send
-    behind POST /sms/broadcast and a scheduled announcement alike; the
-    caller has checked who may send. {"error", "status"} when nothing went."""
+async def announce(business_id: str, message: str, group_id: Optional[str] = None,
+                   audience: Optional[str] = "everyone") -> Dict[str, Any]:
+    """Text everyone on the list (or in one group, of a church's audience)
+    who said yes. The send behind POST /sms/broadcast and a scheduled
+    announcement alike; the caller has checked who may send. {"error",
+    "status"} when nothing went."""
     msg = (message or "").strip()
+    who = clean_audience(audience)
+    if who is None:
+        return {"error": NO_AUDIENCE + " Nothing was sent.", "status": 400}
     async with httpx.AsyncClient() as client:
+        filt, stop = await _audience_filter(client, business_id, who)
+        if stop:
+            return {"error": stop[1] + (" Nothing was sent." if stop[0] == 400 else ""), "status": stop[0]}
         # Only the people who said yes (Kevin, 2026-10-28). It used to text
         # every number on the list and skip only STOP.
-        contacts, yes = await _bulletin_list(client, business_id, group_id)
+        contacts, yes = await _bulletin_list(client, business_id, group_id, audience=filt)
         if yes is None:
             if group_id and await _group_ids(client, business_id, group_id) is None:
                 return {"error": "That group isn't one of yours, so nothing was sent.", "status": 404}
@@ -1119,12 +1204,12 @@ async def announce(business_id: str, message: str, group_id: Optional[str] = Non
         counts = {k: went[k] for k in ("sent", "skipped", "failed", "not_yes")}
 
         await _log_event(client, business_id, None, "sms_broadcast", {
-            "preview": msg[:200], **counts, "group_id": group_id,
+            "preview": msg[:200], **counts, "group_id": group_id, "audience": who,
         })
     logger.info(f"[ROUTE] broadcast biz {business_id[:8]}: sent={counts['sent']} skipped={counts['skipped']} "
                 f"failed={counts['failed']} not_yes={counts['not_yes']}")
     await _after_texts(business_id, counts["sent"])
-    return {"ok": True, **counts, "total_contacts": len(contacts)}
+    return {"ok": True, **counts, "total_contacts": len(contacts), "audience": who}
 
 
 async def _text_each(client: httpx.AsyncClient, business_id: str, contacts: List[Dict[str, Any]],
@@ -1264,7 +1349,7 @@ async def run_scheduled_announcement(biz: Dict[str, Any], action: Dict[str, Any]
     message = str(action.get("message") or "").strip()
     if not message:
         return False, "The announcement was empty, so nothing was sent."
-    out = await announce(biz_id, message, action.get("group_id") or None)
+    out = await announce(biz_id, message, action.get("group_id") or None, action.get("audience") or "everyone")
     if out.get("error"):
         return False, out["error"]
     parts = [f"{out['sent']} sent"]
@@ -1297,7 +1382,8 @@ async def scheduled_announcements(business_id: str, user: AuthedUser = Depends(r
         a = r.get("action") or {}
         gid = str(a.get("group_id") or "")
         out.append({"id": r["id"], "run_at": r.get("run_at"), "message": a.get("message") or "",
-                    "group_id": gid or None, "group_name": names.get(gid) if gid else None})
+                    "group_id": gid or None, "group_name": names.get(gid) if gid else None,
+                    "audience": clean_audience(a.get("audience")) or "everyone"})
     return {"scheduled": out}
 
 
