@@ -16392,6 +16392,10 @@ async def chief_chat(
     _area_scope, _who = await asyncio.to_thread(chief_areas.turn_for, req.business_id, str(user_session.user.id))
     _area_token = chief_areas.TURN.set(_area_scope)
     _who_token = chief_areas.WHO.set(_who)
+    # When the money rows don't open for this login (the database's own guard, asked as the login): Chief's
+    # reads of money come back empty for it, so it's told that's hidden, not zero (chief_areas.money_view).
+    _money_hidden_token = chief_areas.MONEY_HIDDEN.set(
+        await asyncio.to_thread(chief_areas.money_view, req.business_id, str(user_session.user.id)))
     # Reach, redesigned (REACH_SOCIAL, M-18): this turn reads the church's map, its Help Center answers and the
     # guidebook as the app draws them for this login here (church_findway.REACH). Bound for this turn only, so one
     # church or login switched on never changes another's directions.
@@ -16633,8 +16637,9 @@ async def chief_chat(
             if str(biz.get("owner_id") or "") != str(user_session.user.id):
                 ctx = {**ctx, "playbook_block": "", **_queue_for_login(ctx),
                        **await _queue_total_for_login(client, biz, ctx)}
-            # A login kept to its lane reads only its own (chief_areas).
-            if chief_areas.TURN.get() is not None:
+            # A login kept to its lane reads only its own (chief_areas), and one the money rows don't open
+            # for reads no money.
+            if chief_areas.TURN.get() is not None or chief_areas.money_hidden():
                 ctx = chief_areas.trim_context(ctx, chief_areas.TURN.get())
                 view_detail = chief_areas.trim_view(view_detail, chief_areas.TURN.get())
             # Only after the scoped context read: share delivery preferences, never records.
@@ -17901,6 +17906,7 @@ async def chief_chat(
         turn_scope.reset(_build_turn_token)
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
+        chief_areas.MONEY_HIDDEN.reset(_money_hidden_token)
         _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)

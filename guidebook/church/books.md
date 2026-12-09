@@ -4,12 +4,12 @@ title: The church books
 group: Money
 order: 15
 covers: The bank, filing and matching, expense categories, funds for the year, the housing allowance, closing the
-  month, QuickBooks, money controls
+  month, QuickBooks, money controls, a grant's budget
 for:
 - pastor
 - office
 owner: money
-checked: '2026-12-02'
+checked: '2026-12-09'
 spoken: 'The church books are the treasurer''s monthly work: match the bank, file what came in and went out, keep
   the funds right and close the month. I can match deposits or file a statement.'
 pages:
@@ -62,6 +62,7 @@ routes:
 - /receipts
 - /reports/accountant
 - /reports/budgets
+- /grant-budget
 never: []
 related:
 - giving
@@ -97,11 +98,12 @@ not_yet: []
 
 ## What it is
 
-The treasurer's monthly work: the bank, filing and matching, expense categories, funds for the year, the housing allowance, closing the month, QuickBooks and the money controls.
+The treasurer's monthly work: the bank, filing and matching, expense categories, funds for the year, the housing allowance, closing the month, QuickBooks and the money controls. A grant's budget lines, on the grant's own page, are part of the books too.
 
 ## Off-limits
 
-- The books are the pastor's, Admins' and the treasurer's only.
+- The books are the pastor's, Admins' and the treasurer's only. An area never opens them.
+- For any other login, Chief says the books aren't open to it. It never reads books it can't see as $0.
 
 ## Common questions
 
