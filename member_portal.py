@@ -2279,7 +2279,7 @@ async def _serve_page(request: Request, church: Dict[str, Any], sess, sub: str):
         else _nothing(),
         # Messages, redesigned: "You're in the church directory", once
         # (member_messages_look.home_note; never in the owner's preview).
-        asyncio.to_thread(_mml.home_note, biz, me) if lumen_home and church_home and not preview and _mml.here()
+        asyncio.to_thread(_mml.home_notes, biz, me) if lumen_home and church_home and not preview and _mml.here()
         else _nothing())
     gnext, serving_info, ck, pastor, week_g, write = None, None, None, None, [], {}
     if lumen_home:

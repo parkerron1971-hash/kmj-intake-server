@@ -154,6 +154,7 @@ GL_CSS = """
 .gl-post p{margin:0;font-size:14px;color:var(--fg2);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
 .gl-post small{font-size:12.5px;color:var(--fg3);}
 @media (max-width:420px){.gl-stats{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.gl-stats .gl-stat:last-child{grid-column:1/-1;}}
+@media (max-width:420px){.gl-quick:has(> :nth-child(5)){grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));}}
 @media (min-width:1000px){.gl-cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;align-items:start;}}
 """
 
@@ -221,6 +222,13 @@ def render_body(biz: Dict[str, Any], me: Dict[str, Any], v: Dict[str, Any], *, i
         quick.append(f'<a href="{base}/chat"><span class="gs-disc gold">{ic("chat", 20)}</span><span>Group chat</span></a>')
     else:
         quick.append(f'<a href="{base}/prayer"><span class="gs-disc gold">{ic("hand-heart", 20)}</span><span>Prayer wall</span></a>')
+    # Add someone (group_add, under Messages, redesigned): any adult at church,
+    # straight in, and told. Not in a youth group: there the office adds people.
+    import group_add
+    import member_messages_look as mml
+    if mml.here() and group_add.addable(g):
+        quick.append(f'<a href="/my/lead/groups/{esc(gid)}/add"><span class="gs-disc violet">{mml.ic("user-plus", 20)}</span>'
+                     f'<span>Add someone</span></a>')
     parts.append(f'<div class="mb-sh"><h2>Quick</h2></div><div class="gl-quick">{"".join(quick)}</div>')
     # Needs you.
     needs: List[str] = []

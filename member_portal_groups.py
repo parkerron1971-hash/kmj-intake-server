@@ -53,6 +53,8 @@ session, the per-person limit, a redirect back with a short code):
   /my/groups/post/remove    the author or a leader of the group
   /my/groups/post/pin       a leader pins or unpins (one pin per group)
   /my/groups/names          a leader: full names or first names
+  /my/groups/added/seen     Got it, on Home's "You're in <group>" after a
+                            leader added them (group_add)
 
 Records: group_join_requests, group_posts, group_post_seen
 (supabase/APPLY-2026-10-20-group-space.sql). Only this file writes them.
@@ -2048,6 +2050,21 @@ async def ask_route(request: Request):
     if code == "joined":
         return _go(_base(gid), done="joined")
     return _go(_base(gid) if ok or code in ("group_full",) else "/my/groups", **({"done": code} if ok else {"err": code}))
+
+
+@router.post("/my/groups/added/seen", include_in_schema=False)
+async def added_seen_route(request: Request):
+    """Got it, on Home's "You're in <group>" (group_add): the card goes."""
+    import asyncio
+    import group_add
+    import member_portal_church as mpc
+    church, me, form, stop = await _who(request, "/my")
+    if stop:
+        return stop
+    gid = _gid(form)
+    if gid and not await asyncio.to_thread(group_add.remember, str(church["business"]["id"]), str(me["id"]), None, gid):
+        return mpc._back("/my", err="error")
+    return mpc._back("/my")
 
 
 @router.post("/my/groups/withdraw", include_in_schema=False)

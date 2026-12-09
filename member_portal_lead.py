@@ -48,6 +48,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from urllib.parse import quote
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -837,6 +838,9 @@ async def serve(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any],
         return await member_portal_leading.serve(request, biz, site, me)
     if selected == "families" or selected.startswith("family/"):
         return await serve_families(request, biz, site, me, selected)
+    # A group's leader adds someone (group_add, under Messages, redesigned).
+    if selected.startswith("groups/") and selected.endswith("/add"):
+        return await serve_add(request, biz, site, me, selected[len("groups/"):-len("/add")])
     # A group's leaders: their group (group_lead).
     if selected == "groups" or selected.startswith("groups/"):
         return await serve_groups(request, biz, site, me, selected[len("groups/"):] if "/" in selected else "")
@@ -948,6 +952,25 @@ async def serve_groups(request: Request, biz: Dict[str, Any], site, me: Dict[str
     body = group_desk.shell(str(g["id"]), rail, esc=_e, ic=mpg._ic)
     return _shell(biz, site, g.get("name") or "My group", f'<style>{css}</style><div class="ld-wide gl">{body}</div>',
                   tab="lead", who=me, script=group_desk.script(str(g["id"]))), 200
+
+
+async def serve_add(request: Request, biz: Dict[str, Any], site, me: Dict[str, Any], group_id: str):
+    """GET /my/lead/groups/<group id>/add: Add someone (group_add), for a
+    leader of the group; anyone else, or with the redesign off, sees My
+    group. (html, status)."""
+    import group_add
+    import member_messages_look as mml
+    import member_portal_church as mpc
+    if not _FID.match(group_id or "") or not mml.here():
+        return await serve_groups(request, biz, site, me, group_id if _FID.match(group_id or "") else "")
+    v = await asyncio.to_thread(group_add.view, biz, me, group_id, str(request.query_params.get("added") or ""))
+    if v is None:
+        from member_portal import _shell
+        return _shell(biz, site, "Add someone", '<p class="mp-err" role="alert">The people couldn’t load just now. Please try again '
+                      'in a moment.</p>', tab="lead", who=me, back=(f"/my/lead/groups/{group_id}", "My group")), 503
+    if not v:
+        return await serve_groups(request, biz, site, me, group_id)
+    return group_add.page(biz, site, request, me, v["g"], v["people"], flash=mpc._flash(request)), 200
 
 
 # ─── Shepherding: the families a pastor or elder shepherds ────────────
@@ -1313,7 +1336,8 @@ async def serve_tasks(request: Request, biz: Dict[str, Any], site, me: Dict[str,
 def _go(target: str, **q: str) -> RedirectResponse:
     from member_portal import _SECURE_HEADERS
     if (target not in ("/my/lead", "/my/lead/prayer", "/my/lead/families", "/my/lead/groups", "/my/lead/tasks")
-            and not re.fullmatch(r"/my/lead/(family/|groups/)?[0-9a-fA-F-]{36}", target)):
+            and not re.fullmatch(r"/my/lead/(family/|groups/)?[0-9a-fA-F-]{36}", target)
+            and not re.fullmatch(r"/my/lead/groups/[0-9a-fA-F-]{36}/add", target)):
         target = "/my/lead"
     qs = "&".join(f"{k}={v}" for k, v in q.items())
     return RedirectResponse(f"{target}?{qs}" if qs else target, status_code=303, headers=_SECURE_HEADERS)
@@ -1442,6 +1466,51 @@ async def co_leaders(request: Request):
         return _go(back, err="co_leader_error")
     await cgl.tell(biz, out["group"], out["new"])
     return _go(back, done="co_leader_added" if do == "add" else "co_leader_off")
+
+
+@router.post("/my/lead/groups/add", include_in_schema=False)
+async def add_someone(request: Request):
+    """A group's leader adds someone (group_add): any adult at church, names
+    only, straight in; they're told on their phone or by email, and on Home.
+    Under Messages, redesigned (MSG_LOOK) only."""
+    import group_add
+    import member_messages_look as mml
+    from member_portal import _church_or_404, _session_for
+    church = await _church_or_404(request)
+    sess = await asyncio.to_thread(_session_for, request, church)
+    form = await request.form()
+    gid, cid = str(form.get("group_id") or ""), str(form.get("contact_id") or "")
+    q = mml.clean_q(form.get("q"))
+    if not _FID.match(gid):
+        return _go("/my/lead/groups")
+    back = f"/my/lead/groups/{gid}/add"
+    if sess and sess.get("unavailable"):
+        return _go(back, err="error")
+    if sess and sess.get("preview"):
+        return _go(back, err="preview")
+    if not sess or not sess.get("me"):
+        return _go("/my")
+    biz = church["business"]
+    if not await mml.decide({"business": biz, "session": sess}):
+        return _go(f"/my/lead/groups/{gid}")
+    if not _FID.match(cid):
+        return _go(back)
+    me = sess["me"]
+    if not await asyncio.to_thread(_allowed, church, me):
+        return _go(back, err="slow")
+    code, g, _name = await asyncio.to_thread(group_add.add, biz, me, gid, cid)
+    more = {"q": quote(q, safe="")} if q else {}
+    if code == "added":
+        import member_portal_groups as mpg
+        await group_add.tell(biz, g, cid, mpg.display_name(me, g.get("name_display") or "full") or "A leader")
+        return _go(back, done="group_added", added=cid, **more)
+    if code == "already_in":
+        return _go(back, done="group_already", **more)
+    if code == "gone":
+        return _go("/my/lead/groups", err="group_gone")
+    err = {"not_leader": "not_your_group", "cant_add": "cant_add", "group_full": "group_full",
+           "youth": "youth_group"}.get(code, "error")
+    return _go(back, err=err, **more)
 
 
 @router.get("/my/lead/groups/{group_id}/desk", include_in_schema=False)
