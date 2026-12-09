@@ -151,6 +151,10 @@ os.environ.setdefault("SUNDAY_SPLIT", "off")
 # test_the_switch pins that unset is on.
 os.environ.setdefault("CHURCH_DOCUMENTS", "off")
 
+# Someone over teachers runs a church's classes (CLASS_LEADS, M-21), owner on 2026-12-08, then on for every church
+# on 2026-12-09 (Kevin's yes): the suite keeps owner, as it ran before, and test_academy_lead pins that unset is on.
+os.environ.setdefault("CLASS_LEADS", "owner")
+
 # A login's own timed events (OWN_EVENTS, M-19), set to owner on 2026-12-08 straight from off (Kevin: "turn on
 # my calendar"), then on for every church the same day (Kevin: "push the calendar to every church"): the suite
 # keeps off, as it was written, and test_own_events pins that unset is on.

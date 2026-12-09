@@ -711,7 +711,7 @@ def test_a_grade_passes_the_login_not_the_service_role(db):
 
 # ─── 5. The switch ────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("value", ["off", "", "maybe"])
+@pytest.mark.parametrize("value", ["off", " Off ", "maybe"])
 def test_switch_off_every_route_is_404_and_nothing_is_read(db, monkeypatch, value):
     monkeypatch.setenv("CLASS_LEADS", value)
     db.reads = 0
@@ -730,13 +730,18 @@ def test_switch_owner_is_the_platform_owners_churches_only(db, monkeypatch):
     assert al.open_for(CH1) and not al.open_for(CH2)
 
 
-def test_the_default_is_owner(monkeypatch):
+def test_the_default_is_on_for_every_church(monkeypatch):
     import member_asks
+    import reach_social
     monkeypatch.delenv("CLASS_LEADS", raising=False)
-    monkeypatch.setattr(member_asks, "platform_church", lambda b: str(b) == CH1)
-    assert al.mode() == "owner" and al.open_for(CH1) is True and al.open_for(CH2) is False
+    monkeypatch.setattr(reach_social, "church_here", lambda b: str(b) in (CH1, CH2))
+    monkeypatch.setattr(member_asks, "platform_church", lambda b: False)
+    assert al.mode() == "on" and al.open_for(CH1) is True and al.open_for(CH2) is True
+    assert al.open_for("b0000000-0000-4000-8000-00000000000f") is False        # not a church, not the owner's
     monkeypatch.setenv("CLASS_LEADS", "")
-    assert al.mode() == "owner"
+    assert al.mode() == "on"
+    monkeypatch.setenv("CLASS_LEADS", "owner")                                # the rollback
+    assert al.open_for(CH2) is False
 
 
 def test_me_says_whether_to_show_the_buttons(db):

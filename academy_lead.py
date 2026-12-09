@@ -23,9 +23,9 @@ Admins' (the church's money logins); a Manager is told so. A class with no price
 PRIVATE. Making a class private, or not: the owner, or someone over teachers who teaches it, so nobody hides a
 class from themselves.
 
-THE SWITCH. CLASS_LEADS = off (the default, 2026-12-08) | owner (the platform owner's own churches,
-member_asks.platform_church) | on (every church, reach_social.church_here, and still the platform owner's own
-businesses). A value it doesn't know is off. Off: every route answers 404 and Chief's class verbs run exactly the
+THE SWITCH. CLASS_LEADS = off | owner (the platform owner's own churches, member_asks.platform_church; 2026-12-08)
+| on (the default since 2026-12-09, Kevin's yes: every church, reach_social.church_here, and still the platform
+owner's own businesses). Unset or blank is on, so owner or off is the rollback. A value it doesn't know is off. Off: every route answers 404 and Chief's class verbs run exactly the
 code they ran before. The owner's own Chief path is the old one at every setting.
 
 THE DATABASE (supabase/APPLY-2026-12-08-academy-lead.sql, applied by Kevin): academy_author_as,
@@ -113,8 +113,8 @@ class Refused(Exception):
 # ─── The switch ───────────────────────────────────────────────────────
 
 def mode() -> str:
-    """owner when unset or blank (Kevin's own churches); a value it doesn't know is off."""
-    m = (os.environ.get("CLASS_LEADS") or "owner").strip().lower()
+    """on when unset or blank (every church, since 2026-12-09); a value it doesn't know is off."""
+    m = (os.environ.get("CLASS_LEADS") or "on").strip().lower()
     return m if m in ("off", "owner", "on") else "off"
 
 

@@ -9,7 +9,7 @@ for:
 - office
 - team leader
 owner: member-app
-checked: '2026-12-08'
+checked: '2026-12-09'
 spoken: Groups and classes is where the church gathers in smaller rooms. Every group has a leader, up to four co-leaders
   and one person it answers to. I can tell you who leads a group, name a new leader, add a co-leader, or set who a
   group answers to.
@@ -83,7 +83,7 @@ admins and office logins that look after groups name leaders; a group's own lead
 The office view shows how each group is doing, people waiting to join (with a reminder to the leader), and a word
 from the pastors to every group or to the leaders only.
 
-Who runs the classes: the pastor, in Course Studio. Where the church has it turned on, so do the people over
+Who runs the classes: the pastor, in Course Studio, and so do the people over
 teachers: Admins, and Managers whose areas include Groups & classes. They start a class (and teach it), write its
 lessons and slides, publish it, enroll people found by name, put teachers and assistants on it (each gets a short
 email with the sign-in link), grade, and see how every class and teacher is doing. A class's own teachers write,
@@ -108,6 +108,6 @@ the groups with no leader yet.
 (Grown from what people ask: the misses list adds them.)
 
 ### Can someone besides the pastor start classes and add people to them?
-Yes, where the church has it turned on: an Admin, or a Manager whose areas include Groups & classes (give a Teachers
+Yes: an Admin, or a Manager whose areas include Groups & classes (give a Teachers
 Leader that area under Logins & areas). They start, write, publish and enroll in Course Studio, and Chief does the
 same for them. A teacher who isn't over teachers writes and grades only in their own classes.

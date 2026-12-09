@@ -436,8 +436,16 @@ def rearm_shared() -> None:
     _shared_ok = True
 
 
-def purge_shared(older_than_sec: int = 86400) -> int:
-    """Delete rows nobody has touched in a day. Called hourly on the
+def longest_window() -> int:
+    """The longest limit in seconds, never under a day: how long an idle
+    shared row must be kept so no limit forgets early."""
+    return max([86400, _DEFAULT[1]] + [int(w) for _, w in _LIMITS.values()])
+
+
+def purge_shared(older_than_sec: Optional[int] = None) -> int:
+    """Delete rows nobody has touched for as long as the longest limit
+    (at least a day; asking for less still keeps them that long), so a
+    once-a-week limit isn't forgotten after a day. Called hourly on the
     scheduler leader; re-arms the shared path first so a migration
     applied after boot is picked up. Never raises."""
     rearm_shared()
@@ -445,8 +453,9 @@ def purge_shared(older_than_sec: int = 86400) -> int:
         return 0
     try:
         import sb_clients
+        keep = max(int(older_than_sec or 0), longest_window())
         out = sb_clients.sb_post_as_service("/rpc/rate_purge",
-                                            {"p_older_than_sec": int(older_than_sec)})
+                                            {"p_older_than_sec": keep})
         return int(out) if isinstance(out, int) else 0
     except Exception as e:
         _log_shared_down(e)

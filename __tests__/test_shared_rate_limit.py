@@ -89,6 +89,18 @@ def test_the_purge_tick_rearms_and_purges(monkeypatch):
     assert calls[0][0] == "/rpc/rate_purge"
 
 
+def test_the_purge_keeps_every_row_as_long_as_the_longest_limit(monkeypatch):
+    # A once-a-week limit (the class teacher email) must not be forgotten after a day.
+    assert rate_limit._LIMITS["class_teacher_email_class"][1] == 7 * 86400
+    calls = _rpc(monkeypatch, [0, 0, 0])
+    rate_limit.purge_shared()
+    rate_limit.purge_shared(older_than_sec=3600)            # asking for less still keeps the longest
+    rate_limit.purge_shared(older_than_sec=30 * 86400)      # asking for more is kept as asked
+    assert [b["p_older_than_sec"] for _, b in calls] == [7 * 86400, 7 * 86400, 30 * 86400]
+    monkeypatch.setattr(rate_limit, "_LIMITS", {"t": (3, 60)})
+    assert rate_limit.longest_window() == 86400              # never under a day
+
+
 def test_kill_switch_keeps_everything_per_process(monkeypatch):
     monkeypatch.setenv("RATE_LIMIT_SHARED", "off")
     calls = _rpc(monkeypatch, [False])
