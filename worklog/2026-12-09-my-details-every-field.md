@@ -4,7 +4,7 @@ date: 2026-12-09
 agent: Claude Code (Claude Opus 5.5)
 asked: '"Make sure that people can put there birthday and other information from the app. It seems like some places to put certain information is missing. Check that out and make the fix. And make sure it updates in the system from what they put in the app."'
 status: shipped (every church, no switch)
-prs: []
+prs: [kmj-intake-server#2337]
 migrations: []
 left_undone:
   - "A member with no birthday on file and no sign of being a child (not on a family as a child, not linked to a parent, no youth tag) can give any birthday 13 or older, and it counts like one the office typed (messaging, the directory, Add someone). The office sees it on their page and in its history."
