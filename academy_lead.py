@@ -93,8 +93,12 @@ HOMEWORK_COLS = ("id", "enrollment_id", "item_id", "done", "answer", "steps_done
                  "updated_at", "hidden", "starred", "file_name", "file_type", "file_size", "file_at")
 # The short "you're teaching" email to a new teacher, within its limits (_may_email); False sends none.
 TELL_NEW_TEACHERS = True
-# A link, an address or a web name in a class title or a church name: left out of the email.
-LINKISH = re.compile(r"\S*(?:://|@|www\.)\S*|\S+\.[a-z]{2,}\S*", re.I)
+# A link, an address or a web name in a class title or a church name: left out of the email. A web name is a dotted
+# word with small letters after the dot (example.net), or one ending in a common web ending in any case (Example.Com).
+# A capital after the dot is a name ("Mt.Zion Baptist", "St.Paul's"), so it stays.
+WEB_ENDINGS = ("com|org|net|edu|gov|church|info|biz|io|co|us|me|app|ly|tv|xyz|online|site|dev|ai|uk|ca|to|cc|gl|gd|"
+               "in|de|ru|cn|top|click|email|tech|cloud|icu|sbs|lat|vip|bio|ink")
+LINKISH = re.compile(r"\S*(?:://|@|(?i:www)\.)\S*|\S+\.[a-z][a-z0-9-]+\S*|\S+\.(?i:" + WEB_ENDINGS + r")\b\S*")
 
 
 class Refused(Exception):
@@ -671,11 +675,16 @@ def save_slides(lead: Lead, course_id: Any, lesson_id: Any, body: Dict[str, Any]
     c = course(lead, course_id)
     lesson = _lesson(lead, c, lesson_id)
     body = body or {}
-    if body.get("revision") is None and _deck(lead, c, lesson) is not None:
-        raise Refused(409, "This lesson already has saved slides. Open them first, so newer edits aren't overwritten.")
+    revision = body.get("revision")
+    if revision is None:
+        if _deck(lead, c, lesson) is not None:
+            raise Refused(409, "This lesson already has saved slides. Open them first, so newer edits aren't overwritten.")
+        # "There were none when I looked": a saved deck starts at revision 1, so if someone else's first save lands
+        # between that look and this one, the database refuses this save instead of writing over theirs.
+        revision = 0
     got = _rpc("academy_save_deck_as", {"p_actor": lead.uid, "p_lesson": lesson["id"],
                                         "p_slides": body.get("slides"), "p_source_hash": body.get("source_hash"),
-                                        "p_revision": body.get("revision")}, "The slides weren't saved. Try again.")
+                                        "p_revision": revision}, "The slides weren't saved. Try again.")
     if not isinstance(got, dict):
         raise Refused(503, "The slides weren't saved. Try again.")
     _audit(lead, "save_slides", f"saved slides for {lesson.get('title')} in {c.get('title')}", str(c["id"]))

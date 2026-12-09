@@ -86,9 +86,8 @@ from the pastors to every group or to the leaders only.
 Who runs the classes: the pastor, in Course Studio. Where the church has it turned on, so do the people over
 teachers: Admins, and Managers whose areas include Groups & classes. They start a class (and teach it), write its
 lessons and slides, publish it, enroll people found by name, put teachers and assistants on it (each gets a short
-email with the sign-in link), read each student's work and grade it, keep the gradebook, tick a student's lessons
-and homework, and see how every class and teacher is doing. A class's own teachers write, grade and teach in their
-own classes. A private class is seen only by the pastor and its own teachers.
+email with the sign-in link), grade, and see how every class and teacher is doing. A class's own teachers write,
+grade and teach in their own classes. A private class is seen only by the pastor and its own teachers.
 
 Ask Chief who leads a group, or to name or replace a leader, add a co-leader, or set who a group answers to: "Who
 leads the greeters?" or "Make Maria the leader of the Parking Team." Chief makes the same change the Groups page

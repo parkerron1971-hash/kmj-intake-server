@@ -232,8 +232,15 @@ class Store:
                     {**r, "slides_saved": False} for r in self.t["academy_lessons"] if r["course_id"] == body["p_course"]]}
             return {"courses": [{"id": c["id"], "title": c["title"]} for c in self.t["academy_courses"]
                                 if c["business_id"] == body["p_business"]]}
-        if name == "academy_save_deck_as":
-            return {"lesson_id": body["p_lesson"], "revision": 1}
+        if name == "academy_save_deck_as":           # as the live function: a deck starts at 1, a wrong revision stops
+            d = next((r for r in self.t.setdefault("academy_decks", []) if r["lesson_id"] == body["p_lesson"]), None)
+            if d is not None and body.get("p_revision") is not None and d["revision"] != body["p_revision"]:
+                return self._fail(400, "P0001", "These slides changed since you opened them. Reload to see the latest.")
+            if d is None:
+                d = {"lesson_id": body["p_lesson"], "revision": 0}
+                self.t["academy_decks"].append(d)
+            d.update(slides=body.get("p_slides"), revision=d["revision"] + 1)
+            return {"lesson_id": body["p_lesson"], "revision": d["revision"]}
         if name == "academy_grade_work_as":
             return None
         if name == "academy_move_lesson_as":
@@ -610,6 +617,13 @@ def test_a_title_with_a_link_or_an_address_goes_out_as_plain_words(db, monkeypat
         assert bad not in m["subject"] and bad not in m["body"], bad
     assert len(m["subject"]) < 200
     assert m["idempotency_key"].startswith(f"class-teacher-{C_OPEN}-") and "@" not in m["idempotency_key"]
+
+
+def test_a_church_name_typed_without_a_space_keeps_its_words_and_web_names_in_capitals_still_go():
+    assert al._plain_words("Mt.Zion Baptist") == "Mt.Zion Baptist"
+    assert al._plain_words("St.Paul's Church of Ft.Worth") == "St.Paul's Church of Ft.Worth"
+    assert al._plain_words("e.g. at 9 a.m. with J.D. Smith") == "e.g. at 9 a.m. with J.D. Smith"
+    assert al._plain_words("Visit Example.Com, EXAMPLE.NET, WWW.Made-up or mt.zion today") == "Visit or today"
 
 
 def test_the_short_email_from_the_church(db):
@@ -1032,6 +1046,25 @@ def test_a_save_without_its_revision_over_saved_slides_is_refused(db):
     r = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", json={"slides": [], "revision": 3})
     assert r.status_code == 200
     assert c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L2}/slides").json()["deck"] is None
+
+
+def test_two_first_saves_of_a_lessons_slides_at_once_the_second_is_refused(db, monkeypatch):
+    c = client(LEAD)
+    r = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L2}/slides", json={"slides": [{"id": "mine"}]})
+    assert r.status_code == 200 and r.json()["deck"]["revision"] == 1          # a plain first save still saves
+    assert db.rpcs[-1][1]["p_revision"] == 0
+    plain = db.rpc
+
+    def rpc(name, body):                         # someone else's first save lands after the look, before this one
+        if name == "academy_save_deck_as" and body["p_lesson"] == L1:
+            db.t["academy_decks"].append({"lesson_id": L1, "course_id": C_OPEN, "business_id": CH1,
+                                          "slides": [{"id": "theirs"}], "revision": 1, "updated_at": "t"})
+        return plain(name, body)
+    monkeypatch.setattr(db, "rpc", rpc)
+    r = c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/lessons/{L1}/slides", json={"slides": [{"id": "mine"}]})
+    assert r.status_code == 409 and "changed since you opened them" in r.json()["detail"]
+    (deck,) = [d for d in db.t["academy_decks"] if d["lesson_id"] == L1]
+    assert deck["slides"] == [{"id": "theirs"}] and deck["revision"] == 1
 
 
 def test_removing_slides_needs_the_revision_last_seen(db):
