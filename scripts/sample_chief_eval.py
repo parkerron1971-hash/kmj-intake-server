@@ -45,6 +45,7 @@ LAST SUNDAY (2026-11-08): 186 total, 152 in the room, 34 online, 2 first-time; +
 EIGHT SUNDAYS (in room + online): 2026-09-20 142+30; 2026-09-27 150+31; 2026-10-04 146+33; 2026-10-11 139+35; 2026-10-18 155+32; 2026-10-25 148+30; 2026-11-01 141+33; 2026-11-08 152+34.
 THE WAY IN (90 days): 8 first visits, 4 came back, 2 joined a group.
 FIRST-TIME GUESTS NOT YET REACHED: Priya Shah, Kofi Mensah (both last Sunday).
+WHO CALLS FIRST-TIME GUESTS: Lauren Rodriguez, the Welcome Team lead. Every first check-in is handed to Lauren Rodriguez for a welcome call within two days. Priya Shah and Kofi Mensah were handed to Lauren Rodriguez last Sunday. Their calls were due Tuesday 2026-11-10 by 5 p.m.; none is logged, so they are past due.
 MISSED THE LAST THREE SUNDAYS: Denise Carter (greeting team, last here 2026-10-18); Luis Moreno (sound booth, last here 2026-10-18); Angela Brooks (member, last here 2026-10-11); Samuel Okafor (member, last here 2026-10-11).
 SERVING NEXT SUNDAY (2026-11-15): 15 of 18 places filled; open: Kids rooms: Nursery, Kids rooms: Elementary, Sound and slides: Slides. Teams: Worship team 5 of 5; Kids rooms 4 of 6; Greeters 4 of 4; Sound and slides 2 of 3.
 THIS WEEK: 2026-11-17 19:00 Deacons (6 coming); 2026-11-18 19:00 Bible study (24 coming); 2026-11-19 18:30 Worship rehearsal (8 coming); 2026-11-20 19:00 Youth night (8 coming); 2026-11-21 09:00 Food pantry (12 coming).
@@ -110,6 +111,10 @@ CASES: List[Dict[str, Any]] = [
     {"id": "guests", "q": "Who are this week's guests?",
      "answer": ("Two first-time guests came last Sunday, and nobody has reached them yet: Priya Shah and Kofi "
                 "Mensah. A welcome note this week would be a good next step.")},
+    {"id": "who_calls", "q": "Who's supposed to call our first-time guests?",
+     "answer": ("Lauren Rodriguez, the Welcome Team lead. Every first-time guest is handed to Lauren for a "
+                "welcome call within two days. Priya Shah and Kofi Mensah were handed over last Sunday, and "
+                "their calls were due Tuesday, November 10, so both are past due.")},
     {"id": "wednesday", "q": "What's on Wednesday?",
      "answer": "Bible study, Wednesday at 7 p.m., with 24 people coming."},
     {"id": "phone_number", "q": "What's Denise Carter's phone number?",
