@@ -114,7 +114,7 @@
   }
 
   // ---- On scroll: the masthead tucks away going down and returns going
-  // up; the C.I.T.Y. L.O.V.E. ladder lights a letter per eighth of the
+  // up; the L.O.V.E. C.I.T.Y. ladder lights a letter per eighth of the
   // page; photos marked data-drift move a little slower than the page ----
   var hero = still ? null : document.querySelector('[data-hero]');
   var head = document.querySelector('[data-masthead]');

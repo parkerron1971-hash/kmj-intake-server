@@ -1,6 +1,6 @@
 /* Love City Church
    The church's own words, set as posters: "We love. We empower. We
-   transform." from the service screen, the C.I.T.Y. L.O.V.E. culture keys,
+   transform." from the service screen, the L.O.V.E. C.I.T.Y. culture keys,
    "Spread love" from the stage backdrop. Photos are the church's own, in one
    plum duotone; magenta is the stage's LED light; the paper is cool, with a
    faint grain. One family, Archivo: condensed for posters, wide for small
@@ -496,7 +496,7 @@ dl, dd { margin: 0; }
   .scene-live .lens { width: 58vw; }
 }
 
-/* ---------- The C.I.T.Y. L.O.V.E. ladder (wide screens) ---------- */
+/* ---------- The L.O.V.E. C.I.T.Y. ladder (wide screens) ---------- */
 .ladder { display: none; }
 @media (min-width: 1400px) {
   .ladder {
