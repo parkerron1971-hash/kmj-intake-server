@@ -239,6 +239,7 @@
   "POST /academy-lead/{business_id}/classes/{course_id}/grade": "a grade is the teacher's own judgment of a student's work; Chief never grades",
   "POST /academy-lead/{business_id}/classes/{course_id}/feedback": "feedback on homework is the teacher's own words to that student; Chief never writes it for them",
   "POST /grant-budget/{business_id}/{entry_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget",
+  "POST /messaging/guardians": "linking a teen to a parent decides which adult a minor can message, so a person makes it on the Member messaging page, where both people show (the owner, an Admin or a safety officer); Chief never links a minor to an adult",
   "PATCH /grant-budget/{business_id}/lines/{line_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget",
   "DELETE /grant-budget/{business_id}/lines/{line_id}": "a grant's budget, line by line, typed from the funder's own form on the grant's page; the page wrote these rows straight to the database before (M-23 step 3 moved it behind the server's money check, same people, same edits), and Chief has never kept a grant's budget"
  },

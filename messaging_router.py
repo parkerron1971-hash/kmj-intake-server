@@ -42,7 +42,7 @@ from pydantic import BaseModel, Field
 
 import sb_clients
 from auth_supabase import AuthedUser, require_user
-from kids_router import _uuid, require
+from kids_router import _RANK, _uuid, require
 
 router = APIRouter(tags=["messaging"])
 
@@ -235,6 +235,14 @@ def get_settings(business_id: str = Query(...), user: AuthedUser = Depends(requi
            "officers": offs, "member_officers": members, "officer_count": len(offs) + len(members),
            "min_officers": MIN_OFFICERS, "you_are_officer": str(user.id) in offs,
            "you_are_owner": str(row.get("owner_id")) == str(user.id)}
+    # Whether the page shows Link and Unlink for a teen's parent (POST /messaging/guardians). A read that
+    # fails hides them; a change asks again.
+    try:
+        out["you_link_parents"] = links_parents(biz, user)
+    except HTTPException as e:
+        if e.status_code != 503:
+            raise
+        out["you_link_parents"] = False
     # Everyone 18+ with a birthday on record (messaging_everyone): the switch,
     # and how many of those adults can message now (None when it couldn't count).
     import messaging_everyone as me_
@@ -345,6 +353,69 @@ def _set_member_officer(biz_id: str, biz: Dict[str, Any], cid: str, officer: boo
                 f"/msg_member_officers?business_id=eq.{_q(biz_id)}&contact_id=eq.{_q(cid)}"):
             raise HTTPException(503, "That didn't save. Please try again.")
     return {"officers": officers(biz_id), "member_officers": member_officers(biz_id)}
+
+
+# ─── a teen's parent links ───────────────────────────────────────────
+# M-23 step 3, group 2: at a church a teen's parent is linked (or taken off)
+# by the owner, an Admin or a safety officer with a live seat; the database
+# says the same (church_guardian_writer). Anywhere else a Manager and up, as
+# the database's own check always has (msg_grant_guard).
+
+PARENT_LINKS = "The owner, an Admin or a safety officer links a teen's parent."
+
+
+def links_parents(biz_id: str, user: AuthedUser) -> bool:
+    """Whether this login links a teen's parent here. A read that fails is a 503."""
+    import texts_reach
+    st = texts_reach.standing(biz_id, user.id)
+    if st is None:
+        # The owner, or a business behind no church wall: a Manager and up.
+        role = require(biz_id, user, "viewer")
+        return _RANK.get(role or "", 0) >= _RANK["manager"]
+    return st["seated"] and (st["admin"] or str(user.id) in officers(biz_id))
+
+
+class GuardianIn(BaseModel):
+    business_id: str
+    teen_contact_id: str
+    guardian_contact_id: str
+    linked: bool = True
+
+
+@router.post("/messaging/guardians")
+def set_guardian(body: GuardianIn, user: AuthedUser = Depends(require_user)):
+    """Link a teen to a parent, or take the link off (linked false)."""
+    biz_id = _uuid(body.business_id, "business_id")
+    teen, parent = _uuid(body.teen_contact_id, "person"), _uuid(body.guardian_contact_id, "person")
+    require(biz_id, user, "viewer")
+    if teen == parent:
+        raise HTTPException(400, "Pick someone else as the parent.")
+    if not links_parents(biz_id, user):
+        raise HTTPException(403, PARENT_LINKS)
+    found = sb_clients.sb_get_as_service(
+        f"/contacts?business_id=eq.{_q(biz_id)}&id=in.({_q(teen)},{_q(parent)})&select=id&limit=2")
+    if not isinstance(found, list):
+        raise _unavailable()
+    if len({str(r.get("id")) for r in found}) != 2:
+        raise HTTPException(404, "That person isn't here any more.")
+    link = (f"/msg_guardians?business_id=eq.{_q(biz_id)}&teen_contact_id=eq.{_q(teen)}"
+            f"&guardian_contact_id=eq.{_q(parent)}")
+
+    def there() -> bool:
+        rows = sb_clients.sb_get_as_service(f"{link}&select=teen_contact_id&limit=1")
+        if not isinstance(rows, list):
+            raise _unavailable()
+        return bool(rows)
+
+    if body.linked and not there():
+        saved = sb_clients.sb_post_as_service("/msg_guardians", {
+            "business_id": biz_id, "teen_contact_id": teen, "guardian_contact_id": parent,
+            "created_by": str(user.id)})
+        if not (isinstance(saved, list) and saved) and not there():
+            raise HTTPException(503, "That didn't save. Please try again.")
+    elif not body.linked and not sb_clients.sb_delete_as_service(link):
+        raise HTTPException(503, "That didn't save. Please try again.")
+    return {"teen_contact_id": teen, "guardian_contact_id": parent, "linked": body.linked}
 
 
 # ─── the Safety room ─────────────────────────────────────────────────

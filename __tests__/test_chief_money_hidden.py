@@ -213,4 +213,6 @@ def test_the_chat_turn_sets_it_beside_the_lane_and_resets_it():
     assert "chief_areas.money_view, req.business_id, str(user_session.user.id)" in src[sets:sets + 300]
     assert src.index("chief_areas.MONEY_HIDDEN.reset(_money_hidden_token)") > src.index(
         "chief_areas.TURN.reset(_area_token)")
-    assert "if chief_areas.TURN.get() is not None or chief_areas.money_hidden():" in src
+    # The texts and replies (chief_areas.inbox_closed) trim on the same line.
+    assert "if chief_areas.TURN.get() is not None or chief_areas.money_hidden() or chief_areas.inbox_closed():" \
+        in src

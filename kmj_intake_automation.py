@@ -332,6 +332,10 @@ app.include_router(sms_numbers_router)
 # welcome follow-up), the prayer list, saved replies.
 from text_room import router as text_room_router
 app.include_router(text_room_router)
+# The Texts list and its badge (/sms/list, /sms/unread; texts_reach.py): what each login's texts are,
+# through the server, so Worship & media see their volunteers' conversations (M-23 step 3, group 2).
+from texts_reach import router as texts_reach_router
+app.include_router(texts_reach_router)
 
 # A business connects its social accounts through Post for Me (part 1 of
 # practitioner posting; pilot until the Booked / Boss plans are on sale).

@@ -95,6 +95,8 @@ not_yet:
 
 Texts and email: one person or everyone who said yes, church email and addresses, approvals before anything goes out, and texting setup and hours. An announcement (Texting, Announcement) goes to Everyone, your Members, Guests or Leaders, by what each person is marked in People (Members includes leaders), and can go to one group as well; the count of who said yes follows what you pick. People marked Inactive never get an announcement, even one to Everyone, and it still goes only to people who said yes to your texts. One sent later goes to the same choice.
 
+Who reads the church's texts: the owner, an Admin, People & care, the Office, whoever does the weekly text or the first-time guests, and whoever is over the lanes. Worship & media see their volunteers' conversations on the Texts page (the people on a Sunday serving team), and no one else's. A text that was added to the prayer list is hidden from Worship & media, and it stays unread for People & care until they read it. Replies to the church's email are read by the owner, an Admin, People & care, the Office and Messages & safety, and whoever does the church's email. A login with no area picked yet still sees everything.
+
 ## Off-limits
 
 - Texts go only to people who agreed to get them.

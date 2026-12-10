@@ -35,6 +35,7 @@
   "__tests__/church_meetings_db.mjs": 16,
   "__tests__/church_moments_db.mjs": 6,
   "__tests__/church_money_books_db.mjs": 13,
+  "__tests__/church_texts_messaging_db.mjs": 22,
   "__tests__/church_money_holders_db.mjs": 158,
   "__tests__/church_money_levels_db.mjs": 5,
   "__tests__/church_news_db.mjs": 6,

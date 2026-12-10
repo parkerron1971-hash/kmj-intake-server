@@ -29,6 +29,7 @@ Storage: sms_messages table (see supabase/sms-messages-migration.sql).
   to fold into removing a dead provider. Left as history, deliberately.
 """
 
+import asyncio
 import os
 import json
 import logging
@@ -846,6 +847,10 @@ async def get_conversation(business_id: str, contact_id: str, user: AuthedUser =
     # twilio_sms.py are, and these practitioner endpoints are not.
     import business_access
     business_access.assert_access(str(business_id), user, "viewer")
+    # At a church, the texts are also the lanes' that work them (texts_reach):
+    # Worship & media open their volunteers' conversations, and no one else's.
+    import texts_reach
+    view = await asyncio.to_thread(texts_reach.require, str(business_id), user, contact_id=contact_id)
     async with httpx.AsyncClient() as client:
         rows = await _sb_get(client,
             f"/sms_messages?business_id=eq.{business_id}&contact_id=eq.{contact_id}"
@@ -855,6 +860,8 @@ async def get_conversation(business_id: str, contact_id: str, user: AuthedUser =
             # a number not in People ever carried the label.
             f"&select=id,contact_id,direction,phone_number,message,status,telnyx_id,media_urls,created_at,read,sent_by"
         ) or []
+    # Worship & media: never a text that became a prayer or care request (Kevin, 2026-12-09).
+    rows = await asyncio.to_thread(texts_reach.shown, str(business_id), view, rows)
     return {"messages": rows}
 
 
@@ -904,14 +911,26 @@ async def mark_read(req: MarkReadRequest, user: AuthedUser = Depends(require_use
     """
     import business_access
     business_access.assert_access(str(req.business_id), user, "member")
+    import texts_reach
     contact_id = (req.contact_id or "").strip()
     phone = normalize_phone(req.phone) or (req.phone or "").strip()
+    # The texts' own check (texts_reach): Worship & media mark their volunteers' conversations
+    # read, never a number that isn't tied to a person.
+    view = await asyncio.to_thread(texts_reach.require, str(req.business_id), user,
+                                   contact_id=contact_id or None)
+    if view != texts_reach.ALL:
+        phone = ""
     if not contact_id and not phone:
         return JSONResponse({"error": "contact_id or phone required"}, 400)
     base = (f"/sms_messages?business_id=eq.{_pq(req.business_id)}"
             f"&direction=eq.inbound&read=eq.false")
     targets = []
-    if contact_id:
+    if view != texts_reach.ALL:
+        # Worship & media mark only the texts they see: one that became a prayer or care request stays unread
+        # for People & care (Kevin, 2026-12-09).
+        ids = await asyncio.to_thread(texts_reach.visible_unread, str(req.business_id), [contact_id])
+        targets = [f"{base}&id=in.({','.join(_pq(i) for i in chunk)})" for chunk in texts_reach.chunks(ids)]
+    elif contact_id:
         targets.append(f"{base}&contact_id=eq.{_pq(contact_id)}")
     if phone:
         targets.append(f"{base}&phone_number=eq.{_pq(phone)}&contact_id=is.null")

@@ -127,8 +127,11 @@ class GuestIn(BaseModel):
 @router.post("/sms/guest")
 def save_guest(body: GuestIn, user: AuthedUser = Depends(require_user)):
     import business_access
+    import texts_reach
     biz = _uuid(body.business_id)
     business_access.assert_access(biz, user, "member")
+    # A number that texted in is a guest: the whole church's texts (texts_reach).
+    texts_reach.require(biz, user, whole=True)
     from sms_service import normalize_phone, _pq
     name = " ".join(str(body.name or "").split())[:120]
     phone = normalize_phone(body.phone)
@@ -202,10 +205,13 @@ class PrayerIn(BaseModel):
 @router.get("/sms/prayer")
 def prayer_marks(business_id: str = Query(...), ids: str = Query(""), user: AuthedUser = Depends(require_user)):
     import business_access
+    import texts_reach
     biz = _uuid(business_id)
     business_access.assert_access(biz, user, "viewer")
+    # The prayer list is the whole church's: Worship & media's volunteers' view marks nothing on it.
+    view = texts_reach.texts_view(biz, user)
     want = [_uuid(x, "text") for x in ids.split(",") if x.strip()][:200]
-    if not want:
+    if not want or view != texts_reach.ALL:
         return {"on_list": {}}
     rows = sb_clients.sb_get_as_service(
         f"/ministry_care_requests?business_id=eq.{_q(biz)}"
@@ -223,8 +229,10 @@ def prayer_marks(business_id: str = Query(...), ids: str = Query(""), user: Auth
 @router.post("/sms/prayer")
 def add_prayer(body: PrayerIn, user: AuthedUser = Depends(require_user)):
     import business_access
+    import texts_reach
     biz = _uuid(body.business_id)
     business_access.assert_access(biz, user, "member")
+    texts_reach.require(biz, user, whole=True)
     mid = _uuid(body.message_id, "text")
     business = _business(biz)
     if not _is_church(business):
@@ -414,10 +422,13 @@ async def person(business_id: str = Query(...), contact_id: str = Query(""), pho
     """The person panel's facts. A part that couldn't be read is null, so
     the panel leaves its line out instead of saying something wrong."""
     import business_access
+    import texts_reach
     biz = _uuid(business_id)
     business_access.assert_access(biz, user, "viewer")
     from sms_service import normalize_phone
     cid = _uuid(contact_id, "person") if contact_id else None
+    # Worship & media open the panel for a volunteer, never for a number alone (texts_reach).
+    await asyncio.to_thread(texts_reach.require, biz, user, contact_id=cid)
     number = normalize_phone(phone) if phone else ""
     async with httpx.AsyncClient() as client:
         if cid:
@@ -599,6 +610,7 @@ async def draft_reply(body: DraftIn, user: AuthedUser = Depends(require_user)):
     import billing_limits
     import business_access
     import church_prayer
+    import texts_reach
     import rate_limit
     import spend_guard
     biz = _uuid(body.business_id)
@@ -606,6 +618,10 @@ async def draft_reply(body: DraftIn, user: AuthedUser = Depends(require_user)):
     from sms_service import normalize_phone, _pq
     cid = _uuid(body.contact_id, "person") if body.contact_id else None
     phone = normalize_phone(body.phone) if body.phone else ""
+    # Worship & media draft a reply to a volunteer, never to a number alone (texts_reach).
+    view = await asyncio.to_thread(texts_reach.require, biz, user, contact_id=cid)
+    if view != texts_reach.ALL:
+        phone = ""
     if not cid and not phone:
         raise HTTPException(400, "Open a conversation first.")
     if not rate_limit.allow("text_draft", f"{biz}|{user.id}"):
@@ -630,6 +646,9 @@ async def draft_reply(body: DraftIn, user: AuthedUser = Depends(require_user)):
             raise _unavailable()
         if cid and not found:
             raise HTTPException(404, "That person isn't here.")
+        if view != texts_reach.ALL:
+            # Worship & media: never a text that became a prayer or care request (Kevin, 2026-12-09).
+            mine = await asyncio.to_thread(texts_reach.shown, biz, view, mine)
         by_id = {str(t["id"]): t for t in mine + untied if t.get("id")}
         texts = sorted(by_id.values(), key=lambda t: str(t.get("created_at") or ""))
         texts = [t for t in texts if not (t.get("direction") == "outbound" and t.get("status") == "failed")]

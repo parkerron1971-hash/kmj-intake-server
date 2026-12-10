@@ -321,13 +321,32 @@ def _event_dates_columns_pinned():
 # open for it (chief_areas.money_view). Every test starts with "they do" and
 # nothing kept, so the suites that fake a chat turn read and prompt exactly as
 # before (no extra reads, no "couldn't be checked" line).
-# __tests__/test_chief_money_hidden.py puts the real read back.
+# __tests__/test_chief_money_hidden.py puts the real read back. The same for
+# the texts and email replies (chief_areas.inbox_view): every test starts with
+# "they open", and __tests__/test_texts_reach_chief.py puts the real read back.
 @pytest.fixture(autouse=True)
 def _money_view_pinned(monkeypatch):
     try:
         import chief_areas as _ca
         _ca._MONEY_CACHE.clear()
+        _ca._INBOX_CACHE.clear()
         monkeypatch.setattr(_ca, "_read_money_view", lambda business_id, user_id: None)
+        monkeypatch.setattr(_ca, "_read_inbox_view", lambda business_id, user_id: None)
+    except Exception:  # pragma: no cover
+        pass
+    yield
+
+
+# The Texts routes ask who a church's texts open for (texts_reach.standing:
+# the business row, the seat, its duties) after their own seat check. Every test
+# starts with "no rule in front" (a business behind no church wall), so the suites
+# that fake a Texts route read and answer exactly as before.
+# __tests__/test_texts_reach.py puts the real read back.
+@pytest.fixture(autouse=True)
+def _texts_reach_pinned(monkeypatch):
+    try:
+        import texts_reach as _ctr
+        monkeypatch.setattr(_ctr, "standing", lambda business_id, user_id: None)
     except Exception:  # pragma: no cover
         pass
     yield
