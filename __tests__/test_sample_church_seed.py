@@ -621,6 +621,27 @@ def test_the_digest_tells_the_story():
         assert bit in text, bit
 
 
+def test_the_digest_names_who_calls_first_time_guests():
+    """Chief answers "who's calling our guests?" with the person the Follow-up
+    board shows, never "the sample doesn't hold that" (Kevin 2026-12-09)."""
+    out = built()
+    names = {c["id"]: c["name"] for c in rows(out, "contacts")}
+    callers = {names[f["leader_contact_id"]] for f in rows(out, "church_follow_ups")}
+    assert len(callers) == 1
+    caller = callers.pop()
+    text = out["digest"]
+    assert f"WHO CALLS FIRST-TIME GUESTS: {caller}, the Welcome Team lead." in text
+    assert f"Priya Shah and Kofi Mensah were handed to {caller} last Sunday." in text
+    # The mock's Saturday: last Sunday's calls were due Tuesday, and none is logged.
+    assert "Their calls were due Tuesday 2026-11-10 by 5 p.m.; none is logged, so they are past due." in text
+
+
+def test_the_guest_calls_are_not_past_due_before_their_day():
+    text = built(today=date(2026, 11, 9))["digest"]      # the Monday after their first Sunday
+    assert "Their calls are due Tuesday 2026-11-10 by 5 p.m.; none is logged yet." in text
+    assert "past due" not in text
+
+
 # ─── Nothing is sent ──────────────────────────────────────────────────
 
 def test_every_send_switch_is_off():

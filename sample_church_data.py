@@ -1327,7 +1327,7 @@ def _follow_ups(b: _B, world, holders) -> None:
     welcome = holders["welcome_lead"][0]
     homes = {h["key"]: h for h in world["homes"]}
     steps = cfu.PATHS["connect"]
-    out = []
+    out, due_new = [], []
     for p in world["people"]:
         if not p.get("first_visit"):
             continue
@@ -1372,8 +1372,15 @@ def _follow_ups(b: _B, world, holders) -> None:
                              "data": {"kind": "call", "note": "Thank-you call after their first Sunday",
                                       "by": f"{welcome['first']} {welcome['last']}"},
                              "created_at": talked, "provider_event_id": None, "agent_handled_at": talked})
+        else:
+            due_new.append(first + timedelta(days=2))
         out.append(fid)
     world["follow_ups"] = out
+    # Who calls first-time guests, for the digest (Kevin 2026-12-09: "fix that
+    # gap so chief knows who calls"): Chief names the person the Follow-up
+    # board shows, and when last Sunday's calls were due.
+    b.story["guest_calls"] = {"caller": f"{welcome['first']} {welcome['last']}",
+                              "due": min(due_new) if due_new else None}
 
 
 CARE = (
@@ -1656,6 +1663,29 @@ def settings(tz: str) -> Dict[str, Any]:
 
 # ─── The digest (what the sample's Chief reads, BE-4) ─────────────────
 
+def _guest_calls_line(b: _B, s: Dict[str, Any]) -> str:
+    """Who calls first-time guests, and where last Sunday's calls stand: the
+    same person and due day the Follow-up board shows, so Chief answers
+    "who's calling our guests?" from the records instead of "the sample
+    doesn't hold that"."""
+    gc = s["guest_calls"]
+    caller = gc["caller"]
+    line = (f"WHO CALLS FIRST-TIME GUESTS: {caller}, the Welcome Team lead. Every first check-in "
+            f"is handed to {caller} for a welcome call within two days.")
+    due = gc.get("due")
+    names = s["guests_unreached"]
+    if due and names:
+        one = len(names) == 1
+        who = names[0] if one else ", ".join(names[:-1]) + " and " + names[-1]
+        when = f"{due.strftime('%A')} {due.isoformat()} by 5 p.m."
+        calls = "The call" if one else "Their calls"
+        line += (f" {who} {'was' if one else 'were'} handed to {caller} last Sunday. "
+                 + (f"{calls} {'was' if one else 'were'} due {when}; none is logged, so "
+                    f"{'it is' if one else 'they are'} past due."
+                    if b.today > due else f"{calls} {'is' if one else 'are'} due {when}; none is logged yet."))
+    return line
+
+
 def digest(b: _B, world) -> str:
     s = b.story
     people = world["people"]
@@ -1677,6 +1707,7 @@ def digest(b: _B, world) -> str:
         "EIGHT SUNDAYS (in room + online): " + "; ".join(f"{x['date']} {x['in_room']}+{x['online']}" for x in s["eight_sundays"]) + ".",
         "THE WAY IN (90 days): 8 first visits, 4 came back, 2 joined a group.",
         "FIRST-TIME GUESTS NOT YET REACHED: " + ", ".join(s["guests_unreached"]) + " (both last Sunday).",
+        _guest_calls_line(b, s),
         "MISSED THE LAST THREE SUNDAYS: " + "; ".join(s["drifters"]) + ".",
         f"SERVING NEXT SUNDAY ({b.next_sun.isoformat()}): {s['serving']['filled']} of {s['serving']['needed']} places filled; open: "
         + ", ".join(s["serving"]["open"]) + ". Teams: " + "; ".join(s["serving"]["teams"]) + ".",
