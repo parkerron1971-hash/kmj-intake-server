@@ -15,6 +15,7 @@ Endpoints:
   GET  /platform/inbox?folder=inbox|sent  → platform mail (inbound / composed here)
   GET  /platform/inbox/addresses          → the addresses compose may send from
   POST /platform/inbox/compose            → send a fresh email from a platform address
+  GET  /platform/inbox/templates          → the email templates compose can start from
 
 ═══════════════════════════════════════════════════════════════════════
 ENV
@@ -2101,12 +2102,43 @@ async def platform_inbox_addresses(user=Depends(require_owner)):
     return {"addresses": addrs, "default": addrs[0] if addrs else None}
 
 
+@router.get("/inbox/templates")
+async def platform_inbox_templates(user=Depends(require_owner)):
+    """The emails compose can start from (platform_email_templates):
+    subject, body with [[blanks]] to fill in, and attachment keys."""
+    import platform_email_templates as tpl
+    # The founding sentence may read Supabase (a sync call): off the loop.
+    return {"templates": await asyncio.to_thread(tpl.templates)}
+
+
+# The name a platform address sends under, for compose and replies alike.
+# kevin@ goes out as "Kevin McCloud" (Kevin, 2026-12-09: "make sure to put
+# my last name as well"); any other address is its local part,
+# capitalized ("Support"). PLATFORM_SENDER_NAMES="kevin=Kevin McCloud,
+# support=Solutionist Support" replaces the list.
+_SENDER_NAMES_DEFAULT = "kevin=Kevin McCloud"
+
+
+def _sender_name(from_addr: str) -> str:
+    local = (from_addr or "").split("@", 1)[0].strip().lower()
+    raw = os.environ.get("PLATFORM_SENDER_NAMES")
+    names: Dict[str, str] = {}
+    for pair in (_SENDER_NAMES_DEFAULT if raw is None else raw).split(","):
+        k, sep, v = pair.partition("=")
+        if sep and k.strip() and v.strip():
+            names[k.strip().lower()] = v.strip()
+    return names.get(local) or local.capitalize()
+
+
 class InboxComposeBody(BaseModel):
     to_email: str
     to_name: Optional[str] = None
     from_address: Optional[str] = None
     subject: str = ""
     body: str
+    # Attachment keys from GET /inbox/templates (platform_email_templates.
+    # ATTACHMENTS). Never a path or file bytes: only files kept here go.
+    attachments: List[str] = []
 
 
 _EMAIL_SHAPE = re.compile(r"^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$")
@@ -2136,13 +2168,37 @@ async def platform_inbox_compose(
         raise HTTPException(status_code=400, detail="email body is empty")
     subject = (payload.subject or "").strip() or "(no subject)"
 
+    import platform_email_templates as tpl
+    left_blank = tpl.blanks(f"{subject}\n{body_text}")
+    if left_blank:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Fill in {', '.join(left_blank)} before sending")
+
+    keys: List[str] = []
+    for k in payload.attachments or []:
+        k = (k or "").strip()
+        if k and k not in keys:
+            keys.append(k)
+    if len(keys) > tpl.MAX_ATTACHMENTS:
+        raise HTTPException(status_code=400, detail=f"at most {tpl.MAX_ATTACHMENTS} attachments")
+    files: List[Dict[str, str]] = []
+    for k in keys:
+        try:
+            # A 4.4 MB read and base64 encode: off the event loop.
+            files.append(await asyncio.to_thread(tpl.attachment_payload, k))
+        except KeyError:
+            raise HTTPException(status_code=400, detail=f"unknown attachment: {k}")
+        except OSError:
+            raise HTTPException(status_code=400, detail=f"attachment {k} is not on this server")
+
     allowed = _platform_send_addresses()
     from_addr = (payload.from_address or "").strip().lower() or allowed[0]
     if from_addr not in allowed:
         raise HTTPException(
             status_code=400,
             detail=f"from_address must be one of the platform's addresses: {', '.join(allowed)}")
-    from_name = from_addr.split("@", 1)[0].capitalize()
+    from_name = _sender_name(from_addr)
     to_name = (payload.to_name or "").strip() or None
 
     try:
@@ -2154,6 +2210,7 @@ async def platform_inbox_compose(
             subject=subject,
             body=body_text,
             reply_to=from_addr,
+            attachments=files or None,
         )
     except RuntimeError as e:
         raise HTTPException(status_code=502, detail=str(e)[:300])
@@ -2202,6 +2259,7 @@ async def platform_inbox_compose(
         "to_email": to_email,
         "to_name": to_name,
         "subject": subject,
+        "attachments": [f["filename"] for f in files],
         "sent_at": (saved or {}).get("received_at") or datetime.now(timezone.utc).isoformat(),
     }
 
@@ -2291,9 +2349,9 @@ async def platform_inbox_reply(
     from_addr = (row.get("to_address") or "").strip().lower()
     if "@" not in from_addr:
         from_addr = os.environ.get("RESEND_FROM_EMAIL", "noreply@mysolutionist.app")
-    # kevin@ replies as "Kevin", support@ as "Support" — the domain is
-    # already the identity; the local part is the person.
-    from_name = from_addr.split("@", 1)[0].capitalize()
+    # kevin@ replies as "Kevin McCloud", support@ as "Support" — the
+    # domain is already the identity; the local part is the person.
+    from_name = _sender_name(from_addr)
 
     try:
         sent = await send_via_resend(
