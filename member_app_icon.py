@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+from pathlib import Path
 import logging
 import re
 from collections import OrderedDict
@@ -417,6 +418,93 @@ def _mark_png(name: str, source: str, bg: str, logo_raw: Optional[bytes], photo_
 
 
 # ─── the page ────────────────────────────────────────────────────────
+
+
+# The status bar's icon (2026-12-10, Kevin: "can we figure out a way for
+# churches icon appear in notification areas of phone?"). Android draws a
+# notification's small icon (the web's `badge`) from its SHAPE alone, tinted
+# one colour: the full-colour square app icon showed as a blank white square
+# or the browser's own. So the badge is white on nothing: the church's logo
+# when it is a mark with a see-through background (its outline), otherwise
+# the church's initials. The full-colour icon still shows inside the
+# notification (`icon`). An iPhone shows the home-screen icon by itself.
+BADGE_SIZE = 96
+_MARK_RATIO = (0.6, 1.67)        # a mark, not a wide wordmark (unreadable at status-bar size)
+_SEE_THROUGH = 0.15              # at least this much of the picture is see-through
+
+
+def _shape(raw: Optional[bytes]):
+    """A logo's outline as white on nothing, or None when the logo isn't a
+    mark with a see-through background."""
+    from PIL import Image
+    logo = _open(raw)
+    if logo is None:
+        return None
+    alpha = logo.getchannel("A")
+    box = alpha.point(lambda a: 255 if a > 24 else 0).getbbox()
+    if not box:
+        return None
+    alpha = alpha.crop(box)
+    w, h = alpha.size
+    if not (_MARK_RATIO[0] <= w / h <= _MARK_RATIO[1]):
+        return None
+    small = alpha.resize((64, 64))
+    clear = sum(1 for a in small.getdata() if a < 128) / (64 * 64)
+    if clear < _SEE_THROUGH:
+        return None
+    flat = Image.new("RGBA", alpha.size, (255, 255, 255, 255))
+    flat.putalpha(alpha)
+    return flat
+
+
+_BADGE_FONT = Path(__file__).resolve().parent / "assets" / "flyer-fonts" / "Anton-Regular.ttf"
+
+
+def _badge_initials(size: int, name: str):
+    """The initials, heavy and as large as fit (thin letters vanish at
+    status-bar size): Anton, the flyers' face, or the default face."""
+    from PIL import Image, ImageDraw, ImageFont
+    import member_app_ui as ui
+    text = (ui.initials(name) or "C")[:3]
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    room = size * 0.86
+    pt = size
+    while pt > 8:
+        try:
+            font = ImageFont.truetype(str(_BADGE_FONT), pt)
+        except OSError:
+            font = ImageFont.load_default(size=pt)
+        box = draw.textbbox((0, 0), text, font=font)
+        if box[2] - box[0] <= room and box[3] - box[1] <= room:
+            break
+        pt -= 2
+    draw.text(((size - (box[2] - box[0])) / 2 - box[0], (size - (box[3] - box[1])) / 2 - box[1]), text,
+              font=font, fill=(255, 255, 255, 255))
+    return img
+
+
+def badge_png(biz: Dict[str, Any]) -> bytes:
+    """The status-bar icon: the logo's outline or the initials, white on
+    nothing, BADGE_SIZE square with a little air."""
+    from PIL import Image
+    c = choice(biz) or {}
+    bid = str((biz or {}).get("id") or "")
+    raw = _bytes(logo_url(biz), bid, c.get("at", ""))
+    shape = _shape(raw)
+    size = BADGE_SIZE
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    if shape is None:
+        img.alpha_composite(_badge_initials(size, str((biz or {}).get("name") or "Church")))
+    else:
+        inner = int(size * 0.84)
+        w, h = shape.size
+        scale = min(inner / w, inner / h)
+        shape = shape.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.LANCZOS)
+        img.alpha_composite(shape, ((size - shape.width) // 2, (size - shape.height) // 2))
+    out = io.BytesIO()
+    img.save(out, format="PNG", optimize=True)      # RGBA: the see-through is the point
+    return out.getvalue()
 
 
 def head_tags(biz: Dict[str, Any], pal: Dict[str, Any]) -> str:
