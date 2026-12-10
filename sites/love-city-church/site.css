@@ -705,10 +705,10 @@ dl, dd { margin: 0; }
 .say { font-size: clamp(1.55rem, 1.1rem + 2vw, 2.9rem); line-height: 1.2; font-weight: 500; max-width: 24em; margin-bottom: 1.4em; }
 .pillars { display: grid; gap: 20px; margin-bottom: 40px; }
 .pillars li { border-top: 3px solid var(--love); padding-top: 12px; container-type: inline-size; }
-/* every pillar sized so "Demonstrate", the longest (6.11em, measured), fits its column */
+/* every pillar sized so "Empower", the longest (4.22em, measured), fits its column */
 .pillar-word {
   display: block; font-stretch: 70%; font-weight: 850; text-transform: uppercase; line-height: 0.9;
-  font-size: min(calc(100cqi / 6.2), 6rem); overflow-wrap: anywhere;
+  font-size: min(calc(100cqi / 4.3), 6rem); overflow-wrap: anywhere;
 }
 .pillar-rest { font-stretch: 125%; font-weight: 700; color: var(--on-ink-muted); }
 .vision-note { max-width: 40em; color: var(--on-ink-muted); }
