@@ -65,7 +65,7 @@ PAGES = {
     "visit": ("Plan your visit | Love City Church",
               "Service times, what to expect, and how to find Love City Church at 1084 Allen Ave, Muskegon, MI."),
     "about": ("About us | Love City Church",
-              "Our vision, the eight C.I.T.Y. L.O.V.E. culture keys, and our senior leaders, Pastor Kevin McCloud Jr. and Lady Jessica McCloud."),
+              "Our vision, the eight L.O.V.E. C.I.T.Y. culture keys, and our senior leaders, Pastor Kevin McCloud Jr. and Lady Jessica McCloud."),
     "beliefs": ("What we believe | Love City Church",
                 "The core beliefs of Love City Church, rooted in the foundational truths of the Bible."),
     "sermons": ("Sermons | Love City Church",
