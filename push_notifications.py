@@ -139,6 +139,10 @@ def _send_one(sub_row: Dict[str, Any], payload: Dict[str, Any],
             vapid_private_key=VAPID_PRIVATE_KEY,
             vapid_claims={"sub": VAPID_SUBJECT},
             ttl=3600,
+            # High: the push service delivers it now, even to a phone asleep
+            # (Android's Doze held normal ones back). Every push here shows a
+            # notification, which is what high is for (2026-12-10).
+            headers={"Urgency": "high"},
         )
         return True
     except WebPushException as e:  # type: ignore[misc]

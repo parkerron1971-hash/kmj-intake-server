@@ -12,6 +12,9 @@ browser bar):
     /my/startup-<w>x<h>.png    an iPhone/iPad opening screen, once a church
                                has chosen its icon (member_app_icon)
     /my/opening-mark.png       the in-app opening screen's middle (the same)
+    /my/badge-96.png           the status bar's icon: the church's logo
+                               outline or initials, white on nothing
+                               (member_app_icon.badge_png)
     /my/sw.js                  a small service worker scoped to /my: pages
                                always come from the network; with no
                                connection, a plain "you're offline" page
@@ -40,7 +43,8 @@ from fastapi.responses import Response
 logger = logging.getLogger("member_app_install")
 
 ICON_SIZES = (180, 192, 512)
-ASSETS = ("/my/manifest.webmanifest", "/my/sw.js", "/my/opening-mark.png") + tuple(f"/my/icon-{s}.png" for s in ICON_SIZES)
+ASSETS = ("/my/manifest.webmanifest", "/my/sw.js", "/my/opening-mark.png", "/my/badge-96.png") + tuple(
+    f"/my/icon-{s}.png" for s in ICON_SIZES)
 
 
 def is_asset(path: str) -> bool:
@@ -137,6 +141,14 @@ def icon_png(biz: Dict[str, Any], site: Optional[Dict[str, Any]], size: int) -> 
 # /my link (member_push.py chooses the words; nothing private reaches a lock
 # screen).
 #
+# Every push rings (2026-12-10, Kevin: "i get them but they don't actually
+# vibrate my phone or ping"). A notification with the tag of one still in
+# the tray replaced it without a sound or a buzz, and every chat keeps one
+# tag (member_push: chat-<thread>), so only the first of a conversation
+# rang. renotify makes each one alert; vibrate buzzes on Android (an iPhone
+# rings with its own sound and ignores it). The badge is the church's own
+# status-bar icon (member_app_icon.badge_png), not the full-colour square.
+#
 # The next tab, early (2026-11-18, member_app_ui.EARLY_JS): on Safari and
 # Firefox, a touch or hover on the tab bar asks this worker for that tab,
 # and the answer waits here, in memory only, for the tap that follows: used
@@ -198,8 +210,9 @@ self.addEventListener('push', (e) => {
     (d.url.length === 3 || '/?#'.indexOf(d.url.charAt(3)) !== -1);
   const url = ok ? d.url : '/my';
   e.waitUntil(self.registration.showNotification(d.title || 'Your church', {
-    body: d.body || '', icon: '/my/icon-192.png', badge: '/my/icon-192.png',
-    tag: d.tag || 'church', data: {url}}));
+    body: d.body || '', icon: '/my/icon-192.png', badge: '/my/badge-96.png',
+    tag: d.tag || 'church', renotify: true, silent: false, vibrate: [180, 90, 180],
+    timestamp: Date.now(), data: {url}}));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
@@ -228,6 +241,12 @@ def serve_asset(biz: Dict[str, Any], site: Optional[Dict[str, Any]], path: str) 
     # A stand-in (a picture of the church's couldn't be read just now) is
     # never kept by a phone for a day.
     keep = _CACHE_A_DAY if mic.complete(biz) else {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if path == "/my/badge-96.png":
+        try:
+            return Response(mic.badge_png(biz), media_type="image/png", headers=keep)
+        except Exception:  # noqa: BLE001 — the phone shows its own small icon instead
+            logger.info("the status-bar icon couldn't be drawn", exc_info=True)
+            return Response(status_code=404)
     for s in ICON_SIZES:
         if path == f"/my/icon-{s}.png":
             return Response(icon_png(biz, site, s), media_type="image/png", headers=keep)
