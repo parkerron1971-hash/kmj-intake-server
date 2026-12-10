@@ -891,6 +891,10 @@ def render_home(biz: Dict[str, Any], site, *, me: Dict[str, Any], occasions, gro
     style = ""
     if news or celebrate:
         style = f"<style>{mpn.NEWS_CSS}{mcl.CEL_CSS if celebrate else ''}</style>"
+    # The install sheet: pops up on a phone's first open, the steps for that
+    # phone (member_app_install.install_sheet, Kevin 2026-12-10).
+    import member_app_install as mai
+    body += mai.install_sheet((biz.get("name") or "").strip() or "Your church")
     return _shell(biz, site, "Home", style + body, tab="home", who=me, script=script, lumen_dark=dark)
 
 # ─── Connect ─────────────────────────────────────────────────────────

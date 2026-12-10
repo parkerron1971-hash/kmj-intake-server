@@ -19,10 +19,11 @@ browser bar):
                                always come from the network; with no
                                connection, a plain "you're offline" page
 
-and an "Install the app" card on Home: one tap where the browser offers
+and an "Install the app" card on Me: one tap where the browser offers
 an install prompt (Android, desktop Chrome/Edge), the three steps on an
 iPhone (Share, then Add to Home Screen). Hidden once installed or
-dismissed.
+dismissed. On a phone's first open of Home, the install sheet pops up
+with the steps for that phone (install_sheet, 2026-12-10).
 
 Notifications: Kevin said yes to open decision 1 (2026-10-14). The
 service worker shows a push and opens its /my link on a tap; who gets
@@ -323,7 +324,7 @@ def install_card(church_name: str) -> str:
   <p class="mp-muted">Open it like an app, one tap from your home screen.</p>
   <button class="mp-go" type="button" id="mb-install-go" hidden>Install the app</button>
   <ol class="mp-muted" id="mb-install-ios" hidden style="margin:8px 0 0 18px;line-height:1.6">
-    <li>Tap the Share button at the bottom of Safari.</li>
+    <li id="mb-install-ios1">Tap the Share button at the bottom of Safari (no Share button? tap &bull;&bull;&bull; first).</li>
     <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
     <li>Tap <strong>Add</strong>.</li>
   </ol>
@@ -339,7 +340,11 @@ def install_card(church_name: str) -> str:
   document.getElementById('mb-install-no').addEventListener('click',function(){{
     card.hidden=true; try{{localStorage.setItem('mb-install-dismissed','1');}}catch(e){{}}
   }});
-  if(ios){{ steps.hidden=false; card.hidden=false; return; }}
+  // Chrome and the other iPhone browsers keep Share elsewhere (2026-12-10).
+  if(ios){{ var ua=navigator.userAgent, s1=document.getElementById('mb-install-ios1');
+    if(/CriOS/i.test(ua))s1.textContent='Tap the Share button at the top right.';
+    else if(/FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua))s1.textContent='Tap the browser’s menu, then Share.';
+    steps.hidden=false; card.hidden=false; return; }}
   var prompt=null;
   window.addEventListener('beforeinstallprompt',function(e){{
     e.preventDefault(); prompt=e; go.hidden=false; card.hidden=false;
@@ -350,6 +355,130 @@ def install_card(church_name: str) -> str:
   }});
   window.addEventListener('appinstalled',function(){{ card.hidden=true; }});
 }})();</script>"""
+
+
+# ── The install sheet (2026-12-10) ─────────────────────────────────────
+# Kevin: "can we get where when people sign up for the app, the ability to
+# install on their phone pops right up for any phone." The card above lives
+# on Me, where a new member never looks. This sheet opens over Home the first
+# time a phone opens it (a new member's first visit, and once for everyone
+# else), only on a phone, never once the app is on the home screen, and
+# never again on that phone after it closes (or after the Me card was
+# dismissed). What it says depends on the phone:
+#   android   the browser offered its install prompt: one button opens it
+#   samsung   Samsung Internet without the prompt: its menu, Add page to
+#   firefox   Firefox on Android: its menu, Install
+#   ios       Safari on an iPhone or iPad: Share at the bottom, Add to Home Screen
+#   ios-chrome  Chrome on an iPhone: Share at the top right
+#   ios-other   any other iPhone browser: its menu, Share, Add to Home Screen
+#   inapp     a page opened inside Facebook, Instagram and the like, which
+#             can't install: open it in the browser first
+# Chrome on Android that never offers the prompt (most often: the app is
+# already installed) shows nothing. A browser can only open its own install
+# prompt from a tap, so "pops right up" is this sheet with that one button.
+# An iPhone can only get notifications from the installed app, so its steps
+# end by saying so.
+SHEET_KEY = "mb-install-sheet"
+SHEET_WAIT_MS = 4000          # how long Android may take to offer its prompt
+SHEET_DELAY_MS = 900          # let Home draw first
+
+
+def install_sheet(church_name: str) -> str:
+    """The sheet, its style and its script, for the new look's Home."""
+    from html import escape
+    import member_app_ui as ui
+    name = escape(church_name or "the church", quote=True)
+    share = ui.icon("share", 18)
+    notify = ('<p class="mb-is-note">On an iPhone, notifications come only through the app on your home screen: '
+              'open it from there, tap your picture at the top, and turn them on.</p>')
+
+    def steps(kind: str, items) -> str:
+        lis = "".join(f"<li><span>{i}</span></li>" for i in items)
+        return f'<div class="mb-is-how" data-how="{kind}" hidden><ol class="mb-is-steps">{lis}</ol>' \
+               f'{notify if kind.startswith("ios") else ""}</div>'
+
+    hows = "".join([
+        f'<div class="mb-is-how" data-how="android" hidden></div>',
+        steps("samsung", ["Tap the menu <b>&#8801;</b> at the bottom.", "Tap <b>Add page to</b>, then <b>Home screen</b>."]),
+        steps("firefox", ["Tap the menu <b>&#8942;</b> at the top right.", "Tap <b>Install</b>."]),
+        # iOS 26 keeps Safari's Share behind ••• in its default layout.
+        steps("ios", [f"Tap Share {share} at the bottom of the screen. No Share button? Tap <b>&bull;&bull;&bull;</b> first.",
+                      "Scroll down and tap <b>Add to Home Screen</b>.", "Tap <b>Add</b>."]),
+        steps("ios-chrome", [f"Tap Share {share} at the top right.", "Tap <b>Add to Home Screen</b>.", "Tap <b>Add</b>."]),
+        steps("ios-other", ["Tap the browser&rsquo;s menu.", f"Tap Share {share}, then <b>Add to Home Screen</b>.",
+                            "Tap <b>Add</b>."]),
+        steps("inapp", ["This page is open inside another app. Tap <b>&#8943;</b> or <b>&#8942;</b> at the top.",
+                        "Choose <b>Open in browser</b> (or Open in Safari), then come back to this page."]),
+    ])
+    return f"""
+<dialog class="mb-isheet" id="mb-isheet" aria-labelledby="mb-isheet-t">
+  <div class="mb-is-in">
+    <div class="mb-is-head"><img src="/my/icon-192.png" alt="" width="56" height="56">
+      <h2 id="mb-isheet-t" tabindex="-1" autofocus>Put {name} on your home screen</h2></div>
+    <p class="mb-is-lede">It opens like an app, one tap away, and your phone pings when someone messages you.</p>
+    {hows}
+    <div class="mb-is-btns">
+      <button class="lm-btn block" type="button" id="mb-isheet-go" hidden>Install the app</button>
+      <button class="lm-btn block" type="button" id="mb-isheet-ok" hidden>Got it</button>
+      <button class="lm-btn ghost block" type="button" id="mb-isheet-no">Not now</button>
+    </div>
+  </div>
+</dialog>
+<style>{SHEET_CSS}</style>
+<script>{SHEET_JS}</script>"""
+
+
+SHEET_CSS = """
+.lm .mb-isheet{width:min(100vw,460px);max-width:100vw;max-height:92vh;margin:auto auto 0;padding:0;border:0;
+  border-radius:24px 24px 0 0;background:var(--bg);color:var(--fg);overflow:auto;}
+.lm .mb-isheet::backdrop{background:color-mix(in srgb,black 58%,transparent);}
+@media (min-width:700px){.lm .mb-isheet{margin:auto;border-radius:24px;}}
+.lm .mb-is-in{padding:22px 22px calc(18px + env(safe-area-inset-bottom,0px));}
+.lm .mb-is-head{display:flex;align-items:center;gap:14px;}
+.lm .mb-is-head img{flex:none;width:56px;height:56px;border-radius:14px;
+  box-shadow:0 2px 10px color-mix(in srgb,black 22%,transparent);}
+.lm .mb-is-head h2{margin:0;outline:none;font:400 22px/1.2 var(--mb-serif);color:var(--fg);text-wrap:balance;}
+.lm .mb-is-lede{margin:12px 0 0;font:500 14.5px/1.45 var(--mb-ui);color:var(--fg2);}
+.lm .mb-is-how[hidden]{display:none;}
+.lm .mb-is-steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:mbis;display:grid;gap:12px;}
+.lm .mb-is-steps li{counter-increment:mbis;display:flex;align-items:flex-start;gap:12px;
+  font:500 15px/1.45 var(--mb-ui);color:var(--fg);}
+.lm .mb-is-steps li::before{content:counter(mbis);flex:none;width:28px;height:28px;margin-top:-3px;border-radius:50%;
+  display:grid;place-items:center;background:var(--s1);color:var(--fg);font:700 13px/1 var(--mb-ui);}
+.lm .mb-is-steps svg{display:inline-block;vertical-align:-4px;margin:0 2px;color:var(--acc);}
+.lm .mb-is-note{margin:14px 0 0;font:500 13.5px/1.45 var(--mb-ui);color:var(--fg2);}
+.lm .mb-is-btns{display:flex;flex-direction:column;gap:8px;margin-top:20px;}
+.lm .mb-is-btns .lm-btn[hidden]{display:none;}
+"""
+
+SHEET_JS = ("(function(){var d=document.getElementById('mb-isheet');if(!d||!d.showModal)return;"
+            "var KEY='" + SHEET_KEY + "',ls=window.localStorage;"
+            "function seen(k){try{return ls.getItem(k)==='1';}catch(e){return true;}}"
+            "function keep(){try{ls.setItem(KEY,'1');}catch(e){}}"
+            "if(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true)return;"
+            "if(seen(KEY)||seen('mb-install-dismissed'))return;"
+            "var ua=navigator.userAgent||'';"
+            "var ios=/iphone|ipad|ipod/i.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);"
+            "var android=/android/i.test(ua);if(!ios&&!android)return;"
+            "var inapp=/FBAN|FBAV|FB_IAB|Instagram|Line\\/|Snapchat|TikTok|musical_ly|; wv\\)|GSA\\//i.test(ua);"
+            "var go=document.getElementById('mb-isheet-go'),ok=document.getElementById('mb-isheet-ok'),"
+            "no=document.getElementById('mb-isheet-no'),prompt=null,shown=false;"
+            "function open(how){if(shown)return;shown=true;"
+            "var hs=d.querySelectorAll('.mb-is-how');for(var i=0;i<hs.length;i++)hs[i].hidden=hs[i].getAttribute('data-how')!==how;"
+            "if(how==='android'){go.hidden=false;}else{ok.hidden=false;no.hidden=true;}"
+            "setTimeout(function(){try{d.showModal();}catch(e){}}," + str(SHEET_DELAY_MS) + ");}"
+            "d.addEventListener('close',keep);"
+            "d.addEventListener('click',function(e){if(e.target===d)d.close();});"
+            "no.addEventListener('click',function(){d.close();});ok.addEventListener('click',function(){d.close();});"
+            "go.addEventListener('click',function(){if(!prompt){d.close();return;}prompt.prompt();"
+            "prompt.userChoice.then(function(){d.close();prompt=null;},function(){d.close();});});"
+            "window.addEventListener('appinstalled',function(){keep();try{d.close();}catch(e){}});"
+            "if(inapp){open('inapp');return;}"
+            "if(ios){open(/CriOS/i.test(ua)?'ios-chrome':/FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua)?'ios-other':'ios');return;}"
+            "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();prompt=e;open('android');});"
+            "setTimeout(function(){if(prompt||shown)return;"
+            "if(/SamsungBrowser/i.test(ua))open('samsung');else if(/Firefox\\//i.test(ua))open('firefox');}," + str(SHEET_WAIT_MS) + ");"
+            "})();")
 
 
 def render_offline(biz: Dict[str, Any], site: Optional[Dict[str, Any]]) -> str:

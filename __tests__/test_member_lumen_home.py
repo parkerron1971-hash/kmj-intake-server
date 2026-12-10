@@ -463,9 +463,13 @@ def test_nothing_on_home_is_lost(church, fake, monkeypatch):  # noqa: F811
     assert order == sorted(order)
     end = main[main.index("You&#x27;re all caught up"):]
     assert "<section" not in end and "<article" not in end and "lm-cards" not in end    # nothing below it
+    # The install card and notifications stay on Me. The install sheet is a
+    # window over Home on a phone's first open (Kevin, 2026-12-10), not a
+    # section of it.
+    page = re.sub(r'<dialog class="mb-isheet".*?</dialog>', "", main, flags=re.S)
     for gone in ('class="lm-also"', 'id="lm-cu-h"', 'id="lm-today-h"', 'id="lm-grp-h"', ">Choir<",
-                 "on your home screen", "Get notified"):
-        assert gone not in main, gone
+                 "on your home screen", "Get notified", 'id="mb-install"'):
+        assert gone not in page, gone
 
 
 # ─── reads and the sheet ─────────────────────────────────────────────
@@ -531,3 +535,11 @@ def test_serving_home_is_mine_and_waiting_its_asks(monkeypatch):
     assert ssv.home({"id": "b"}, "c") is got and ssv.waiting({"id": "b"}, "c") == [{"id": "x"}]
     monkeypatch.setattr(ssv, "on", lambda: False)
     assert ssv.home({"id": "b"}, "c") is None and ssv.waiting({"id": "b"}, "c") == []
+
+
+def test_home_carries_the_install_sheet_once(church, fake, monkeypatch):  # noqa: F811
+    # Kevin, 2026-12-10: installing pops up for a new member on any phone
+    # (member_app_install.install_sheet; the script decides whether to open it).
+    html = _client(fake, monkeypatch).get("/my").text
+    assert html.count('<dialog class="mb-isheet" id="mb-isheet"') == 1
+    assert "mb-install-sheet" in html
