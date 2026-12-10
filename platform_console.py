@@ -2107,7 +2107,8 @@ async def platform_inbox_templates(user=Depends(require_owner)):
     """The emails compose can start from (platform_email_templates):
     subject, body with [[blanks]] to fill in, and attachment keys."""
     import platform_email_templates as tpl
-    return {"templates": tpl.templates()}
+    # The founding sentence may read Supabase (a sync call): off the loop.
+    return {"templates": await asyncio.to_thread(tpl.templates)}
 
 
 # The name a platform address sends under, for compose and replies alike.
@@ -2184,7 +2185,8 @@ async def platform_inbox_compose(
     files: List[Dict[str, str]] = []
     for k in keys:
         try:
-            files.append(tpl.attachment_payload(k))
+            # A 4.4 MB read and base64 encode: off the event loop.
+            files.append(await asyncio.to_thread(tpl.attachment_payload, k))
         except KeyError:
             raise HTTPException(status_code=400, detail=f"unknown attachment: {k}")
         except OSError:
