@@ -3,13 +3,11 @@ title: A look for each class (Paper, Stained glass, Gold, brand colors)
 date: 2026-12-10
 agent: Claude Code (Claude Opus 5.5)
 asked: "keep these options you made as what a church can choose from as style and then they can change colors if they want. for our church specific, use paper for new members"
-status: in progress
-prs: [kmj-intake-server (this PR), solutionist-studio (class-looks)]
-migrations: [supabase/APPLY-2026-12-10-class-look.sql (not applied)]
+status: done (owner-only until pushed)
+prs: [kmj-intake-server#2349, solutionist-studio#1852, kmj-intake-server#2350 (ledger, applied)]
+migrations: [supabase/APPLY-2026-12-10-class-look.sql (applied 2026-12-11)]
 left_undone:
-  - "apply supabase/APPLY-2026-12-10-class-look.sql"
-  - "set Love City's New Members Orientation to Paper in Course setup once the file is applied"
-  - "push for every church: CLASS_LOOKS_FOR_EVERY_CHURCH in solutionist-studio course/ClassLookSettings.tsx, with the What's New entry"
+  - "push for every church: CLASS_LOOKS_FOR_EVERY_CHURCH in solutionist-studio src/core/lib/classLook.ts, with the What's New entry"
 decisions:
   - "the look lives on the class (academy_courses.look); the brand kit is untouched, so the member app, slides and Sunday screens don't change"
   - "a separate academy_class_look(token) read beside academy_classroom, so the big classroom function isn't rewritten and a missing look never stops a class opening"
