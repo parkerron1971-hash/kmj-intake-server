@@ -52,6 +52,24 @@ map the same way:
                                   changes another's. chief_chat and the
                                   guidebook's routes bind it (bind_reach);
                                   everywhere else it is False: today's map
+
+The combined menu (church_parts.CHURCH_MENU; Kevin, 2026-12-11: "the combine
+setup 60 you did is great and I agree to that"): where that switch is open for
+this login at this church, pages that do one job between them share a row and
+are its tabs. Every page keeps its address and who sees it; what moved is
+where it is and what it is called there:
+
+    church_findway_menu.json .... the app's combined menu (export-church-map
+                                  --menu there): each door's rows, each row's
+                                  tabs, and every page's card. It is drawn with
+                                  the Reach redesign, the Sunday hub, the
+                                  Library and Church documents on, as they are
+                                  for every church. NEVER edit it by hand
+    MENU ........................ this turn's answer, bound beside REACH
+    a page opened from inside ... (a switch retired it, or it is another page's
+                                  tab) is on no menu: it has a place when it is
+                                  opened, and its answers are not offered, as in
+                                  the app's Help Center
 """
 from __future__ import annotations
 
@@ -68,6 +86,7 @@ logger = logging.getLogger("church_findway")
 
 _FILE = Path(__file__).with_name("church_findway.json")
 _REACH_FILE = Path(__file__).with_name("church_findway_reach.json")
+_MENU_FILE = Path(__file__).with_name("church_findway_menu.json")
 
 # Pages the map has a card for that today's menu does not list: the
 # marketing desk is open for every business, and it took their place
@@ -83,6 +102,10 @@ NOT_ON_THE_MENU = set(TAKEN_BY)
 # Media again.
 TAKEN_BY_REACH = {"grow:content": "grow:marketing", "grow:create": "grow:marketing",
                   "build:social-media": "grow:marketing", "operate:guests": "grow:funnel"}
+# With the combined menu on: the Reach redesign's, and the one Notes page (Tasks & notes).
+TAKEN_BY_MENU = {**TAKEN_BY_REACH, "grow:notes": "operate:notes"}
+# A page opened from inside whose own row is empty for that reason: the row it is opened from.
+INSIDE_OF = {"operate:worship-media": "This Sunday"}
 
 # Whether this turn reads the map with the Reach redesign on. Bound per turn
 # and per request (bind_reach), never for the whole process.
@@ -104,12 +127,45 @@ def bind_reach(user: Any, business_id: Any) -> contextvars.Token:
     return REACH.set(reach_for(user, business_id))
 
 
+# Whether this turn reads the combined menu. Bound where REACH is, never for the whole process.
+MENU: contextvars.ContextVar[bool] = contextvars.ContextVar("church_findway_menu", default=False)
+
+# How a map is drawn: False (today's), True (the Reach redesign) or COMBINED. What the cached readers below are
+# asked for, so one church's menu is never another's.
+COMBINED = "menu"
+
+
+def menu_for(user: Any, business_id: Any) -> bool:
+    """church_parts.menu_open, for this login at this business: what the app's
+    menu follows. Can't tell is no: the menu as it was."""
+    try:
+        import church_parts
+        return bool(church_parts.menu_open(user, business_id))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def bind_menu(user: Any, business_id: Any) -> contextvars.Token:
+    """Read the combined menu where this login at this business has it, until the token is reset."""
+    return MENU.set(menu_for(user, business_id))
+
+
 def _reach() -> bool:
-    return bool(REACH.get())
+    """Whether Social media is one page here: the redesign is on, or the combined menu, which is drawn with it."""
+    return bool(REACH.get()) or _combined()
 
 
-def _taken_by(reach: bool) -> Dict[str, str]:
-    return TAKEN_BY_REACH if reach else TAKEN_BY
+def _combined() -> bool:
+    return bool(MENU.get()) and bool(_menu_map()["doors"])
+
+
+def _drawn() -> Any:
+    """How this turn's map is drawn: COMBINED, or whether the Reach redesign is on."""
+    return COMBINED if _combined() else bool(REACH.get())
+
+
+def _taken_by(drawn: Any) -> Dict[str, str]:
+    return TAKEN_BY_MENU if drawn == COMBINED else TAKEN_BY_REACH if drawn else TAKEN_BY
 
 # An area's short name, for the tag after a page.
 AREA_TAG = {
@@ -163,23 +219,80 @@ def reach_change() -> Dict[str, Any]:
         return {}
 
 
-@lru_cache(maxsize=2)
-def _map_for(reach: bool) -> Dict[str, Any]:
-    return apply_reach(_map(), reach_change()) if reach else _map()
+def lay_out(export: Dict[str, Any]) -> Dict[str, Any]:
+    """The combined menu's export ({doors: [{id, label, rows: [{name, part, tabs}]}], pages}) as a map in this
+    file's shape: a row is a group. Pages that share a row go under its name, each by its tab's; a row that is one
+    page is that page, by the row's name. A page also carries:
+        label ... what it goes by in the app's search: a row's first page by the row's name, the others by their
+                  tab's
+        was ..... the name it had before, where the row and the tab don't already say it
+        called .. the names that ask for it: its label and the name it had. A tab's name that is one everyday word
+                  ("The week", "Setup", "Yours") asks for no page on its own
+        part .... the part of the church that takes it off the menu (church_parts.PARTS), if one does
+        inside .. it is opened from inside another page, and is on no menu"""
+    cards = export.get("pages") or {}
+    doors = []
+    for door in export.get("doors") or []:
+        groups = []
+        for row in door.get("rows") or []:
+            tabs = [t for t in row.get("tabs") or [] if t.get("key") in cards]
+            shown = [t for t in tabs if not t.get("inside")]
+            alone = len(shown) == 1 and len(tabs) == 1
+            laid = []
+            for t in tabs:
+                card, tab = cards[t["key"]], t.get("tab") or row.get("name") or ""
+                first = bool(shown) and t is shown[0]
+                name = row.get("name") if first and len(shown) == 1 else tab
+                label = row.get("name") if first else tab
+                was = card.get("name") or ""
+                said = set(key_words(f"{row.get('name')} {name}"))
+                laid.append({**card, "name": name, "label": label,
+                             "called": ([label] if first or len(key_words(label)) > 1 else []) + [was],
+                             **({"was": was} if not set(key_words(was)) <= said else {}),
+                             **({"part": row["part"]} if row.get("part") else {}),
+                             **({"inside": True} if t.get("inside") else {})})
+            if laid:
+                caption = "" if alone and shown else INSIDE_OF.get(laid[0].get("key"), row.get("name")) or ""
+                groups.append({"caption": caption, "pages": laid})
+        doors.append({"id": door.get("id"), "label": door.get("label"), "groups": groups})
+    return {"doors": doors}
+
+
+@lru_cache(maxsize=1)
+def _menu_map() -> Dict[str, Any]:
+    """church_findway_menu.json, laid out. Unreadable is no combined menu: Chief reads the map as it was."""
+    try:
+        return lay_out(json.loads(_MENU_FILE.read_text(encoding="utf-8")))
+    except Exception:  # noqa: BLE001
+        logger.warning("church findway: the combined menu's map could not be read")
+        return {"doors": []}
+
+
+@lru_cache(maxsize=3)
+def _map_for(drawn: Any) -> Dict[str, Any]:
+    if drawn == COMBINED:
+        return _menu_map()
+    return apply_reach(_map(), reach_change()) if drawn else _map()
 
 
 def pages() -> List[Dict[str, Any]]:
     """Every page on the menu, each with its door and its place:
     {key, tab, sub, name, sees, what, words, answers, door, where}. This
-    turn's map (REACH)."""
-    return _pages(_reach())
+    turn's map (REACH, MENU)."""
+    return _pages(_drawn())
 
 
-@lru_cache(maxsize=2)
-def _pages(reach: bool = False) -> List[Dict[str, Any]]:
+@lru_cache(maxsize=3)
+def _pages(drawn: Any = False) -> List[Dict[str, Any]]:
+    return [p for p in _placed(drawn) if not p.get("inside")]
+
+
+@lru_cache(maxsize=3)
+def _placed(drawn: Any = False) -> List[Dict[str, Any]]:
+    """_pages, and the pages opened from inside another (the combined menu's `inside`), each with its place."""
     out: List[Dict[str, Any]] = []
-    hidden = set(_taken_by(reach))
-    for door in _map_for(reach).get("doors") or []:
+    hidden = set(_taken_by(drawn))
+    for door in _map_for(drawn).get("doors") or []:
         for group in door.get("groups") or []:
             for page in group.get("pages") or []:
                 if page.get("key") in hidden:
@@ -193,11 +306,11 @@ def page(tab: Optional[str], sub: Optional[str] = None) -> Optional[Dict[str, An
     """A page on the menu by its key ("operate:spaces") or its tab and sub,
     in the menu's words (its `where`). A page the marketing desk replaced is
     the page it sits in now (TAKEN_BY). None when the map hasn't it. This
-    turn's map (REACH)."""
-    reach = _reach()
+    turn's map (REACH, MENU)."""
+    drawn = _drawn()
     key = str(tab or "") if sub is None else f"{tab}:{sub}"
-    key = _taken_by(reach).get(key, key)
-    return next((p for p in _pages(reach) if p.get("key") == key), None)
+    key = _taken_by(drawn).get(key, key)
+    return next((p for p in _placed(drawn) if p.get("key") == key), None)
 
 
 def _is_church(biz: Optional[Dict[str, Any]]) -> bool:
@@ -268,14 +381,19 @@ def place_of(biz: Optional[Dict[str, Any]], tab: Optional[str], leaf: Optional[s
     tab = (tab or "").lower().strip()
     if tab == "home":
         return "Home"
-    reach = _reach()
-    for page in _pages(reach):
+    drawn = _drawn()
+    for page in _placed(drawn):
         if page.get("tab") == tab and page.get("sub") == leaf:
             return page["where"]
-    gathered = REACH_TABS.get(f"{tab}:{leaf}") if reach else None
+    gathered = REACH_TABS.get(f"{tab}:{leaf}") if drawn else None
     if gathered:
-        home = next((p for p in _pages(reach) if p.get("key") == "grow:marketing"), None)
+        home = next((p for p in _pages(drawn) if p.get("key") == "grow:marketing"), None)
         return f"{home['where']} › {gathered}" if home else None
+    if drawn == COMBINED:
+        # An address the combined menu has under another page's (grow/notes is Office › Tasks & notes › Notes).
+        moved = TAKEN_BY_MENU.get(f"{tab}:{leaf}")
+        home = next((p for p in _pages(drawn) if p.get("key") == moved), None) if moved else None
+        return home["where"] if home else None
     return None
 
 
@@ -296,42 +414,58 @@ REACH_LINE = (
 def menu_block(biz: Optional[Dict[str, Any]]) -> str:
     """The church's menu, door by door. Empty for a business that isn't a
     church, or with the switch off. The same text for every login of a
-    church that reads the same map (REACH): who sees a page is said by its
-    tag."""
+    church that reads the same map (REACH, MENU): who sees a page is said by
+    its tag."""
     if mode() == "off" or not _is_church(biz):
         return ""
-    return _menu_text(_reach())
+    return _menu_text(_drawn())
 
 
-@lru_cache(maxsize=2)
-def _menu_text(reach: bool = False) -> str:
+@lru_cache(maxsize=3)
+def _menu_text(drawn: Any = False) -> str:
     lines: List[str] = []
-    hidden = set(_taken_by(reach))
-    for door in _map_for(reach).get("doors") or []:
+    hidden = set(_taken_by(drawn))
+    for door in _map_for(drawn).get("doors") or []:
         parts: List[str] = []
         for group in door.get("groups") or []:
-            shown = [p for p in group.get("pages") or [] if p.get("key") not in hidden]
+            shown = [p for p in group.get("pages") or [] if p.get("key") not in hidden and not p.get("inside")]
             if not shown:
                 continue
-            row = "; ".join(f"{p['name']} ({_path(p)}){_tag(p)}" for p in shown)
-            parts.append((group["caption"] + ": " if group.get("caption") else "") + row)
+            row = "; ".join(f"{p['name']} ({_path(p)}{'; was ' + p['was'] if p.get('was') else ''}){_tag(p)}" for p in shown)
+            # A combined row with one page left on the menu is that page, by the row's name.
+            alone = drawn == COMBINED and len(shown) == 1
+            parts.append((group["caption"] + ": " if group.get("caption") and not alone else "") + row)
         if parts:
             lead = "Home (home); " if door.get("id") == "home" else ""
             lines.append(f"  {door.get('label')} — {lead}" + " | ".join(parts))
     if not lines:
         return ""
+    combined = drawn == COMBINED
+    how_listed = (
+        "Each door lists its rows, parted by | here. A row with more than one page shows them as tabs across the top of "
+        "the page. This is every page, as Row (tab/sub), or Row: Tab (tab/sub); Tab (tab/sub). \"was\" is the name a "
+        "page had before the rows were combined: people still say it, so know it, and answer with the name it has now:\n"
+        if combined else
+        "Each door lists its pages, some under a small heading. This is every page, as Name (tab/sub):\n")
+    how_said = (
+        "say the door, the row, and the tab when the row has tabs, by the names above (\"That is a check request. It is "
+        "in Giving, under Money out, on the Check requests tab.\")"
+        if combined else
+        "say the door, the heading if "
+        "there is one, and the page by the names above (\"That is a check request. It is in Office, under Money out, "
+        "Check requests.\")")
+    money_out = ("Check requests, under Money out in Giving" if combined else "Check requests in Office, never Giving")
+    opened = "Giving › Money out › Check requests" if combined else "Office › Money out › Check requests"
     return (
         "THIS CHURCH'S MENU — a church does not see Operate, Grow and Build. Its menu is eleven doors down the side: "
-        "Home, Sunday, People, Giving, Messages, Office, Media, Reach, Web, then Settings and Help at the foot. Each "
-        "door lists its pages, some under a small heading. This is every page, as Name (tab/sub):\n"
+        "Home, Sunday, People, Giving, Messages, Office, Media, Reach, Web, then Settings and Help at the foot. "
+        + how_listed
         + "\n".join(lines) + "\n"
-        "  How to use it: when someone asks where something is or how to do something, say the door, the heading if "
-        "there is one, and the page by the names above (\"That is a check request. It is in Office, under Money out, "
-        "Check requests.\"), then offer to take them there and open it with navigate (tab and sub as written; a "
+        "  How to use it: when someone asks where something is or how to do something, " + how_said + ", then offer to take them there and open it with navigate (tab and sub as written; a "
         "build page goes in \"page\"). These names replace the business names in the destination map and SURFACE "
         "NAMES above: a church has no Contacts, Lead Flow, Today, Invoices or Services & Products on its menu. Their "
         "people are Members, Bills are what the church sends, Gifts is where giving is recorded, and money going "
-        "out (paying someone back, a ministry's budget) is Check requests in Office, never Giving. In an email or a "
+        "out (paying someone back, a ministry's budget) is " + money_out + ". In an email or a "
         "text you write TO the person who was sent one (a reminder, a thank-you), call it a bill, never an invoice: "
         "that is the word on what they received. A tag says who "
         "has the page: [money] is the owner, admins and the treasurer only; [owner] the owner and admins; any other "
@@ -342,9 +476,11 @@ def _menu_text(reach: bool = False) -> str:
         "door first, and never say you have no confirmed path or won't guess the way. The steps inside a page are the Help Center's "
         "(operate/help-center has every written answer): when a HELP CENTER ANSWERS block is in this turn, give its "
         "steps; without one, give the place and the button THE OFFICE names, and offer to open it. When you open a page, the action "
-        "comes back saying where it is (\"Opened Office › Money out › Check requests\"): say the place in those "
+        "comes back saying where it is (\"Opened " + opened + "\"): say the place in those "
         "words, door first, and never as Operate, Grow or Build.\n"
-        + (REACH_LINE if reach else "")
+        + ("  A page of a part that is off (PARTS OF THIS CHURCH, when it is in this prompt) is not on their menu until "
+           "the part is on. It opens all the same: take them there, and say which part it is in.\n" if combined else "")
+        + (REACH_LINE if drawn else "")
     )
 
 
@@ -394,15 +530,22 @@ def _fit(asked: List[str], phrase: List[str]) -> float:
     return exact * (0.7 + 0.3 * (len(asked) / max(len(asked), len(phrase))))
 
 
+def _label(page: Dict[str, Any]) -> str:
+    """What a page is called when it is asked for: on the combined menu a row's first page goes by the row's name."""
+    return page.get("label") or page.get("name") or ""
+
+
 def match_answers(message: str, scope: Optional[Dict[str, Any]] = None, limit: int = 2,
-                  duties: Any = None) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
+                  duties: Any = None, off: Any = ()) -> List[Tuple[Dict[str, Any], Dict[str, Any]]]:
     """(answer, page) for the answers a message asks for, best first, cut
-    to the pages the login's areas and duties show."""
+    to the pages the login's areas and duties show. `off`: the parts this
+    church has off its menu, whose answers come after the menu's own."""
     asked = key_words(message)
     if not asked or len((message or "").strip()) < 2:
         return []
-    pool: List[Tuple[Dict[str, Any], Dict[str, Any]]] = [
-        (a, p) for p in _pages(_reach()) if shown_to(p, scope, duties) for a in p.get("answers") or []]
+    mine = [p for p in pages() if shown_to(p, scope, duties)]
+    mine.sort(key=lambda p: bool(off) and p.get("part") in off)      # stable: the menu's order, then the parts off it
+    pool: List[Tuple[Dict[str, Any], Dict[str, Any]]] = [(a, p) for p in mine for a in p.get("answers") or []]
     scored: List[Tuple[float, int, Tuple[Dict[str, Any], Dict[str, Any]]]] = []
     last = len(asked) - 1
     for i, (a, p) in enumerate(pool):
@@ -410,7 +553,7 @@ def match_answers(message: str, scope: Optional[Dict[str, Any]] = None, limit: i
         for w in a.get("words") or []:
             s = max(s, _fit(asked, key_words(w)) * 2.6)
         if not s:
-            wide = key_words(" ".join([a.get("q") or "", *(a.get("words") or []), p.get("name") or "", *(p.get("words") or [])]))
+            wide = key_words(" ".join([a.get("q") or "", *(a.get("words") or []), _label(p), *(p.get("words") or [])]))
             if all(w in wide or (k == last and len(w) >= 3 and any(x.startswith(w) for x in wide)) for k, w in enumerate(asked)):
                 s = 1.0
         if s:
@@ -422,7 +565,7 @@ def match_answers(message: str, scope: Optional[Dict[str, Any]] = None, limit: i
         # still worth offering: most words first, then most in the task.
         for i, (a, p) in enumerate(pool):
             task = key_words(a.get("q") or "")
-            own = key_words(" ".join([a.get("q") or "", *(a.get("words") or []), p.get("name") or "", *(p.get("words") or [])]))
+            own = key_words(" ".join([a.get("q") or "", *(a.get("words") or []), _label(p), *(p.get("words") or [])]))
             hits = sum(1 for w in asked if w in own)
             in_task = sum(1 for w in asked if w in task)
             if hits >= 2 and hits * 2 >= len(asked) and in_task:
@@ -443,11 +586,10 @@ def match_pages(message: str, scope: Optional[Dict[str, Any]] = None, limit: int
     of two letters or more people type for them said whole."""
     text = _plain(message)
     out: List[Tuple[int, int, Dict[str, Any]]] = []
-    for i, p in enumerate(_pages(_reach())):
+    for i, p in enumerate(pages()):
         if not shown_to(p, scope, duties):
             continue
-        name = _plain(p.get("name") or "")
-        s = 2 if len(name) > 2 and name in text else 0
+        s = 2 if any(len(n) > 2 and n in text for n in map(_plain, p.get("called") or [p.get("name") or ""])) else 0
         if not s:
             # One of its words said whole: a phrase, or a single word long
             # enough not to be everyday speech ("give", "text", "help").
@@ -505,6 +647,25 @@ def duties_of(biz: Optional[Dict[str, Any]], user_id: Any) -> Optional[frozenset
         return None
 
 
+def off_here(biz: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
+    """The parts of this church that are off its menu (church_parts), where
+    this turn reads the combined menu. Can't tell is none: an answer is given
+    the same either way, without the line that its page is off the menu."""
+    if not _combined():
+        return ()
+    try:
+        import church_parts
+        off = church_parts.off_parts(biz)
+        return tuple(off) if off and church_parts.parts_open((biz or {}).get("id")) else ()
+    except Exception:  # noqa: BLE001
+        return ()
+
+
+def _part_name(part: str) -> str:
+    import church_parts
+    return church_parts.PARTS[part]["name"]
+
+
 def turn_block(biz: Optional[Dict[str, Any]], message: str, scope: Optional[Dict[str, Any]] = None,
                duties: Any = None) -> str:
     """The Help Center's answers and the pages this message matches, for
@@ -514,7 +675,8 @@ def turn_block(biz: Optional[Dict[str, Any]], message: str, scope: Optional[Dict
     if mode() == "off" or not _is_church(biz) or not asks(message):
         return ""
     try:
-        answers = match_answers(message, scope, 2, duties)
+        off = off_here(biz)
+        answers = match_answers(message, scope, 2, duties, off)
         # A page is named only when no answer was: an answer already says its page.
         named = [] if answers else match_pages(message, scope, 2, duties)
         # A named page brings the answers of its own the message shares words with.
@@ -524,13 +686,16 @@ def turn_block(biz: Optional[Dict[str, Any]], message: str, scope: Optional[Dict
         return ""
     if not answers and not named:
         return ""
+
+    def put_away(p: Dict[str, Any]) -> str:
+        return f" (off their menu: it is in {_part_name(p['part'])}, a part that is off here)" if p.get("part") in off else ""
     lines = ["HELP CENTER ANSWERS — written from the pages themselves, the same words the app's Help Center shows. "
              "If one fits what they asked, give it in your own words, keep the button and tab names as written, say "
              "the place, and offer to take them there. If none fits, do not force it."]
     for a, p in answers:
         opens = ("open with navigate build/settings" if a.get("settings")
                  else f"open with navigate {_path(p)}")
-        lines.append(f"  • {a.get('q')} — {p['where']} ({opens}): {a.get('a')}")
+        lines.append(f"  • {a.get('q')} — {p['where']} ({opens}){put_away(p)}: {a.get('a')}")
     for p in named:
-        lines.append(f"  • The page {p['where']} ({_path(p)}): {p.get('what')}")
+        lines.append(f"  • The page {p['where']} ({_path(p)}){put_away(p)}: {p.get('what')}")
     return "\n".join(lines) + "\n"

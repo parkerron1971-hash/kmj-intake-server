@@ -16406,6 +16406,9 @@ async def chief_chat(
     import church_findway as _findway_turn
     _reach_token = _findway_turn.REACH.set(
         await asyncio.to_thread(_findway_turn.reach_for, user_session.user, req.business_id))
+    # The combined menu (CHURCH_MENU), the same way: church_findway.MENU.
+    _menu_token = _findway_turn.MENU.set(
+        await asyncio.to_thread(_findway_turn.menu_for, user_session.user, req.business_id))
     _asks_read, _asks_told = None, []      # Is this right? (church_map_asks): its lines, and the asks they tell
     _earlier_keep = False                  # a call turn: what it looked up and ran is kept (chief_call_earlier)
     _office_roster = None                  # THE OFFICE (chief_office): None until read
@@ -17911,6 +17914,7 @@ async def chief_chat(
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
         chief_areas.MONEY_HIDDEN.reset(_money_hidden_token)
+        _findway_turn.MENU.reset(_menu_token)
         _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)

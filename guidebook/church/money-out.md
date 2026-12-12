@@ -10,7 +10,7 @@ for:
 owner: money
 checked: '2026-12-02'
 spoken: 'Money going out is how the church pays: staff, contractors, check requests and bills. Paying a deacon back
-  for paint is a check request in Office, under Money out.'
+  for paint is a check request: that page is Check requests, under Money out.'
 pages:
 - operate:pay-staff
 - operate:contractors
