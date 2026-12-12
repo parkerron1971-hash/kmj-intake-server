@@ -186,7 +186,7 @@ def test_the_new_menus_news_reaches_every_church_and_hides_with_the_rollback(mon
     monkeypatch.setattr(reach_social, "owner_answer", lambda bid: False)
     monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
     news = up("2026-12-12-menu", needs="church_menu")
-    assert PU.switch_mode("church_menu") == "on"
+    assert PU.switch_mode("church_menu") == PU.switch_mode("church_parts") == "on"
     assert PU.shown_to(news, viewer(business_id=BIZ)) and not PU.shown_to(news, viewer(business_id=OTHER))
     for back in ("owner", "off"):
         monkeypatch.setenv("CHURCH_MENU", back)

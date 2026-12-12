@@ -77,6 +77,17 @@ def test_a_big_one_says_so_and_anything_else_is_normal():
     assert weight(weight="enormous") == "normal" and weight(weight=["big"]) == "normal"
 
 
+def test_an_entry_for_the_owner_and_admins_reaches_nobody_else():
+    """Parts of your church is a page only the owner and Admins have (the review on solutionist-studio#1866)."""
+    e = {"id": "2026-12-12-parts", "date": "2026-12-12", "title": "Parts of your church", "kinds": ["ministry"]}
+    row = L.to_row({**e, "roles": ["owner", "admin"]}, "now")[0]
+    assert row["roles"] == ["owner", "admin"] and L.to_row(e, "now")[0]["roles"] == []
+    see = lambda role: PU.shown_to(row, PU.Viewer(kind="ministry", church=True, role=role, areas=None))  # noqa: E731
+    assert [r for r in PU.ROLES if see(r)] == ["owner", "admin"]
+    for bad in (["owner", "deacon"], "owner", [["owner"]]):
+        assert L.to_row({**e, "roles": bad}, "now") == (None, "2026-12-12-parts: bad roles")
+
+
 def test_a_sync_only_adds_and_says_what_it_did(monkeypatch):
     posts = []
     table = {"2026-11-26-laptop-fit"}           # already there (maybe edited in Mission Control)
