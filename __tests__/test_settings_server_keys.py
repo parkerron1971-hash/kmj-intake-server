@@ -47,34 +47,47 @@ def _array(fn: str) -> list:
 
 # ─── 1. one list, in Python and in SQL ───────────────────────────────
 
+# Keys that joined after the 11-20 refresh, each in its own file.
+JOINED_SINCE = {"church_parts"}
+
 PAYROLL_MIGRATION = ROOT / "supabase" / "APPLY-2026-11-19-payroll-deposits.sql"
 
 
 def test_the_sql_list_is_the_python_list():
-    assert sorted(_array("business_settings_server_keys")) == sorted(bs.SERVER_KEYS)
-    assert len(bs.SERVER_KEYS) == len(set(bs.SERVER_KEYS)) == 45
+    """The files already in production are what the list grew from: every key
+    in them is still the server's. The newest file writes today's whole list
+    (NEWEST, below)."""
+    assert sorted(_array("business_settings_server_keys")) == sorted(set(bs.SERVER_KEYS) - JOINED_SINCE)
+    assert len(bs.SERVER_KEYS) == len(set(bs.SERVER_KEYS)) == 46
     # The payroll file writes the same list when this file is already in (it
     # added "payroll" on 2026-11-19; guest_calls joined both on 2026-11-20),
     # so either order ends with all 45.
     payroll = "\n".join(ln.split("--", 1)[0] for ln in PAYROLL_MIGRATION.read_text(encoding="utf-8").splitlines())
     body = payroll[payroll.index("create or replace function public.business_settings_server_keys()"):]
     listed = re.findall(r"'([a-z_]+)'", body.split("array[", 1)[1].split("]", 1)[0])
-    assert sorted(listed) == sorted(bs.SERVER_KEYS) and "payroll" in listed and "guest_calls" in listed
+    assert sorted(listed) == sorted(set(bs.SERVER_KEYS) - JOINED_SINCE) and "payroll" in listed and "guest_calls" in listed
     assert set(_array("business_settings_birth_keys")) == set(bs.BIRTH_KEYS) == {"churchsavvy_only"}
     assert bs.BIRTH_KEYS <= set(bs.SERVER_KEYS)
 
 
 REFRESH_MIGRATION = ROOT / "supabase" / "APPLY-2026-11-20-settings-server-keys-refresh.sql"
+# The next key to join: add it to SERVER_KEYS, write a new file with the whole
+# list, and point NEWEST at it (the one before becomes part of the history).
+NEWEST = ROOT / "supabase" / "APPLY-2026-12-11-settings-server-keys-church-parts.sql"
 
 
-def test_the_refresh_file_writes_the_python_list():
-    """The 11-17 file went in with 42 keys; the refresh replaces the list
-    function alone with all of them, so it must stay equal to the server's."""
-    lines = REFRESH_MIGRATION.read_text(encoding="utf-8").splitlines()
+@pytest.mark.parametrize("path, keys", [
+    (REFRESH_MIGRATION, set(bs.SERVER_KEYS) - JOINED_SINCE),
+    (NEWEST, set(bs.SERVER_KEYS)),
+])
+def test_a_refresh_file_replaces_the_list_alone(path, keys):
+    """The 11-17 file went in with 42 keys; a refresh replaces the list
+    function alone, and the newest must stay equal to the server's."""
+    lines = path.read_text(encoding="utf-8").splitlines()
     sql = "\n".join(ln.split("--", 1)[0] for ln in lines).lower()
     body = sql[sql.index("create or replace function public.business_settings_server_keys() returns text[]"):]
     listed = re.findall(r"'([a-z_]+)'", body.split("array[", 1)[1].split("]", 1)[0])
-    assert sorted(listed) == sorted(bs.SERVER_KEYS)
+    assert sorted(listed) == sorted(keys)
     assert sql.count("create or replace function") == 1
     assert "begin;" in sql and "commit;" in sql and "set local lock_timeout = '5s';" in sql
     assert "revoke all on function public.business_settings_server_keys() from public, anon;" in sql

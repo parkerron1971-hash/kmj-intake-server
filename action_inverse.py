@@ -358,6 +358,13 @@ INVERSES: Dict[str, Inverse] = {
         "take that job back off the list",
         lambda a, r: ({"type": "remove_church_job", "job": r["job"]}
                       if r.get("created") and isinstance(r.get("job"), str) and r["job"] else None)),
+    # Parts of your church (chief_church_parts): the other press, only when this one changed something.
+    "set_church_part": Inverse(
+        "set_church_part",
+        "put that part of the church's menu back the way it was",
+        lambda a, r: ({"type": "set_church_part", "part": r["part"], "on": not r["on"]}
+                      if r.get("changed") and isinstance(r.get("part"), str) and isinstance(r.get("on"), bool)
+                      else None)),
     # Needs a look (chief_inbound): either decision is put back from its own
     # record (inbound_decisions), and the person waits for a look again.
     **{verb: Inverse("undo_inbound_decision", "put that back so their card waits for a look again",
