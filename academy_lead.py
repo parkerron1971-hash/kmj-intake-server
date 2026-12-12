@@ -5,10 +5,11 @@ Kevin, 2026-12-08: "i want anyone over teachers to be able to do this" (start a 
 the owner's alone (the academy_*_owner policies): an office login could read a class but not start one, publish
 it, enroll anyone, or put a teacher on it, and Chief refused them the same way ("Course content was not saved").
 
-OVER TEACHERS (lead_for). The owner; at a church, an Admin login, or a Manager login whose areas include Groups &
-classes or who sees the whole church. The areas are church_areas.my_areas, read the way every other area check
-reads them (church_guests, church_handovers): with Who sees what off every Manager sees the whole church. A role
-or areas that can't be read is a no. A business that isn't a church keeps its owner alone, as before. A teacher
+OVER TEACHERS (lead_for). The owner; at a church, an Admin login, or a Manager login the church itself put in Groups &
+classes (business_users.areas, picked in Settings, Logins & areas). Kevin, 2026-12-11: "only assigned managers
+should do all class stuff", so a Manager who sees the whole church, is in Groups & classes only by Chief's guess
+(church_areas.my_areas), or is at a church with Who sees what off is not over teachers. A role or a seat that
+can't be read is a no. A business that isn't a church keeps its owner alone, as before. A teacher
 who isn't over teachers is unchanged: lessons, slides, homework and grading in their own classes, through
 academy_can_teach.
 
@@ -25,10 +26,9 @@ class from themselves.
 
 HOW IT LOOKS AND WHO CAN JOIN (Lead.settings). Kevin, 2026-12-11: Admins and Managers set a class's look
 (academy_courses.look, supabase/APPLY-2026-12-10-class-look.sql) and who can join it (self_join, private) "only if
-they are assigned to that area because not every manager should be changing the class stuff". So these are the
-owner's, an Admin's, or a Manager's the church PICKED Groups & classes for (business_users.areas). A Manager who is
-over teachers only because they see the whole church, because Who sees what is off, or by Chief's guess of their
-areas still runs classes, but leaves these alone (WHO_SETS). Making a class private still also needs PRIVATE.
+they are assigned to that area". Since OVER TEACHERS became the same assigned logins, every Lead that is ok has
+settings; the check (WHO_SETS) stays so the two rules can never drift apart. Making a class private still also
+needs PRIVATE.
 
 THE SWITCH. CLASS_LEADS = off | owner (the platform owner's own churches, member_asks.platform_church; 2026-12-08)
 | on (the default since 2026-12-09, Kevin's yes: every church, reach_social.church_here, and still the platform
@@ -66,8 +66,8 @@ logger = logging.getLogger("academy_lead")
 router = APIRouter(prefix="/academy-lead", tags=["academy-lead"])
 
 GROUPS = "groups_classes"
-WHO_CAN = ("Starting, publishing and enrolling people in classes is for the owner, an Admin, or a Manager who works "
-           "in Groups & classes.")
+WHO_CAN = ("Starting, publishing and enrolling people in classes is for the owner, an Admin, or a Manager the church "
+           "put in Groups & classes (Settings, Logins & areas).")
 CHIEF_WHO_CAN = (WHO_CAN + " A class's own teachers write its lessons, slides and homework in their teaching "
                  "workspace.")
 CANT_READ = "Your login's role and areas couldn't be read just now, so nothing was changed. Try again in a minute."
@@ -221,33 +221,19 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
         return yes(role, "An Admin login", settings=True)
     if role != "manager":
         return no(role, WHO_CAN)
+    # A Manager only when the church itself put them in Groups & classes (Kevin, 2026-12-11: "only assigned
+    # managers should do all class stuff"). The seat's own picks, read on their own; Chief's guess of their areas,
+    # seeing the whole church, or Who sees what off is no.
     try:
-        import church_areas
-        if church_areas.mode() != "on":
-            return yes(role, "A Manager login, and every Manager sees the whole church here")
-        # The seat's own picks first, read on their own: my_areas reads a failed pick as "nothing picked" and
-        # falls back to a guess, which can be "the whole church". Picks decide alone; the guess only without them.
         seat = sb_clients.sb_get_as_service(f"/business_users?business_id=eq.{_q(bid)}&user_id=eq.{_q(uid)}"
                                             "&status=eq.active&select=areas&limit=1")
-        if not isinstance(seat, list):
-            return no(role, CANT_READ)
-        if not seat:
-            return no(role, WHO_CAN)
-        picked = seat[0].get("areas")
-        if isinstance(picked, list) and any(a in church_areas.AREAS for a in picked):
-            if GROUPS in picked:
-                return yes(role, "A Manager login that works in Groups & classes", settings=True)
-            return no(role, WHO_CAN)
-        view = church_areas.my_areas(bid, uid, role)
     except Exception:  # noqa: BLE001 — can't tell: no
-        view = None
-    if not isinstance(view, dict):
+        seat = None
+    if not isinstance(seat, list):
         return no(role, CANT_READ)
-    areas = view.get("areas")
-    if areas is None:
-        return yes(role, "A Manager login that sees the whole church")
-    if isinstance(areas, list) and GROUPS in areas:
-        return yes(role, "A Manager login that works in Groups & classes")
+    picked = seat[0].get("areas") if seat else None
+    if isinstance(picked, list) and GROUPS in picked:
+        return yes(role, "A Manager login the church put in Groups & classes", settings=True)
     return no(role, WHO_CAN)
 
 
