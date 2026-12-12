@@ -176,6 +176,23 @@ def test_class_news_reaches_a_church_now_that_class_leads_is_on(monkeypatch):
     assert not PU.shown_to(news, viewer(business_id=BIZ))
 
 
+def test_the_new_menus_news_reaches_every_church_and_hides_with_the_rollback(monkeypatch):
+    """CHURCH_MENU is on for every church (2026-12-12): its news names church_menu, so it shows at a church, never at
+    another business, and goes away if the menu is put back (church_parts.business_open)."""
+    import member_asks
+    import reach_social
+    monkeypatch.delenv("CHURCH_MENU", raising=False)            # the code default; the suite pins off
+    monkeypatch.setattr(reach_social, "church_answer", lambda bid: bid == BIZ)
+    monkeypatch.setattr(reach_social, "owner_answer", lambda bid: False)
+    monkeypatch.setattr(member_asks, "platform_church", lambda bid: False)
+    news = up("2026-12-12-menu", needs="church_menu")
+    assert PU.switch_mode("church_menu") == "on"
+    assert PU.shown_to(news, viewer(business_id=BIZ)) and not PU.shown_to(news, viewer(business_id=OTHER))
+    for back in ("owner", "off"):
+        monkeypatch.setenv("CHURCH_MENU", back)
+        assert not PU.shown_to(news, viewer(business_id=BIZ))
+
+
 # ─── The routes ──────────────────────────────────────────────────────────
 
 @pytest.fixture

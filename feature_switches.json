@@ -357,7 +357,7 @@
     },
     {
       "name": "CHURCH_MENU",
-      "words": "The combined church menu: 101 rows become 60",
+      "words": "The combined church menu: 101 rows become 60 (every church)",
       "modules": [
         "church_parts.py"
       ],
@@ -368,7 +368,7 @@
     },
     {
       "name": "CHURCH_PARTS",
-      "words": "Parts of your church: turn parts of the menu on and off",
+      "words": "Parts of your church: turn parts of the menu on and off (every church)",
       "modules": [
         "church_parts.py"
       ],
