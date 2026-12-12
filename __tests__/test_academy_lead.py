@@ -180,6 +180,11 @@ class Store:
             names = {c["id"]: c.get("name") for c in self.t["contacts"]}
             for r in rows:
                 r["contacts"] = {"name": names.get(r.get("contact_id"))}
+        if table == "academy_enrollments" and "contacts(name,email)" in query:
+            people = {c["id"]: c for c in self.t["contacts"]}
+            for r in rows:
+                p = people.get(r.get("contact_id")) or {}
+                r["contacts"] = {"name": p.get("name"), "email": p.get("email")}
         if table == "academy_lessons" and "sort_order.desc" in query:
             rows.sort(key=lambda r: -int(r.get("sort_order") or 0))
         return rows[:limit] if limit else rows
@@ -1286,3 +1291,81 @@ def test_a_teacher_by_record_leaves_out_merged_records_and_children(db):
     db.down.add("children")
     r = client(LEAD).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/teachers", json={"contact_id": P_KID})
     assert r.status_code == 503
+
+
+# ─── What kind of class it is; Email their link (2026-12-12) ─────────
+
+def test_course_setup_saves_what_kind_of_class_it_is(db):
+    c = client(PICK)
+    about = {"type": "Discipleship", "meets": "in_person", "where": "  Fellowship   Hall ", "for": "New believers"}
+    r = c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"about": about})
+    assert r.status_code == 200, r.text
+    row = next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
+    want = {"type": "Discipleship", "meets": "in_person", "where": "Fellowship Hall", "for": "New believers"}
+    assert row["about"] == want and r.json()["class"]["about"] == want
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"about": {"type": "", "meets": ""}}).status_code == 200
+    assert row["about"] is None, "nothing picked is none"
+    assert client(PLAIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"about": about}).status_code == 403
+
+
+@pytest.mark.parametrize("bad", [{"meets": "zoom"}, {"type": 5}, {"type": "x" * 61}, {"for": "y" * 161},
+                                 {"colour": "red"}, "Discipleship", [1]])
+def test_a_kind_of_class_course_setup_never_makes_is_refused(db, bad):
+    r = client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"about": bad})
+    assert r.status_code == 400, (bad, r.text)
+    assert "about" not in next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
+
+
+ENR, ENR2 = "f2000000-0000-4000-8000-000000000001", "f2000000-0000-4000-8000-000000000002"
+TOKEN = "f3000000-0000-4000-8000-000000000001"
+
+
+def _published_with_students(db):
+    row = next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
+    row["status"] = "published"
+    db.t["academy_enrollments"] += [
+        {"id": ENR, "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA, "status": "active", "portal_token": TOKEN},
+        {"id": ENR2, "course_id": C_OPEN, "business_id": CH1, "contact_id": P_ADA2, "status": "active", "portal_token": TOKEN}]
+    return row
+
+
+def test_email_their_link_sends_the_class_link_from_the_church(db, monkeypatch):
+    import academy_join
+    import rate_limit
+    _published_with_students(db)
+    sent = []
+
+    async def send(course, name, email, outcome, *, again, added=False):
+        sent.append((course["id"], course["business_id"], name, email, outcome, again, added))
+
+    monkeypatch.setattr(academy_join, "send_class_link", send)
+    monkeypatch.setattr(rate_limit, "allow_strict", lambda bucket, key: True)
+    r = client(PICK).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link")
+    assert r.status_code == 200 and r.json() == {"sent": True, "name": "Ada Made-up"}, r.text
+    assert sent == [(C_OPEN, CH1, "Ada Made-up", "ada@example.org",
+                     {"token": TOKEN, "contact_id": P_ADA, "enrollment_id": ENR}, False, True)]
+    assert any("email_class_link" in str(a) for a in db.audit)
+    r = client(PICK).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR2}/email-link")
+    assert r.status_code == 400 and r.json()["detail"] == al.NO_EMAIL.format(name="Ada Made-up")
+    assert client(PLAIN).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link").status_code == 403
+    assert client(PASTOR2).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link").status_code in (403, 404)
+    assert len(sent) == 1
+
+
+def test_email_their_link_waits_for_publish_and_the_days_limits(db, monkeypatch):
+    import academy_join
+    import rate_limit
+    row = _published_with_students(db)
+
+    async def send(*a, **k):
+        raise RuntimeError("Resend 500")
+
+    monkeypatch.setattr(academy_join, "send_class_link", send)
+    monkeypatch.setattr(rate_limit, "allow_strict", lambda bucket, key: True)
+    r = client(ADMIN).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link")
+    assert r.status_code == 502 and r.json()["detail"] == al.EMAIL_FAILED
+    monkeypatch.setattr(rate_limit, "allow_strict", lambda bucket, key: bucket != "class_link_email_student_day")
+    assert client(ADMIN).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link").status_code == 429
+    row["status"] = "draft"
+    r = client(ADMIN).post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students/{ENR}/email-link")
+    assert r.status_code == 409 and r.json()["detail"] == al.NOT_OPEN_YET

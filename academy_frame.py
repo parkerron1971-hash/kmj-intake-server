@@ -97,7 +97,9 @@ def css(accent: str, on_accent: str) -> str:
 .sol-ac .ac-facts{{border-radius:var(--ac-radius);background:var(--ac-soft)}}
 .sol-ac .join-fields input{{border-radius:min(var(--ac-radius),10px);background:var(--ac-soft);border-color:var(--ac-line)}}
 .sol-ac .ac-weeks{{margin-top:40px}}
-.sol-ac .ac-weeks h2{{font-size:clamp(1.4rem,1.2rem + .8vw,1.9rem);margin:0 0 6px}}
+.sol-ac .ac-weeks h2,.sol-ac .ac-about h2{{font-size:clamp(1.4rem,1.2rem + .8vw,1.9rem);margin:0 0 6px}}
+.sol-ac .ac-about{{margin-top:36px}}
+.sol-ac .ac-about h2{{margin-bottom:12px}}
 .sol-ac .ac-week h3{{font-size:1.1rem}}
 .sol-ac .ac-program{{color:var(--ac-on-accent);border-radius:var(--ac-radius);margin:0 0 28px}}
 .sol-ac .ac-program .btn{{background:var(--ac-on-accent) !important;color:var(--ac-accent) !important}}
@@ -145,3 +147,29 @@ def fill(shell_html: str, *, title: str, description: str, inner: str, noindex: 
     if noindex:
         out = out.replace("</title>", '</title>\n<meta name="robots" content="noindex">', 1)
     return out
+
+
+_OG_TYPE = re.compile(r"""<meta\b[^>]*\bproperty=["']og:type["']""", re.I)
+_TW_CARD = re.compile(r"""<meta\b[^>]*\bname=["']twitter:card["']""", re.I)
+_SITE_NAME = re.compile(r"""<meta\b[^>]*\bproperty=["']og:site_name["']""", re.I)
+
+
+def social(page: str, *, title: str, description: str, site_name: str = "") -> str:
+    """A class page's share words (Kevin, 2026-12-12: a texted class link says what
+    kind of class it is). Any other title or description a shared link would show
+    (the site's, the brand kit's) comes out; the page's own go in after <title>."""
+    end = (page or "").find("</head>")
+    if end < 0 or "</title>" not in page[:end]:
+        return page
+    head, rest = _SOCIAL.sub("", page[:end]), page[end:]
+    t = _html.escape((title or "")[:200], quote=True)
+    d = _html.escape((description or "")[:300], quote=True)
+    tags = [f'<meta property="og:title" content="{t}">', f'<meta property="og:description" content="{d}">',
+            f'<meta name="twitter:title" content="{t}">', f'<meta name="twitter:description" content="{d}">']
+    if not _OG_TYPE.search(head):
+        tags.append('<meta property="og:type" content="website">')
+    if not _TW_CARD.search(head):
+        tags.append('<meta name="twitter:card" content="summary">')
+    if site_name and not _SITE_NAME.search(head):
+        tags.append(f'<meta property="og:site_name" content="{_html.escape(site_name[:120], quote=True)}">')
+    return head.replace("</title>", "</title>\n" + "\n".join(tags), 1) + rest

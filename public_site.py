@@ -5985,7 +5985,7 @@ async def _academy_shell(client, biz_id, site_config: Dict[str, Any], page_path:
         hexed = _hex(accent) or "#5b4bdb"
         framed = academy_frame.shell(
             rows[0]["html_content"], accent=hexed, on_accent=_readable(hexed),
-            extra_css=academy_frame.no_dark(academy_join.JOIN_CSS + academy_site.SITE_CSS))
+            extra_css=academy_frame.no_dark(academy_join.JOIN_CSS + academy_site.SITE_CSS + academy_site.ABOUT_CSS))
         if framed is None:
             return None
         return await _augment_html(client, biz_id, rows[0].get("slug") or "", framed,
@@ -6038,9 +6038,10 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
         f"https://{main_slug}.mysolutionist.app" if main_slug else "")
 
     def page(title: str, description: str, inner: str, *, status: int = 200,
-             noindex: bool = False) -> HTMLResponse:
+             noindex: bool = False, share: Optional[Tuple[str, str]] = None) -> HTMLResponse:
         """One class page: inside the site's own page when it has one,
-        otherwise on its own as before."""
+        otherwise on its own as before. `share` is (title, words) for a
+        link texted or posted: what kind of class it is (academy_frame.social)."""
         if shell:
             html = academy_frame.fill(shell, title=title, description=description, inner=inner, noindex=noindex)
         else:
@@ -6051,21 +6052,26 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{_esc(title)}</title>
 {'<meta name="robots" content="noindex">' if noindex else ''}
-<style>{_ACADEMY_CSS}{_aj.JOIN_CSS}{_as.SITE_CSS}{_ACADEMY_PAGE_CSS}</style>{skin_head}<style>{mode_css}</style></head>
+<style>{_ACADEMY_CSS}{_aj.JOIN_CSS}{_as.SITE_CSS}{_as.ABOUT_CSS}{_ACADEMY_PAGE_CSS}</style>{skin_head}<style>{mode_css}</style></head>
 <body><div class="wrap">
 {inner}
   <div class="foot muted">Powered by The Solutionist System</div>
 </div></body></html>"""
             html = _inject_brand_meta(html, biz_id)
+        if share:
+            html = academy_frame.social(html, title=share[0], description=share[1], site_name=biz_name)
         return HTMLResponse(content=html, status_code=status, media_type="text/html",
                             headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
     if kind == "course" and course_id:
-        crows = await _sb_service(
-            client,
-            f"/academy_courses?id=eq.{course_id}&business_id=eq.{biz_id}"
-            f"&status=eq.published&private=is.false&limit=1"
-            f"&select=id,title,description,drip_mode,opens_from,opens_tz,product_id,self_join") or []
+        one = (f"/academy_courses?id=eq.{course_id}&business_id=eq.{biz_id}"
+               f"&status=eq.published&private=is.false&limit=1"
+               f"&select=id,title,description,drip_mode,opens_from,opens_tz,product_id,self_join,"
+               f"grading_mode,passing_grade")
+        crows = await _sb_service(client, one + ",about")
+        if crows is None:     # before APPLY-2026-12-12-class-about.sql: the class, without the church's picks
+            crows = await _sb_service(client, one)
+        crows = crows or []
         if crows:
             import academy_join
             course = crows[0]
@@ -6073,7 +6079,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                 client,
                 f"/academy_lessons?course_id=eq.{course_id}"
                 f"&order=sort_order.asc&limit=60"
-                f"&select=id,title,duration_minutes,lesson_type,drip_offset_days") or []
+                f"&select=id,title,duration_minutes,lesson_type,drip_offset_days,video_url,learning_design") or []
             # The class schedule (steps 2-4): what each week holds, said before
             # anyone joins. Published items only; titles, never details.
             import academy_site
@@ -6091,11 +6097,13 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                 f"&select=position,teacher_name,academy_programs(title,academy_program_courses(course_id))") or []
             zone = course.get("opens_tz") or await asyncio.to_thread(_academy_zone, str(biz_id))
             price_html = ""
+            way, price_str = "added", ""
             product_id = course.get("product_id")
             # Free and open (phase 4b): people join themselves, and their
             # class link comes by email (academy_join.py).
             if academy_join.join_open({**course, "status": "published"}):
                 price_html = academy_join.join_box(f"{course_href(course['id'])}/join", paint)
+                way = "open"
             if product_id:
                 prows = await _sb_service(
                     client,
@@ -6104,6 +6112,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                 if prows and (prows[0].get("stripe_payment_url") or "").strip():
                     price_val = prows[0].get("price")
                     price_str = f"${int(round(float(price_val))):,}" if price_val else ""
+                    way = "paid"
                     price_html = f"""
   <div class="price-box">
     <div>
@@ -6120,13 +6129,9 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
     <div class="muted" style="font-size:13.5px">Enrollment is personal &mdash; reach out and {safe_biz} will get you started.</div>
     <a class="btn" style="background:{paint}" href="{_esc(contact_href)}">Get in touch</a>
   </div>"""
-            total_min = sum(int(l.get("duration_minutes") or 0) for l in lessons)
-            runtime = _academy_fmt_runtime(total_min)
             next_live = await asyncio.to_thread(academy_join.next_class_line, str(biz_id), course_id)
-            drip_note = await asyncio.to_thread(academy_join.release_note, str(biz_id), course)
             unit = "Week" if (course.get("drip_mode") or "none") == "weekly" else "Lesson"
             weeks = academy_site.weeks_html(academy_site.week_rows(course, lessons, items, sessions, zone), paint, unit)
-            facts = academy_site.facts_html(course, lessons, items, zone)
             prog = (membership[0].get("academy_programs") or {}) if membership else {}
             eyebrow = safe_biz + (" &middot; Classes" if church else " &middot; Academy")
             if prog.get("title"):
@@ -6135,32 +6140,54 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                                                   if n_tracks > 1 else ""))
             teacher = (membership[0].get("teacher_name") or "").strip() if membership else ""
             title_shown = academy_site.track_name(course.get("title") or "Course", prog.get("title") or "")
+            # What kind of class this is (Kevin, 2026-12-12): the church's picks
+            # (academy_courses.about) and what the class itself shows.
+            meets = academy_site.meets_of(course, items, sessions)
+            joining_tag = {"open": "Free", "paid": price_str or "Paid", "added": "By invitation"}[way]
+            rows = academy_site.details(
+                course, lessons, meets, church=church, way=way, price=price_str, biz_name=biz_name,
+                teacher=teacher, program=prog.get("title") or "",
+                track=int(membership[0].get("position") or 0) + 1 if prog.get("title") else 0,
+                tracks=len(prog.get("academy_program_courses") or []))
+            if academy_site.together(course):
+                rows.insert(min(2, len(rows)), ("When", academy_site.when_line(course, zone), ""))
+            involves = academy_site.involves_line(items, len(lessons))
+            if involves:
+                rows.insert(len(rows) - 1, ("Along the way", involves, ""))
+            tags = academy_site.tags_html(
+                [academy_site.type_tag(course, church), academy_site.MEETS.get(meets or "", ""),
+                 academy_site.length_words(course, lessons)[0] if lessons else "", joining_tag],
+                paint, "var(--ac-on-accent, #fff)" if shell else "#fff")
+            tag = academy_site.type_tag(course, church)
+            share_words = academy_site.share_line(course, lessons, meets, joining_tag)
+            share_desc = (share_words + (". " if share_words else "") + (course.get("description") or "")).strip()
             inner = f"""
   <a class="back" style="color:{paint}" href="{_esc(catalog_href)}">&larr; All {'classes' if (church or prog.get('title')) else 'courses'}</a>
   <header class="ac-head">
     <div class="eyebrow" style="color:{paint}">{eyebrow}</div>
     <h1>{_esc(title_shown)}</h1>
+    {tags}
     <p class="muted ac-intro">{_esc(course.get("description") or "")}</p>
   </header>
-  {facts}
-  <div class="meta muted" style="margin-top:12px">
-    <span>{_esc(drip_note)}</span>
-    {f'<span>&middot; {_esc(runtime)} in all</span>' if runtime else ''}
-    {f'<span>&middot; with {_esc(teacher)}</span>' if teacher else ''}
-  </div>
+  {academy_site.about_html(rows, "About this class" if church else "About this course")}
   {f'<p class="next-live" style="color:{paint}">Next live class: {_esc(next_live)}</p>' if next_live else ''}
   {price_html}
   {weeks}"""
-            return page(f"{course.get('title') or ('Class' if church else 'Course')} — {biz_name}",
-                        course.get("description") or f"A class from {biz_name}.", inner)
+            name = course.get("title") or ("Class" if church else "Course")
+            return page(f"{name} — {biz_name}",
+                        course.get("description") or f"A class from {biz_name}.", inner,
+                        share=(f"{name} — {tag} at {biz_name}" if tag else f"{name} — {biz_name}",
+                               share_desc or f"A class from {biz_name}."))
         kind = None  # course missing/unpublished → styled 404 below
 
     if kind == "catalog":
-        courses = await _sb_service(
-            client,
-            f"/academy_courses?business_id=eq.{biz_id}&status=eq.published&private=is.false"
-            f"&order=created_at.desc&limit=50"
-            f"&select=id,title,description,product_id,self_join,drip_mode,opens_from,opens_tz") or []
+        every = (f"/academy_courses?business_id=eq.{biz_id}&status=eq.published&private=is.false"
+                 f"&order=created_at.desc&limit=50"
+                 f"&select=id,title,description,product_id,self_join,drip_mode,opens_from,opens_tz")
+        courses = await _sb_service(client, every + ",about")
+        if courses is None:   # before APPLY-2026-12-12-class-about.sql
+            courses = await _sb_service(client, every)
+        courses = courses or []
         import academy_site
         zone = await asyncio.to_thread(_academy_zone, str(biz_id))
         items_by_course: Dict[str, List[Dict[str, Any]]] = {}
@@ -6226,8 +6253,13 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
             price_pill = (
                 f'<span class="pill" style="background:color-mix(in srgb, {paint} 12%, transparent);color:{paint}">{_esc(price)}</span>'
                 if price else "")
+            meets = academy_site.meets_of(c, items_by_course.get(c["id"]) or [],
+                                          [{"status": "scheduled"} for _ in dates_by_course.get(c["id"]) or []])
+            card_tags = academy_site.tags_html([academy_site.type_tag(c, church), academy_site.MEETS.get(meets or "", "")],
+                                               paint, "var(--ac-on-accent, #fff)" if shell else "#fff")
             cards += f"""
   <a class="card" href="{_esc(course_href(c["id"]))}">
+    {card_tags}
     <h2>{_esc(c.get("title") or ("Class" if church else "Course"))}</h2>
     <p class="muted">{_esc((c.get("description") or "")[:160])}</p>
     <div class="ac-lines"><b>{_esc(lines[0])}</b><span class="muted">{_esc(lines[1])}</span>{f'<span class="muted">{_esc(lines[2])}</span>' if lines[2] else ''}</div>
@@ -6259,7 +6291,9 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
   <div class="cards">{cards}</div>
   {empty}"""
         return page(f"{'Classes' if church else 'Academy'} — {biz_name}",
-                    (theme.get("intro") or "").strip() or default_intro, inner)
+                    (theme.get("intro") or "").strip() or default_intro, inner,
+                    share=(f"{'Classes' if church else 'Academy'} — {biz_name}",
+                           (theme.get("intro") or "").strip() or default_intro))
 
     # Unknown academy path (or a private or unpublished class): a small
     # branded 404 that offers the catalog.

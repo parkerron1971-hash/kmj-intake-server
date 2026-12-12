@@ -417,3 +417,42 @@ def test_the_limits_are_registered_and_the_routes_are_mounted():
     assert {"/academy/{course_id}/join", "/course/{course_id}/join"} <= paths
     src = open("kmj_intake_automation.py", encoding="utf-8").read()
     assert src.index("app.include_router(academy_join_router)") < src.index("app.include_router(public_site_router)")
+
+
+def test_the_email_says_what_kind_of_class_it_is(monkeypatch):
+    import email_sender
+    import sb_clients
+    sent = {}
+
+    async def resend(**kw):
+        sent.update(kw)
+        return {"id": "m1"}
+
+    def rows(path, **k):
+        if path.startswith("/businesses"):
+            return [{"name": "Love City Church", "settings": {}, "type": "ministry"}]
+        if path.startswith("/academy_courses"):
+            return [{"about": {"type": "Membership"}, "drip_mode": "none"}]
+        if path.startswith("/academy_lessons"):
+            return [{"duration_minutes": 20}] * 6 + [{"duration_minutes": 15}]
+        return []
+
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", rows)
+    monkeypatch.setattr(aj, "next_class_line", lambda biz, cid: "")
+    monkeypatch.setattr(email_sender, "send_via_resend", resend)
+    monkeypatch.setattr(email_sender, "build_routed_reply_to", lambda biz, cid: None)
+    asyncio.run(aj.send_class_link(OPEN, "Dana Smith", "dana@example.com",
+                                   {"token": TOKEN, "enrollment_id": ENROLLMENT, "contact_id": CONTACT},
+                                   again=False, added=True))
+    body = sent["body"]
+    assert "A Membership class · online, at your own pace · 7 lessons, about 2 hr 15 min." in body
+    assert "Love City Church added you to New Members." in body and sent["subject"] == "You’re in: New Members"
+    assert "If you weren’t expecting this" in body and "didn’t sign up" not in body
+
+
+def test_the_class_line_is_left_out_when_it_cant_be_read(monkeypatch):
+    import sb_clients
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, **k: None)
+    assert aj.about_line(BIZ, OPEN["id"], True) == ""
+    subject, message, lead = aj.class_link_email("Love City Church", "New Members", "Dana", "x", "", again=False)
+    assert message.startswith("Hi Dana,\n\nYou’re in New Members with Love City Church.\n\nKeep this email.")
