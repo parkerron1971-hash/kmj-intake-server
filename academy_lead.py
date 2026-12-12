@@ -23,6 +23,13 @@ Admins' (the church's money logins); a Manager is told so. A class with no price
 PRIVATE. Making a class private, or not: the owner, or someone over teachers who teaches it, so nobody hides a
 class from themselves.
 
+HOW IT LOOKS AND WHO CAN JOIN (Lead.settings). Kevin, 2026-12-11: Admins and Managers set a class's look
+(academy_courses.look, supabase/APPLY-2026-12-10-class-look.sql) and who can join it (self_join, private) "only if
+they are assigned to that area because not every manager should be changing the class stuff". So these are the
+owner's, an Admin's, or a Manager's the church PICKED Groups & classes for (business_users.areas). A Manager who is
+over teachers only because they see the whole church, because Who sees what is off, or by Chief's guess of their
+areas still runs classes, but leaves these alone (WHO_SETS). Making a class private still also needs PRIVATE.
+
 THE SWITCH. CLASS_LEADS = off | owner (the platform owner's own churches, member_asks.platform_church; 2026-12-08)
 | on (the default since 2026-12-09, Kevin's yes: every church, reach_social.church_here, and still the platform
 owner's own businesses). Unset or blank is on, so owner or off is the rollback. A value it doesn't know is off. Off: every route answers 404 and Chief's class verbs run exactly the
@@ -71,11 +78,20 @@ NOT_HERE = "That class isn't here."
 NOT_READY = ("That part isn't ready here yet: it waits on a database update the owner applies. Everything else "
              "about the class works now.")
 PRIVATE_WHO = "Only the owner, or someone over teachers who teaches this class, makes it private or not."
+WHO_SETS = ("How a class looks and who can join it are set by the owner, an Admin, or a Manager the church put in "
+            "Groups & classes.")
+# A class's look, as Course setup saves it (solutionist-studio lib/classLook.ts lookRow).
+LOOK_STYLES = ("brand", "paper", "glass", "gold")
+LOOK_TEXT = ("regular", "large")
+LOOK_KEYS = ("style", "accent", "ground", "text", "student_switch")
+HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+# Who can join and the look: only a Lead with settings changes these (HOW IT LOOKS AND WHO CAN JOIN).
+SETTINGS_KEYS = ("self_join", "private", "look")
 NOT_CHURCH = "Only the owner runs classes here."
 LOGIN_EMAIL = "Your login has no email address, so you couldn't be put on the class as its teacher."
 
 COURSE_COLS = ("id,business_id,title,description,status,cover_url,created_at,updated_at,drip_mode,product_id,"
-               "grading_mode,passing_grade,self_join,opens_from,opens_tz,remind_live,record_live,private")
+               "grading_mode,passing_grade,self_join,opens_from,opens_tz,remind_live,record_live,private,look")
 LESSON_COLS = ("id,course_id,business_id,title,content,video_url,sort_order,created_at,updated_at,lesson_type,"
                "duration_minutes,homework,resource_url,drip_offset_days,learning_design")
 LESSON_TYPES = ("lesson", "video", "reading", "exercise")
@@ -151,6 +167,9 @@ class Lead:
     role: Optional[str]
     ok: bool
     why: str
+    # May set how a class looks and who can join it: the owner, an Admin, or a Manager the church picked Groups &
+    # classes for (HOW IT LOOKS AND WHO CAN JOIN).
+    settings: bool = False
 
     @property
     def owner(self) -> bool:
@@ -171,8 +190,8 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
     def no(role: Optional[str], why: str) -> Lead:
         return Lead(bid, uid, mail, role, False, why)
 
-    def yes(role: str, why: str) -> Lead:
-        return Lead(bid, uid, mail, role, True, why)
+    def yes(role: str, why: str, settings: bool = False) -> Lead:
+        return Lead(bid, uid, mail, role, True, why, settings)
 
     if not bid or not uid:
         return no(None, WHO_CAN)
@@ -183,7 +202,7 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
         logger.warning("academy lead: role read failed (business %s)", bid[:8])
         return no(None, CANT_READ)
     if role == "owner":
-        return yes(role, "The owner")
+        return yes(role, "The owner", settings=True)
     if not role:
         return no(None, WHO_CAN)
     if "type" not in (business or {}):
@@ -199,7 +218,7 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
     if not church:
         return no(role, NOT_CHURCH)
     if role == "admin":
-        return yes(role, "An Admin login")
+        return yes(role, "An Admin login", settings=True)
     if role != "manager":
         return no(role, WHO_CAN)
     try:
@@ -217,7 +236,7 @@ def lead_for(business: Dict[str, Any], uid: Any, email: Any) -> Lead:
         picked = seat[0].get("areas")
         if isinstance(picked, list) and any(a in church_areas.AREAS for a in picked):
             if GROUPS in picked:
-                return yes(role, "A Manager login that works in Groups & classes")
+                return yes(role, "A Manager login that works in Groups & classes", settings=True)
             return no(role, WHO_CAN)
         view = church_areas.my_areas(bid, uid, role)
     except Exception:  # noqa: BLE001 — can't tell: no
@@ -350,7 +369,7 @@ def _money(lead: Lead, c: Dict[str, Any]) -> None:
 def _shown(c: Dict[str, Any], teaches: Dict[str, str]) -> Dict[str, Any]:
     out = {k: c.get(k) for k in ("id", "title", "description", "status", "cover_url", "created_at", "updated_at",
                                  "drip_mode", "grading_mode", "passing_grade", "self_join", "opens_from", "opens_tz",
-                                 "remind_live", "record_live", "private")}
+                                 "remind_live", "record_live", "private", "look")}
     out["priced"] = bool(c.get("product_id"))
     out["you_teach"] = teaches.get(str(c.get("id"))) or None
     return out
@@ -449,6 +468,35 @@ def _text(v: Any, most: int, what: str, need: bool = False, missing: str = "") -
     return s
 
 
+def _look(v: Any) -> Optional[Dict[str, Any]]:
+    """A class's look, checked: null (the brand look) or Course setup's small object, nothing else in it."""
+    if v is None:
+        return None
+    bad = Refused(400, "That look isn't one Course setup makes. Pick it again in Course setup.")
+    if not isinstance(v, dict) or any(k not in LOOK_KEYS for k in v):
+        raise bad
+    out: Dict[str, Any] = {}
+    if v.get("style") not in LOOK_STYLES:
+        raise bad
+    out["style"] = v["style"]
+    for key in ("accent", "ground"):
+        c = v.get(key)
+        if c is None:
+            continue
+        if not isinstance(c, str) or not HEX_RE.match(c.strip()):
+            raise bad
+        out[key] = c.strip().lower()
+    text = v.get("text", "regular")
+    if text not in LOOK_TEXT:
+        raise bad
+    out["text"] = text
+    switch = v.get("student_switch", True)
+    if not isinstance(switch, bool):
+        raise bad
+    out["student_switch"] = switch
+    return out
+
+
 def _settings(body: Dict[str, Any], *, starting: bool) -> Dict[str, Any]:
     """The class settings a body may change, checked; never status, price, product or business."""
     out: Dict[str, Any] = {}
@@ -489,7 +537,15 @@ def _settings(body: Dict[str, Any], *, starting: bool) -> Dict[str, Any]:
             out["opens_from"] = str(v)
     if "opens_tz" in body:
         out["opens_tz"] = _text(body.get("opens_tz"), 64, "the time zone") or None
+    if "look" in body:
+        out["look"] = _look(body.get("look"))
     return out
+
+
+def _may_set(lead: Lead, fields: Dict[str, Any]) -> None:
+    """Who can join and the look: the owner, an Admin, or a Manager the church put in Groups & classes."""
+    if any(k in fields for k in SETTINGS_KEYS) and not lead.settings:
+        raise Refused(403, WHO_SETS)
 
 
 def start_class(lead: Lead, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -498,6 +554,7 @@ def start_class(lead: Lead, body: Dict[str, Any]) -> Dict[str, Any]:
     if not lead.email or not EMAIL_RE.match(lead.email):
         raise Refused(400, LOGIN_EMAIL)
     fields = _settings(body or {}, starting=True)
+    _may_set(lead, fields)
     made = sb_clients.sb_post_as_service("/academy_courses", {**fields, "business_id": lead.business_id,
                                                               "status": "draft"})
     if not isinstance(made, list) or not made:
@@ -524,6 +581,7 @@ def change_class(lead: Lead, course_id: Any, body: Dict[str, Any]) -> Dict[str, 
         fields.pop("private")    # "Who can join" sends it with self_join: only a real change is checked
         if not fields:
             return {"class": _shown(c, teaches)}
+    _may_set(lead, fields)
     if "private" in fields:
         if not (lead.owner or teaches.get(str(c["id"])) == "teacher"):
             raise Refused(403, PRIVATE_WHO)
@@ -1215,7 +1273,8 @@ def me(business_id: str, biz: Dict[str, Any] = Depends(business_access("viewer")
     lead = _route_lead(biz, session)
     if not lead.ok and lead.why == CANT_READ:
         raise HTTPException(503, CANT_READ)      # ask again, rather than hiding the buttons on a failed read
-    return {"open": True, "over_teachers": lead.ok, "role": lead.role, "why": lead.why, "money": lead.money}
+    return {"open": True, "over_teachers": lead.ok, "role": lead.role, "why": lead.why, "money": lead.money,
+            "class_settings": lead.ok and lead.settings}
 
 
 @router.get("/{business_id}/classes")
