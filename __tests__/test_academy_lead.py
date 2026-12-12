@@ -1316,6 +1316,22 @@ def test_a_kind_of_class_course_setup_never_makes_is_refused(db, bad):
     assert "about" not in next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
 
 
+
+def test_the_class_says_how_it_meets_when_nothing_is_picked(db):
+    """Course setup's "picked for you": what the class page says on its own (academy_site.meets_of)."""
+    c = client(PICK)
+    auto = lambda: c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}").json()["class"]["meets_auto"]
+    assert auto() == "online_self", "no live nights, no gatherings"
+    db.t.setdefault("academy_live_sessions", []).append({"id": "f4000000-0000-4000-8000-000000000001", "course_id": C_OPEN, "status": "scheduled"})
+    assert auto() == "online_live"
+    db.t.setdefault("academy_schedule_items", []).append({"id": "f4000000-0000-4000-8000-000000000002", "course_id": C_OPEN,
+                                                          "kind": "gathering", "status": "published"})
+    assert auto() is None, "a class with gatherings waits for the church to pick"
+    db.down.add("academy_live_sessions")
+    r = c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}")
+    assert r.status_code == 200 and "meets_auto" not in r.json()["class"], "unread: Course setup doesn't say"
+
+
 ENR, ENR2 = "f2000000-0000-4000-8000-000000000001", "f2000000-0000-4000-8000-000000000002"
 TOKEN = "f3000000-0000-4000-8000-000000000001"
 

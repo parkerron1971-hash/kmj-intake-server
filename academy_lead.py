@@ -57,6 +57,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
+import academy_site
 import sb_clients
 from auth_supabase import UserSession
 from business_access import business_access
@@ -445,8 +446,26 @@ def detail(lead: Lead, course_id: Any) -> Dict[str, Any]:
                          "progress": prog, "homework": e.get("homework") or {}, "notes": e.get("notes") or "",
                          "enrolled_at": e.get("enrolled_at"), "completed_at": e.get("completed_at"),
                          "class_link_token": e.get("portal_token")})
-    return {"class": _shown(c, taught(lead)), "lessons": lessons, "teachers": teachers, "students": students,
+    shown = _shown(c, taught(lead))
+    auto = _meets_auto(cid)
+    if auto is not False:
+        shown["meets_auto"] = auto
+    return {"class": shown, "lessons": lessons, "teachers": teachers, "students": students,
             "waiting_to_grade": waiting if c.get("grading_mode") in ("percentage", "letter") else []}
+
+
+def _meets_auto(cid: str) -> Any:
+    """How the class meets when nothing is picked, as its page works it out
+    (academy_site.meets_of), for Course setup's "picked for you": online at your
+    own pace, live online, or None (it has gatherings: the church picks). False
+    when it can't be read, and then Course setup just doesn't say."""
+    gatherings = sb_clients.sb_get_as_service(
+        f"/academy_schedule_items?course_id=eq.{cid}&status=eq.published&kind=eq.gathering&select=id&limit=1")
+    live = sb_clients.sb_get_as_service(
+        f"/academy_live_sessions?course_id=eq.{cid}&status=in.(scheduled,live,ended)&select=id,status&limit=1")
+    if not isinstance(gatherings, list) or not isinstance(live, list):
+        return False
+    return academy_site.meets_of({}, [{"kind": "gathering"}] if gatherings else [], live)
 
 
 # ─── Start a class, its settings, publishing ──────────────────────────
