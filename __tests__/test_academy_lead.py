@@ -28,7 +28,9 @@ ADMIN, LEAD, PLAIN = "b0000000-0000-4000-8000-0000000000b1", "b0000000-0000-4000
 MEMBER, WIDE, ODD = "b0000000-0000-4000-8000-0000000000b4", "b0000000-0000-4000-8000-0000000000b5", \
     "b0000000-0000-4000-8000-0000000000b6"
 LEAD2 = "b0000000-0000-4000-8000-0000000000c2"
-EMAIL = {PASTOR: "pastor@example.org", PASTOR2: "pastor2@example.org", ADMIN: "admin@example.org",
+# A Manager the church itself put in Groups & classes (business_users.areas), not by Chief's guess.
+PICK = "b0000000-0000-4000-8000-0000000000b7"
+EMAIL = {PICK: "pick@example.org", PASTOR: "pastor@example.org", PASTOR2: "pastor2@example.org", ADMIN: "admin@example.org",
          LEAD: "lead@example.org", PLAIN: "plain@example.org", MEMBER: "member@example.org",
          WIDE: "wide@example.org", ODD: "odd@example.org", LEAD2: "lead2@example.org"}
 # The areas each Manager's view reads (church_areas.my_areas); None: the read failed.
@@ -56,6 +58,8 @@ def _rows():
             {"business_id": CH1, "user_id": MEMBER, "status": "active", "role": "member"},
             {"business_id": CH1, "user_id": WIDE, "status": "active", "role": "manager"},
             {"business_id": CH1, "user_id": ODD, "status": "active", "role": "manager"},
+            {"business_id": CH1, "user_id": PICK, "status": "active", "role": "manager",
+             "areas": ["people_care", "groups_classes"]},
             {"business_id": CH2, "user_id": LEAD2, "status": "active", "role": "manager"}],
         "academy_courses": [
             {"id": C_OPEN, "business_id": CH1, "title": "Foundations", "description": "Begin here.", "status": "draft",
@@ -489,9 +493,75 @@ def test_a_private_class_is_out_of_reach_unless_you_teach_it(db):
 
 
 def test_making_a_class_private_is_the_owners_or_its_own_teachers(db):
-    assert client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True}).status_code == 403
-    assert client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_TAUGHT}", json={"private": False}).status_code == 200
+    r = client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True})
+    assert r.status_code == 403 and r.json()["detail"] == al.PRIVATE_WHO
+    db.t["academy_teachers"].append({"id": "f1000000-0000-4000-8000-000000000009", "course_id": C_TAUGHT,
+                                     "email": EMAIL[PICK], "role": "teacher"})
+    assert client(PICK).patch(f"/academy-lead/{CH1}/classes/{C_TAUGHT}", json={"private": False}).status_code == 200
     assert client(PASTOR).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True}).status_code == 200
+
+
+# ─── How a class looks and who can join: assigned logins only ───────
+
+@pytest.mark.parametrize("uid,sets", [(PASTOR, True), (ADMIN, True), (PICK, True), (LEAD, False), (WIDE, False),
+                                      (PLAIN, False), (MEMBER, False), (ODD, False)])
+def test_who_sets_how_a_class_looks_and_who_can_join(db, uid, sets):
+    """Kevin 2026-12-11: "only if they are assigned to that area". LEAD is in Groups & classes by Chief's guess and
+    WIDE sees the whole church: both still run classes, neither sets these."""
+    got = lead(uid)
+    assert got.settings is sets, got.why
+    if uid in (PASTOR, PICK, LEAD, WIDE):
+        me = client(uid).get(f"/academy-lead/{CH1}/me").json()
+        assert me["over_teachers"] is True and me["class_settings"] is sets
+
+
+def test_who_sees_what_off_leaves_these_with_the_owner_and_admins(db, monkeypatch):
+    import church_areas
+    monkeypatch.setattr(church_areas, "mode", lambda: "off")
+    assert lead(PICK).ok and not lead(PICK).settings
+    assert lead(ADMIN).settings and lead(PASTOR).settings
+
+
+def test_a_manager_by_chiefs_guess_runs_the_class_but_not_who_can_join_or_its_look(db):
+    c = client(LEAD)
+    for body in ({"self_join": False, "private": False}, {"look": {"style": "paper"}}, {"look": None},
+                 {"description": "Fine.", "self_join": False}):
+        r = c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json=body)
+        assert r.status_code == 403 and r.json()["detail"] == al.WHO_SETS, (body, r.text)
+    r = c.post(f"/academy-lead/{CH1}/classes", json={"title": "New", "self_join": False})
+    assert r.status_code == 403 and r.json()["detail"] == al.WHO_SETS
+    row = next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
+    assert "look" not in row and "self_join" not in row and row["description"] == "Begin here."
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"description": "Still theirs."}).status_code == 200
+
+
+def test_an_assigned_manager_sets_the_look_and_who_can_join(db):
+    c = client(PICK)
+    look = {"style": "paper", "accent": "#C2185B", "text": "large", "student_switch": False}
+    r = c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"look": look})
+    assert r.status_code == 200, r.text
+    saved = {"style": "paper", "accent": "#c2185b", "text": "large", "student_switch": False}
+    row = next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
+    assert row["look"] == saved and r.json()["class"]["look"] == saved
+    assert c.get(f"/academy-lead/{CH1}/classes/{C_OPEN}").json()["class"]["look"] == saved
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}",
+                   json={"self_join": False, "private": False}).status_code == 200
+    assert row["self_join"] is False and row["private"] is False
+    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"look": None}).status_code == 200
+    assert row["look"] is None
+    assert any("look" in str((a, k)) for a, k in db.audit)
+    r = client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"look": {"style": "gold"}})
+    assert r.status_code == 200 and row["look"] == {"style": "gold", "text": "regular", "student_switch": True}
+
+
+@pytest.mark.parametrize("bad", [{"style": "neon"}, {"style": "paper", "accent": "red"},
+                                 {"style": "paper", "ground": "#12345"}, {"style": "paper", "text": "huge"},
+                                 {"style": "paper", "student_switch": "yes"}, {"style": "paper", "extra": 1},
+                                 {}, "paper", [1], 3])
+def test_a_look_course_setup_never_makes_is_refused(db, bad):
+    r = client(ADMIN).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"look": bad})
+    assert r.status_code == 400, (bad, r.text)
+    assert "look" not in next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
 
 
 def test_a_class_with_a_price_publishes_and_enrolls_only_with_the_money_logins(db):
@@ -1006,9 +1076,9 @@ def test_chief_doesnt_join_a_class_out_of_reach_that_an_earlier_request_answers_
 
 
 def test_making_a_priced_class_private_is_the_owner_and_admins(db):
-    db.t["academy_teachers"] += [{"id": "t-p1", "course_id": C_PRICED, "email": "lead@example.org", "role": "teacher"},
+    db.t["academy_teachers"] += [{"id": "t-p1", "course_id": C_PRICED, "email": "pick@example.org", "role": "teacher"},
                                  {"id": "t-p2", "course_id": C_PRICED, "email": "admin@example.org", "role": "teacher"}]
-    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"private": True})
+    r = client(PICK).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"private": True})
     assert r.status_code == 403 and "price" in r.json()["detail"]
     assert next(c for c in db.t["academy_courses"] if c["id"] == C_PRICED)["private"] is False
     assert client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_PRICED}", json={"description": "New words"}).status_code == 200
@@ -1032,11 +1102,11 @@ def test_a_lesson_with_no_title_says_so_plainly(db):
 
 def test_who_can_join_saves_with_private_unchanged(db):
     """The control sends self_join and private together; private isn't changing, so no Teacher check."""
-    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"self_join": True, "private": False})
+    r = client(PICK).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"self_join": True, "private": False})
     assert r.status_code == 200, r.text
     assert next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)["self_join"] is True
-    r = client(LEAD).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True})
-    assert r.status_code == 403                    # a real change still needs the owner or its own Teacher
+    r = client(PICK).patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"private": True})
+    assert r.status_code == 403 and r.json()["detail"] == al.PRIVATE_WHO   # a real change: the owner or its Teacher
 
 
 def test_a_save_without_its_revision_over_saved_slides_is_refused(db):
