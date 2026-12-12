@@ -4,7 +4,7 @@ date: 2026-12-10
 agent: Claude Code (Claude Opus 5.5)
 asked: "keep these options you made as what a church can choose from as style and then they can change colors if they want. for our church specific, use paper for new members"
 status: done (owner-only until pushed)
-prs: [kmj-intake-server #2349, solutionist-studio #1852, kmj-intake-server (ledger: applied)]
+prs: [kmj-intake-server#2349, solutionist-studio#1852, kmj-intake-server#2350 (ledger, applied)]
 migrations: [supabase/APPLY-2026-12-10-class-look.sql (applied 2026-12-11)]
 left_undone:
   - "push for every church: CLASS_LOOKS_FOR_EVERY_CHURCH in solutionist-studio src/core/lib/classLook.ts, with the What's New entry"
