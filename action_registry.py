@@ -895,6 +895,9 @@ REGISTRY: Dict[str, Dict[str, Any]] = {
     "publish_booking_page":       _w("A", "puts the booking page live or takes it down; refused while it can't take a booking"),
     "set_giving":                 _w("A", "switches online giving on or off; owner only; refused without card payments"),
     "set_member_app":             _w("A", "switches the member app on or off; owner only; refused while sign-in codes can't be sent"),
+    "set_church_part":            {**_w("A", "turns one part of a church's menu on or off through church_parts.set_part "
+                                            "(the owner or an Admin); hides and shows only, nothing is deleted or "
+                                            "stopped; undone by the other press"), "chief_only": True},
     "publish_course":             _w("A", "publishes or unpublishes one course; refused until Course Studio's checklist passes"),
     "publish_sermon":             _w("A", "publishes or unpublishes one sermon; refused while it has nothing to watch, hear or read"),
     "set_series_cover":           _w("A", "puts a library photo on a sermon series as its cover, or takes the cover off; the photo stays in the library"),

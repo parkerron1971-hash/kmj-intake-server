@@ -446,6 +446,10 @@ app.include_router(church_documents_router)
 # app's question "is the new Reach on here?" (reach_social.py).
 from reach_social import router as reach_social_router
 app.include_router(reach_social_router)
+# Parts of your church, and the combined church menu (church_parts.py;
+# CHURCH_PARTS and CHURCH_MENU, off | owner | on).
+from church_parts import router as church_parts_router
+app.include_router(church_parts_router)
 # A minister's housing allowance: the designation, allowance paid, housing
 # costs and the year-end figures, the owner's alone (2026-10-30;
 # HOUSING_ALLOWANCE off | owner | on).

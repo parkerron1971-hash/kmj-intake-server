@@ -356,6 +356,30 @@
       "needs": []
     },
     {
+      "name": "CHURCH_MENU",
+      "words": "The combined church menu: 101 rows become 60",
+      "modules": [
+        "church_parts.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-11",
+      "test": "Open People, New people and go through its three tabs; then do the same on your phone.",
+      "needs": []
+    },
+    {
+      "name": "CHURCH_PARTS",
+      "words": "Parts of your church: turn parts of the menu on and off",
+      "modules": [
+        "church_parts.py"
+      ],
+      "intent": "every_church",
+      "owner_since": "2026-12-11",
+      "test": "Settings, Parts of your church: turn Kids off, see it leave the menu, search for Kids check-in, and turn it back on from there.",
+      "needs": [
+        "CHURCH_MENU"
+      ]
+    },
+    {
       "name": "OWN_EVENTS",
       "words": "A meeting of your own on your calendar at its time: Chief adds, moves and cancels it, and only you see it on the calendar (every church, and the platform owner's own businesses)",
       "modules": [

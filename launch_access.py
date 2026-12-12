@@ -360,6 +360,11 @@ def create_business(body: CreateBusinessBody,
         raise HTTPException(422, {"error": "vertical_paused",
                                   "message": vertical_scope.PAUSED_MESSAGE})
     settings = birth_settings(body.settings, btype)
+    # A new church starts with a short menu: the pages every church has, and
+    # Care & shepherding (church_parts.at_birth). The rest are one press away
+    # on Parts of your church. An imported church keeps the menu it had.
+    import church_parts
+    settings = church_parts.at_birth(settings, btype, getattr(user, "email", None))
     # Signup attribution — stamped once, at birth. The app's own blob
     # (direct signup with a tagged URL) wins; otherwise the funnel row
     # that shares this email (invite path) supplies it. Absent both,

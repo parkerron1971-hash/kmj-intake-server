@@ -138,6 +138,7 @@
     "enroll_student": "Enroll someone in a course",
     "inspect_course": "Read a course and its lessons",
     "set_member_app": "Switch the member app on or off",
+    "set_church_part": "Turn a part of your church on or off",
     "record_service_gifts": "Record gifts into a service's count",
     "undo_service_gifts": "Take recorded gifts back out of an open count",
     "giving_counts": "Read the service counts",
