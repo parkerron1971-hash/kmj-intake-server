@@ -1023,6 +1023,24 @@ dl, dd { margin: 0; }
 .footer-base p { margin: 0; }
 @media (min-width: 760px) { .footer-cols { grid-template-columns: 1fr 1fr 1.6fr; } }
 
+/* ---------- Classes (/academy and each class page) ----------
+   The server draws the class pages inside this site's own page
+   (academy_frame.py: .sol-ac in <main>), and they take their colors from
+   these. White on love 5.9:1, love on paper 5.4:1. Headings in the poster
+   cut, square corners like every other button here. */
+.sol-ac {
+  --ac-accent: var(--love); --ac-on-accent: #fff; --ac-radius: 0;
+  --ac-line: var(--rule); --ac-soft: #fff; --ac-muted: var(--muted);
+}
+.sol-ac h1 {
+  font-stretch: 70%; font-weight: 850; text-transform: uppercase;
+  line-height: 0.9; letter-spacing: -0.005em; font-size: clamp(3rem, 1.6rem + 6vw, 7.5rem);
+}
+.sol-ac .ac-in { max-width: var(--wrap); padding: 0 var(--gutter); }   /* in line with the header */
+.sol-ac .eyebrow { font-stretch: 125%; letter-spacing: 0.08em; }
+.sol-ac .card h2, .sol-ac .ac-weeks h2, .sol-ac .ac-program h2 { font-stretch: 112%; font-weight: 750; }
+.sol-ac .ac-program h2 { font-stretch: 70%; font-weight: 850; text-transform: uppercase; line-height: 0.95; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }

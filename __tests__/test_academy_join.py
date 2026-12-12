@@ -139,8 +139,8 @@ def joined(monkeypatch):
         calls["limits"].append((bucket, key))
         return bucket not in state["allow"]
 
-    async def look(biz):
-        return "Love City Church", "#C2125F", "<style></style>"
+    async def look(biz, page_path=""):
+        return "Love City Church", "#C2125F", "<style></style>", None
 
     def enroll(course, name, email):
         calls["enroll"].append((name, email))
