@@ -6,7 +6,7 @@ the owner's alone (the academy_*_owner policies): an office login could read a c
 it, enroll anyone, or put a teacher on it, and Chief refused them the same way ("Course content was not saved").
 
 OVER TEACHERS (lead_for). The owner; at a church, an Admin login, or a Manager login the church itself put in Groups &
-classes (business_users.areas, picked in Settings, Logins & areas). Kevin, 2026-12-11: "only assigned managers
+classes (business_users.areas, picked on Logins & areas). Kevin, 2026-12-11: "only assigned managers
 should do all class stuff", so a Manager who sees the whole church, is in Groups & classes only by Chief's guess
 (church_areas.my_areas), or is at a church with Who sees what off is not over teachers. A role or a seat that
 can't be read is a no. A business that isn't a church keeps its owner alone, as before. A teacher
@@ -67,7 +67,7 @@ router = APIRouter(prefix="/academy-lead", tags=["academy-lead"])
 
 GROUPS = "groups_classes"
 WHO_CAN = ("Starting, publishing and enrolling people in classes is for the owner, an Admin, or a Manager the church "
-           "put in Groups & classes (Settings, Logins & areas).")
+           "put in Groups & classes, on Logins & areas.")
 CHIEF_WHO_CAN = (WHO_CAN + " A class's own teachers write its lessons, slides and homework in their teaching "
                  "workspace.")
 CANT_READ = "Your login's role and areas couldn't be read just now, so nothing was changed. Try again in a minute."

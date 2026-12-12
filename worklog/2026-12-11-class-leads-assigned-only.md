@@ -15,7 +15,7 @@ related: [2026-12-11-class-settings-for-leaders.md, 2026-12-08 M-21 class leads]
 ---
 academy_lead.lead_for reads the Manager's seat (business_users.areas) and says yes only when Groups & classes is
 picked; church_areas.my_areas (Chief's guess, "the whole church") is no longer asked. WHO_CAN now says where the
-pick is made (Settings, Logins & areas). Every class route and Chief's class verbs use lead_for, so both follow.
+pick is made (Logins & areas). Every class route and Chief's class verbs use lead_for, so both follow.
 Lead.settings now matches ok for every login; its check stays so the two rules can't drift.
 
 Tests: __tests__/test_academy_lead.py (270): who is over teachers (owner, Admin, picked Managers yes; whole-church,
