@@ -91,6 +91,14 @@ def test_a_typo_is_off(world, monkeypatch, raw, want):
     assert (cp.parts_mode(), cp.menu_mode()) == (want, want)
 
 
+@pytest.mark.parametrize("menu,parts,want", [("off", "on", "off"), ("owner", "on", "owner"), ("on", "owner", "owner"), ("on", "off", "off")])
+def test_parts_is_never_open_wider_than_the_menu_it_hides_rows_of(world, monkeypatch, menu, parts, want):
+    """CHURCH_MENU back at off is the rollback: no church is left with a part "off" that its menu still shows."""
+    monkeypatch.setenv("CHURCH_MENU", menu)
+    monkeypatch.setenv("CHURCH_PARTS", parts)
+    assert cp.parts_mode() == want
+
+
 def test_owner_is_the_platform_owners_church_and_login_and_never_a_business(world, monkeypatch):
     assert cp.parts_open(GRACE_GROVE) and cp.menu_open(KAYLA, GRACE_GROVE)
     assert not cp.parts_open(HOPE_CHAPEL) and not cp.menu_open(KAYLA, HOPE_CHAPEL)
@@ -112,6 +120,7 @@ def test_a_church_that_was_here_before_keeps_everything():
 
 def test_a_new_church_starts_with_care_only(world, monkeypatch):
     monkeypatch.setenv("CHURCH_PARTS", "on")
+    monkeypatch.setenv("CHURCH_MENU", "on")
     born = cp.at_birth({"tagline": "Hi", "church_parts": {"care": False}}, "ministry", "pastor@hope.test")
     assert born["tagline"] == "Hi"
     assert cp.off_parts({"settings": born}) == [k for k in cp.PARTS if k != "care"]

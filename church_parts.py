@@ -92,14 +92,16 @@ STARTS_WITH = ("care",)
 
 # ─── The switches ─────────────────────────────────────────────────────
 
-def parts_mode() -> str:
-    m = (os.environ.get("CHURCH_PARTS") or "owner").strip().lower()
-    return m if m in MODES else "off"
-
-
 def menu_mode() -> str:
     m = (os.environ.get("CHURCH_MENU") or "owner").strip().lower()
     return m if m in MODES else "off"
+
+
+def parts_mode() -> str:
+    """Never open wider than the combined menu: a part is rows of that menu,
+    so with CHURCH_MENU back at off there is nothing for a part to hide."""
+    m = (os.environ.get("CHURCH_PARTS") or "owner").strip().lower()
+    return min(m if m in MODES else "off", menu_mode(), key=MODES.index)
 
 
 def _platform_login(email: Any) -> bool:
