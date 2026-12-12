@@ -57,6 +57,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
+import academy_site
 import sb_clients
 from auth_supabase import UserSession
 from business_access import business_access
@@ -85,13 +86,19 @@ LOOK_STYLES = ("brand", "paper", "glass", "gold")
 LOOK_TEXT = ("regular", "large")
 LOOK_KEYS = ("style", "accent", "ground", "text", "student_switch")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+# What kind of class it is, as Course setup saves it (solutionist-studio lib/classAbout.ts; academy_site.about_of).
+ABOUT_MEETS = ("online_self", "online_live", "in_person", "hybrid")
+ABOUT_KEYS = {"type": 60, "where": 200, "for": 160}
+NO_EMAIL = "{name} has no email address yet. Add one on their contact, or copy their link and send it yourself."
+NOT_OPEN_YET = "Publish the class first: its link opens once it's published."
+EMAIL_FAILED = "The email didn't go out. Try again, or copy their link and send it yourself."
 # Who can join and the look: only a Lead with settings changes these (HOW IT LOOKS AND WHO CAN JOIN).
 SETTINGS_KEYS = ("self_join", "private", "look")
 NOT_CHURCH = "Only the owner runs classes here."
 LOGIN_EMAIL = "Your login has no email address, so you couldn't be put on the class as its teacher."
 
 COURSE_COLS = ("id,business_id,title,description,status,cover_url,created_at,updated_at,drip_mode,product_id,"
-               "grading_mode,passing_grade,self_join,opens_from,opens_tz,remind_live,record_live,private,look")
+               "grading_mode,passing_grade,self_join,opens_from,opens_tz,remind_live,record_live,private,look,about")
 LESSON_COLS = ("id,course_id,business_id,title,content,video_url,sort_order,created_at,updated_at,lesson_type,"
                "duration_minutes,homework,resource_url,drip_offset_days,learning_design")
 LESSON_TYPES = ("lesson", "video", "reading", "exercise")
@@ -355,7 +362,7 @@ def _money(lead: Lead, c: Dict[str, Any]) -> None:
 def _shown(c: Dict[str, Any], teaches: Dict[str, str]) -> Dict[str, Any]:
     out = {k: c.get(k) for k in ("id", "title", "description", "status", "cover_url", "created_at", "updated_at",
                                  "drip_mode", "grading_mode", "passing_grade", "self_join", "opens_from", "opens_tz",
-                                 "remind_live", "record_live", "private", "look")}
+                                 "remind_live", "record_live", "private", "look", "about")}
     out["priced"] = bool(c.get("product_id"))
     out["you_teach"] = teaches.get(str(c.get("id"))) or None
     return out
@@ -439,8 +446,26 @@ def detail(lead: Lead, course_id: Any) -> Dict[str, Any]:
                          "progress": prog, "homework": e.get("homework") or {}, "notes": e.get("notes") or "",
                          "enrolled_at": e.get("enrolled_at"), "completed_at": e.get("completed_at"),
                          "class_link_token": e.get("portal_token")})
-    return {"class": _shown(c, taught(lead)), "lessons": lessons, "teachers": teachers, "students": students,
+    shown = _shown(c, taught(lead))
+    auto = _meets_auto(cid)
+    if auto is not False:
+        shown["meets_auto"] = auto
+    return {"class": shown, "lessons": lessons, "teachers": teachers, "students": students,
             "waiting_to_grade": waiting if c.get("grading_mode") in ("percentage", "letter") else []}
+
+
+def _meets_auto(cid: str) -> Any:
+    """How the class meets when nothing is picked, as its page works it out
+    (academy_site.meets_of), for Course setup's "picked for you": online at your
+    own pace, live online, or None (it has gatherings: the church picks). False
+    when it can't be read, and then Course setup just doesn't say."""
+    gatherings = sb_clients.sb_get_as_service(
+        f"/academy_schedule_items?course_id=eq.{cid}&status=eq.published&kind=eq.gathering&select=id&limit=1")
+    live = sb_clients.sb_get_as_service(
+        f"/academy_live_sessions?course_id=eq.{cid}&status=in.(scheduled,live,ended)&select=id,status&limit=1")
+    if not isinstance(gatherings, list) or not isinstance(live, list):
+        return False
+    return academy_site.meets_of({}, [{"kind": "gathering"}] if gatherings else [], live)
 
 
 # ─── Start a class, its settings, publishing ──────────────────────────
@@ -481,6 +506,30 @@ def _look(v: Any) -> Optional[Dict[str, Any]]:
         raise bad
     out["student_switch"] = switch
     return out
+
+
+def _about(v: Any) -> Optional[Dict[str, Any]]:
+    """What kind of class it is: {type, meets, where, for}, each optional; empty is none."""
+    if v is None:
+        return None
+    if not isinstance(v, dict) or set(v) - set(ABOUT_KEYS) - {"meets"}:
+        raise Refused(400, "That isn't a way to say what kind of class it is.")
+    out: Dict[str, Any] = {}
+    for key, most in ABOUT_KEYS.items():
+        if key in v and v[key] not in (None, ""):
+            if not isinstance(v[key], str):
+                raise Refused(400, "That isn't a way to say what kind of class it is.")
+            text = " ".join(v[key].split())
+            if len(text) > most:
+                raise Refused(400, f"Keep that to {most} characters.")
+            if text:
+                out[key] = text
+    meets = v.get("meets")
+    if meets not in (None, ""):
+        if meets not in ABOUT_MEETS:
+            raise Refused(400, f"Choose how it meets: {', '.join(ABOUT_MEETS)}.")
+        out["meets"] = meets
+    return out or None
 
 
 def _settings(body: Dict[str, Any], *, starting: bool) -> Dict[str, Any]:
@@ -525,6 +574,8 @@ def _settings(body: Dict[str, Any], *, starting: bool) -> Dict[str, Any]:
         out["opens_tz"] = _text(body.get("opens_tz"), 64, "the time zone") or None
     if "look" in body:
         out["look"] = _look(body.get("look"))
+    if "about" in body:
+        out["about"] = _about(body.get("about"))
     return out
 
 
@@ -855,6 +906,56 @@ def unenroll(lead: Lead, course_id: Any, enrollment_id: Any) -> Dict[str, Any]:
     _audit(lead, "unenroll", f"took a student off {c.get('title')}", str(c["id"]),
            [{"type": "contact", "id": rows[0].get("contact_id")}])
     return {"enrollment": {"id": eid, "status": "dropped"}}
+
+
+def email_link(lead: Lead, course_id: Any, enrollment_id: Any) -> Dict[str, Any]:
+    """Their class link, by email from the church's name (Kevin, 2026-12-12: the people added to a private class
+    get the same email as someone who joins from the page, saying what kind of class it is). Only to the email on
+    their own record, only for a published class, and within the day's limits."""
+    _must_lead(lead)
+    c = course(lead, course_id)
+    if c.get("status") != "published":
+        raise Refused(409, NOT_OPEN_YET)
+    eid = _uuid(enrollment_id, "That student isn't in this class.")
+    rows = _get(f"/academy_enrollments?id=eq.{eid}&course_id=eq.{_q(c['id'])}&business_id=eq.{_q(lead.business_id)}"
+                "&status=in.(active,completed)&select=id,contact_id,portal_token,contacts(name,email)&limit=1")
+    if not rows or not rows[0].get("portal_token"):
+        raise Refused(404, "That student isn't in this class.")
+    person = rows[0].get("contacts") or {}
+    name = " ".join(str(person.get("name") or "").split()) or "This student"
+    email = str(person.get("email") or "").strip().lower()
+    if not EMAIL_RE.match(email):
+        raise Refused(400, NO_EMAIL.format(name=name))
+    try:
+        import rate_limit
+        takes = (("class_link_email_login_day", lead.uid),
+                 ("class_link_email_church_hour", lead.business_id),
+                 ("class_link_email_church_day", lead.business_id),
+                 ("class_link_email_student_day", eid))
+        allowed = all(rate_limit.allow_strict(bucket, key) for bucket, key in takes)
+    except Exception:  # noqa: BLE001 — a limiter that can't decide is a no
+        allowed = False
+    if not allowed:
+        raise Refused(429, "That's as many class link emails as go out for now. Copy their link, or try again later.")
+    try:
+        import sample_church
+        if sample_church.skip_id(lead.business_id):
+            return {"sent": False, "name": name, "why": "A sample church sends no email."}
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        import asyncio
+        import academy_join
+        asyncio.run(academy_join.send_class_link(
+            {**c, "business_id": lead.business_id}, name, email,
+            {"token": rows[0]["portal_token"], "contact_id": rows[0].get("contact_id"), "enrollment_id": eid},
+            again=False, added=True))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("academy lead: class link email failed (business %s): %s", lead.business_id[:8], type(e).__name__)
+        raise Refused(502, EMAIL_FAILED)
+    _audit(lead, "email_class_link", f"emailed a student their link to {c.get('title')}", str(c["id"]),
+           [{"type": "contact", "id": rows[0].get("contact_id")}])
+    return {"sent": True, "name": name}
 
 
 # ─── Teachers ─────────────────────────────────────────────────────────
@@ -1384,6 +1485,13 @@ def student_change(business_id: str, course_id: str, enrollment_id: str, body: D
                    biz: Dict[str, Any] = Depends(business_access("viewer")),
                    session: UserSession = Depends(sb_clients.authed_request)):
     return _run(change_student, _route_lead(biz, session), course_id, enrollment_id, body)
+
+
+@router.post("/{business_id}/classes/{course_id}/students/{enrollment_id}/email-link")
+def student_email_link(business_id: str, course_id: str, enrollment_id: str,
+                       biz: Dict[str, Any] = Depends(business_access("viewer")),
+                       session: UserSession = Depends(sb_clients.authed_request)):
+    return _run(email_link, _route_lead(biz, session), course_id, enrollment_id)
 
 
 @router.delete("/{business_id}/classes/{course_id}/students/{enrollment_id}")

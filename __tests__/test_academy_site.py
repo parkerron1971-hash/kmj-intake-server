@@ -107,7 +107,7 @@ def test_the_class_page_shows_week_by_week_before_anyone_joins(monkeypatch):
     assert "The Making &middot; track 1 of 4" in page and "<h1>Foundation</h1>" in page
     assert "Week by week" in page and "Thu Oct 24" in page and "Class Thu 6 PM" in page and "My story, step 1" in page
     assert page.count("Class Thu 6 PM") == 4, "6 PM on the class's clock every week, across daylight saving"
-    assert "Thursdays 6 PM, from Oct 24" in page and "with Pastor Kevin" in page
+    assert "Thursdays 6 PM, from Oct 24" in page and "<b>Pastor Kevin</b>" in page and "Taught by" in page
     assert 'action="/academy/' in page, "the sign-up form is still there"
     _save("class-page.html", page)
 
@@ -326,3 +326,138 @@ def test_a_skin_whose_card_and_text_dont_pair_gets_readable_text(monkeypatch):
     ds["palette_surface"] = "#ffffff"
     accent, head = ps._academy_skin(BIZ, {}, {}, "#C2125F")
     assert "background: #ffffff !important; color: #1e1818 !important;" in head
+
+
+# ─── What kind of class this is (Kevin, 2026-12-12) ──────────────────
+
+PICKED = {"type": "Discipleship", "meets": "in_person", "where": "Fellowship Hall", "for": "New believers"}
+
+
+def test_a_class_page_says_what_kind_of_class_it_is(monkeypatch):
+    _fake(monkeypatch, {
+        "/academy_courses": [{**FOUNDATION_ROW, "about": PICKED}], "/academy_lessons": LESSONS,
+        "/academy_schedule_items": ITEMS, "/academy_live_sessions": SESSIONS,
+        "/academy_program_courses": [{"position": 0, "teacher_name": "Pastor Kevin",
+                                      "academy_programs": {"title": "The Making", "academy_program_courses": [{}, {}, {}, {}]}}],
+        "/businesses": [{"type": "ministry"}],
+    })
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    tags = page[page.index('<div class="ac-tags-top">'):]
+    tags = tags[:tags.index("</div>")]
+    assert '<span class="ac-chip ac-chip-type" style="background:#C2125F;color:#fff">Discipleship class</span>' in tags
+    assert ">In person<" in tags and ">4 lessons · 3 hr<" in tags and ">Free<" in tags
+    about = page[page.index('aria-label="About this class"'):page.index("</section>", page.index('aria-label="About this class"'))]
+    for words in ("Type of class", "<b>Discipleship</b>", "Part of The Making, track 1 of 4",
+                  "How it meets", "<b>In person</b>", "Fellowship Hall", "Who it’s for", "<b>New believers</b>",
+                  "Taught by", "<b>Pastor Kevin</b>", "When", "Thursdays 6 PM, from Oct 24",
+                  "Length", "One a week, together", "Each lesson", "<b>A reading</b>",
+                  "To finish", "<b>Complete all 4 lessons</b>", "Mark each one done as you go",
+                  "Along the way", "Joining", "<b>Free, open to all</b>"):
+        assert words in about, words
+    assert about.index("Type of class") < about.index("How it meets") < about.index("Who it’s for") < about.index("Joining")
+    assert 'class="ac-facts"' not in page, "the old facts strip is folded into About this class"
+    assert '<meta property="og:title" content="The Making: Foundation — Discipleship class at Love City Church">' in page
+    assert '<meta property="og:description" content="In person · 4 lessons · 3 hr · Free. The ground everything else stands on.">' in page
+    assert '<meta name="twitter:card" content="summary">' in page and 'og:site_name" content="Love City Church"' in page
+    assert "Reading · 45 min" in page
+    _save("class-page-about.html", page)
+
+
+def test_with_nothing_picked_a_class_still_says_how_it_runs(monkeypatch):
+    quiet = {**FOUNDATION_ROW, "drip_mode": "none", "opens_from": None}
+    _fake(monkeypatch, {"/academy_courses": [quiet], "/academy_lessons": LESSONS, "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    assert "Type of class" not in page and "Who it’s for" not in page and 'class="ac-chip ac-chip-type"' not in page
+    assert "<b>Online, at your own pace</b>" in page and "On any phone or computer" in page
+    assert "All open the day you join" in page and '<meta property="og:title" content="The Making: Foundation — Love City Church">' in page
+    _fake(monkeypatch, {"/academy_courses": [quiet], "/academy_lessons": LESSONS, "/academy_live_sessions": SESSIONS,
+                        "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    assert "<b>Live online</b>" in page and "Class nights in the live room" in page
+    _fake(monkeypatch, {"/academy_courses": [quiet], "/academy_lessons": LESSONS, "/academy_schedule_items": ITEMS,
+                        "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    assert "How it meets" not in page, "a class with gatherings isn't guessed: it waits for the church's pick"
+
+
+def test_a_class_page_still_opens_before_the_column_exists(monkeypatch):
+    def courses(path):
+        return None if "about" in path else [FOUNDATION_ROW]
+    _fake(monkeypatch, {"/academy_courses": courses, "/academy_lessons": LESSONS, "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False))
+    assert page.status_code == 200 and "About this class" in page.body.decode()
+    _fake(monkeypatch, {"/academy_courses": courses, "/academy_lessons": [{"course_id": FOUNDATION, "duration_minutes": 45}],
+                        "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, "/academy", standalone=False)).body.decode()
+    assert "The Making: Foundation" in page
+
+
+def test_the_class_list_cards_lead_with_the_type_and_how_it_meets(monkeypatch):
+    members = {"id": NEW_MEMBERS, "title": "Membership Class", "description": "Welcome home.", "status": "published",
+               "drip_mode": "none", "opens_from": None, "opens_tz": None, "product_id": None, "self_join": True,
+               "about": {"type": "Membership"}}
+    _fake(monkeypatch, {"/academy_courses": [members], "/academy_lessons": [{"course_id": NEW_MEMBERS, "duration_minutes": 20}] * 7,
+                        "/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, "/academy", standalone=False)).body.decode()
+    card = page[page.index('<a class="card"'):]
+    assert card.index("Membership class") < card.index("Online, at your own pace") < card.index("<h2>Membership Class</h2>")
+    assert '<meta property="og:title" content="Classes — Love City Church">' in page
+
+
+def test_a_course_elsewhere_says_course_and_keeps_its_own_words(monkeypatch):
+    row = {**FOUNDATION_ROW, "title": "Pricing Bootcamp", "about": {"type": "Workshop", "meets": "online_live"}}
+    _fake(monkeypatch, {"/academy_courses": [row], "/academy_lessons": LESSONS, "/businesses": [{"type": "coaching"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    assert "About this course" in page and ">Workshop<" in page and "Workshop class" not in page
+    assert "Type of class" not in page and "<b>Live online</b>" in page
+
+
+def test_inside_a_hand_built_site_the_shared_link_carries_the_class_not_the_home_page(monkeypatch):
+    _framed(monkeypatch, {
+        "/academy_courses": [{**FOUNDATION_ROW, "about": PICKED}], "/academy_lessons": LESSONS,
+        "/businesses": [{"type": "ministry"}],
+    })
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}", standalone=False)).body.decode()
+    assert page.count('property="og:title"') == 1 and "Discipleship class at Love City Church" in page
+    assert 'class="ac-chip ac-chip-type" style="background:var(--ac-accent);color:var(--ac-on-accent, #fff)"' in page
+    assert ".ac-about-grid" in page and "About this class" in page
+
+
+def test_social_swaps_any_share_words_for_the_class_and_keeps_the_rest():
+    import academy_frame
+    page = ('<html><head><meta charset="utf-8"><title>T</title><meta property="og:title" content="Church">'
+            '<meta name="twitter:card" content="summary_large_image"><meta property="og:image" content="https://x/i.png">'
+            '</head><body><svg><title>icon</title></svg></body></html>')
+    out = academy_frame.social(page, title='Foundation — "A" class', description="Online · 4 lessons", site_name="Love City")
+    assert 'content="Church"' not in out and out.count('property="og:title"') == 1
+    assert 'og:title" content="Foundation — &quot;A&quot; class"' in out and "og:image" in out
+    assert out.count("twitter:card") == 1 and "summary_large_image" in out
+    assert "<svg><title>icon</title></svg>" in out
+    assert academy_frame.social("<p>no head</p>", title="x", description="y") == "<p>no head</p>"
+
+
+def test_the_words_for_each_part_of_a_class():
+    lessons = [
+        {"id": "a", "lesson_type": "lesson", "duration_minutes": 20,
+         "learning_design": {"objective": "explain who the church is", "workbook": {"prompts": ["p"]}, "questions": [{"id": "q"}]}},
+        {"id": "b", "lesson_type": "lesson", "duration_minutes": 115, "learning_design": {"workbook": {"prompts": ["p"]}}},
+    ]
+    course = {"drip_mode": "none", "about": {"type": "Membership", "meets": "online_self"}}
+    assert site.each_lesson_words(lessons) == ("A reading and a workbook page", "A short check in 1 of the 2 lessons")
+    assert site.length_words(course, lessons) == ("2 lessons · 2 hr 15 min", "All open the day you join")
+    assert site.learns(lessons[0]) == "You’ll be able to explain who the church is"
+    assert site.learns({"learning_design": {"objective": "Students pray daily"}}) == "Students pray daily"
+    assert site.email_line(course, lessons, "online_self", True) == \
+        "A Membership class · online, at your own pace · 2 lessons, about 2 hr 15 min"
+    assert site.email_line({"about": {"type": "Outreach school"}}, [], None, True) == "An Outreach school"
+    assert site.each_lesson_words([{"lesson_type": "video"}, {"lesson_type": "reading"}])[0] == "Readings and videos"
+    assert site.finish_words({"grading_mode": "percentage", "passing_grade": 80}, lessons) == \
+        ("Complete all 2 lessons", "Graded: 80% or better passes")
+    assert site.type_tag({"about": {"type": "Bible study"}}, True) == "Bible study"
+    assert site.type_tag({"about": {"type": "Leadership & ministry"}}, True) == "Leadership & ministry training"
+    assert site.type_tag({"about": {"type": "Leadership & ministry"}}, False) == "Leadership & ministry"
+    assert site.about_of({"about": {"type": 5, "meets": "zoom", "for": "  New   believers ", "x": 1}}) == \
+        {"for": "New believers"}
+    assert site.about_of({"about": "Discipleship"}) == {}
+    assert site.meets_words({"about": {"where": "Room 2"}}, "hybrid") == \
+        ("In person and online", "Room 2, or join from home")

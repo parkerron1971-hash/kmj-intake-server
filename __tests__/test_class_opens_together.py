@@ -144,4 +144,6 @@ def test_the_class_page_carries_the_line(monkeypatch):
     monkeypatch.setattr(ps, "_inject_brand_meta", lambda html, biz: html)
     monkeypatch.setattr(aj, "next_class_line", lambda biz, cid: "")
     page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{COURSE}", standalone=False)).body.decode()
-    assert "One lesson a week, together, from " in page and "October 24 at 6 PM" in page
+    # The About box says it (2026-12-12): when the class meets, and that its lessons open together.
+    assert '<div class="k muted">When</div><b>Thursdays 6 PM, from Oct 24</b>' in page
+    assert "One a week, together" in page

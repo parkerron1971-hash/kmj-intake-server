@@ -1038,7 +1038,7 @@ dl, dd { margin: 0; }
 }
 .sol-ac .ac-in { max-width: var(--wrap); padding: 0 var(--gutter); }   /* in line with the header */
 .sol-ac .eyebrow { font-stretch: 125%; letter-spacing: 0.08em; }
-.sol-ac .card h2, .sol-ac .ac-weeks h2, .sol-ac .ac-program h2 { font-stretch: 112%; font-weight: 750; }
+.sol-ac .card h2, .sol-ac .ac-weeks h2, .sol-ac .ac-about h2, .sol-ac .ac-program h2 { font-stretch: 112%; font-weight: 750; }
 .sol-ac .ac-program h2 { font-stretch: 70%; font-weight: 850; text-transform: uppercase; line-height: 0.95; }
 
 @media (prefers-reduced-motion: reduce) {

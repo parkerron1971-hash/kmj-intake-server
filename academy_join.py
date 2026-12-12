@@ -358,12 +358,16 @@ async def after_join(course: Dict[str, Any], name: str, email: str, outcome: Dic
 
 
 def class_link_email(biz_name: str, course_title: str, first: str, link: str,
-                     when_line: str, again: bool) -> Tuple[str, str, str]:
-    """(subject, message, preheader). Plain words; the button carries the link."""
+                     when_line: str, again: bool, about: str = "", added: bool = False) -> Tuple[str, str, str]:
+    """(subject, message, preheader). Plain words; the button carries the link.
+    `about` is what kind of class it is (academy_site.email_line); `added`: the
+    church put them on the class (Email their link, in Students)."""
     lead = (f"Here’s your way back into {course_title}." if again
+            else f"{biz_name} added you to {course_title}." if added
             else f"You’re in {course_title} with {biz_name}.")
     when = f" The next class is {when_line}." if when_line else ""
     message = (f"Hi {first},\n\n" if first else "Hi,\n\n") + lead + when + (
+        f"\n\n{about}." if about else "") + (
         "\n\nKeep this email. The button below opens your class on any phone or computer, any time.")
     subject = f"Your link to {course_title}" if again else f"You’re in: {course_title}"
     return subject, message, lead
@@ -371,27 +375,63 @@ def class_link_email(biz_name: str, course_title: str, first: str, link: str,
 
 # Under the button and the signature, small: the one line for a stranger.
 NOT_YOU = "If you didn’t sign up for this class, you can ignore this email."
+NOT_EXPECTED = "If you weren’t expecting this, you can ignore this email."
+
+
+def about_line(business_id: str, course_id: str, church: bool) -> str:
+    """'A Membership class · online, at your own pace · 7 lessons, about 2 hr 15 min'
+    (academy_site.email_line), or ''. Sync (worker thread); quiet on any failure."""
+    try:
+        import academy_site
+        import sb_clients
+        rows = sb_clients.sb_get_as_service(
+            f"/academy_courses?id=eq.{course_id}&business_id=eq.{business_id}&limit=1"
+            f"&select=about,drip_mode,opens_from")
+        if not isinstance(rows, list) or not rows:
+            return ""
+        lessons = sb_clients.sb_get_as_service(
+            f"/academy_lessons?course_id=eq.{course_id}&select=duration_minutes&limit=200")
+        gathering = sb_clients.sb_get_as_service(
+            f"/academy_schedule_items?course_id=eq.{course_id}&status=eq.published&kind=eq.gathering"
+            f"&select=kind&limit=1")
+        live = sb_clients.sb_get_as_service(
+            f"/academy_live_sessions?course_id=eq.{course_id}&status=in.(scheduled,live,ended)"
+            f"&select=status&limit=1")
+        if not all(isinstance(x, list) for x in (lessons, gathering, live)):
+            return ""
+        meets = academy_site.meets_of(rows[0], gathering, live)
+        return academy_site.email_line(rows[0], lessons, meets, church)
+    except Exception as e:  # noqa: BLE001 — the email goes out without the line
+        logger.info(f"[class-join] class line skipped: {type(e).__name__}")
+        return ""
 
 
 async def send_class_link(course: Dict[str, Any], name: str, email: str,
-                          outcome: Dict[str, Any], *, again: bool) -> None:
+                          outcome: Dict[str, Any], *, again: bool, added: bool = False) -> None:
     import email_layout
     import email_sender
     import sb_clients
     biz = str(course["business_id"])
     rows = await asyncio.to_thread(sb_clients.sb_get_as_service,
-                                   f"/businesses?id=eq.{biz}&select=name,settings&limit=1")
+                                   f"/businesses?id=eq.{biz}&select=name,settings,type&limit=1")
     row = (rows or [{}])[0]
     settings = row.get("settings") if isinstance(row.get("settings"), dict) else {}
     biz_name = (row.get("name") or "").strip() or "Your class"
     when_line = await asyncio.to_thread(next_class_line, biz, str(course["id"]))
+    try:
+        import vertical_registry
+        church = vertical_registry.resolve(row.get("type")) == "ministry"
+    except Exception:  # noqa: BLE001
+        church = False
+    about = await asyncio.to_thread(about_line, biz, str(course["id"]), church)
     link = f"{CLASSROOM_BASE}/classroom/{outcome['token']}"
     subject, message, preheader = class_link_email(
-        biz_name, course.get("title") or "your class", name.split(" ")[0], link, when_line, again)
+        biz_name, course.get("title") or "your class", name.split(" ")[0], link, when_line, again,
+        about=about, added=added)
     html = email_layout.render_html(
         message, business_name=biz_name, brand=email_layout.brand_of(settings),
         sig=email_layout.signature_of(settings), unsubscribe_url=email_sender._unsubscribe_url(email),
-        preheader=preheader, cta=("Open your class", link), disclaimer=NOT_YOU)
+        preheader=preheader, cta=("Open your class", link), disclaimer=NOT_EXPECTED if added else NOT_YOU)
     reply_to = None
     try:
         reply_to = email_sender.build_routed_reply_to(biz, outcome.get("contact_id"))

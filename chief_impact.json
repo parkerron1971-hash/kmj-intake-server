@@ -235,6 +235,7 @@
   "DELETE /academy-lead/{business_id}/classes/{course_id}/lessons/{lesson_id}": "removing a lesson takes its students' answers and slides with it; a person removes one on the class's page, where they can see what goes",
   "POST /academy-lead/{business_id}/classes/{course_id}/lessons/{lesson_id}/move": "the order of lessons is set by moving them on the class's page; Chief adds new lessons at the end, in the order it writes them",
   "DELETE /academy-lead/{business_id}/classes/{course_id}/students/{enrollment_id}": "taking someone off a class closes their classroom; the person over teachers does it on the class's roster, looking at who it is",
+  "POST /academy-lead/{business_id}/classes/{course_id}/students/{enrollment_id}/email-link": "emailing one person their own class link is a tap on the class's roster beside that person, to the email on their own record; it sends mail from the church's name, so a person presses it, looking at who gets it",
   "POST /academy-lead/{business_id}/classes/{course_id}/teachers": "putting a teacher on a class opens every student's work to them and sends them an email; it's done on the class's Teaching team, where who is already on it shows",
   "DELETE /academy-lead/{business_id}/classes/{course_id}/teachers/{teacher_id}": "taking a teacher off a class is done on the class's Teaching team, where who is on it shows; their grades and feedback stay",
   "POST /academy-lead/{business_id}/classes/{course_id}/grade": "a grade is the teacher's own judgment of a student's work; Chief never grades",
