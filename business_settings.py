@@ -84,6 +84,7 @@ SERVER_KEYS: Tuple[str, ...] = (
     "superbill", "texting_hours",
     "payroll",              # PUT /payroll/settings (payroll_calendar): deposit schedule, the state's day
     "guest_calls",          # PUT /church/guest-calls (guest_calls): who calls the church's guests
+    "church_parts",         # PUT /church/parts (church_parts): which parts of the church are on its menu
 )
 
 # Keys the app's login may set when it makes a business and never change
