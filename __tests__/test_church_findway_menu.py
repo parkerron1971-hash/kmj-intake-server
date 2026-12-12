@@ -222,13 +222,16 @@ def test_an_answer_in_a_part_that_is_off_says_so_and_still_helps(monkeypatch):
     assert "off their menu" not in _menu(way.turn_block, CHURCH, "Where do I pay Deacon Ray back for the paint?")
 
 
-def test_the_menus_own_answers_come_before_a_part_that_is_off():
-    asked = "families"
-    on = [p["key"] for _, p in _menu(way.match_answers, asked, None, 50)]
-    off = [p["key"] for _, p in _menu(way.match_answers, asked, None, 50, None, ("care",))]
-    assert sorted(on) == sorted(off)
-    tail = [k for k in off if k == "operate:shepherding"]
-    assert tail or "operate:shepherding" not in on
+def test_the_menus_own_answers_come_before_a_part_that_is_off(monkeypatch):
+    # Two answers that fit the same, the part's first on the menu: off, it comes after the menu's own.
+    def a(q):
+        return {"id": q, "q": "Order new shirts", "a": q, "words": []}
+    rows = [{"key": "operate:kids", "name": "Check in", "sees": "every", "part": "kids", "answers": [a("kids")]},
+            {"key": "operate:tasks", "name": "Tasks", "sees": "every", "answers": [a("tasks")]}]
+    monkeypatch.setattr(way, "pages", lambda: rows)
+    assert [p["key"] for _, p in way.match_answers("order new shirts")] == ["operate:kids", "operate:tasks"]
+    assert [p["key"] for _, p in way.match_answers("order new shirts", off=("kids",))] == ["operate:tasks", "operate:kids"]
+    assert [p["key"] for _, p in way.match_answers("order new shirts", off=("care",))] == ["operate:kids", "operate:tasks"]
 
 
 def test_parts_that_are_not_open_here_are_never_said_to_be_off(monkeypatch):

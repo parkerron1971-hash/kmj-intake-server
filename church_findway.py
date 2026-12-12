@@ -649,8 +649,10 @@ def duties_of(biz: Optional[Dict[str, Any]], user_id: Any) -> Optional[frozenset
 
 def off_here(biz: Optional[Dict[str, Any]]) -> Tuple[str, ...]:
     """The parts of this church that are off its menu (church_parts), where
-    this turn reads the combined menu. Can't tell is none: an answer is given
-    the same either way, without the line that its page is off the menu."""
+    this turn reads the combined menu. Asked of the church, not the login, as
+    PARTS OF THIS CHURCH is (church_parts.chief_block), so the two never say
+    different things. Can't tell is none: an answer is given the same either
+    way, without the line that its page is off the menu."""
     if not _combined():
         return ()
     try:
