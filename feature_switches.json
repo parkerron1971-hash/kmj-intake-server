@@ -933,7 +933,7 @@
     },
     {
       "name": "CLASS_LEADS",
-      "words": "Someone over teachers (an Admin, or a Manager who works in Groups & classes) starts classes, publishes them, enrolls people, puts teachers on and grades, the way the owner does; a class with a price stays the owner's and Admins' (every church)",
+      "words": "Someone over teachers (an Admin, or a Manager the church put in Groups & classes) starts classes, publishes them, enrolls people, puts teachers on and grades, the way the owner does; a class with a price stays the owner's and Admins' (every church)",
       "modules": [
         "academy_lead.py"
       ],

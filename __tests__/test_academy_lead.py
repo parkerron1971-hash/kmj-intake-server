@@ -30,12 +30,14 @@ MEMBER, WIDE, ODD = "b0000000-0000-4000-8000-0000000000b4", "b0000000-0000-4000-
 LEAD2 = "b0000000-0000-4000-8000-0000000000c2"
 # A Manager the church itself put in Groups & classes (business_users.areas), not by Chief's guess.
 PICK = "b0000000-0000-4000-8000-0000000000b7"
-EMAIL = {PICK: "pick@example.org", PASTOR: "pastor@example.org", PASTOR2: "pastor2@example.org", ADMIN: "admin@example.org",
+# A Manager in Groups & classes only by Chief's guess (church_areas.my_areas), nothing picked.
+GUESS = "b0000000-0000-4000-8000-0000000000b8"
+EMAIL = {PICK: "pick@example.org", GUESS: "guess@example.org", PASTOR: "pastor@example.org", PASTOR2: "pastor2@example.org", ADMIN: "admin@example.org",
          LEAD: "lead@example.org", PLAIN: "plain@example.org", MEMBER: "member@example.org",
          WIDE: "wide@example.org", ODD: "odd@example.org", LEAD2: "lead2@example.org"}
 # The areas each Manager's view reads (church_areas.my_areas); None: the read failed.
 VIEWS = {LEAD: {"areas": ["people_care", "groups_classes"]}, PLAIN: {"areas": ["worship_media"]},
-         WIDE: {"areas": None}, ODD: None, LEAD2: {"areas": ["groups_classes"]}}
+         WIDE: {"areas": None}, ODD: None, LEAD2: {"areas": ["groups_classes"]}, GUESS: {"areas": ["groups_classes"]}}
 
 C_OPEN, C_QUIET, C_TAUGHT, C_PRICED, C_THEIRS = (f"c0000000-0000-4000-8000-00000000000{i}" for i in range(1, 6))
 L1, L2, L9 = "d0000000-0000-4000-8000-000000000001", "d0000000-0000-4000-8000-000000000002", \
@@ -53,14 +55,16 @@ def _rows():
                        {"id": CH2, "owner_id": PASTOR2, "type": "church", "name": "Other Made-up Church"}],
         "business_users": [
             {"business_id": CH1, "user_id": ADMIN, "status": "active", "role": "admin"},
-            {"business_id": CH1, "user_id": LEAD, "status": "active", "role": "manager"},
+            {"business_id": CH1, "user_id": LEAD, "status": "active", "role": "manager",
+             "areas": ["people_care", "groups_classes"]},
             {"business_id": CH1, "user_id": PLAIN, "status": "active", "role": "manager"},
             {"business_id": CH1, "user_id": MEMBER, "status": "active", "role": "member"},
             {"business_id": CH1, "user_id": WIDE, "status": "active", "role": "manager"},
             {"business_id": CH1, "user_id": ODD, "status": "active", "role": "manager"},
             {"business_id": CH1, "user_id": PICK, "status": "active", "role": "manager",
              "areas": ["people_care", "groups_classes"]},
-            {"business_id": CH2, "user_id": LEAD2, "status": "active", "role": "manager"}],
+            {"business_id": CH2, "user_id": LEAD2, "status": "active", "role": "manager", "areas": ["groups_classes"]},
+            {"business_id": CH1, "user_id": GUESS, "status": "active", "role": "manager"}],
         "academy_courses": [
             {"id": C_OPEN, "business_id": CH1, "title": "Foundations", "description": "Begin here.", "status": "draft",
              "private": False, "product_id": None, "grading_mode": "percentage", "updated_at": "1"},
@@ -317,27 +321,32 @@ def client(uid):
 
 # ─── 1. The rule ──────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("uid,ok", [(PASTOR, True), (ADMIN, True), (LEAD, True), (WIDE, True),
-                                    (PLAIN, False), (MEMBER, False), (ODD, False)])
+@pytest.mark.parametrize("uid,ok", [(PASTOR, True), (ADMIN, True), (LEAD, True), (PICK, True), (WIDE, False),
+                                    (GUESS, False), (PLAIN, False), (MEMBER, False), (ODD, False)])
 def test_who_is_over_teachers(db, uid, ok):
+    """Kevin 2026-12-11: "only assigned managers should do all class stuff". A Manager the church picked Groups &
+    classes for is over teachers; one who sees the whole church (WIDE) or is there by Chief's guess (GUESS) isn't."""
     got = lead(uid)
     assert got.ok is ok, got.why
 
 
-def test_a_failed_areas_read_is_a_no_and_says_try_again(db):
-    got = lead(ODD)
+def test_a_seat_read_that_fails_is_a_no_and_says_try_again(db, monkeypatch):
+    plain_get = db.get
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, redact=False: db._fail() if (
+        path.startswith("/business_users?") and "select=areas&" in path) else plain_get(path))
+    got = lead(LEAD)
     assert not got.ok and got.why == al.CANT_READ
-    r = client(ODD).post(f"/academy-lead/{CH1}/classes", json={"title": "New"})
+    r = client(LEAD).post(f"/academy-lead/{CH1}/classes", json={"title": "New"})
     assert r.status_code == 503 and "couldn't be read" in r.json()["detail"]
 
 
-def test_an_areas_read_that_raises_is_a_no(db, monkeypatch):
+def test_chiefs_guess_of_areas_is_never_asked(db, monkeypatch):
     import church_areas
 
     def boom(*a):
-        raise RuntimeError("down")
+        raise AssertionError("the guess was asked")
     monkeypatch.setattr(church_areas, "my_areas", boom)
-    assert not lead(LEAD).ok
+    assert lead(LEAD).ok and not lead(GUESS).ok and not lead(WIDE).ok
 
 
 def test_a_role_read_that_raises_is_a_no(db, monkeypatch):
@@ -357,10 +366,10 @@ def test_a_business_that_isnt_a_church_keeps_its_owner_alone(db):
     assert al.lead_for(biz, ADMIN, EMAIL[ADMIN]).why == al.NOT_CHURCH
 
 
-def test_who_sees_what_off_reads_every_manager_as_the_whole_church(db, monkeypatch):
+def test_who_sees_what_off_still_needs_the_churchs_pick(db, monkeypatch):
     import church_areas
     monkeypatch.setattr(church_areas, "mode", lambda: "off")
-    assert lead(PLAIN).ok
+    assert not lead(PLAIN).ok and not lead(WIDE).ok and lead(LEAD).ok
 
 
 # ─── 2. Every action, every role, two churches ────────────────────────
@@ -503,36 +512,38 @@ def test_making_a_class_private_is_the_owners_or_its_own_teachers(db):
 
 # ─── How a class looks and who can join: assigned logins only ───────
 
-@pytest.mark.parametrize("uid,sets", [(PASTOR, True), (ADMIN, True), (PICK, True), (LEAD, False), (WIDE, False),
-                                      (PLAIN, False), (MEMBER, False), (ODD, False)])
+@pytest.mark.parametrize("uid,sets", [(PASTOR, True), (ADMIN, True), (PICK, True), (LEAD, True), (WIDE, False),
+                                      (GUESS, False), (PLAIN, False), (MEMBER, False), (ODD, False)])
 def test_who_sets_how_a_class_looks_and_who_can_join(db, uid, sets):
-    """Kevin 2026-12-11: "only if they are assigned to that area". LEAD is in Groups & classes by Chief's guess and
-    WIDE sees the whole church: both still run classes, neither sets these."""
+    """Kevin 2026-12-11: "only if they are assigned to that area", then "only assigned managers should do all class
+    stuff": whoever is over teachers sets these too, and nobody else."""
     got = lead(uid)
-    assert got.settings is sets, got.why
-    if uid in (PASTOR, PICK, LEAD, WIDE):
+    assert got.settings is sets and got.ok is sets, got.why
+    if uid in (PASTOR, PICK, LEAD, GUESS):
         me = client(uid).get(f"/academy-lead/{CH1}/me").json()
-        assert me["over_teachers"] is True and me["class_settings"] is sets
+        assert me["over_teachers"] is sets and me["class_settings"] is sets
 
 
-def test_who_sees_what_off_leaves_these_with_the_owner_and_admins(db, monkeypatch):
+def test_who_sees_what_off_leaves_these_with_the_assigned(db, monkeypatch):
     import church_areas
     monkeypatch.setattr(church_areas, "mode", lambda: "off")
-    assert lead(PICK).ok and not lead(PICK).settings
-    assert lead(ADMIN).settings and lead(PASTOR).settings
+    assert lead(PICK).ok and lead(PICK).settings
+    assert lead(ADMIN).settings and lead(PASTOR).settings and not lead(WIDE).ok
 
 
-def test_a_manager_by_chiefs_guess_runs_the_class_but_not_who_can_join_or_its_look(db):
-    c = client(LEAD)
-    for body in ({"self_join": False, "private": False}, {"look": {"style": "paper"}}, {"look": None},
-                 {"description": "Fine.", "self_join": False}):
+@pytest.mark.parametrize("uid", [GUESS, WIDE])
+def test_a_manager_by_chiefs_guess_or_the_whole_church_runs_no_class(db, uid):
+    c = client(uid)
+    for body in ({"description": "Fine."}, {"self_join": False, "private": False}, {"look": {"style": "paper"}}):
         r = c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json=body)
-        assert r.status_code == 403 and r.json()["detail"] == al.WHO_SETS, (body, r.text)
-    r = c.post(f"/academy-lead/{CH1}/classes", json={"title": "New", "self_join": False})
-    assert r.status_code == 403 and r.json()["detail"] == al.WHO_SETS
+        assert r.status_code == 403 and r.json()["detail"] == al.WHO_CAN, (body, r.text)
+    for r in (c.post(f"/academy-lead/{CH1}/classes", json={"title": "New"}),
+              c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/publish", json={"published": True}),
+              c.post(f"/academy-lead/{CH1}/classes/{C_OPEN}/students", json={"contact_id": P_ADA})):
+        assert r.status_code == 403 and "Groups & classes" in r.json()["detail"], r.text
     row = next(x for x in db.t["academy_courses"] if x["id"] == C_OPEN)
     assert "look" not in row and "self_join" not in row and row["description"] == "Begin here."
-    assert c.patch(f"/academy-lead/{CH1}/classes/{C_OPEN}", json={"description": "Still theirs."}).status_code == 200
+    assert row["status"] == "draft" and db.t["academy_enrollments"] == []
 
 
 def test_an_assigned_manager_sets_the_look_and_who_can_join(db):
@@ -987,9 +998,9 @@ def test_the_real_areas_view_with_its_picks_read_failing_is_still_a_no(db, monke
     assert not got.ok and got.why == al.WHO_CAN
 
 
-def test_with_nothing_picked_the_guess_decides_as_before(db):
+def test_with_nothing_picked_the_guess_never_decides(db):
     _pick(db, LEAD, [])
-    assert lead(LEAD).ok and not lead(PLAIN).ok
+    assert not lead(LEAD).ok and not lead(GUESS).ok and not lead(PLAIN).ok
 
 
 # ─── 8. An enrollment set for later is the owner's ────────────────────
@@ -1246,8 +1257,11 @@ def test_a_private_class_out_of_reach_keeps_its_work_and_slides_hidden(db):
         assert client(LEAD).get(f"/academy-lead/{CH1}{path}").status_code == 404, path
 
 
-def test_me_on_a_failed_read_asks_again(db):
-    r = client(ODD).get(f"/academy-lead/{CH1}/me")
+def test_me_on_a_failed_read_asks_again(db, monkeypatch):
+    plain_get = db.get
+    monkeypatch.setattr(sb_clients, "sb_get_as_service", lambda path, redact=False: db._fail() if (
+        path.startswith("/business_users?") and "select=areas&" in path) else plain_get(path))
+    r = client(LEAD).get(f"/academy-lead/{CH1}/me")
     assert r.status_code == 503
 
 
