@@ -169,6 +169,7 @@
   "PUT /business-track/{business_id}/client-sources": "save_business_phase",
   "PUT /church/duties/{duty}": "move_duty",
   "PUT /church/duty-days": "set_my_day",
+  "PUT /church/parts": "set_church_part",
   "PUT /church/groups/{group_id}/leads": [
    "set_group_lead",
    "add_group_co_leader",

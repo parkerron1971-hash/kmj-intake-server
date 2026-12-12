@@ -660,7 +660,7 @@ HANDLERS = {verb: _handler(verb) for verb in VERBS}
 # ─── The turn's block ─────────────────────────────────────────────────
 
 BLOCK = (
-    "SUNDAY HUB (on here; Sunday › This week › This Sunday, and Sunday setup). this_sunday (day, time) reads one "
+    "SUNDAY HUB (on here: This Sunday and Sunday setup, on the Sunday door). this_sunday (day, time) reads one "
     "service step by step as the hub shows it; sunday_roles reads who holds which Sunday role. Roles: Pastor (the "
     "owner and Admins), Planner, Team leader (a team's own leader), Media & tech (the Booth or Media part), "
     "Ministry operations (the Sunday & Serving duties). Tags, only once they have said who, which part or which "

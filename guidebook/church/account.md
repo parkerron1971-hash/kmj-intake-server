@@ -3,11 +3,11 @@ id: account
 title: 'Your account: settings, plan and billing'
 group: Planning, account and help
 order: 24
-covers: Connections, Autopilot, History, the app's words, the plan and bill, pausing and the care month
+covers: Parts of your church, connections, Autopilot, History, the app's words, the plan and bill, pausing and the care month
 for:
 - pastor
 owner: money
-checked: '2026-12-02'
+checked: '2026-12-11'
 spoken: Your account is settings, the plan and the bill. The owner changes the plan or pauses it; I can explain
   the bill and what each setting does.
 pages:
@@ -20,11 +20,13 @@ verbs:
 - grant_standing_permission
 - revoke_standing_permission
 - rename_term
+- set_church_part
 - set_business_timezone
 - what_undo
 - undo_last
 routes:
 - /church/languages
+- /church/parts
 - /terminology
 - /audit
 - /business-profile
@@ -68,6 +70,8 @@ not_yet: []
 ## What it is
 
 The owner's account work: connections, Autopilot, History, the app's words for your church, the plan and the bill, pausing and the care month.
+
+Parts of your church (Settings) turns ten parts of the menu on and off: Kids, Groups & classes, Care & shepherding, Volunteers & leaders, Worship & live, Sermons & media, Website & social, Member app, Building & records, and Money out & store. The owner or an Admin does it. Off only takes a part off the menu: nothing is deleted, what was running keeps running, and the price doesn't change. A new church starts with Care & shepherding on and adds the rest when it needs them. This one is being tried at the first church before every church has it.
 
 ## Off-limits
 

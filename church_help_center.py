@@ -215,11 +215,12 @@ def guidebook_front(business_id: str, session: UserSession = Depends(sb_clients.
     if not _gate(biz):
         return {"on": False}
     uid = str(session.user.id)
-    # The book as the app draws this login's menu here (REACH_SOCIAL: church_findway.REACH), for this request only.
-    token = cf.bind_reach(session.user, biz.get("id"))
+    # The book as the app draws this login's menu here (church_findway.REACH and MENU), for this request only.
+    token, menu = cf.bind_reach(session.user, biz.get("id")), cf.bind_menu(session.user, biz.get("id"))
     try:
         return front_page(biz, _me(biz, uid))
     finally:
+        cf.MENU.reset(menu)
         cf.REACH.reset(token)
 
 
@@ -229,10 +230,11 @@ def guidebook_chapter(chapter: str, business_id: str, session: UserSession = Dep
     import church_findway as cf
     if not _gate(biz):
         raise HTTPException(404, "The guidebook isn't switched on here yet.")
-    token = cf.bind_reach(session.user, biz.get("id"))
+    token, menu = cf.bind_reach(session.user, biz.get("id")), cf.bind_menu(session.user, biz.get("id"))
     try:
         return _chapter_route(chapter, biz, str(session.user.id))
     finally:
+        cf.MENU.reset(menu)
         cf.REACH.reset(token)
 
 

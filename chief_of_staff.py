@@ -280,6 +280,7 @@ import chief_event_volunteers as _event_volunteers  # an event's volunteers and 
 import chief_sunday_hub as _sunday_hub_chief  # This Sunday, Sunday roles, live changes (the Sunday hub's routes)
 import chief_church_jobs as _church_jobs  # church job descriptions: everyone's job, and whose job new work is
 import chief_church_sheet as _church_sheet  # one sheet per person: what a login can open and do, and the church's own jobs
+import chief_church_parts as _church_parts_verb  # parts of your church: turn one on or off (church_parts)
 import chief_church_structure as _church_structure  # the standard start: a church's office team, drafted for review
 import chief_church_roles as _church_roles  # church leader roles: ask someone into one, take them off
 import chief_office as _church_office  # the office team's week and the monthly report, read for the office
@@ -457,6 +458,7 @@ _ACTION_PHRASES = {
     **_church_jobs.PROGRESS,
     **_church_sheet.PROGRESS,
     **_church_structure.PROGRESS,
+    **_church_parts_verb.PROGRESS,
     **_church_roles.PROGRESS,
     **_church_office.PROGRESS,
     "move_duty": "moving the duty",
@@ -13071,6 +13073,8 @@ ACTION_HANDLERS = {
     **_church_jobs.HANDLERS,
     **_church_sheet.HANDLERS,
     **_church_structure.HANDLERS,
+    # Parts of your church (church_parts): the owner or an Admin turns one part of the menu on or off.
+    **_church_parts_verb.HANDLERS,
     **_church_roles.HANDLERS,
     **_church_office.HANDLERS,
     "move_duty":             handle_move_duty,
@@ -16402,6 +16406,9 @@ async def chief_chat(
     import church_findway as _findway_turn
     _reach_token = _findway_turn.REACH.set(
         await asyncio.to_thread(_findway_turn.reach_for, user_session.user, req.business_id))
+    # The combined menu (CHURCH_MENU), the same way: church_findway.MENU.
+    _menu_token = _findway_turn.MENU.set(
+        await asyncio.to_thread(_findway_turn.menu_for, user_session.user, req.business_id))
     _asks_read, _asks_told = None, []      # Is this right? (church_map_asks): its lines, and the asks they tell
     _earlier_keep = False                  # a call turn: what it looked up and ran is kept (chief_call_earlier)
     _office_roster = None                  # THE OFFICE (chief_office): None until read
@@ -17907,6 +17914,7 @@ async def chief_chat(
         chief_areas.TURN.reset(_area_token)
         chief_areas.WHO.reset(_who_token)
         chief_areas.MONEY_HIDDEN.reset(_money_hidden_token)
+        _findway_turn.MENU.reset(_menu_token)
         _findway_turn.REACH.reset(_reach_token)
         try:
             _TURN_USER_ID.reset(_uid_token)

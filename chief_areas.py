@@ -250,7 +250,7 @@ OWNERS = frozenset({
     "revoke_standing_permission", "run_agent", "run_market_research", "save_business_model",
     "save_business_phase", "save_launch_plan", "save_packages", "save_phase", "save_pricing",
     "save_projections", "save_swot", "search_ledger", "session_summary", "set_business_policy",
-    "set_business_timezone", "set_giving", "set_member_app", "set_module_feel", "set_refer_a_friend",
+    "set_business_timezone", "set_church_part", "set_giving", "set_member_app", "set_module_feel", "set_refer_a_friend",
     "set_site_capability", "set_sms_alerts", "set_sms_keyword", "show_blueprint",
     "start_business_responsibility", "start_design_session", "start_mission", "stop_assignment", "stop_errand",
     "submit_work_order", "switch_layout", "switch_workspace", "undo_last", "update_business_profile_field",

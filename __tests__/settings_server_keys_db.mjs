@@ -50,8 +50,15 @@ await db.exec(sql);
 await db.exec(sql);   // safe twice
 checks++;
 
+// The list as it stands today: the newest file replaces the list function alone.
+const newest = await readFile(new URL('../supabase/APPLY-2026-12-11-settings-server-keys-church-parts.sql', import.meta.url), 'utf8');
+await db.exec(newest);
+await db.exec(newest);   // safe twice
+checks++;
+
 const keys = (await db.query('select public.business_settings_server_keys() as k')).rows[0].k;
-assert.equal(keys.length, 45); checks++;
+assert.equal(keys.length, 46); checks++;
+assert.ok(keys.includes('church_parts'), 'church_parts is the server\'s (PUT /church/parts)'); checks++;
 assert.ok(keys.includes('payroll'), 'payroll is the server\'s (PUT /payroll/settings)'); checks++;
 assert.ok(keys.includes('guest_calls'), 'guest_calls is the server\'s (PUT /church/guest-calls)'); checks++;
 for (const k of ['founding_church', 'no_card_trial', 'extra_logins', 'church_move', 'lifecycle_emails',
@@ -91,6 +98,13 @@ assert.deepEqual(s.lifecycle_emails, { welcome_at: 't1' }); checks++;
 assert.equal(s.extra_logins, 1); checks++;
 assert.deepEqual(s.rooms_visited, { home: 't0', 'grow/people': 't2' }); checks++;   // the app's own key lands
 
+// ─── 1b. A part turned on an hour ago stays on when an old tab saves something else ───
+await merge(church, { media: false, kids: true }, [], ['church_parts']);
+await as('authenticated', pastor);
+await patch(church, { ...s, church_parts: { kids: false, media: false }, rooms_visited: s.rooms_visited });
+await as(null);
+assert.deepEqual((await settings(church)).church_parts, { media: false, kids: true }); checks++;
+
 // ─── 2. The app's login can't forge, change or drop a server key ───
 await as('authenticated', pastor);
 await patch(church, { ...s, founding_church: { n: 1, plan: 'church_large' }, extra_logins: 40,
@@ -118,7 +132,7 @@ await as('authenticated', pastor);
 await patch(church, null);
 await as(null);
 t = await settings(church);
-assert.deepEqual(Object.keys(t).sort(), ['churchsavvy_only', 'extra_logins', 'founding_church', 'giving', 'lifecycle_emails']); checks++;
+assert.deepEqual(Object.keys(t).sort(), ['church_parts', 'churchsavvy_only', 'extra_logins', 'founding_church', 'giving', 'lifecycle_emails']); checks++;
 await db.query('UPDATE businesses SET settings = $2 WHERE id = $1', [church, now]);
 
 // An admin (an office login) is held the same way; a stranger reaches no row.

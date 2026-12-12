@@ -139,7 +139,7 @@ SRC = {
     "budget": "Giving › Gifts › Budgets: the year's revenue budget, month by month.",
     "funds": "Giving › Gifts: paid gifts to a fund other than the general fund (tithes and offerings count as "
              "general).",
-    "ministries": "Office › Check requests › Budgets by ministry: this year's lines against expenses with that "
+    "ministries": "Check requests › Budgets by ministry: this year's lines against expenses with that "
                   "ministry's name.",
     "help": "People › Help requests: help recorded as given in the year (amounts only).",
     "families": "People › Help requests: each person helped once; help for someone not on the list counts once "
@@ -867,7 +867,7 @@ def _ministries(ctx: Dict[str, Any]) -> Tuple[Optional[List[Dict[str, Any]]], Op
     import church_checks
     lines = [x for x in church_checks._clean_lines((rows[0] if rows else {}).get("lines")) if x["budget_cents"] > 0]
     if not lines:
-        return None, "No ministry has a budget yet (Office › Check requests › Budgets by ministry)."
+        return None, "No ministry has a budget yet (Check requests › Budgets by ministry)."
     y = ctx["year"]
     spent: Dict[str, int] = {}
     try:

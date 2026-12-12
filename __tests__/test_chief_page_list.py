@@ -17,9 +17,9 @@ import system_destinations
 
 OPERATE = (
     "areas", "board", "checks", "directory", "giving-page", "help", "help-center", "leaders-note",
-    "money-controls", "monthly-report", "my-week", "pledges", "recurring-gifts", "register",
+    "money-controls", "monthly-report", "my-week", "notes", "pledges", "recurring-gifts", "register",
     "rentals", "reports", "serve-order", "serve-schedule", "serve-teams", "serving", "spaces",
-    "statements", "stations", "sunday-home", "team", "volunteer-schedule", "volunteer-teams",
+    "statements", "stations", "sunday-home", "team", "timeline", "volunteer-schedule", "volunteer-teams",
     "worship-announcements", "worship-setup",
 )
 BUILD = (

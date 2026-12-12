@@ -1278,6 +1278,13 @@ def _build_system_prompt(ctx: Dict[str, Any], is_greeting: bool,
         church_menu_block += church_guidebook.toc_block(biz)
     except Exception:  # noqa: BLE001 — no table means today's Chief
         pass
+    # PARTS OF THIS CHURCH (church_parts): which parts of the menu are on and off, the same for every login, so it
+    # caches with the menu. Empty unless CHURCH_PARTS is open at this church.
+    try:
+        import church_parts
+        church_menu_block += church_parts.chief_block(biz)
+    except Exception:  # noqa: BLE001 — none means today's Chief
+        pass
     # LANGUAGES (church_languages, M-15 PR 8): a bilingual church's languages, the same for every login, so it
     # caches with the menu. Empty unless CHURCH_LANGUAGES is open here and the church speaks more than one.
     try:
@@ -1649,6 +1656,7 @@ ACTIONS — BOOKING SETUP (availability — the hours the booking widget offers)
     - For a proposed set of NEW appointments, call rehearse_booking_plan with offering IDs and offset-aware start times. It checks the plan together on CPU against bookings and outside-calendar blocks, returning conflicts and same-day alternatives. A fit is a preview, never a reservation or permission to book; individual staff, rooms and customer eligibility are not checked. Rehearse revised alternatives together before using them.
   [ACTION:{{"type":"set_giving","on":true}}]  — switches online giving on (a church or nonprofit with card payments connected; "on": false switches it off). Owner only.
   [ACTION:{{"type":"set_member_app","on":true}}]  — switches the member app on (churches and nonprofits; refused while sign-in codes can't be sent by email or text). {{"type":"set_member_app","sign_in":false}} pauses new member sign-ins without switching the app off (no codes go out; anyone already signed in stays in); "sign_in":true resumes them. Owner only.
+  [ACTION:{{"type":"set_church_part","part":"kids","on":true}}]  — a church only: turns one of its ten parts on or off on the menu (PARTS OF THIS CHURCH, when your instructions carry it, names them and what's off). The owner or an Admin, on their yes. Off hides and nothing more.
   [ACTION:{{"type":"publish_course","course":"<course title>"}}]  — publishes that course ("published": false unpublishes it). Refused, with the reasons, until Course Studio's checklist passes (a description, at least one lesson, each lesson with something to read, watch or do).
   [ACTION:{{"type":"publish_sermon","sermon":"<sermon title, or latest>"}}]  — publishes that sermon ("published": false unpublishes it). Refused while it has no video, audio or summary.
     — These four publish things or take money: act only when the owner asks, name exactly what you are publishing or switching, and never pick between two matches yourself; ask which one.
