@@ -2,7 +2,7 @@
 title: Admins and assigned Managers set a class's look and who can join
 date: 2026-12-11
 agent: Claude Code (Claude Opus 5.5)
-asked: "yes they can only if they are assigned to that area because not every manager should be changing the class stuff" (asked whether Admins and Managers should pick a class's look and set Who can join)
+asked: "Asked whether Admins and Managers should pick a class's look and set Who can join: yes they can only if they are assigned to that area because not every manager should be changing the class stuff"
 status: done
 prs: [kmj-intake-server (this PR), solutionist-studio (class-settings-for-leads)]
 migrations: []
