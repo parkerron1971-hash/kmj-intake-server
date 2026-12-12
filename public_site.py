@@ -5918,11 +5918,17 @@ def _academy_skin(biz_id, site_config: Dict[str, Any], theme: Dict[str, Any],
                 deco = render_decoration_head(ds, scheme) or ""
             except Exception:
                 deco = ""
+        # Each surface gets text that reads on it (Kevin 2026-12-11: a dark card under dark text). A palette
+        # whose surface and text don't pair keeps its surface and takes black or white text instead.
+        from public_form_theme import color as _hex, readable as _readable
+        surface = _hex(ds.get('palette_surface')) or _hex(ds.get('palette_bg')) or "#ffffff"
+        on_surface = _readable(surface, ds.get('palette_text'))
         css = f"""
   body {{ background: {ds['palette_bg']} !important; color: {ds['palette_text']} !important; font-family: {ds['font_body']}; }}
   h1, h2, .eyebrow, .price {{ font-family: {ds['font_display']}; }}
-  .card, .lesson, .price-box, .hw {{ background: {ds['palette_surface']} !important; border-color: color-mix(in srgb, {ds['palette_text']} 14%, transparent) !important; }}
+  .card, .lesson, .price-box, .hw {{ background: {surface} !important; color: {on_surface} !important; border-color: color-mix(in srgb, {on_surface} 14%, transparent) !important; }}
   .muted {{ color: {ds['palette_muted']} !important; }}
+  .card .muted, .lesson .muted, .price-box .muted, .hw .muted {{ color: color-mix(in srgb, {on_surface} 72%, transparent) !important; }}
   .check {{ border-color: color-mix(in srgb, {ds['palette_text']} 35%, transparent); }}
 """
         return accent, fonts_link + "<style>" + css + "</style>" + deco
@@ -5946,6 +5952,48 @@ def _academy_mode_css(theme: Dict[str, Any]) -> str:
   .card, .lesson, .price-box { background: #fff !important; border-color: rgba(29,27,22,0.10) !important; }
   .muted { color: #6d6a60 !important; }"""
     return ""
+
+
+# Standalone class pages (no site around them): the few rules their markup
+# needs beyond _ACADEMY_CSS.
+_ACADEMY_PAGE_CSS = """
+  .back { display: inline-block; margin-bottom: 26px; }
+  .ac-intro { font-size: 15.5px; max-width: 600px; }
+  .ac-missing { text-align: center; padding-top: 50px; }
+"""
+
+
+async def _academy_shell(client, biz_id, site_config: Dict[str, Any], page_path: str,
+                         accent: str) -> Optional[str]:
+    """A hand-built site's own page, finished and ready to hold a class page
+    (academy_frame): the site's header, menu and footer around the class.
+    None for every other site, or when the stored page has no <main>: the
+    class pages then draw on their own, as before. Never raises."""
+    if not _is_manual_source(site_config):
+        return None
+    try:
+        rows = await _sb_service(
+            client,
+            f"/business_sites?business_id=eq.{biz_id}&order=updated_at.desc&limit=1"
+            f"&select=slug,html_content,custom_domain:site_config->>custom_domain") or []
+        if not rows or not (rows[0].get("html_content") or "").strip():
+            return None
+        import academy_frame
+        import academy_join
+        import academy_site
+        from public_form_theme import color as _hex, readable as _readable
+        hexed = _hex(accent) or "#5b4bdb"
+        framed = academy_frame.shell(
+            rows[0]["html_content"], accent=hexed, on_accent=_readable(hexed),
+            extra_css=academy_frame.no_dark(academy_join.JOIN_CSS + academy_site.SITE_CSS))
+        if framed is None:
+            return None
+        return await _augment_html(client, biz_id, rows[0].get("slug") or "", framed,
+                                   custom_domain=rows[0].get("custom_domain"), page_path=page_path,
+                                   manual=True)
+    except Exception as e:  # noqa: BLE001 — the class page still draws on its own
+        logger.warning(f"[academy] site frame skipped for {str(biz_id)[:8]}: {e!r}")
+        return None
 
 
 def _academy_zone(business_id: str) -> str:
@@ -5972,11 +6020,45 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
     kind, course_id = _academy_parse(path, standalone)
     catalog_href, course_href = _academy_hrefs(standalone)
     biz_name, accent, theme, site_config = await _academy_brand(client, biz_id)
-    accent, skin_head = _academy_skin(biz_id, site_config, theme, accent)
-    mode_css = _academy_mode_css(theme)
+    # A hand-built site has no design record for the skin to read (it drew a
+    # stale palette: Kevin 2026-12-11, "this is bad"). On the site itself
+    # the class pages sit inside the site's own page instead (academy_frame).
+    manual = _is_manual_source(site_config)
+    skin_head = ""
+    if not manual:
+        accent, skin_head = _academy_skin(biz_id, site_config, theme, accent)
+    mode_css = "" if manual else _academy_mode_css(theme)
+    shell = None if standalone else await _academy_shell(
+        client, biz_id, site_config, (path or "/").rstrip("/") or "/", accent)
+    import academy_frame
+    paint = academy_frame.ACCENT if shell else accent    # what the markup colors with
+    church = await _academy_is_church(client, biz_id)
     safe_biz = _esc(biz_name)
     main_href = "/" if not standalone else (
         f"https://{main_slug}.mysolutionist.app" if main_slug else "")
+
+    def page(title: str, description: str, inner: str, *, status: int = 200,
+             noindex: bool = False) -> HTMLResponse:
+        """One class page: inside the site's own page when it has one,
+        otherwise on its own as before."""
+        if shell:
+            html = academy_frame.fill(shell, title=title, description=description, inner=inner, noindex=noindex)
+        else:
+            import academy_join as _aj
+            import academy_site as _as
+            html = f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{_esc(title)}</title>
+{'<meta name="robots" content="noindex">' if noindex else ''}
+<style>{_ACADEMY_CSS}{_aj.JOIN_CSS}{_as.SITE_CSS}{_ACADEMY_PAGE_CSS}</style>{skin_head}<style>{mode_css}</style></head>
+<body><div class="wrap">
+{inner}
+  <div class="foot muted">Powered by The Solutionist System</div>
+</div></body></html>"""
+            html = _inject_brand_meta(html, biz_id)
+        return HTMLResponse(content=html, status_code=status, media_type="text/html",
+                            headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
 
     if kind == "course" and course_id:
         crows = await _sb_service(
@@ -6013,7 +6095,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
             # Free and open (phase 4b): people join themselves, and their
             # class link comes by email (academy_join.py).
             if academy_join.join_open({**course, "status": "published"}):
-                price_html = academy_join.join_box(f"{course_href(course['id'])}/join", accent)
+                price_html = academy_join.join_box(f"{course_href(course['id'])}/join", paint)
             if product_id:
                 prows = await _sb_service(
                     client,
@@ -6028,7 +6110,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
       <div class="price">{_esc(price_str)}</div>
       <div class="muted" style="font-size:12px">one-time &middot; instant access</div>
     </div>
-    <a class="btn" style="background:{accent}" href="{_esc(prows[0]['stripe_payment_url'])}"
+    <a class="btn" style="background:{paint}" href="{_esc(prows[0]['stripe_payment_url'])}"
        target="_blank" rel="noopener">Enroll now</a>
   </div>"""
             if not price_html:
@@ -6036,48 +6118,41 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                 price_html = f"""
   <div class="price-box">
     <div class="muted" style="font-size:13.5px">Enrollment is personal &mdash; reach out and {safe_biz} will get you started.</div>
-    <a class="btn" style="background:{accent}" href="{_esc(contact_href)}">Get in touch</a>
+    <a class="btn" style="background:{paint}" href="{_esc(contact_href)}">Get in touch</a>
   </div>"""
             total_min = sum(int(l.get("duration_minutes") or 0) for l in lessons)
             runtime = _academy_fmt_runtime(total_min)
             next_live = await asyncio.to_thread(academy_join.next_class_line, str(biz_id), course_id)
             drip_note = await asyncio.to_thread(academy_join.release_note, str(biz_id), course)
             unit = "Week" if (course.get("drip_mode") or "none") == "weekly" else "Lesson"
-            weeks = academy_site.weeks_html(academy_site.week_rows(course, lessons, items, sessions, zone), accent, unit)
+            weeks = academy_site.weeks_html(academy_site.week_rows(course, lessons, items, sessions, zone), paint, unit)
             facts = academy_site.facts_html(course, lessons, items, zone)
             prog = (membership[0].get("academy_programs") or {}) if membership else {}
-            eyebrow = safe_biz + " &middot; Academy"
+            eyebrow = safe_biz + (" &middot; Classes" if church else " &middot; Academy")
             if prog.get("title"):
                 n_tracks = len(prog.get("academy_program_courses") or [])
                 eyebrow = (_esc(prog["title"]) + (f" &middot; track {int(membership[0].get('position') or 0) + 1} of {n_tracks}"
                                                   if n_tracks > 1 else ""))
             teacher = (membership[0].get("teacher_name") or "").strip() if membership else ""
             title_shown = academy_site.track_name(course.get("title") or "Course", prog.get("title") or "")
-            html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{_esc(course.get("title") or "Course")} &mdash; {safe_biz}</title>
-<style>{_ACADEMY_CSS}{academy_join.JOIN_CSS}{academy_site.SITE_CSS}</style>{skin_head}<style>{mode_css}</style></head>
-<body><div class="wrap">
-  <a class="back" style="color:{accent}" href="{_esc(catalog_href)}">&larr; All {'classes' if prog.get('title') else 'courses'}</a>
-  <div style="height:26px"></div>
-  <div class="eyebrow" style="color:{accent}">{eyebrow}</div>
-  <h1>{_esc(title_shown)}</h1>
-  <p class="muted" style="font-size:15.5px;max-width:600px">{_esc(course.get("description") or "")}</p>
+            inner = f"""
+  <a class="back" style="color:{paint}" href="{_esc(catalog_href)}">&larr; All {'classes' if (church or prog.get('title')) else 'courses'}</a>
+  <header class="ac-head">
+    <div class="eyebrow" style="color:{paint}">{eyebrow}</div>
+    <h1>{_esc(title_shown)}</h1>
+    <p class="muted ac-intro">{_esc(course.get("description") or "")}</p>
+  </header>
   {facts}
   <div class="meta muted" style="margin-top:12px">
     <span>{_esc(drip_note)}</span>
     {f'<span>&middot; {_esc(runtime)} in all</span>' if runtime else ''}
     {f'<span>&middot; with {_esc(teacher)}</span>' if teacher else ''}
   </div>
-  {f'<p class="next-live" style="color:{accent}">Next live class: {_esc(next_live)}</p>' if next_live else ''}
+  {f'<p class="next-live" style="color:{paint}">Next live class: {_esc(next_live)}</p>' if next_live else ''}
   {price_html}
-  {weeks}
-  <div class="foot muted">Powered by The Solutionist System</div>
-</div></body></html>"""
-            html = _inject_brand_meta(html, biz_id)
-            return HTMLResponse(content=html, media_type="text/html",
-                                headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+  {weeks}"""
+            return page(f"{course.get('title') or ('Class' if church else 'Course')} — {biz_name}",
+                        course.get("description") or f"A class from {biz_name}.", inner)
         kind = None  # course missing/unpublished → styled 404 below
 
     if kind == "catalog":
@@ -6087,7 +6162,6 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
             f"&order=created_at.desc&limit=50"
             f"&select=id,title,description,product_id,self_join,drip_mode,opens_from,opens_tz") or []
         import academy_site
-        church = await _academy_is_church(client, biz_id)
         zone = await asyncio.to_thread(_academy_zone, str(biz_id))
         items_by_course: Dict[str, List[Dict[str, Any]]] = {}
         dates_by_course: Dict[str, List[str]] = {}
@@ -6139,7 +6213,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
                 else:
                     dates = academy_site.when_line(c, zone)
                 tracks.append({"id": c["id"], "name": academy_site.track_name(c.get("title") or "", pg.get("title") or ""), "dates": dates})
-            program_bands += academy_site.program_html(pg, tracks, accent, course_href, zone)
+            program_bands += academy_site.program_html(pg, tracks, paint, course_href, zone)
         cards = ""
         for c in courses:
             s = lesson_stats.get(c["id"], {"n": 0, "min": 0})
@@ -6150,7 +6224,7 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
             if not price and c.get("self_join") is not False and not c.get("product_id"):
                 price = "Free"
             price_pill = (
-                f'<span class="pill" style="background:{accent}1a;color:{accent}">{_esc(price)}</span>'
+                f'<span class="pill" style="background:color-mix(in srgb, {paint} 12%, transparent);color:{paint}">{_esc(price)}</span>'
                 if price else "")
             cards += f"""
   <a class="card" href="{_esc(course_href(c["id"]))}">
@@ -6168,47 +6242,38 @@ async def _serve_academy(client, biz_id, path: str, standalone: bool,
             + ("New classes are on the way" if church else "New courses are on the way")
             + ' &mdash; check back soon.</p>')
         main_link = (
-            f'<a class="back" style="color:{accent}" href="{_esc(main_href)}">&larr; {safe_biz}</a>'
-            if main_href else "")
+            f'<a class="back" style="color:{paint}" href="{_esc(main_href)}">&larr; {safe_biz}</a>'
+            if main_href and not shell else "")       # inside the site, its own menu leads home
         catalog_h1 = _esc((theme.get("headline") or "").strip() or ("Classes" if church else "The Academy"))
         default_intro = (("Classes" if church else "Courses") + " from " + biz_name
                          + ". Each one says when it meets and what it asks of you, before you join.")
         catalog_intro = _esc((theme.get("intro") or "").strip() or default_intro)
-        html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>{'Classes' if church else 'Academy'} &mdash; {safe_biz}</title>
-<style>{_ACADEMY_CSS}{academy_site.SITE_CSS}</style>{skin_head}<style>{mode_css}</style></head>
-<body><div class="wrap">
+        inner = f"""
   {main_link}
-  <div style="height:26px"></div>
-  <div class="eyebrow" style="color:{accent}">{safe_biz}</div>
-  <h1>{catalog_h1}</h1>
-  <p class="muted" style="font-size:15.5px;max-width:560px">{catalog_intro}</p>
+  <header class="ac-head">
+    <div class="eyebrow" style="color:{paint}">{safe_biz}</div>
+    <h1>{catalog_h1}</h1>
+    <p class="muted ac-intro">{catalog_intro}</p>
+  </header>
   {program_bands}
   <div class="cards">{cards}</div>
-  {empty}
-  <div class="foot muted">Powered by The Solutionist System</div>
-</div></body></html>"""
-        html = _inject_brand_meta(html, biz_id)
-        return HTMLResponse(content=html, media_type="text/html",
-                            headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+  {empty}"""
+        return page(f"{'Classes' if church else 'Academy'} — {biz_name}",
+                    (theme.get("intro") or "").strip() or default_intro, inner)
 
-    # Unknown academy path — a small branded 404 that offers the catalog.
-    html = f"""<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Not found &mdash; {safe_biz}</title>
-<style>{_ACADEMY_CSS}</style>{skin_head}<style>{mode_css}</style></head>
-<body><div class="wrap" style="text-align:center;padding-top:90px">
-  <div class="eyebrow" style="color:{accent}">{safe_biz} &middot; Academy</div>
-  <h1>That page isn't here</h1>
-  <p class="muted">The course may have been unpublished or the link mistyped.</p>
-  <div style="height:22px"></div>
-  <a class="btn" style="background:{accent}" href="{_esc(catalog_href)}">See all courses</a>
-</div></body></html>"""
-    return HTMLResponse(content=html, status_code=404, media_type="text/html",
-                        headers={**_PUBLIC_SITE_NO_STORE_HEADERS})
+    # Unknown academy path (or a private or unpublished class): a small
+    # branded 404 that offers the catalog.
+    inner = f"""
+  <div class="ac-missing">
+    <header class="ac-head">
+      <div class="eyebrow" style="color:{paint}">{safe_biz} &middot; {'Classes' if church else 'Academy'}</div>
+      <h1>That page isn't here</h1>
+      <p class="muted">The {'class' if church else 'course'} may have been unpublished or the link mistyped.</p>
+    </header>
+    <a class="btn" style="background:{paint}" href="{_esc(catalog_href)}">See all {'classes' if church else 'courses'}</a>
+  </div>"""
+    return page(f"Not found — {biz_name}", f"That page isn't on {biz_name}'s site.", inner,
+                status=404, noindex=True)
 
 
 # ═══ Academy Phase 4B — the learner portal ═══════════════════════════

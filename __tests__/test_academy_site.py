@@ -152,3 +152,177 @@ def _save(name, html):
     if out:
         os.makedirs(out, exist_ok=True)
         open(os.path.join(out, name), "w", encoding="utf-8").write(html)
+
+
+# ─── A hand-built site holds its class pages in its own page (academy_frame) ──
+# Kevin 2026-12-11, on lovecityc.com/academy: "this is bad". The page drew a
+# stale palette (a dark card under dark text) with no header or menu.
+
+import academy_frame as af  # noqa: E402
+
+SITE_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Love City Church | Grand Rapids</title>
+<meta name="description" content="A church in the city.">
+<meta property="og:title" content="Love City Church">
+<style>
+.btn { border-radius: 0; }
+</style>
+</head>
+<body>
+<header class="masthead"><nav><a href="/" aria-current="page">Home</a> <a href="/events">Events</a>
+<button><svg><title>Open the menu</title></svg></button></nav></header>
+<main id="main">
+<section class="hero"><h1>Spread love.</h1></section>
+</main>
+<footer class="footer">Love City Church, 123 Main St</footer>
+<script>/* site.js */</script>
+</body>
+</html>
+"""
+
+
+def _framed(monkeypatch, store, page=SITE_PAGE):
+    _fake(monkeypatch, {**store, "/business_sites": [{"slug": "love-city-church", "html_content": page,
+                                                      "custom_domain": "lovecityc.com"}]})
+    finished = []
+
+    async def augment(client, biz, slug, html, custom_domain=None, page_path="", manual=False):
+        finished.append({"slug": slug, "custom_domain": custom_domain, "page_path": page_path, "manual": manual})
+        return html.replace("</head>", '<link rel="canonical" href="https://lovecityc.com' + page_path + '">\n</head>', 1)
+
+    async def brand(client, biz):
+        return "Love City Church", "#D2AD3D", {}, {"html_source": "manual"}
+
+    def no_skin(*a):
+        raise AssertionError("a hand-built site has no design record to read")
+    monkeypatch.setattr(ps, "_augment_html", augment)
+    monkeypatch.setattr(ps, "_academy_brand", brand)
+    monkeypatch.setattr(ps, "_academy_skin", no_skin)
+    return finished
+
+
+def test_a_hand_built_sites_classes_sit_inside_its_own_page(monkeypatch):
+    finished = _framed(monkeypatch, {
+        "/academy_courses": [FOUNDATION_ROW],
+        "/academy_lessons": [{"course_id": FOUNDATION, "duration_minutes": 45}] * 4,
+        "/businesses": [{"type": "ministry"}],
+    })
+    page = asyncio.run(ps._serve_academy(None, BIZ, "/academy", standalone=False)).body.decode()
+    assert '<header class="masthead">' in page and "Love City Church, 123 Main St" in page and "site.js" in page
+    assert "Spread love." not in page, "the home page's own content is gone from <main>"
+    assert page.index('<main id="main">') < page.index('class="sol-ac"') < page.index("</main>")
+    assert "<h1>Classes</h1>" in page and "<h2>The Making: Foundation</h2>" in page
+    assert "<title>Classes — Love City Church</title>" in page and page.count("<title>") == 1 + page.count("<svg><title>")
+    assert "<svg><title>Open the menu</title></svg>" in page, "an icon's name is not the page's title"
+    assert 'aria-current="page"' not in page, "the menu no longer says Home is this page"
+    assert 'content="A church in the city."' not in page and 'og:title" content="Love City Church"' not in page
+    assert page.index('<meta charset="utf-8">') < page.index("<title>"), "the charset stays first"
+    assert page.index(":where(.sol-ac)") < page.index(".btn { border-radius: 0; }"), "the site's own rules come after"
+    assert "var(--ac-accent)" in page and "--ac-accent:#d2ad3d" in page.lower()
+    assert 'style="color:#D2AD3D"' not in page and "#D2AD3D1a" not in page
+    assert "prefers-color-scheme" not in page, "inside a site the page decides light or dark"
+    assert "Powered by The Solutionist System" not in page and "&larr; Love City Church" not in page
+    assert finished == [{"slug": "love-city-church", "custom_domain": "lovecityc.com", "page_path": "/academy",
+                         "manual": True}]
+    assert 'href="https://lovecityc.com/academy"' in page
+    _save("class-list-framed.html", page)
+
+
+def test_a_class_page_on_a_hand_built_site_keeps_its_week_by_week_and_join_form(monkeypatch):
+    finished = _framed(monkeypatch, {
+        "/academy_courses": [FOUNDATION_ROW], "/academy_lessons": LESSONS, "/academy_schedule_items": ITEMS,
+        "/academy_live_sessions": SESSIONS, "/businesses": [{"type": "ministry"}],
+    })
+    page = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{FOUNDATION}/", standalone=False)).body.decode()
+    assert '<header class="masthead">' in page and "<h1>The Making: Foundation</h1>" in page
+    assert "Week by week" in page and f'action="/academy/{FOUNDATION}/join"' in page and "Join the class" in page
+    assert "&larr; All classes" in page and "Love City Church &middot; Classes" in page
+    assert "<title>The Making: Foundation — Love City Church</title>" in page
+    assert 'style="background:var(--ac-accent)"' in page
+    assert finished[0]["page_path"] == f"/academy/{FOUNDATION}"
+    _save("class-page-framed.html", page)
+
+
+def test_a_private_class_is_a_not_found_page_inside_the_site(monkeypatch):
+    seen = []
+
+    def courses(path):
+        seen.append(path)
+        return []
+    _framed(monkeypatch, {"/academy_courses": courses, "/businesses": [{"type": "ministry"}]})
+    r = asyncio.run(ps._serve_academy(None, BIZ, f"/academy/{NEW_MEMBERS}", standalone=False))
+    page = r.body.decode()
+    assert r.status_code == 404 and "private=is.false" in seen[0]
+    assert '<header class="masthead">' in page and "That page isn't here" in page and "See all classes" in page
+    assert '<meta name="robots" content="noindex">' in page and "New Members" not in page
+
+
+def test_a_hand_built_page_without_a_main_draws_the_classes_on_their_own(monkeypatch):
+    _framed(monkeypatch, {"/businesses": [{"type": "ministry"}]},
+            page="<!DOCTYPE html><html><head><title>Home</title></head><body><div>no main</div></body></html>")
+    page = asyncio.run(ps._serve_academy(None, BIZ, "/academy", standalone=False)).body.decode()
+    assert "<h1>Classes</h1>" in page and "no main" not in page and "Powered by The Solutionist System" in page
+    assert "sol-ac" not in page and 'style="color:#D2AD3D"' in page
+
+
+def test_the_standalone_academy_address_is_never_framed(monkeypatch):
+    finished = _framed(monkeypatch, {"/businesses": [{"type": "ministry"}]})
+    page = asyncio.run(ps._serve_academy(None, BIZ, "/", standalone=True)).body.decode()
+    assert "sol-ac" not in page and finished == []
+
+
+def test_the_join_answer_sits_in_the_site_too(monkeypatch):
+    shell = af.shell(SITE_PAGE, accent="#c2125f", on_accent="#ffffff")
+    look = ("Love City Church", af.ACCENT, "", shell)
+    r = aj._sent(look, {"title": "The Making: Foundation"}, "dana@example.com", f"/academy/{FOUNDATION}")
+    page = r.body.decode()
+    assert '<header class="masthead">' in page and "Check your email" in page and "dana@example.com" in page
+    assert '<meta name="robots" content="noindex">' in page and "<title>Check your email — Love City Church</title>" in page
+    assert 'style="color:var(--ac-accent)"' in page
+
+
+# ─── academy_frame on its own ─────────────────────────────────────────
+
+def test_the_frame_says_no_without_a_head_or_a_main():
+    assert af.shell("", accent="#000000", on_accent="#ffffff") is None
+    assert af.shell("<html><body><main>x</main></body></html>", accent="#000000", on_accent="#ffffff") is None
+    assert af.shell("<html><head></head><body>x</body></html>", accent="#000000", on_accent="#ffffff") is None
+    out = af.shell("<html><head></head><body><main>x</main><p>tail</p></body></html>", accent="#000000",
+                   on_accent="#ffffff")
+    assert out.count("<title>") == 1 and af.INNER in out and "<p>tail</p>" in out and ">x<" not in out
+
+
+def test_fill_escapes_the_words_and_places_the_class_once():
+    out = af.fill(af.shell(SITE_PAGE, accent="#c2125f", on_accent="#ffffff"),
+                  title='Men & "Women" <Class>', description='Say "yes" & <come>', inner="<p>One</p>")
+    assert "<title>Men &amp; \"Women\" &lt;Class&gt;</title>" in out
+    assert 'content="Say &quot;yes&quot; &amp; &lt;come&gt;"' in out
+    assert out.count("<p>One</p>") == 1 and af.TITLE not in out and af.DESCRIPTION not in out and af.INNER not in out
+    assert "noindex" not in out
+
+
+def test_no_dark_drops_only_the_dark_blocks():
+    css = (".a{color:red}\n@media (prefers-color-scheme: dark) {\n .a { color: #fff !important; }\n .b{x:y}\n}\n"
+           "@media (max-width: 560px) { .c{d:e} }")
+    out = af.no_dark(css)
+    assert ".a{color:red}" in out and "@media (max-width: 560px) { .c{d:e} }" in out and "#fff" not in out
+    import academy_join
+    import academy_site
+    assert "prefers-color-scheme" not in af.no_dark(academy_join.JOIN_CSS + academy_site.SITE_CSS)
+
+
+def test_a_skin_whose_card_and_text_dont_pair_gets_readable_text(monkeypatch):
+    """The bug Kevin saw: a dark surface under the palette's dark text."""
+    import smart_sites
+    ds = {"palette_bg": "#fafaf6", "palette_text": "#1e1818", "palette_surface": "#2b1330", "palette_muted": "#6d6a60",
+          "palette_accent": "#d2ad3d", "font_body": "Source Sans 3", "font_display": "Fraunces"}
+    monkeypatch.setattr(smart_sites, "resolve_layout_and_vocabulary", lambda *a: (None, None, None, ds, None, None, None))
+    accent, head = ps._academy_skin(BIZ, {}, {}, "#C2125F")
+    assert ".card, .lesson, .price-box, .hw { background: #2b1330 !important; color: #ffffff !important;" in head
+    ds["palette_surface"] = "#ffffff"
+    accent, head = ps._academy_skin(BIZ, {}, {}, "#C2125F")
+    assert "background: #ffffff !important; color: #1e1818 !important;" in head

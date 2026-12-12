@@ -169,22 +169,44 @@ def release_note(business_id: str, course: Dict[str, Any]) -> str:
 
 # ─── The answers ─────────────────────────────────────────────────────
 
-async def _look(business_id: str) -> Tuple[str, str, str]:
-    """(business name, accent, head html) in the academy pages' own look."""
+async def _look(business_id: str, page_path: str = "") -> Tuple[str, str, str, Optional[str]]:
+    """(business name, accent, head html, shell) in the class pages' own
+    look. `shell` is the hand-built site's own page around them
+    (public_site._academy_shell; academy_frame), and then accent is the
+    site's --ac-accent; None for every other site."""
     import httpx
+    import academy_frame
     import public_site as ps
     async with httpx.AsyncClient() as client:
         name, accent, theme, site_config = await ps._academy_brand(client, business_id)
-    accent, skin_head = ps._academy_skin(business_id, site_config, theme, accent)
+        shell = await ps._academy_shell(client, business_id, site_config, page_path, accent)
+    if shell:
+        return name, academy_frame.ACCENT, "", shell
+    skin_head = ""
+    if not ps._is_manual_source(site_config):
+        accent, skin_head = ps._academy_skin(business_id, site_config, theme, accent)
     head = (f"<style>{ps._ACADEMY_CSS}{JOIN_CSS}</style>{skin_head}"
-            f"<style>{ps._academy_mode_css(theme)}</style>")
-    return name, accent, head
+            f"<style>{'' if ps._is_manual_source(site_config) else ps._academy_mode_css(theme)}</style>")
+    return name, accent, head, None
 
 
-def _page(look: Tuple[str, str, str], course_title: str, heading: str, inner: str, back: str,
+def _page(look: Tuple[str, str, str, Optional[str]], course_title: str, heading: str, inner: str, back: str,
           status: int = 200, background: Optional[BackgroundTask] = None) -> HTMLResponse:
     from public_site import _esc
-    biz, accent, head = look
+    biz, accent, head, shell = look
+    if shell:
+        import academy_frame
+        html = academy_frame.fill(shell, title=f"{heading} — {biz}", description=f"{course_title or 'A class'}, {biz}.",
+                                  noindex=True, inner=f"""
+  <div class="answer">
+  <a class="back" style="color:{accent}" href="{_esc(back)}">&larr; {_esc(course_title or "Back to the class")}</a>
+  <header class="ac-head">
+    <div class="eyebrow" style="color:{accent}">{_esc(biz)}</div>
+    <h1>{_esc(heading)}</h1>
+  </header>
+  {inner}
+  </div>""")
+        return HTMLResponse(content=html, status_code=status, headers=_NO_STORE, background=background)
     html = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -256,7 +278,7 @@ async def join(request: Request, course_id: str, back: str) -> HTMLResponse:
     if not rows:
         return await _missing()
     course = rows[0]
-    look = await _look(course["business_id"])
+    look = await _look(course["business_id"], back)
     if not join_open(course):
         return _closed(look, course, back)
     if str(form.get("website") or "").strip():
