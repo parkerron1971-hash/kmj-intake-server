@@ -26,6 +26,11 @@ entry that names a switch waits in the file rather than landing without it
 (published without its switch, it would read as working everywhere, and the
 row is never overwritten); the rest land as before.
 
+A BIG ONE SAYS SO (2026-12-12). An entry may carry `weight: 'big'`: something
+everyone at the business should hear about, like a menu that changed shape. It
+goes onto the row as Mission Control's own weight, so it ranks first on the card
+(platform_updates.score). Anything else, or nothing, is normal.
+
 THE PARSER reads the one shape the file has: an array of object literals whose
 keys are plain names and whose values are strings ('…', "…" or `…` with no ${})
 or lists of strings, with // and /* */ comments between. Anything else stops the
@@ -246,10 +251,12 @@ def to_row(e: Dict[str, Any], now: str) -> Tuple[Optional[Dict[str, Any]], Optio
     if needs is not None and not (isinstance(needs, str) and KEY_RE.match(needs)):
         # Dropping a switch it waits on would publish it as working everywhere.
         return None, f"{uid}: bad needs"
+    import platform_updates
+    weight = e.get("weight") if e.get("weight") in platform_updates.WEIGHTS else "normal"
     row = {
         "id": uid, "date": day, "status": "published", "source": "ledger",
         "area": (_plain(e.get("area")) or "Everywhere")[:40], "page": page,
-        "kinds": keys("kinds"), "areas": keys("areas"), "roles": [], "weight": "normal",
+        "kinds": keys("kinds"), "areas": keys("areas"), "roles": [], "weight": weight,
         "title": title[:200], "line": first_line(body)[:300], "body": body[:6000],
         "published_at": now,
     }

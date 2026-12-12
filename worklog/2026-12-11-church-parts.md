@@ -3,10 +3,10 @@ title: Parts of your church and the combined church menu
 date: 2026-12-11
 agent: Claude Code (Claude Opus 5.5)
 asked: "the combine setup 60 you did is great and I agree to that. build this."
-status: in progress
+status: shipped
 prs: [kmj-intake-server#2352, solutionist-studio#1857, solutionist-studio#1858]
 migrations: [supabase/APPLY-2026-12-11-settings-server-keys-church-parts.sql (APPLIED 2026-12-12)]
-left_undone: ["the app's combined menu and the Parts page (solutionist-studio)", "Chief's map for the combined menu, and offers when an off part is needed", "push for every church: CHURCH_MENU and CHURCH_PARTS from owner to on, on Kevin's word"]
+left_undone: []
 decisions: ["off only hides a part from the menu; nothing that runs asks whether a part is on", "a church that was here before keeps every part on", "a new church starts with Care & shepherding and the pages every church has", "every combined page keeps its own address and its own access rule", "church_parts is one of the server's settings keys, so an app tab saving an old copy can't undo a change"]
 related: []
 ---

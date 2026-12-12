@@ -15,9 +15,12 @@ change that, each with its own switch:
                         turns on and off (Settings, Parts of your church). An
                         off part leaves the menu, and that is all it does.
 
-Both are off | owner | on. owner is the platform owner's own login at a church
-and every login at a church he owns; on is every church. Never a business that
-isn't a church. The code default is the record; Railway is the rollback.
+Both are off | owner | on, and on when unset since 2026-12-12 (Kevin: "turn the
+new menu on for every church"). on is every church; owner is the platform
+owner's own login at a church and every login at a church he owns. Never a
+business that isn't a church. The code default is the record; Railway is the
+rollback: CHURCH_MENU=off puts every church's menu back as it was, and no part
+hides anything.
 
 THE RULES (Kevin approved them with the mock)
   · Off hides, and only hides. Nothing is deleted, nothing that is running
@@ -93,15 +96,25 @@ STARTS_WITH = ("care",)
 # ─── The switches ─────────────────────────────────────────────────────
 
 def menu_mode() -> str:
-    m = (os.environ.get("CHURCH_MENU") or "owner").strip().lower()
+    m = (os.environ.get("CHURCH_MENU") or "on").strip().lower()
     return m if m in MODES else "off"
 
 
 def parts_mode() -> str:
     """Never open wider than the combined menu: a part is rows of that menu,
     so with CHURCH_MENU back at off there is nothing for a part to hide."""
-    m = (os.environ.get("CHURCH_PARTS") or "owner").strip().lower()
+    m = (os.environ.get("CHURCH_PARTS") or "on").strip().lower()
     return min(m if m in MODES else "off", menu_mode(), key=MODES.index)
+
+
+# What an update that waits on this reads (platform_updates.SWITCHES): the menu's own switch.
+mode = menu_mode
+
+
+def business_open(business_id: Any) -> bool:
+    """Whether the combined menu is on for this business, whoever is asking:
+    what an update waiting on `church_menu` goes by. Can't tell is no."""
+    return menu_open(None, business_id)
 
 
 def _platform_login(email: Any) -> bool:

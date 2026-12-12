@@ -3,10 +3,10 @@ title: Chief's directions on the combined church menu
 date: 2026-12-12
 agent: Claude Code (Claude Opus 5.5)
 asked: "the combine setup 60 you did is great and I agree to that. build this."
-status: in progress
-prs: [kmj-intake-server#2352, solutionist-studio#1858, solutionist-studio#1861, solutionist-studio#1862, kmj-intake-server (this PR)]
+status: shipped
+prs: [kmj-intake-server#2352, solutionist-studio#1858, solutionist-studio#1861, solutionist-studio#1862, kmj-intake-server#2355]
 migrations: []
-left_undone: ["What's New, and the push for every church: CHURCH_MENU and CHURCH_PARTS from owner to on, on Kevin's word", "the planning course's coach and scheduled briefs read the menu as it was unless a chat turn binds it", "the page-visit reader for Mission Control (/platform/page-visits)"]
+left_undone: ["the planning course's coach and scheduled briefs read the menu as it was unless a chat turn binds it", "the page-visit reader for Mission Control (/platform/page-visits)"]
 decisions: ["the combined map is the app's own export (church_findway_menu.json), never written by hand here", "bound per turn and per request beside REACH, so one church on it never changes another's directions", "a page a switch retired is on no menu and its answers aren't offered, as in the app's Help Center, but it still has a place when Chief opens it", "a page keeps its older name in the menu Chief reads, because people still say it", "an answer whose page is in a part that's off is still given, and says which part"]
 related: [2026-12-11-church-parts.md]
 ---

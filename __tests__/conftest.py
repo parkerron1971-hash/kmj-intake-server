@@ -73,8 +73,8 @@ for _name, _was in (("NEW_HERE", "owner"), ("CHURCH_TELLS", "owner"), ("CHURCHSA
 for _name in ("CHIEF_GROUP_LEADS", "CHIEF_SUNDAY_HUB"):
     os.environ.setdefault(_name, "owner")
 
-# Parts of your church and the combined church menu (church_parts) ship at owner on 2026-12-11. The suite was
-# written before them, so it keeps them off; test_church_parts pins that unset is owner.
+# Parts of your church and the combined church menu (church_parts): owner on 2026-12-11, on for every church from
+# 2026-12-12. The suite was written before them, so it keeps them off; test_church_parts pins that unset is on.
 for _name in ("CHURCH_PARTS", "CHURCH_MENU"):
     os.environ.setdefault(_name, "off")
 

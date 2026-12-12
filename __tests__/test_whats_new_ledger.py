@@ -70,6 +70,13 @@ def test_an_entry_becomes_a_published_ledger_row_with_one_line():
     assert row["page"] is None and row["kinds"] == ["ministry"]
 
 
+def test_a_big_one_says_so_and_anything_else_is_normal():
+    e = {"id": "2026-12-12-menu", "date": "2026-12-12", "title": "A shorter menu"}
+    weight = lambda **k: L.to_row({**e, **k}, "now")[0]["weight"]  # noqa: E731
+    assert weight() == "normal" and weight(weight="big") == "big" and weight(weight="small") == "small"
+    assert weight(weight="enormous") == "normal" and weight(weight=["big"]) == "normal"
+
+
 def test_a_sync_only_adds_and_says_what_it_did(monkeypatch):
     posts = []
     table = {"2026-11-26-laptop-fit"}           # already there (maybe edited in Mission Control)

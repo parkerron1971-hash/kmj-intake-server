@@ -78,13 +78,22 @@ def _client(user):
     return TestClient(app)
 
 
+def _at_owner(monkeypatch):
+    """The rollback short of off: only the platform owner's own churches, and their login anywhere."""
+    monkeypatch.setenv("CHURCH_PARTS", "owner")
+    monkeypatch.setenv("CHURCH_MENU", "owner")
+
+
 # ─── The switches ────────────────────────────────────────────────────
 
-def test_both_ship_at_owner(world):
-    assert cp.parts_mode() == "owner" and cp.menu_mode() == "owner"
+def test_both_are_on_for_every_church_when_unset(world):
+    """Kevin, 2026-12-12: "turn the new menu on for every church"."""
+    assert cp.parts_mode() == "on" and cp.menu_mode() == "on"
+    assert cp.menu_open(KAYLA, HOPE_CHAPEL) and cp.parts_open(HOPE_CHAPEL)
+    assert not cp.menu_open(KAYLA, CORNER_CUTS) and not cp.parts_open(CORNER_CUTS)     # never a barbershop
 
 
-@pytest.mark.parametrize("raw,want", [("on", "on"), (" OWNER ", "owner"), ("off", "off"), ("yes", "off"), ("", "owner")])
+@pytest.mark.parametrize("raw,want", [("on", "on"), (" OWNER ", "owner"), ("off", "off"), ("yes", "off"), ("", "on")])
 def test_a_typo_is_off(world, monkeypatch, raw, want):
     monkeypatch.setenv("CHURCH_PARTS", raw)
     monkeypatch.setenv("CHURCH_MENU", raw)
@@ -100,6 +109,7 @@ def test_parts_is_never_open_wider_than_the_menu_it_hides_rows_of(world, monkeyp
 
 
 def test_owner_is_the_platform_owners_church_and_login_and_never_a_business(world, monkeypatch):
+    _at_owner(monkeypatch)
     assert cp.parts_open(GRACE_GROVE) and cp.menu_open(KAYLA, GRACE_GROVE)
     assert not cp.parts_open(HOPE_CHAPEL) and not cp.menu_open(KAYLA, HOPE_CHAPEL)
     assert cp.menu_open(PLATFORM, HOPE_CHAPEL)
@@ -118,16 +128,15 @@ def test_a_church_that_was_here_before_keeps_everything():
     assert cp.off_parts({"settings": {"church_parts": {"app": False, "kids": False, "nursery": False}}}) == ["kids", "app"]
 
 
-def test_a_new_church_starts_with_care_only(world, monkeypatch):
-    monkeypatch.setenv("CHURCH_PARTS", "on")
-    monkeypatch.setenv("CHURCH_MENU", "on")
+def test_a_new_church_starts_with_care_only(world):
     born = cp.at_birth({"tagline": "Hi", "church_parts": {"care": False}}, "ministry", "pastor@hope.test")
     assert born["tagline"] == "Hi"
     assert cp.off_parts({"settings": born}) == [k for k in cp.PARTS if k != "care"]
     assert cp.at_birth({"a": 1, "church_parts": {"kids": False}}, "barber", "x@y.test") == {"a": 1}
 
 
-def test_until_every_church_only_the_platform_owners_new_church_starts_small(world, monkeypatch):
+def test_at_owner_only_the_platform_owners_new_church_starts_small(world, monkeypatch):
+    _at_owner(monkeypatch)
     assert cp.at_birth({}, "ministry", "pastor@hope.test") == {}
     assert cp.off_parts({"settings": cp.at_birth({}, "ministry", OWNER_EMAIL)})
     monkeypatch.setenv("CHURCH_PARTS", "off")
@@ -161,6 +170,12 @@ def test_the_app_hears_what_this_login_has(world):
     assert _client(KAYLA).get(f"/church/parts?business_id={GRACE_GROVE}").json()["can_edit"] is True
 
 
+def test_every_church_hears_yes_and_one_that_was_here_before_has_nothing_off(world):
+    world.roles[(HOPE_CHAPEL, KAYLA.id)] = "manager"
+    assert _client(KAYLA).get(f"/church/parts?business_id={HOPE_CHAPEL}").json() == {
+        "menu": True, "parts": True, "off": [], "can_edit": False}
+
+
 def test_a_stranger_hears_no_and_a_failed_read_is_never_a_no(world):
     no = {"menu": False, "parts": False, "off": [], "can_edit": False}
     assert _client(KAYLA).get(f"/church/parts?business_id={GRACE_GROVE}").json() == no
@@ -170,6 +185,7 @@ def test_a_stranger_hears_no_and_a_failed_read_is_never_a_no(world):
 
 
 def test_cant_tell_is_a_503(world, monkeypatch):
+    _at_owner(monkeypatch)
     world.roles[(HOPE_CHAPEL, KAYLA.id)] = "owner"
     assert _client(KAYLA).get(f"/church/parts?business_id={HOPE_CHAPEL}").json()["parts"] is False
     monkeypatch.setattr(reach_social, "owner_answer", lambda b: None)
@@ -194,6 +210,7 @@ def test_only_the_owner_or_an_admin_changes_a_part_and_only_that_one(world):
 
 
 def test_a_church_without_the_switch_is_refused_and_a_write_that_didnt_land_says_so(world, monkeypatch):
+    _at_owner(monkeypatch)
     world.roles[(HOPE_CHAPEL, KAYLA.id)] = "owner"
     assert _client(KAYLA).put(f"/church/parts?business_id={HOPE_CHAPEL}", json={"part": "kids", "on": False}).status_code == 403
     world.roles[(GRACE_GROVE, KAYLA.id)] = "owner"
@@ -244,7 +261,10 @@ def test_the_undo_is_the_other_press():
     assert build({}, {"part": "kids", "on": True, "changed": False}) is None
 
 
-def test_chief_is_told_what_is_off_only_where_it_is_open(world):
+def test_chief_is_told_what_is_off_only_where_it_is_open(world, monkeypatch):
+    assert "Kids" in cp.chief_block({"id": HOPE_CHAPEL, "settings": {"church_parts": {"kids": False}}})
+    assert cp.chief_block({"id": CORNER_CUTS, "settings": {"church_parts": {"kids": False}}}) == ""
+    _at_owner(monkeypatch)
     assert cp.chief_block({"id": HOPE_CHAPEL, "settings": {"church_parts": {"kids": False}}}) == ""
     assert "All ten are on" in cp.chief_block({"id": GRACE_GROVE, "settings": {}})
     said = cp.chief_block({"id": GRACE_GROVE, "settings": {"church_parts": cp.starting()}})
